@@ -80,6 +80,37 @@ function readBody(req, limit = BODY_LIMIT) {
   })
 }
 
+/**
+ * 鱼的会话工作目录，和 dsh-bili-whale 的 resolveWorkDir 一致：
+ * bili-whale.config.json 的 home（已存在目录的绝对路径）优先，否则 $DSH_HOME/whale-work。
+ * 都不存在返回 null（不替它建目录）。
+ */
+function fishWorkDir(dshHome) {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(dshHome, 'bili-whale.config.json'), 'utf8'))
+    if (typeof cfg?.home === 'string' && path.isAbsolute(cfg.home) && fs.statSync(cfg.home).isDirectory()) return fs.realpathSync(cfg.home)
+  } catch {}
+  const dir = path.join(dshHome, 'whale-work')
+  try { if (fs.statSync(dir).isDirectory()) return dir } catch {}
+  return null
+}
+
+/**
+ * 投进鱼的会话。DSH 重启后、bili-whale 第一次投递前，会话还没载入控制器，prompt 会报
+ * session "<id>" not found —— 这时照 bili-whale 的做法先 create({sessionId,cwd})（已有会话会被复用）再投一次。
+ */
+async function deliver(controller, { sessionId, content, signal, dshHome }) {
+  try {
+    return await controller.prompt({ sessionId, content }, signal)
+  } catch (e) {
+    if (!/not found/i.test(String(e?.message ?? e)) || typeof controller.create !== 'function') throw e
+    const cwd = fishWorkDir(dshHome)
+    if (!cwd) throw e
+    await controller.create({ sessionId, cwd })
+    return await controller.prompt({ sessionId, content }, signal)
+  }
+}
+
 function service(ctx, name) {
   try { return (typeof ctx.get === 'function' && ctx.get(name)) || ctx[name] } catch { return ctx[name] }
 }
@@ -180,7 +211,10 @@ export default {
         json(res, 500, { ok: false, error: '会话服务不可用' }); return
       }
       const content = [{ type: 'text', text: SAY_PREFIX + text }]
-      const job = Promise.resolve().then(() => controller.prompt({ sessionId, content }))
+      // DSH 的 prompt 第二个参数必须是 AbortSignal（内部直接 signal.throwIfAborted()，不传会抛 TypeError）。
+      // 这里给一个永不 abort 的：挂件断开连接不该打断鱼正在说的话。
+      const signal = new AbortController().signal
+      const job = deliver(controller, { sessionId, content, signal, dshHome: H.dshHome })
       let timer
       const outcome = await Promise.race([
         job.then(() => ({ done: true }), (error) => ({ error })),
