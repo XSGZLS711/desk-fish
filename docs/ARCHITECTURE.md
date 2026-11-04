@@ -1,0 +1,163 @@
+# desk-fish 架构
+
+一句话：**鱼只活在 Windows 的 DeepSeek Harness（DSH）里；Mac 只是一张桌子**，桌子上摆一张脸（桌面挂件）和几只手（PDF 双语翻译、让 Claude Code 去调研并安装项目）。
+Mac 上所有对鱼的访问都走 `http://127.0.0.1:57544`，由 launchd 常驻的回环转发送到 Windows。
+
+这份文档讲三件事：两台机器各管什么、为什么必须走回环转发、各部件之间谁调谁。阶段目标和验收标准在 [PLAN.md](../PLAN.md)。
+
+## 1. 鱼缸和桌子
+
+| | 鱼缸：Windows `lushan-laptop` | 桌子：Mac |
+|---|---|---|
+| Tailscale 地址 | `100.79.219.19` | `100.80.26.89` |
+| 跑什么 | DSH 桌面版（webServer 端口固定 `57544`）、`dsh-bili-whale`（鱼本体，B 站私信/会话）、`dsh-remote-url`、`dsh-desk-fish-bridge`（待做）、`~/.desk-fish/tools/claude-task.mjs`（鱼的手） | `mac/dsh-tunnel.py`（launchd 常驻的回环转发）、`apps/widget`（Electron 挂件，待做）、`packages/pdf-translate` + BabelDOC（待做）、浏览器、Claude Code |
+| 鱼的状态在哪 | `~/.dsh/whale-log.jsonl`、`whale-night.json`、`whale-session.json`；方案在 `~/.desk-fish/plans/*.json` | 没有。Mac 上的 `~/.dsh`、`~/.bili-ai` 是旧副本，**不要让 Mac 的鱼醒来** |
+| 对外暴露 | 只有 `57544`，经 `tailscale serve --tcp=57544` | 不暴露任何端口；`127.0.0.1:57544` 只本机可见 |
+
+硬规矩：
+
+- 鱼的大脑、记忆、配置都在 Windows，Mac 不碰 `bili-whale.config.json`，`persona.md` 只追加。
+- 挂件和 Windows 之间说话一律走 DSH 插件注册的 HTTP 路由（桥插件），**不开新端口**。
+- 两边都通过 `http://127.0.0.1:57544` 访问 DSH：Windows 本机如此，Mac 经转发之后也如此。
+
+## 2. 总图
+
+```
+主人（Mac 上的浏览器 / 挂件 / curl / Claude Code）
+  │  http://127.0.0.1:57544/...          ← 浏览器看到的 Host 永远是 127.0.0.1:57544
+  ▼
+[Mac：桌子]
+  127.0.0.1:57544  ← mac/dsh-tunnel.py（launchd：com.lucian.desk-fish.dsh-tunnel，KeepAlive）
+  │                  只做 TCP 原样转发，不解析也不改 HTTP
+  │
+  │  Tailscale  100.80.26.89 ──► 100.79.219.19:57544
+  ▼
+[Windows lushan-laptop：鱼缸]
+  tailscale serve --tcp=57544
+  └─► 127.0.0.1:57544   （从本机回环连进 DSH：DSH 看到的对端地址和 Host 都是回环）
+       DeepSeek Harness 桌面版（webServer，端口固定 57544，信任栅栏只放行回环）
+       ├─ dsh-bili-whale          鱼本体：B 站私信、会话、夜间窗口，写 ~/.dsh/whale-*.json(l)
+       ├─ dsh-remote-url          启动时把带 token 的登录地址写到 ~/.dsh/web-url.txt（0600）
+       └─ dsh-desk-fish-bridge    注册 /desk-fish/status · /say · /plans（阶段 1 C，待做）
+            ├─ 读 ~/.dsh/whale-log.jsonl 末尾、whale-night.json、whale-session.json
+            ├─ 读 ~/.desk-fish/plans/*.json（claude-task 产出的方案）
+            ├─ /say → ctx.sessionController.prompt → 投进鱼的会话（会话 id 读 whale-session.json）
+            └─ 门禁：请求头 X-Desk-Fish-Key == ~/.desk-fish/bridge.key，且 Host 必须是回环
+```
+
+两只手：
+
+```
+[Windows：鱼的手]  ~/.desk-fish/tools/claude-task.mjs（鱼在 bili-whale 会话里用 node 跑它）
+  啾啾
+   ├─ research "<主人原话>" --from <字幕>
+   │     └─► spawn  claude -p --output-format json --permission-mode dontAsk --allowedTools <只读白名单>
+   │           └─► ~/.desk-fish/plans/<id>.json（status: pending）+ 打印给主人看的摘要（末尾有"方案号"）
+   └─ apply [id] [--only 1,3] --go          （没有 --go 只演练；没有主人的"装"不准带 --go）
+         └─► git clone --depth 1 https://github.com/<owner>/<repo>  ~/.claude/skills/<name>
+             （只认 github.com；多 skill 仓库拆成独立目录；mcp/plugin 类只打印命令不动手）
+
+[Mac：另一只手]  apps/widget ──拖入 PDF──► packages/pdf-translate.translatePdf()
+                                              └─► uv run babeldoc …（在 ~/Projects/Large_Projects/BabelDOC 里，照 ~/.opencode/bin/tpdf 的参数）
+                                                    └─► ~/Desktop/<双语 PDF>，挂件气泡提示并在 Finder 里显示
+```
+
+## 3. 为什么必须回环转发
+
+DSH 的网页端有两道自带的门：
+
+1. **信任栅栏只放行回环。** DSH 的 webServer 默认只信任来自 `127.0.0.1` 的访问；从别的地址（包括 Tailscale 的 `100.x`）直接打过去会被当成不可信来源。
+2. **登录 cookie 绑定 Host。** 首次打开 `web-url.txt` 里那个带 token 的地址（`http://127.0.0.1:57544/?token=…`），DSH 会换发一枚 30 天的 cookie，这枚 cookie 和浏览器地址栏里的 Host（`127.0.0.1:57544`）绑在一起。换一个 Host，cookie 就对不上，又得重新拿 token——而 token 每次 DSH 重启都会变。
+
+所以如果 Mac 直接访问 `http://100.79.219.19:57544`：Host 变成了 `100.79.219.19:57544`，第一道门先拦下；就算放过去，第二道门的 cookie 也对不上。
+
+回环转发把这两道门一起绕开，而且**不是绕过安全检查，是让请求长得和本机访问一模一样**：
+
+- Mac 上 `dsh-tunnel.py` 监听 `127.0.0.1:57544`，浏览器/挂件/curl 看到的 Host 就是 `127.0.0.1:57544`，和 Windows 本机访问时写的一样。
+- 它只做 TCP 字节级转发，不解析 HTTP，所以 Host 头原封不动地到了 Windows。
+- Windows 上 `tailscale serve` 收到连接后，再从本机回环连进 DSH。DSH 看到的对端地址是回环，Host 也是回环——它分不出这是 Mac 来的还是本机来的。
+- 结果：在 Mac 浏览器打开一次 `web-url.txt` 里的地址，cookie 就能用 30 天；之后 DSH 重启、token 变了也不用管。
+
+由此推出几条约束：
+
+- Mac 侧**一律**用 `http://127.0.0.1:57544`，不要在代码、文档、书签里出现 `100.79.219.19:57544`（除了转发脚本自己的 `--remote` 参数）。
+- 桥插件的路由注册在 DSH 自己的 webServer 上，走同一条线，自然也在回环门禁之内；它另加的 `X-Desk-Fish-Key` 是第三道门，防本机其它程序乱调。
+- 转发断了，挂件就显示 `offline`，这是预期行为，不是 bug。排查顺序：`launchctl list | grep dsh-tunnel` → `~/.desk-fish/logs/dsh-tunnel.log` → Tailscale 两端是否在线 → Windows 的 DSH 是否在跑。
+
+## 4. 谁调谁
+
+| 调用方 | 被调用方 | 怎么调 | 为了什么 |
+|---|---|---|---|
+| 主人的浏览器（Mac） | DSH 网页 | `http://127.0.0.1:57544/`，经转发 | 看鱼、聊天、管理 |
+| `apps/widget` | 桥插件 `/desk-fish/status` | 每 20 秒 GET，经转发，带 `X-Desk-Fish-Key` | 拿 `fish.state`、待确认方案数，决定脸上的表情 |
+| `apps/widget` | 桥插件 `/desk-fish/say` | POST `{ text }` | 从桌面往鱼的会话里投一句话 |
+| `apps/widget` | `packages/pdf-translate` | 进程内调用 `translatePdf(file, { onProgress })` | 拖 PDF 翻译 |
+| `packages/pdf-translate` | BabelDOC | 子进程 `uv run --quiet babeldoc …` | 产出双语 PDF |
+| 桥插件 | DSH 内核 | `ctx.webServer.register`、`ctx.sessionController.prompt` | 开路由、投话 |
+| 桥插件 | 本地文件 | 读 `~/.dsh/whale-*`、`~/.desk-fish/plans/` | 拼 status / plans |
+| `dsh-remote-url` | DSH 内核 | `ctx.get('connection').authenticatedUrl(origin)` | 把登录地址写成文件 |
+| 啾啾（bili-whale 会话） | `claude-task.mjs` | `node ~/.desk-fish/tools/claude-task.mjs research/apply/...` | 调研、安装项目 |
+| `claude-task.mjs research` | Claude Code | 子进程 `claude -p --output-format json`，stdin 喂 prompt | 只读调研，产出方案 |
+| `claude-task.mjs apply --go` | git | 子进程 `git clone --depth 1` | 把 skill 仓库放进 `~/.claude/skills/` |
+| 啾啾 | 主人（B 站私信） | 摘要原样转述，带"方案号" | 主人回"装"/"装 2"/"不装" |
+
+claude-task 的一次完整来回：
+
+```
+主人 ──私信"视频链接 + 帮我装第 3 个"──► 啾啾
+啾啾 ──bili.mjs debrief <BV>──► ~/.dsh/shots/subs/<BV>-debrief.txt
+啾啾 ──research "<原话>" --from <字幕>──► claude-task ──► Claude Code（只读）──► plans/<id>.json（pending）
+啾啾 ◄──摘要（序号、推荐与否、方案号）── claude-task
+主人 ◄──私信摘要── 啾啾
+主人 ──"装" / "装 2 和 3" / "不装"──► 啾啾
+啾啾 ──apply --go / apply --only 2,3 --go / drop <id>──► claude-task ──► ~/.claude/skills/ 或 status: dropped
+主人 ◄──一句话结果── 啾啾
+```
+
+## 5. 落在磁盘上的东西
+
+Windows（鱼缸）：
+
+| 路径 | 谁写 | 谁读 |
+|---|---|---|
+| `~/.dsh/web-url.txt`（0600） | `dsh-remote-url` | 主人（抄到 Mac 浏览器里开一次） |
+| `~/.dsh/whale-log.jsonl`、`whale-night.json`、`whale-session.json` | `dsh-bili-whale` | 桥插件 |
+| `~/.dsh/shots/subs/<BV>-debrief.txt` | `bili.mjs debrief` | 啾啾喂给 `research --from` |
+| `~/.desk-fish/plans/<id>.json` | `claude-task` | `claude-task`、桥插件 `/plans` |
+| `~/.desk-fish/claude-task.log` | `claude-task` | 人，排查用 |
+| `~/.desk-fish/bridge.key` | 本机生成，不进仓库 | 桥插件比对请求头 |
+| `~/.claude/skills/<name>/` | `claude-task apply --go` | Claude Code |
+| `~/.bili-ai/persona.md`（只追加 `docs/persona-claude-task.md`） | 主人 | 啾啾 |
+
+Mac（桌子）：
+
+| 路径 | 说明 |
+|---|---|
+| `~/.desk-fish/bin/dsh-tunnel.py` | `mac/dsh-tunnel.py` 的部署副本 |
+| `~/Library/LaunchAgents/com.lucian.desk-fish.dsh-tunnel.plist` | `mac/launchd/` 的部署副本，RunAtLoad + KeepAlive |
+| `~/.desk-fish/logs/dsh-tunnel.log` | 转发日志，"连不上 …" 就看这里 |
+| `~/.desk-fish/bridge.key` | 和 Windows 同一个值，手动抄过来，不进仓库 |
+| `~/Projects/Large_Projects/BabelDOC` | 翻译引擎所在仓库，不改它 |
+| `~/Desktop/` | 翻译结果输出目录 |
+
+环境变量（claude-task）：`DESK_FISH_HOME`（默认 `~/.desk-fish`）、`CLAUDE_BIN`、`CLAUDE_SKILLS_DIR`（默认 `~/.claude/skills`）、`CLAUDE_TASK_MODEL`。测试就是靠这几个把一切指到临时目录。
+
+## 6. 安全边界
+
+- **网络**：只有一个端口 `57544`，只经 Tailscale 暴露；DSH 自己的信任栅栏 + Host 绑定的 cookie 是第一、二道门。
+- **桥插件**：第三道门 `X-Desk-Fish-Key`，钥匙文件只在本机生成；只放行回环 Host。
+- **claude-task research**：给 Claude Code 的工具只有 WebSearch / WebFetch / Read / Glob / Grep 和 `gh repo view`、`gh api`、`git ls-remote`、`curl` 四条查询类 Bash；`--permission-mode dontAsk`，没有写文件和安装的权限。
+- **claude-task apply**：只会 `git clone` github.com 的仓库到 `~/.claude/skills/`（目标名经过清洗，跑不出这个目录；已存在的不覆盖）；mcp / plugin 类只打印命令。`--go` 必须有主人明确的"装"，写在 persona 里。
+- **仓库**：不提交 token、cookie、钥匙；`plans/`、`web-url.txt`、`*.log` 在 `.gitignore` 里。
+
+## 7. 部件文档
+
+| 部件 | 文档 |
+|---|---|
+| 整体 | 这份；阶段计划 [PLAN.md](../PLAN.md)；进度 [STATUS.md](../STATUS.md) |
+| `tools/claude-task.mjs` | 安装与冒烟 [windows-install-claude-task.md](windows-install-claude-task.md)；鱼的 persona 片段 [persona-claude-task.md](persona-claude-task.md)；测试 `tests/claude-task.test.mjs` |
+| `windows/dsh-remote-url` | 源码头部注释 `windows/dsh-remote-url/lib/index.js`；装法见 `cordis.patch.yml` |
+| `mac/dsh-tunnel.py` + `mac/launchd/` | 脚本头部注释；本文第 3 节 |
+| `windows/dsh-desk-fish-bridge` | `docs/bridge-api.md`（随 `feat/bridge` 来） |
+| `apps/widget` | `docs/widget.md`（随 `feat/widget` 来） |
+| `packages/pdf-translate` | `docs/pdf-translate.md`（随 `feat/pdf` 来） |
