@@ -1,16 +1,25 @@
+# 最小 CI：语法检查 + node:test 单元测试。零依赖，不 npm install。
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Versions
+        run: node --version && git --version && python3 --version
       - name: Syntax-check JS
         run: |
           set -e
@@ -19,6 +28,6 @@ jobs:
         run: |
           set -e
           for f in $(git ls-files '*.py'); do python3 -m py_compile "$f"; done
+      # node 22 的 --test 不认目录参数（node 21 起只收 glob），所以用 glob；和 package.json 的 `npm test` 一致。
       - name: Unit tests
-        run: |
-          if ls tests/*.test.mjs >/dev/null 2>&1; then node --test tests/; else echo "no tests yet"; fi
+        run: node --test "tests/**/*.test.mjs"

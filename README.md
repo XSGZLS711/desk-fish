@@ -2,14 +2,17 @@
 
 把 DeepSeek Harness 里那条鱼（啾啾，dsh-bili-whale）接到桌面上来：一张脸、两只手。
 
+鱼只在 Windows 上跑，Mac 是桌子。整体怎么分工、为什么 Mac 必须经回环转发访问、各部件谁调谁，见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；阶段目标和验收标准见 [PLAN.md](PLAN.md)，进度见 [STATUS.md](STATUS.md)。
+
 ## 现状（2026-11-04）
 
-| 东西 | 放哪 | 作用 |
-|---|---|---|
-| `windows/dsh-remote-url/` | Windows 的 DSH 插件 | 启动时把带 token 的网页登录地址写到 `~/.dsh/web-url.txt` |
-| `mac/dsh-tunnel.py` + `mac/launchd/` | Mac，launchd 常驻 | 把 Mac 的 `127.0.0.1:57544` 转到 Windows 的 DSH（经 Tailscale） |
-| `tools/claude-task.mjs` | Windows（鱼的手） | 主人在 B 站私信"帮我装 X 项目"，鱼调 Claude Code 调研出方案，主人回"装"再执行 |
-| `docs/persona-claude-task.md` | 追加到 `~/.bili-ai/persona.md` | 教鱼什么时候、怎么用 claude-task |
+| 东西 | 放哪 | 作用 | 文档 |
+|---|---|---|---|
+| `windows/dsh-remote-url/` | Windows 的 DSH 插件 | 启动时把带 token 的网页登录地址写到 `~/.dsh/web-url.txt` | 源码头部注释、`cordis.patch.yml` |
+| `mac/dsh-tunnel.py` + `mac/launchd/` | Mac，launchd 常驻 | 把 Mac 的 `127.0.0.1:57544` 转到 Windows 的 DSH（经 Tailscale） | [ARCHITECTURE.md 第 3 节](docs/ARCHITECTURE.md#3-为什么必须回环转发) |
+| `tools/claude-task.mjs` | Windows（鱼的手） | 主人在 B 站私信"帮我装 X 项目"，鱼调 Claude Code 调研出方案，主人回"装"再执行 | [windows-install-claude-task.md](docs/windows-install-claude-task.md) |
+| `docs/persona-claude-task.md` | 追加到 `~/.bili-ai/persona.md` | 教鱼什么时候、怎么用 claude-task | [persona-claude-task.md](docs/persona-claude-task.md) |
+| `tests/` | 云端 CI 和本机 | `claude-task.mjs` 的 node:test 用例，带一个假的 claude | 本文"测试"一节 |
 
 鱼只在 Windows 上跑。Mac 上的 `~/.dsh`、`~/.bili-ai` 是旧副本，不要让 Mac 的鱼醒来。
 
@@ -18,6 +21,7 @@
 - Tailscale：Mac `100.80.26.89`，Windows `lushan-laptop` `100.79.219.19`
 - Windows DSH 端口固定 `57544`（`profiles/desktop/cordis.patch.yml` 的 `webserver` 条目），`tailscale serve --tcp=57544`
 - Mac 浏览器打开 `http://127.0.0.1:57544` 即 Windows 的 DSH；cookie 30 天，token 每次 DSH 重启会变
+- Mac 侧一律用 `127.0.0.1:57544`，不要直连 Tailscale 地址——DSH 的 cookie 绑定 Host、信任栅栏只放行回环，原因见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#3-为什么必须回环转发)
 
 ## claude-task
 
@@ -31,8 +35,29 @@ node claude-task.mjs list | show <id> | drop <id> | doctor
 `apply` 只做一件事：把 GitHub 上的 skill 仓库 clone 进 `~/.claude/skills/`（多 skill 仓库会拆成独立目录）。
 mcp / plugin 类只打印手动命令，不自动执行。
 
-## 还没做
+## 测试
 
-- Mac 桌面挂件（脸）
-- PDF 翻译接线（挂件直接调 BabelDOC 的 tpdf）
-- 从 Mac 往鱼的会话投话的桥插件
+零依赖，不用 `npm install`，Node 22 以上：
+
+```bash
+npm test
+```
+
+等价于 `node --test "tests/**/*.test.mjs"`（Node 22 的 `--test` 只收 glob，不收目录）。
+用例用 `CLAUDE_BIN` 指向 `tests/fixtures/fake-claude.mjs`（假的 claude，不联网不花钱），`DESK_FISH_HOME` / `CLAUDE_SKILLS_DIR` 指到临时目录，真 clone 的用例靠 git 的 `url.insteadOf` 改写到本地 bare 仓库，离线也能跑。
+CI（`.github/workflows/ci.yml`）在每个 PR 和 main 的 push 上跑：`node --check` 所有 JS、`py_compile` Mac 脚本、再跑这套测试。
+
+## 文档
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：鱼缸 / 桌子分工、回环转发的理由、调用关系、磁盘上的文件、安全边界
+- [docs/windows-install-claude-task.md](docs/windows-install-claude-task.md)：在 Windows 上装 claude-task、冒烟测试、鱼的工作流
+- [docs/persona-claude-task.md](docs/persona-claude-task.md)：追加进鱼 persona 的片段
+- [PLAN.md](PLAN.md)：架构决定、阶段与验收、约定
+- [STATUS.md](STATUS.md)：进度报告
+- 随各自 PR 到来：`docs/bridge-api.md`（桥插件）、`docs/widget.md`（挂件）、`docs/pdf-translate.md`（翻译模块）
+
+## 进行中（阶段 1，各自分支并行）
+
+- `feat/widget`：Mac 桌面挂件（脸），`apps/widget`
+- `feat/pdf`：PDF 翻译模块，`packages/pdf-translate`，调 BabelDOC
+- `feat/bridge`：从 Mac 往鱼的会话投话、读鱼状态的桥插件，`windows/dsh-desk-fish-bridge`
