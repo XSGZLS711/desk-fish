@@ -90,7 +90,7 @@ npm install          # 只装 Electron 33（约 100MB），apps/widget/node_modu
 - **只在 macOS 上试过**。托盘图标是模板图（跟着菜单栏深浅色走），别的平台没验证。
 - **系统截屏要权限**：没给终端"屏幕录制"权限时 `screencapture` 只得到黑图，看样子请用 `--capture`。
 - **窗口的透明空白处也会挡住下面的点击**（220×260 的整个矩形都属于挂件）；没做 `setIgnoreMouseEvents` 点击穿透。
-- **只有鱼身上能接住拖进来的 PDF**：空白处是原生拖动区域，macOS 上那里收不到 drop 事件。
+- **PDF 请丢在鱼身上**：鱼周围的空白处是原生拖动区域（`-webkit-app-region: drag`），那里放下文件不保证能收到 drop 事件。
 - **翻译模块按相对路径加载**（`../../packages/pdf-translate/index.mjs`），只适用于在仓库里跑；阶段 3 打包成 .app 时要改成打进包里或用绝对路径。
 - 一次只翻一份；翻译中再拖会提示"上一份还没嚼完"。翻译过程不能取消（取决于 `translatePdf` 有没有提供取消）。
 - 第一次轮询成功时会把桥插件最近一条 note 弹一次（`prevNote` 只存在内存里，重启挂件会再弹一次）。
