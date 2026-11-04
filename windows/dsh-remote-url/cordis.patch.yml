@@ -1,0 +1,6 @@
+# dsh-remote-url —— DSH bundle patch
+# 安装：dsh plugin --profile desktop add link:<这个目录的绝对路径>
+# name 必须与包名一致。
+- insert:
+    - id: dsh-remote-url
+      name: dsh-remote-url

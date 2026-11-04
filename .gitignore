@@ -1,0 +1,14 @@
+node_modules/
+dist/
+out/
+*.log
+.DS_Store
+.env
+*.local.json
+plans/
+web-url.txt
+__pycache__/
+*.pyc
+.venv/
+apps/widget/node_modules/
+apps/widget/dist/

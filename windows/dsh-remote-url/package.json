@@ -1,0 +1,19 @@
+{
+  "name": "dsh-remote-url",
+  "version": "0.1.0",
+  "description": "把本机 DSH 网页的登录地址（带 token）写到 $DSH_HOME/web-url.txt，方便从另一台机器打开。",
+  "keywords": ["dsh", "dsh-plugin", "deepseek-harness"],
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "cordis.patch.yml", "README.md"],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "MIT"
+}

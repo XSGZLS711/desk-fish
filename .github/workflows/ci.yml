@@ -1,0 +1,24 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax-check JS
+        run: |
+          set -e
+          for f in $(git ls-files '*.mjs' '*.js' | grep -v node_modules); do node --check "$f"; done
+      - name: Compile Python
+        run: |
+          set -e
+          for f in $(git ls-files '*.py'); do python3 -m py_compile "$f"; done
+      - name: Unit tests
+        run: |
+          if ls tests/*.test.mjs >/dev/null 2>&1; then node --test tests/; else echo "no tests yet"; fi

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.lucian.desk-fish.dsh-tunnel</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/lucian/.desk-fish/bin/dsh-tunnel.py</string>
+    <string>--remote</string>
+    <string>100.79.219.19:57544</string>
+    <string>--local</string>
+    <string>57544</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+  <key>StandardOutPath</key>
+  <string>/Users/lucian/.desk-fish/logs/dsh-tunnel.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/lucian/.desk-fish/logs/dsh-tunnel.log</string>
+</dict>
+</plist>
