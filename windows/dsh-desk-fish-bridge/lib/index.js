@@ -1,0 +1,244 @@
+/**
+ * dsh-desk-fish-bridge
+ *
+ * 在 DSH 自己的网页服务上挂三条路由，给 Mac 桌面挂件用（不开新端口）：
+ *   GET  /desk-fish/status   鱼在干嘛 + 待确认方案 + DSH 端口
+ *   POST /desk-fish/say      { text } 投一句话进鱼的会话
+ *   GET  /desk-fish/plans    claude-task 方案列表（不含 dropped）
+ * 每个请求：Host 必须是回环（否则 403），请求头 X-Desk-Fish-Key 必须等于
+ * $DESK_FISH_HOME/bridge.key 的内容（否则 401）。key 文件启动时不存在就生成。
+ * 不走 DSH 的登录 cookie（挂件拿不到），所以不调 connection.requestRejection。
+ * 详见 docs/bridge-api.md。
+ */
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import {
+  deriveState, readLastLogLine, parseNight, parseSession,
+  listPlans, summarizePlan, keyMatches, readTextSafe,
+} from './state.js'
+
+const TAG = '[desk-fish-bridge]'
+const SAY_MAX = 500
+const BODY_LIMIT = 16 * 1024
+const SAY_ACCEPT_MS = 8000 // prompt 8 秒内没报错就当投进去了，不等鱼把话说完
+const SAY_PREFIX = '（来自桌面挂件的话，当作老大在私信里说的）\n'
+
+function homes() {
+  const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+  const fishHome = process.env.DESK_FISH_HOME || path.join(os.homedir(), '.desk-fish')
+  return {
+    dshHome,
+    fishHome,
+    keyFile: path.join(fishHome, 'bridge.key'),
+    plansDir: path.join(fishHome, 'plans'),
+    logFile: path.join(dshHome, 'whale-log.jsonl'),
+    nightFile: path.join(dshHome, 'whale-night.json'),
+    sessionFile: path.join(dshHome, 'whale-session.json'),
+  }
+}
+
+/** key 文件不存在就生成 32 字节随机 base64url，0600。返回 'exists' | 'created'。 */
+function ensureKey(keyFile) {
+  if (fs.existsSync(keyFile)) return 'exists'
+  fs.mkdirSync(path.dirname(keyFile), { recursive: true, mode: 0o700 })
+  try {
+    fs.writeFileSync(keyFile, crypto.randomBytes(32).toString('base64url') + '\n', { flag: 'wx', mode: 0o600 })
+  } catch (e) {
+    if (e.code === 'EEXIST') return 'exists'
+    throw e
+  }
+  try { fs.chmodSync(keyFile, 0o600) } catch {}
+  return 'created'
+}
+
+function isLoopbackReq(req) {
+  const host = String(req.headers?.host ?? '').toLowerCase()
+  const h = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]
+  return h === '127.0.0.1' || h === 'localhost' || h === '[::1]' || h === '::1'
+}
+
+function json(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.end(JSON.stringify(obj))
+}
+
+/** 读请求体；超过 limit 不断开连接，读完返回 null（好回 400）。 */
+function readBody(req, limit = BODY_LIMIT) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    let over = false
+    const chunks = []
+    req.on('data', (c) => {
+      size += c.length
+      if (size > limit) { over = true; chunks.length = 0; return }
+      if (!over) chunks.push(c)
+    })
+    req.on('end', () => resolve(over ? null : Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+/**
+ * 鱼的会话工作目录，和 dsh-bili-whale 的 resolveWorkDir 一致：
+ * bili-whale.config.json 的 home（已存在目录的绝对路径）优先，否则 $DSH_HOME/whale-work。
+ * 都不存在返回 null（不替它建目录）。
+ */
+function fishWorkDir(dshHome) {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(dshHome, 'bili-whale.config.json'), 'utf8'))
+    if (typeof cfg?.home === 'string' && path.isAbsolute(cfg.home) && fs.statSync(cfg.home).isDirectory()) return fs.realpathSync(cfg.home)
+  } catch {}
+  const dir = path.join(dshHome, 'whale-work')
+  try { if (fs.statSync(dir).isDirectory()) return dir } catch {}
+  return null
+}
+
+/**
+ * 投进鱼的会话。DSH 重启后、bili-whale 第一次投递前，会话还没载入控制器，prompt 会报
+ * session "<id>" not found —— 这时照 bili-whale 的做法先 create({sessionId,cwd})（已有会话会被复用）再投一次。
+ */
+async function deliver(controller, { sessionId, content, signal, dshHome }) {
+  try {
+    return await controller.prompt({ sessionId, content }, signal)
+  } catch (e) {
+    if (!/not found/i.test(String(e?.message ?? e)) || typeof controller.create !== 'function') throw e
+    const cwd = fishWorkDir(dshHome)
+    if (!cwd) throw e
+    await controller.create({ sessionId, cwd })
+    return await controller.prompt({ sessionId, content }, signal)
+  }
+}
+
+function service(ctx, name) {
+  try { return (typeof ctx.get === 'function' && ctx.get(name)) || ctx[name] } catch { return ctx[name] }
+}
+
+function dshPort(ctx) {
+  const ws = service(ctx, 'webServer')
+  if (ws && Number.isFinite(ws.port) && ws.port > 0) return ws.port
+  try {
+    const o = ws && typeof ws.getOrigin === 'function' ? ws.getOrigin() : ''
+    const p = Number(new URL(o).port)
+    if (p > 0) return p
+  } catch {}
+  return null
+}
+
+export default {
+  name: 'dsh-desk-fish-bridge',
+  inject: ['webServer', 'sessionController', 'connection'],
+  apply(ctx) {
+    const H = homes()
+
+    try {
+      const r = ensureKey(H.keyFile)
+      console.log(`${TAG} ${r === 'created' ? '已生成' : '使用'} key 文件：${H.keyFile}`)
+    } catch (e) {
+      console.warn(`${TAG} key 文件生成失败（所有请求都会 401）：${H.keyFile}：${e?.message ?? e}`)
+    }
+
+    const disposers = []
+    function route(pathname, handler) {
+      disposers.push(ctx.webServer.register({
+        kind: 'exact',
+        path: pathname,
+        handler: async (req, res) => {
+          try {
+            if (!isLoopbackReq(req)) { json(res, 403, { ok: false, error: '不受信任的来源' }); return }
+            const key = readTextSafe(H.keyFile)
+            if (!keyMatches(key, req.headers['x-desk-fish-key'])) { json(res, 401, { ok: false, error: 'key 不对' }); return }
+            await handler(req, res)
+          } catch (err) {
+            try {
+              if (!res.headersSent) json(res, 500, { ok: false, error: String(err?.message ?? err) })
+              else res.end()
+            } catch {}
+          }
+        },
+      }))
+    }
+
+    function onlyGet(req, res) {
+      if (req.method === 'GET') return true
+      json(res, 405, { ok: false, error: '只支持 GET' })
+      return false
+    }
+
+    route('/desk-fish/status', async (req, res) => {
+      if (!onlyGet(req, res)) return
+      const now = Date.now()
+      const lastLog = readLastLogLine(H.logFile)
+      const night = parseNight(readTextSafe(H.nightFile))
+      const sessionId = parseSession(readTextSafe(H.sessionFile))
+      const plans = listPlans(H.plansDir).filter((p) => p.status === 'pending').map(summarizePlan)
+      json(res, 200, {
+        ok: true,
+        at: new Date(now).toISOString(),
+        fish: {
+          name: '啾啾',
+          state: deriveState({ lastLog, night, now }),
+          lastLog,
+          night: night ? { window: night.window, nextWakeText: night.nextWakeText, wakesToday: night.wakesToday } : null,
+          sessionId,
+        },
+        plans,
+        dsh: { port: dshPort(ctx) },
+      })
+    })
+
+    route('/desk-fish/plans', async (req, res) => {
+      if (!onlyGet(req, res)) return
+      json(res, 200, { ok: true, plans: listPlans(H.plansDir) })
+    })
+
+    route('/desk-fish/say', async (req, res) => {
+      if (req.method !== 'POST') { json(res, 405, { ok: false, error: '只支持 POST' }); return }
+      const raw = await readBody(req)
+      if (raw === null) { json(res, 400, { ok: false, error: '请求体太大' }); return }
+      let body
+      try { body = JSON.parse(raw || '{}') } catch { json(res, 400, { ok: false, error: '请求体不是合法 JSON' }); return }
+      const text = typeof body?.text === 'string' ? body.text.trim() : ''
+      if (!text) { json(res, 400, { ok: false, error: '话不能为空' }); return }
+      if ([...text].length > SAY_MAX) { json(res, 400, { ok: false, error: `话太长了（最多 ${SAY_MAX} 字）` }); return }
+
+      const sessionId = parseSession(readTextSafe(H.sessionFile))
+      if (!sessionId) { json(res, 503, { ok: false, error: '鱼的会话还没建立' }); return }
+
+      const controller = service(ctx, 'sessionController')
+      if (!controller || typeof controller.prompt !== 'function') {
+        json(res, 500, { ok: false, error: '会话服务不可用' }); return
+      }
+      const content = [{ type: 'text', text: SAY_PREFIX + text }]
+      // DSH 的 prompt 第二个参数必须是 AbortSignal（内部直接 signal.throwIfAborted()，不传会抛 TypeError）。
+      // 这里给一个永不 abort 的：挂件断开连接不该打断鱼正在说的话。
+      const signal = new AbortController().signal
+      const job = deliver(controller, { sessionId, content, signal, dshHome: H.dshHome })
+      let timer
+      const outcome = await Promise.race([
+        job.then(() => ({ done: true }), (error) => ({ error })),
+        new Promise((r) => { timer = setTimeout(() => r({ pending: true }), SAY_ACCEPT_MS) }),
+      ])
+      clearTimeout(timer)
+      if (outcome.error) {
+        json(res, 500, { ok: false, error: '投递失败：' + String(outcome.error?.message ?? outcome.error) })
+        return
+      }
+      if (outcome.pending) {
+        job.catch((e) => console.warn(`${TAG} 投递在后台失败：${e?.message ?? e}`))
+        json(res, 200, { ok: true, sessionId, pending: true })
+        return
+      }
+      json(res, 200, { ok: true, sessionId })
+    })
+
+    if (typeof ctx.effect === 'function') {
+      ctx.effect(() => () => {
+        for (const d of disposers) { try { typeof d === 'function' && d() } catch {} }
+      })
+    }
+
+    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans`)
+  },
+}

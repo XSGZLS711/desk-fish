@@ -1,0 +1,20 @@
+{
+  "name": "dsh-desk-fish-bridge",
+  "version": "0.1.0",
+  "description": "desk-fish 的桥：在 DSH 自己的网页服务上注册 /desk-fish/status、/desk-fish/say、/desk-fish/plans，给 Mac 桌面挂件看鱼的状态、给鱼投一句话。",
+  "keywords": ["dsh", "dsh-plugin", "deepseek-harness"],
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./state": "./lib/state.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "cordis.patch.yml"],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "MIT"
+}
