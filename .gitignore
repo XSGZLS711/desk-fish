@@ -12,3 +12,4 @@ __pycache__/
 .venv/
 apps/widget/node_modules/
 apps/widget/dist/
+.worktrees/
