@@ -1,0 +1,16 @@
+{
+  "name": "@desk-fish/widget",
+  "version": "0.1.0",
+  "private": true,
+  "description": "啾啾的桌面挂件：透明置顶小窗，显示鱼的状态，拖 PDF 进来翻译。",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke"
+  },
+  "devDependencies": {
+    "electron": "33.4.11"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,647 @@
+/* 啾啾的样子。状态 class 挂在 <body> 上：idle / sleep / watch / translate / happy / offline，wait 可叠加。动画全用 CSS。 */
+
+:root {
+  --ink: #1f2a4a;
+  --outline: #2d64a8;
+  --navy: #2b3a67;
+  --lace: #ffffff;
+  --lace-edge: #c6d7ee;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: var(--font);
+  -webkit-app-region: drag; /* 鱼周围的空白处拖窗口 */
+}
+
+/* ───────── 气泡 ───────── */
+#bubble {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  z-index: 3;
+  width: max-content;
+  min-width: 56px;
+  max-width: 200px;
+  box-sizing: border-box;
+  padding: 6px 11px;
+  border: 2px solid #8cc8f2;
+  border-radius: 14px;
+  background: #fff;
+  color: #23314f;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(30, 60, 110, 0.18);
+  opacity: 0;
+  transform: translate(-50%, 6px) scale(0.96);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+}
+#bubble.show {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+  pointer-events: auto;
+  cursor: pointer;
+}
+#bubble .text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#bubble::before,
+#bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  border-style: solid;
+  border-color: transparent;
+}
+#bubble::before {
+  bottom: -9px;
+  margin-left: -8px;
+  border-width: 9px 8px 0;
+  border-top-color: #8cc8f2;
+}
+#bubble::after {
+  bottom: -5.5px;
+  margin-left: -5.5px;
+  border-width: 6px 5.5px 0;
+  border-top-color: #fff;
+}
+
+/* ───────── 鱼 ───────── */
+#fish {
+  position: absolute;
+  left: 12px;
+  bottom: 22px;
+  width: 196px;
+  height: 196px;
+  cursor: pointer;
+  -webkit-app-region: no-drag; /* 鱼身上自己处理点击/拖动/放文件 */
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+#fish.dragging {
+  cursor: grabbing;
+}
+body.drop-hover #fish {
+  transform: scale(1.06);
+  filter: drop-shadow(0 0 10px rgba(120, 200, 255, 0.95));
+}
+#whale-wrap,
+#whale,
+#overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#whale-wrap {
+  transition: filter 0.6s ease, opacity 0.6s ease;
+}
+#overlay {
+  pointer-events: none;
+  overflow: visible;
+}
+#whale {
+  overflow: visible;
+}
+
+.shadow {
+  fill: rgba(20, 40, 80, 0.16);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.body {
+  fill: url(#g-body);
+  stroke: var(--outline);
+  stroke-width: 2.6;
+}
+.fin {
+  fill: url(#g-fin);
+  stroke: var(--outline);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+.shine {
+  fill: #fff;
+  opacity: 0.42;
+}
+.shine.small {
+  opacity: 0.55;
+}
+
+.apron .cloth,
+.apron .frills circle {
+  fill: #fff;
+  stroke: var(--lace-edge);
+  stroke-width: 1.4;
+}
+.apron .pocket {
+  fill: #ffb3c6;
+}
+.apron .bow {
+  fill: var(--navy);
+  stroke: #1d2850;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.apron .bow-knot {
+  fill: #44568f;
+}
+
+.headband .lace-base {
+  fill: none;
+  stroke: var(--lace);
+  stroke-width: 10;
+  stroke-linecap: round;
+}
+.headband .lace circle {
+  fill: var(--lace);
+  stroke: var(--lace-edge);
+  stroke-width: 1.4;
+}
+.headband .band {
+  fill: none;
+  stroke: var(--navy);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.headband .band-ribbon {
+  fill: var(--navy);
+}
+
+.blush {
+  fill: #ff8fab;
+  opacity: 0.6;
+}
+.iris {
+  fill: var(--ink);
+}
+.iris-glow {
+  fill: #5b80c8;
+  opacity: 0.75;
+}
+.hl {
+  fill: #fff;
+}
+.eyes-closed path,
+.eyes-happy path,
+.mouth {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mouth {
+  stroke-width: 2.4;
+}
+
+.screen-frame {
+  fill: var(--navy);
+  stroke: #1b2547;
+  stroke-width: 2;
+}
+.screen-glow {
+  fill: #9fe3ff;
+}
+.screen-play {
+  fill: #fff;
+  opacity: 0.92;
+}
+.paper {
+  fill: #fff;
+  stroke: #b8c4d6;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+.paper-fold {
+  fill: #dfe6f1;
+}
+.paper-lines {
+  stroke: #a9b6ca;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.paper-tag {
+  fill: #e5484d;
+  font: 800 8px var(--font);
+}
+
+/* 叠加层 */
+.zzz text {
+  fill: #6aa9e8;
+  stroke: #fff;
+  stroke-width: 3;
+  paint-order: stroke;
+  font: 800 15px var(--font);
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+}
+.zzz text:nth-child(2) {
+  font-size: 19px;
+}
+.zzz text:nth-child(3) {
+  font-size: 12px;
+}
+.sparkles text {
+  fill: #ffd257;
+  stroke: #fff;
+  stroke-width: 2;
+  paint-order: stroke;
+  font: 700 16px var(--font);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.badge circle {
+  fill: #ff4d4f;
+  stroke: #fff;
+  stroke-width: 2.5;
+}
+.badge text {
+  fill: #fff;
+  font: 900 15px var(--font);
+  text-anchor: middle;
+}
+.badge {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.unplugged .ring {
+  fill: #fff;
+  stroke: #9aa3b2;
+  stroke-width: 2;
+}
+.unplugged .plug {
+  fill: #7d8797;
+}
+.unplugged .cord,
+.unplugged .prong {
+  stroke: #7d8797;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.unplugged .spark {
+  stroke: #ff6b6b;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* ───────── 默认隐藏的部件 ───────── */
+.eyes-closed,
+.eyes-happy,
+.prop-screen,
+.prop-paper,
+.zzz,
+.sparkles,
+.badge,
+.unplugged {
+  display: none;
+}
+
+/* ───────── 动画基准点 ───────── */
+.hop,
+.breath {
+  transform-box: view-box;
+  transform-origin: 100px 186px;
+}
+.tail {
+  transform-box: view-box;
+  transform-origin: 146px 130px;
+}
+.eye {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.look {
+  transition: transform 0.4s ease;
+}
+.prop-paper {
+  transform-box: view-box;
+  transform-origin: 100px 132px;
+}
+
+/* ───────── idle：呼吸 + 眨眼（wait / translate / watch 也保留呼吸） ───────── */
+body.idle .breath,
+body.wait .breath,
+body.translate .breath,
+body.watch .breath {
+  animation: breathe 3.4s ease-in-out infinite;
+}
+body.idle .eye,
+body.wait .eye,
+body.translate .eye,
+body.watch .eye {
+  animation: blink 5.2s infinite;
+}
+body.idle .tail,
+body.wait .tail,
+body.translate .tail,
+body.watch .tail {
+  animation: sway 4.2s ease-in-out infinite;
+}
+
+/* ───────── sleep：闭眼 + zzz ───────── */
+body.sleep .breath {
+  animation: breathe 5.6s ease-in-out infinite;
+}
+body.sleep .eyes-open,
+body.offline .eyes-open,
+body.happy .eyes-open {
+  display: none;
+}
+body.sleep .eyes-closed,
+body.offline .eyes-closed {
+  display: inline;
+}
+body.sleep .zzz {
+  display: inline;
+}
+body.sleep .zzz text {
+  animation: zzz 3.6s ease-in infinite;
+}
+body.sleep .zzz text:nth-child(2) {
+  animation-delay: 1.2s;
+}
+body.sleep .zzz text:nth-child(3) {
+  animation-delay: 2.4s;
+}
+
+/* ───────── watch：抱着小屏幕，眼睛往下看 ───────── */
+body.watch .prop-screen {
+  display: inline;
+}
+body.watch .flippers {
+  display: none;
+}
+body.watch .look {
+  transform: translateY(3px);
+}
+body.watch .screen-glow {
+  animation: flicker 2.4s steps(1) infinite;
+}
+
+/* ───────── translate：嚼纸 + 进度条 ───────── */
+body.translate .prop-paper {
+  display: inline;
+  animation: munch 0.5s ease-in-out infinite;
+}
+body.translate .mouth {
+  display: none;
+}
+body.translate .blush {
+  animation: puff 0.5s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* ───────── wait：头顶红色小角标（可和别的状态叠加） ───────── */
+body.wait .badge {
+  display: inline;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+/* ───────── happy：摇尾巴 + 蹦 + 眯眼笑 ───────── */
+body.happy .eyes-happy,
+body.happy .sparkles {
+  display: inline;
+}
+body.happy .tail {
+  animation: wag 0.42s ease-in-out infinite;
+}
+body.happy .hop {
+  animation: hop 0.84s ease-in-out infinite;
+}
+body.happy .shadow {
+  animation: shadow-hop 0.84s ease-in-out infinite;
+}
+body.happy .sparkles text {
+  animation: twinkle 1.2s ease-in-out infinite;
+}
+body.happy .sparkles text:nth-child(2) {
+  animation-delay: 0.4s;
+}
+body.happy .sparkles text:nth-child(3) {
+  animation-delay: 0.8s;
+}
+
+/* ───────── offline：整体变灰、闭眼、断线图标 ───────── */
+body.offline #whale-wrap {
+  filter: grayscale(1);
+  opacity: 0.7;
+}
+body.offline .unplugged {
+  display: inline;
+  animation: bob 3s ease-in-out infinite;
+}
+
+/* ───────── 进度条 ───────── */
+#progress {
+  position: absolute;
+  left: 28px;
+  right: 28px;
+  bottom: 3px;
+  display: none;
+  -webkit-app-region: no-drag;
+}
+body.translate #progress {
+  display: block;
+}
+#progress .track {
+  position: relative;
+  height: 12px;
+  overflow: hidden;
+  border: 1.5px solid #8cc8f2;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+}
+#progress .fill {
+  width: 0;
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #6fc0f7, #3f8ee0);
+  transition: width 0.3s ease;
+}
+#progress.indeterminate .fill {
+  width: 35%;
+  animation: slide 1.2s ease-in-out infinite;
+}
+#progress .label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #1f3358;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 0 2px #fff, 0 0 2px #fff;
+  pointer-events: none;
+}
+#progress .msg {
+  display: none; /* 阶段说明放在 title 里，悬停可见 */
+}
+
+/* ───────── 关键帧 ───────── */
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.012, 1.035);
+  }
+}
+@keyframes blink {
+  0%,
+  91%,
+  100% {
+    transform: scaleY(1);
+  }
+  93.5% {
+    transform: scaleY(0.08);
+  }
+  96% {
+    transform: scaleY(1);
+  }
+}
+@keyframes sway {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+@keyframes wag {
+  0%,
+  100% {
+    transform: rotate(-14deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+@keyframes hop {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  45% {
+    transform: translateY(-7px);
+  }
+}
+@keyframes shadow-hop {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  45% {
+    transform: scale(0.8);
+    opacity: 0.6;
+  }
+}
+@keyframes zzz {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-22px, -46px) scale(1.15);
+  }
+}
+@keyframes flicker {
+  0% {
+    fill: #9fe3ff;
+  }
+  33% {
+    fill: #b9f3c9;
+  }
+  66% {
+    fill: #ffd9a8;
+  }
+}
+@keyframes munch {
+  0%,
+  100% {
+    transform: rotate(-3deg) translateY(0);
+  }
+  50% {
+    transform: rotate(2deg) translateY(2.5px);
+  }
+}
+@keyframes puff {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.15, 1.25);
+  }
+}
+@keyframes pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.18);
+  }
+}
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scale(0.6) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1) rotate(20deg);
+  }
+}
+@keyframes bob {
+  0%,
+  100% {
+    transform: translate(48px, 54px);
+  }
+  50% {
+    transform: translate(48px, 50px);
+  }
+}
+@keyframes slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(290%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

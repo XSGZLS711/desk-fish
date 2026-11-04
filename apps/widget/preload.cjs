@@ -1,0 +1,31 @@
+/**
+ * 渲染层和主进程之间唯一的桥：window.fish。
+ * contextIsolation 开着、nodeIntegration 关着，渲染层只能调这里暴露的几个方法。
+ */
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
+
+function on(channel, cb) {
+  const handler = (_event, payload) => cb(payload)
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
+
+contextBridge.exposeInMainWorld('fish', {
+  /** 主进程推状态：{ state, badge } */
+  onState: (cb) => on('fish:state', cb),
+  /** 翻译进度：{ stage, percent, message }；null 表示结束 */
+  onProgress: (cb) => on('fish:progress', cb),
+  /** 气泡：{ text, ms } */
+  onBubble: (cb) => on('fish:bubble', cb),
+  openDsh: () => ipcRenderer.send('fish:open-dsh'),
+  dropPdf: (filePath) => ipcRenderer.send('fish:drop-pdf', String(filePath)),
+  /** 调试用：强制切状态；传 null 恢复自动 */
+  setState: (state) => ipcRenderer.send('fish:set-state', state ?? null),
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  // 以下是 PLAN 之外补的：smoke 握手、右键菜单、手动拖窗口（拖动区域收不到点击，所以鱼身上自己实现拖动）
+  ready: (info) => ipcRenderer.send('fish:ready', info ?? {}),
+  showMenu: () => ipcRenderer.send('fish:menu'),
+  dragStart: () => ipcRenderer.send('fish:drag-start'),
+  dragMove: () => ipcRenderer.send('fish:drag-move'),
+  dragEnd: () => ipcRenderer.send('fish:drag-end'),
+})

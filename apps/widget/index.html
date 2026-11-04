@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <title>啾啾</title>
+  <link rel="stylesheet" href="fish.css">
+  <script src="renderer.js" defer></script>
+</head>
+<body class="offline">
+  <div id="bubble" role="status" aria-live="polite"><span class="text"></span></div>
+
+  <div id="fish" title="点我打开 DSH · 拖我挪位置 · 把 PDF 丢给我吃">
+    <div id="whale-wrap">
+      <svg id="whale" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-label="啾啾">
+        <defs>
+          <linearGradient id="g-body" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#8fd0fa"/>
+            <stop offset="0.55" stop-color="#5eaeef"/>
+            <stop offset="1" stop-color="#4690de"/>
+          </linearGradient>
+          <linearGradient id="g-fin" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#5aa7ea"/>
+            <stop offset="1" stop-color="#3e83d2"/>
+          </linearGradient>
+          <clipPath id="clip-body">
+            <path d="M100 56 C140 56 166 86 166 126 C166 162 138 184 100 184 C62 184 34 162 34 126 C34 86 60 56 100 56 Z"/>
+          </clipPath>
+        </defs>
+
+        <ellipse class="shadow" cx="100" cy="191" rx="52" ry="6"/>
+
+        <g class="hop">
+          <g class="breath">
+            <!-- 尾巴（在身体后面，从右后方翘起来） -->
+            <g class="tail">
+              <path class="fin" d="M144 138 C168 130 178 106 171 80 L161 82 C165 102 156 120 138 126 Z"/>
+              <path class="fin" d="M166 86 C150 82 142 68 146 56 C155 61 162 69 166 77 C168 66 175 57 188 53 C191 68 182 82 166 86 Z"/>
+            </g>
+
+            <!-- 胸鳍 -->
+            <g class="flippers">
+              <path class="fin" d="M42 138 C25 139 15 153 20 167 C31 168 42 160 49 149 Z"/>
+              <path class="fin" d="M158 138 C175 139 185 153 180 167 C169 168 158 160 151 149 Z"/>
+            </g>
+
+            <!-- 圆滚滚的身体 -->
+            <path class="body" d="M100 56 C140 56 166 86 166 126 C166 162 138 184 100 184 C62 184 34 162 34 126 C34 86 60 56 100 56 Z"/>
+            <ellipse class="shine" cx="70" cy="82" rx="17" ry="8" transform="rotate(-28 70 82)"/>
+            <ellipse class="shine small" cx="52" cy="104" rx="4" ry="3"/>
+
+            <!-- 白围裙 -->
+            <g class="apron" clip-path="url(#clip-body)">
+              <path class="cloth" d="M70 148 Q100 142 130 148 L136 170 Q100 182 64 170 Z"/>
+              <g class="frills">
+                <circle cx="64" cy="171.5" r="5.5"/>
+                <circle cx="78.4" cy="175.3" r="5.5"/>
+                <circle cx="92.8" cy="177.3" r="5.5"/>
+                <circle cx="107.2" cy="177.3" r="5.5"/>
+                <circle cx="121.6" cy="175.3" r="5.5"/>
+                <circle cx="136" cy="171.5" r="5.5"/>
+              </g>
+              <path class="cloth" d="M66 168 Q100 180 134 168 L131 156 Q100 162 69 156 Z"/>
+              <path class="pocket" d="M100 169 C92 163 92 157 96 156 C98 156 100 158 100 159 C100 158 102 156 104 156 C108 157 108 163 100 169 Z"/>
+              <path class="bow" d="M100 147 L88 141 L88 153 Z M100 147 L112 141 L112 153 Z"/>
+              <circle class="bow-knot" cx="100" cy="147" r="3.2"/>
+            </g>
+
+            <!-- 女仆头饰：白色蕾丝 + 藏青发箍 -->
+            <g class="headband">
+              <path class="lace-base" d="M60 80 Q100 44 140 80"/>
+              <g class="lace">
+                <circle cx="68" cy="69.5" r="7"/>
+                <circle cx="80" cy="62.5" r="7"/>
+                <circle cx="92" cy="58.7" r="7"/>
+                <circle cx="100" cy="58" r="7"/>
+                <circle cx="108" cy="58.7" r="7"/>
+                <circle cx="120" cy="62.5" r="7"/>
+                <circle cx="132" cy="69.5" r="7"/>
+              </g>
+              <path class="band" d="M60 82 Q100 46 140 82"/>
+              <path class="band-ribbon" d="M60 82 L52 92 L58 93 Z M140 82 L148 92 L142 93 Z"/>
+            </g>
+
+            <!-- 脸 -->
+            <g class="face">
+              <ellipse class="blush" cx="57" cy="135" rx="10" ry="5.5"/>
+              <ellipse class="blush" cx="143" cy="135" rx="10" ry="5.5"/>
+
+              <g class="eyes-open">
+                <g class="look">
+                  <g class="eye">
+                    <ellipse class="iris" cx="76" cy="116" rx="10" ry="12.5"/>
+                    <ellipse class="iris-glow" cx="76" cy="122" rx="6" ry="3.5"/>
+                    <circle class="hl" cx="72.5" cy="111" r="4"/>
+                    <circle class="hl" cx="79.5" cy="120.5" r="1.8"/>
+                  </g>
+                  <g class="eye">
+                    <ellipse class="iris" cx="124" cy="116" rx="10" ry="12.5"/>
+                    <ellipse class="iris-glow" cx="124" cy="122" rx="6" ry="3.5"/>
+                    <circle class="hl" cx="120.5" cy="111" r="4"/>
+                    <circle class="hl" cx="127.5" cy="120.5" r="1.8"/>
+                  </g>
+                </g>
+              </g>
+              <g class="eyes-closed">
+                <path d="M66 118 Q76 126 86 118"/>
+                <path d="M114 118 Q124 126 134 118"/>
+              </g>
+              <g class="eyes-happy">
+                <path d="M66 121 Q76 108 86 121"/>
+                <path d="M114 121 Q124 108 134 121"/>
+              </g>
+
+              <path class="mouth" d="M93 132 Q96.5 137.5 100 132 Q103.5 137.5 107 132"/>
+            </g>
+
+            <!-- watch：抱着小屏幕 -->
+            <g class="prop-screen">
+              <rect class="screen-frame" x="70" y="137" width="60" height="40" rx="7"/>
+              <rect class="screen-glow" x="75" y="142" width="50" height="28" rx="3.5"/>
+              <path class="screen-play" d="M95 149 L95 163 L107 156 Z"/>
+              <ellipse class="hold fin" cx="69" cy="162" rx="8" ry="6" transform="rotate(-25 69 162)"/>
+              <ellipse class="hold fin" cx="131" cy="162" rx="8" ry="6" transform="rotate(25 131 162)"/>
+            </g>
+
+            <!-- translate：嘴里嚼着一张纸 -->
+            <g class="prop-paper">
+              <path class="paper" d="M88 128 L114 126 L117 160 L91 162 Z"/>
+              <path class="paper-fold" d="M110 126.3 L114 126 L114.4 130.6 Z"/>
+              <path class="paper-lines" d="M93 136 L109 134.8 M93.4 141 L111 139.6 M93.8 146 L108 145 M94.2 151 L112 149.6"/>
+              <text class="paper-tag" x="94" y="159" transform="rotate(-4 94 159)">PDF</text>
+            </g>
+          </g>
+        </g>
+      </svg>
+    </div>
+
+    <!-- 叠加层：不跟着变灰 -->
+    <svg id="overlay" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <g class="zzz">
+        <text x="58" y="66">z</text>
+        <text x="58" y="66">Z</text>
+        <text x="58" y="66">z</text>
+      </g>
+      <g class="sparkles">
+        <text x="30" y="98">✦</text>
+        <text x="56" y="50">✦</text>
+        <text x="150" y="40">✧</text>
+      </g>
+      <g class="badge">
+        <circle cx="100" cy="32" r="10.5"/>
+        <text x="100" y="37.5">!</text>
+      </g>
+      <g class="unplugged" transform="translate(48 54)">
+        <circle class="ring" r="15"/>
+        <path class="cord" d="M-13 0 H-9 M9 0 H13"/>
+        <rect class="plug" x="-9" y="-4" width="7" height="8" rx="1.6"/>
+        <path class="prong" d="M-2 -2 H1.5 M-2 2 H1.5"/>
+        <rect class="plug" x="3.5" y="-4.5" width="6" height="9" rx="1.6"/>
+        <path class="spark" d="M0 -11 L-1.5 -7 M0 11 L1.5 7"/>
+      </g>
+    </svg>
+  </div>
+
+  <div id="progress" aria-hidden="true">
+    <div class="track"><div class="fill"></div><div class="label"><span class="pct">0%</span><span class="msg"></span></div></div>
+  </div>
+</body>
+</html>
