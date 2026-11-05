@@ -81,6 +81,21 @@ STATUS.md                      给验收用的进度报告，每个阶段更新
 - 消息：`chat.lastIncomingAt` 变化 → 走到手机旁拿起看（屏幕亮）；`chat.latest` 更新 → 放下手机，气泡显示她的回话。点手机弹出输入框，回车 → 主进程 `POST /desk-fish/say`，随即进入"看手机"等待回话。
 - 托盘可切回紧凑模式（只有人没有房间）。
 
+### 阶段 5：壁纸房间（2026-11-05 晚用户追加，参考视频）
+用户看到的效果：桌面壁纸就是一张夜晚蓝调、手绘插画风的房间（床、书桌、台灯、雨夜窗户），她小小地坐在壁纸的床上玩手机；给她发消息她就举起手机看、然后回复；也会走去书桌。
+
+**G. `feat/wallpaper-room` 挂件壁纸房间模式（apps/widget）**
+- 第三种模式 `mode: 'wallpaper'`（`~/.desk-fish/widget.json`）：窗口铺满主显示器整个 `bounds`、透明、无边框、置顶、所有桌面可见、不可拖；默认 `setIgnoreMouseEvents(true, { forward: true })` 点击穿透，指针落在人物、手机热区、输入框、气泡上才接鼠标。切回房间/紧凑模式恢复原来的窗口尺寸和位置。
+- 坐标映射放 `lib/wallpaper.mjs` 纯函数：`mapAnchor` / `mapHotspot` 按 macOS「填充屏幕」（等比缩放覆盖、居中裁切）把 `assets/room/anchors.json` 的归一化坐标换成屏幕逻辑坐标；壁纸模式不画 `#room` SVG。
+- 行为：idle 待机位是床（坐床玩手机），偶尔去 front / window / bookshelf；sleep → `sleep`；watch / translate → `desk`（背影）；收到消息走到 `phone` 拿手机，回复到了头顶气泡（跟着人物）；happy / 递文件原地换图。走路用 transform 过渡，每 100 逻辑像素约 300 ms、最长 2 秒，向左走翻转。
+- 每个锚点用哪张图由 `anchors.json` 的 `sprite` 决定（`sprites-v2` → `sprites-room` → `sprites-room2` 依次找，找不到退 idle），代码不写死图名；状态图优先级和 `spriteFor` 一致。人物压暗调色 `brightness(.82) saturate(.9)` + `#1b3a6b` soft-light，数值是 CSS 变量。
+- 手机热区 `hotspots.phone` 映射成透明按钮，点它弹输入框（贴在人物旁）。
+- 托盘：模式单选多一项「壁纸房间」；「把房间设成壁纸」先复制到 `~/.desk-fish/wallpaper-night.png` 再 `osascript` 设，只在用户点菜单时设。
+- `display-metrics-changed` 时重算窗口和锚点。
+- `--capture` 多截 `wallpaper-idle` / `wallpaper-sleep` / `wallpaper-desk` / `wallpaper-phone` / `wallpaper-reply`（截图时把壁纸画成背景）；`--smoke --mode=wallpaper` 能过。
+- 验收：`npm test`、`npm run check` 全绿（`test/wallpaper.test.mjs` 覆盖映射、回退、持久化；`animation.test.mjs` 替身适配）；Mac 上 `npm run smoke -- --mode=wallpaper` 打印 `smoke ok`；`npx electron . --capture=/tmp/shots --mode=wallpaper` 五张图里她坐在床上、躺在床上、背对书桌、站在手机旁、头顶气泡；托盘设壁纸后肉眼看她坐在壁纸的床上；穿透生效（点桌面图标正常）、点她开 DSH、点手机弹输入框、拖 PDF 或托盘翻译仍可用。
+- 之后：无家具版姿势图（`assets/sprites-room2/`）生成后只改 `anchors.json` 的 `sprite`。
+
 ## 约定
 
 - 分支 `feat/<部件>`、`chore/<事>`；PR 到 main；CI 绿了由编排会话合并（squash）。

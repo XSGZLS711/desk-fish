@@ -5,19 +5,23 @@ export const ANCHORS = Object.freeze({
   bed: { x: 37, y: 87 }, sleep: { x: 0, y: 125 }, phone: { x: 288, y: 127 },
 })
 export const IDLE_ACTIONS = Object.freeze(['browse', 'window', 'bed', 'stretch'])
+/** 壁纸模式：待机位是床（坐着玩手机），偶尔去房间前面、窗边、书架，然后回床上。锚点坐标来自 assets/room/anchors.json。 */
+export const WALLPAPER_HOME = 'bed'
+export const WALLPAPER_IDLE_ACTIONS = Object.freeze(['stretch', 'window', 'browse'])
 export const WALK_MS = 900
 export const READING_MS = 60_000
 export const REPLY_MS = 8_000
-export function selectIdleAction(previous = null, random = Math.random) {
-  const choices = IDLE_ACTIONS.filter((a) => a !== previous)
+export function selectIdleAction(previous = null, random = Math.random, actions = IDLE_ACTIONS) {
+  const choices = actions.filter((a) => a !== previous)
   return choices[Math.min(choices.length - 1, Math.max(0, Math.floor(random() * choices.length)))]
 }
 export function idleDelay(random = Math.random) { return 20_000 + Math.max(0, Math.min(1, random())) * 40_000 }
-export function anchorFor(state, action = null) {
+/** 状态/小动作 → 锚点名；home 是没事做时待的位置（房间模式 front，壁纸模式 bed）。 */
+export function anchorFor(state, action = null, home = 'front') {
   if (action === 'reading') return 'phone'
   if (state === 'sleep') return 'sleep'
   if (state === 'watch' || state === 'translate') return 'desk'
-  return ({ browse: 'bookshelf', window: 'window', bed: 'bed', stretch: 'front' })[action] ?? 'front'
+  return ({ browse: 'bookshelf', window: 'window', bed: 'bed', stretch: 'front' })[action] ?? home
 }
 export function facingDirection(from, to) { return to.x < from.x ? -1 : 1 }
 export function truncateBubble(text, limit = 60) {

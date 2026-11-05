@@ -26,6 +26,11 @@ contextBridge.exposeInMainWorld('fish', {
   onChatReply: (cb) => on('fish:chat-reply', cb),
   onOpenChat: (cb) => on('fish:open-chat', cb),
   say: (text) => ipcRenderer.invoke('fish:say', text),
+  /** 壁纸模式：读 assets/room/anchors.json 和各 sprite 目录里有哪些图 → { config, sprites } */
+  wallpaperConfig: () => ipcRenderer.invoke('fish:wallpaper-config'),
+  /** 壁纸模式的点击穿透：指针在人物/手机热区/输入框上时传 false，离开传 true */
+  setIgnoreMouse: (ignore) => ipcRenderer.send('fish:set-ignore-mouse', Boolean(ignore)),
+  onScreen: (cb) => on('fish:screen', cb),
   openDsh: () => ipcRenderer.send('fish:open-dsh'),
   dropPdf: (filePath) => ipcRenderer.send('fish:drop-pdf', String(filePath)),
   /** 调试用：强制切状态；传 null 恢复自动 */
