@@ -2,51 +2,56 @@
   "image": "wallpaper-night.png",
   "width": 1536,
   "height": 1024,
-  "comment": "x/y 是人物脚底中点在壁纸里的位置（0–1，相对图片宽高）；height 是人物高度占图片高度的比例（近大远小）；sprite 是在这个位置用哪张图（assets/sprites-v2 或 assets/sprites-room，不带 .png）；flip 为 true 时水平翻转。",
+  "comment": "x/y 是人物脚底中点在壁纸里的位置（0–1，相对图片宽高）；height 是人物高度占图片高度的比例（近大远小）；sprite 是在这个位置用哪张图（按 assets/sprites-room2、sprites-room、sprites-v2 的顺序找，不带 .png）；预览图 docs/img/wallpaper-anchors-preview.png。",
   "anchors": {
     "front": {
       "x": 0.55,
       "y": 0.93,
-      "height": 0.3,
-      "sprite": "idle"
+      "height": 0.24,
+      "sprite": "hug-knees",
+      "comment": "地毯上抱膝坐"
     },
     "bed": {
-      "x": 0.21,
-      "y": 0.8,
-      "height": 0.26,
-      "sprite": "sit-bed",
-      "comment": "暂用带床的 sit-bed；无家具版生成后换成 sit-edge"
+      "x": 0.235,
+      "y": 0.82,
+      "height": 0.24,
+      "sprite": "sit-edge",
+      "comment": "坐床沿，默认待机位"
     },
     "sleep": {
-      "x": 0.19,
+      "x": 0.2,
       "y": 0.6,
-      "height": 0.26,
-      "sprite": "sleep-bed",
-      "comment": "暂用带床的 sleep-bed；无家具版姿势图（sprites-room2）生成后换成 lie-sleep"
+      "height": 0.16,
+      "sprite": "lie-sleep",
+      "comment": "侧躺在床上睡"
+    },
+    "phone": {
+      "x": 0.22,
+      "y": 0.72,
+      "height": 0.17,
+      "sprite": "lie-phone",
+      "comment": "趴在床上举手机看消息（参考视频的姿势）"
     },
     "desk": {
-      "x": 0.75,
-      "y": 0.78,
-      "height": 0.24,
-      "sprite": "back"
+      "x": 0.76,
+      "y": 0.76,
+      "height": 0.22,
+      "sprite": "sit-back",
+      "comment": "背对屏幕坐在书桌前（watch/translate）"
     },
     "window": {
       "x": 0.4,
       "y": 0.6,
       "height": 0.18,
-      "sprite": "back"
+      "sprite": "stand-back-up",
+      "comment": "站在窗前看雨"
     },
     "bookshelf": {
       "x": 0.65,
-      "y": 0.64,
-      "height": 0.2,
-      "sprite": "read"
-    },
-    "phone": {
-      "x": 0.62,
-      "y": 0.74,
-      "height": 0.26,
-      "sprite": "phone"
+      "y": 0.66,
+      "height": 0.19,
+      "sprite": "sit-read",
+      "comment": "坐在书架旁看书"
     }
   },
   "hotspots": {
