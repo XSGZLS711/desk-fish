@@ -1,0 +1,245 @@
+{
+  "comment": "组件化房间 v2：壳子（墙/地板/窗/书架）+ 家具组件 + 人物。坐标是壳子 shell.png（1536×1024）里的像素；组件和人物都用“底边中点”定位，按底边 y 排前后（y 越大越靠前）；flat 的组件（地毯）贴在地上，永远在人物和其它家具后面。锚点带 composite 时，她在那里就用“家具 + 她”的合成图整块替换该组件（合成图和空家具来自同比例的表，compositeScale 按“合成图里家具宽度 = 空家具宽度”算）；不带时单独画她。预览：python3 tools/compose-room2.py [--each]",
+  "shell": "shell.png",
+  "width": 1536,
+  "height": 1024,
+  "floorTop": 500,
+  "depth": {
+    "floorFar": 520,
+    "floorNear": 1000,
+    "far": 0.7,
+    "near": 1.0
+  },
+  "baseHeight": 300,
+  "components": [
+    {
+      "name": "bed",
+      "image": "bed",
+      "x": 350,
+      "y": 790,
+      "scale": 1.1,
+      "comment": "靠左后墙，床头在左；空床 511 宽 ×1.10 ≈ 合成图床 469 宽 ×1.20"
+    },
+    {
+      "name": "table",
+      "image": "table",
+      "x": 735,
+      "y": 690,
+      "scale": 0.65,
+      "comment": "床和桌子之间的小圆桌，放手机"
+    },
+    {
+      "name": "desk",
+      "image": "desk",
+      "x": 1060,
+      "y": 765,
+      "scale": 1.12,
+      "comment": "靠右后墙，椅背朝镜头；空桌 461 宽 ×1.12 ≈ 合成图 729 宽 ×0.71"
+    },
+    {
+      "name": "rug",
+      "image": "rug",
+      "x": 780,
+      "y": 1010,
+      "scale": 1.0,
+      "flat": true,
+      "comment": "前方中央，平铺；空毯 481 宽 ×1.0 ≈ 合成图 713 宽 ×0.675"
+    }
+  ],
+  "anchors": {
+    "bed": {
+      "component": "bed",
+      "composite": "bed-sit",
+      "compositeScale": 1.2,
+      "x": 350,
+      "y": 790,
+      "comment": "坐床沿（默认待机）"
+    },
+    "sleep": {
+      "component": "bed",
+      "composite": "bed-sleep",
+      "compositeScale": 1.2,
+      "x": 350,
+      "y": 790
+    },
+    "phone": {
+      "component": "bed",
+      "composite": "bed-phone",
+      "compositeScale": 1.2,
+      "x": 350,
+      "y": 790,
+      "comment": "趴床上举手机"
+    },
+    "desk": {
+      "component": "desk",
+      "composite": "desk-sit",
+      "compositeScale": 0.71,
+      "x": 1060,
+      "y": 765,
+      "comment": "坐椅子背对镜头"
+    },
+    "rug": {
+      "component": "rug",
+      "composite": "rug-read",
+      "compositeScale": 0.675,
+      "x": 780,
+      "y": 1010,
+      "flat": true,
+      "comment": "坐地毯看书"
+    },
+    "window": {
+      "x": 600,
+      "y": 560,
+      "sprite": "stand-back-up",
+      "comment": "站窗前看雨（床和小桌后面的空地）"
+    },
+    "bookshelf": {
+      "x": 1420,
+      "y": 720,
+      "sprite": "sit-read",
+      "comment": "书架前的地上看书（桌子右边）"
+    },
+    "front": {
+      "x": 1000,
+      "y": 950,
+      "sprite": "hug-knees",
+      "comment": "地毯右前方抱膝"
+    }
+  },
+  "walk": {
+    "corridor": [
+      [
+        600,
+        850
+      ],
+      [
+        780,
+        860
+      ],
+      [
+        1000,
+        860
+      ],
+      [
+        1160,
+        830
+      ],
+      [
+        1320,
+        800
+      ]
+    ],
+    "spurs": {
+      "bed": [
+        [
+          600,
+          850
+        ],
+        [
+          560,
+          805
+        ]
+      ],
+      "sleep": [
+        [
+          600,
+          850
+        ],
+        [
+          560,
+          805
+        ]
+      ],
+      "phone": [
+        [
+          600,
+          850
+        ],
+        [
+          560,
+          805
+        ]
+      ],
+      "window": [
+        [
+          600,
+          850
+        ],
+        [
+          600,
+          600
+        ]
+      ],
+      "desk": [
+        [
+          1160,
+          830
+        ],
+        [
+          1060,
+          795
+        ]
+      ],
+      "bookshelf": [
+        [
+          1320,
+          800
+        ],
+        [
+          1420,
+          740
+        ]
+      ],
+      "rug": [
+        [
+          780,
+          860
+        ],
+        [
+          780,
+          920
+        ]
+      ],
+      "front": [
+        [
+          1000,
+          860
+        ],
+        [
+          1000,
+          950
+        ]
+      ]
+    }
+  },
+  "ambient": {
+    "window": {
+      "polygon": [
+        [
+          352,
+          40
+        ],
+        [
+          690,
+          40
+        ],
+        [
+          690,
+          350
+        ],
+        [
+          352,
+          350
+        ]
+      ],
+      "effect": "rain"
+    },
+    "lamp": {
+      "comment": "台灯在 desk 组件右上角，光晕中心按组件算",
+      "x": 1240,
+      "y": 450,
+      "radius": 170,
+      "effect": "glow"
+    }
+  }
+}

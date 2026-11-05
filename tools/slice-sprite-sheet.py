@@ -1,9 +1,10 @@
-# 用法：python3 tools/slice-sprite-sheet.py <洋红底 4x2 表情表.png> <输出目录> <8 个名字,逗号分隔>
+# 用法：python3 tools/slice-sprite-sheet.py <洋红底表情表.png> <输出目录> <名字,逗号分隔> [行数，默认 2]
 # 洋红 chroma key → 软 alpha + 去色溢；每行按内容找列边界切；每格只留主体连通块；按内容 bbox 裁。需要 Pillow + numpy。
 import sys, os, numpy as np
 from PIL import Image
 from collections import deque
 src, outdir, names = sys.argv[1], sys.argv[2], sys.argv[3].split(',')
+NROWS = int(sys.argv[4]) if len(sys.argv) > 4 else 2
 im = np.asarray(Image.open(src).convert('RGB')).astype(np.float32)
 H, W, _ = im.shape
 key = np.array([255, 0, 255], np.float32)
@@ -19,7 +20,7 @@ rgb = np.clip(rgb, 0, 255)
 out = np.dstack([rgb, alpha * 255]).astype(np.uint8)
 os.makedirs(outdir, exist_ok=True)
 # 按内容找每行的列边界：一行里哪些列有不透明像素
-rows = [(0, H // 2), (H // 2, H)]
+rows = [(H * r // NROWS, H * (r + 1) // NROWS) for r in range(NROWS)]
 cells = []
 for (y0, y1) in rows:
     col = (alpha[y0:y1] > 0.5).sum(0) > 0
@@ -35,6 +36,15 @@ for (y0, y1) in rows:
     for s in segs:
         if merged and s[0] - merged[-1][1] < 30: merged[-1] = (merged[-1][0], s[1])
         else: merged.append(s)
+    # 两格贴在一起（间隙 < 30px）时，把最宽的那段在内容最稀疏的列切开，直到数量对上
+    per_row = len(names) // NROWS
+    colsum = (alpha[y0:y1] > 0.5).sum(0)
+    while len(merged) < per_row:
+        i = max(range(len(merged)), key=lambda k: merged[k][1] - merged[k][0])
+        s0, e0 = merged[i]
+        lo, hi = s0 + (e0 - s0) // 5, e0 - (e0 - s0) // 5
+        cut = min(range(lo, hi), key=lambda x: colsum[x])
+        merged[i:i + 1] = [(s0, cut), (cut, e0)]
     cells += [(y0, y1, s, e) for (s, e) in merged]
 assert len(cells) == len(names), (len(cells), cells)
 def components(a):
