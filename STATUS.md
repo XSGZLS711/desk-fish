@@ -7,7 +7,7 @@
 
 ## 新对话第一件事
 1. `gh pr list`：看两个安全加固 PR（`fix/claude-task-perms`、`fix/bridge-inbox`，云会话卡片由用户点开）到哪了；合并后经 ssh 在 Windows 重装桥插件 + 装 claude-task + 追加 persona（`node windows\install.mjs`），只重启 DSH 一次。
-2. Windows 侧改走 ssh（docs/windows-ssh.md）：用户在 Mac 生成密钥、在 Windows 以管理员跑一次 `windows/enable-ssh.ps1`（已用 Taildrop 发到 Windows 的下载目录）、Mac 加 `~/.ssh/config`。通了之后编排会话自己 `ssh lushan-laptop` 跑 `node windows\install.mjs`、重启 DSH、把 bridge.key 拷回 `~/.desk-fish/bridge.key`，不再需要 Windows 上的 Claude 会话。
+2. Windows 侧一律走 `ssh lushan-laptop '<PowerShell>'`（docs/windows-ssh.md，已通）。更新那边的仓库副本：Mac 上 `git archive --format=tar -o /tmp/df.tar origin/main && scp /tmp/df.tar lushan-laptop:df.tar && ssh lushan-laptop 'tar -xf df.tar -C desk-fish; rm df.tar'`。
 3. 壁纸模式合并后要本地微调 `apps/widget/assets/room/anchors.json`（位置、高度、调色），改完 `--capture` 看图。
 
 ## 今天合并的（全部在 Mac 验证过）
@@ -20,7 +20,7 @@
 
 ## Windows 侧现状（2026-11-05 16:00，Windows 会话回报）
 - 桥插件已从 ec9bb8b 原样装到 `%USERPROFILE%\.dsh\plugins\dsh-desk-fish-bridge`，DSH 已重启，本机带 key 请求 status 返回 200（fish.state=awake、night.window 13:30–17:00、chat.latest 是 11-04 的私信）。Mac 经隧道请求回 401 = 桥在跑、Mac 没 key。
-- `bridge.key`（43 字符）在 Windows `%USERPROFILE%\.desk-fish\bridge.key`，**还没到 Mac**：Windows 会话拒绝读出凭据（正确）。拿法：ssh 通了之后编排会话自己拷；或用户 Taildrop `tailscale file cp $env:USERPROFILE\.desk-fish\bridge.key lushanmacbook-air:`。
+- **ssh 已通**（16:12）：Mac `ssh lushan-laptop`（Windows 用户 zhanshen，OpenSSH 用 GitHub 的 MSI 装的，微软更新通道太慢）。`bridge.key` 已 scp 到 Mac `~/.desk-fish/bridge.key`，status 回 200，挂件显示真实状态（state=idle）。仓库 main 已 `git archive` 解压到 Windows `C:\Users\zhanshen\desk-fish`（不是 git clone，更新时重新传 tar）；`node windows\install.mjs --dry-run` 在那边演练正常。
 - claude-task 和两段 persona **没装**：审查发现 research 同时放行 Read + Bash(curl:*) 而输入是不可信字幕，有外泄风险。已提议云会话 `fix/claude-task-perms` 收紧后再装。
 - 审查意见：桥的 Host 回环校验可伪造、真正防线是 key，/say 要限速；persona 的"括号前缀=老大说的"可被 B 站陌生人冒充。已提议云会话 `fix/bridge-inbox`（inbox 随机 id + 限速），合并后重装插件一次。
 - **DSH 在 Windows 上正常退不掉，只能 `taskkill /T /F`，每次重启 bili-whale 都没正常收尾——尽量少重启**，把要改的攒一起。
