@@ -196,9 +196,9 @@ export function main(ui, argv = ['electron', '.']) {
  * @param {{ sceneJson?: object|null, fetchOk?: boolean, search?: string, fish?: object|null, screen?: { width: number, height: number }, reduced?: boolean }} options
  *   sceneJson：fetch 返回的 scene.json 内容（null = fetch 失败）；fish：window.fish 替身（null = 浏览器直接打开）；search：location.search。
  */
-export function roomRenderer({ sceneJson = JSON.parse(read(scene.SCENE_FILE)), fetchOk = true, search = '', fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true } = {}) {
+export function roomRenderer({ search = '', sceneJson = JSON.parse(read(scene.sceneFileFor(new URLSearchParams(search).get('scene')))), fetchOk = true, fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true } = {}) {
   const time = clock()
-  const ids = ['stage', 'actor', 'pose-a', 'pose-b', 'occluders', 'rain', 'lamp', 'steam', 'bubble']
+  const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'occluders', 'rain', 'lamp', 'steam', 'bubble']
   const els = Object.fromEntries(ids.map((id) => [id, element()]))
   for (const el of Object.values(els)) el.hidden = false
   els['pose-a'].classList.add('active')
@@ -215,12 +215,13 @@ export function roomRenderer({ sceneJson = JSON.parse(read(scene.SCENE_FILE)), f
   const created = []
   const documentElement = element()
   const windowListeners = {}
+  const fetched = []
   const context = vm.createContext({
     ...scene, ...room, Date, Math, JSON, URLSearchParams, console,
     setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, requestAnimationFrame: (fn) => time.requestAnimationFrame(fn), cancelAnimationFrame: (id) => time.cancelAnimationFrame(id),
     performance: { now: time.now },
     location: { search },
-    fetch: async () => { if (!fetchOk) throw new Error('fetch 不可用'); return { ok: true, json: async () => sceneJson } },
+    fetch: async (url) => { fetched.push(url); if (!fetchOk) throw new Error('fetch 不可用'); return { ok: true, json: async () => sceneJson } },
     window: { fish: api, innerWidth: screen.width, innerHeight: screen.height, addEventListener(name, fn) { windowListeners[name] = fn }, matchMedia: () => ({ matches: reduced, addEventListener() {} }) },
     document: {
       readyState: 'complete', documentElement,
@@ -232,7 +233,7 @@ export function roomRenderer({ sceneJson = JSON.parse(read(scene.SCENE_FILE)), f
   vm.runInContext(read('room/room.js').replace(/^import [\s\S]*?from '.\/lib\/scene.mjs'\n/m, ''), context)
   const roomDemo = () => vm.runInContext('window.roomDemo', context)
   return {
-    time, els, text, api, callbacks, readyInfo, created, documentElement, windowListeners,
+    time, els, text, api, callbacks, readyInfo, created, documentElement, windowListeners, fetched,
     stage: els.stage, actor: els.actor, poses: [els['pose-a'], els['pose-b']], bubble: els.bubble, occluders: els.occluders, rain: els.rain, lamp: els.lamp, steam: els.steam,
     send: (name, payload) => callbacks[name]?.(payload),
     demo: roomDemo,
@@ -240,6 +241,11 @@ export function roomRenderer({ sceneJson = JSON.parse(read(scene.SCENE_FILE)), f
     shown: () => { const active = els['pose-a'].classList.contains('active') ? els['pose-a'] : els['pose-b']; return active.src },
     place: () => ({ x: parseFloat(els.actor.properties['--x']), y: parseFloat(els.actor.properties['--y']), height: parseFloat(els.actor.properties['--h']), facing: Number(els.actor.properties['--facing']) }),
     visibleOccluders: () => els.occluders.children.filter((el) => !el.hidden).map((el) => el.dataset.name),
+    /** v2：组件名 → { el, shown（当前显示那张 <img> 的 src）, scale, z } */
+    things: () => Object.fromEntries(els.things.children.map((el) => {
+      const active = el.children.find((img) => img.classList.contains('active'))
+      return [el.dataset.name, { el, shown: active?.src, scale: Number(active?.properties['--s']), z: Number(el.properties['--z']) }]
+    })),
     settled: () => new Promise((resolve) => setImmediate(resolve)),
     run: (code) => vm.runInContext(code, context),
   }

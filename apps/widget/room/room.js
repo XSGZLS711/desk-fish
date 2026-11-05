@@ -1,28 +1,36 @@
 import {
-  SCENE_FILE, WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS,
-  parseScene, sceneSpriteNames, spriteCandidates, anchorHeight, heightAt, planPath, walkPosition,
+  WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS,
+  sceneFileFor, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkPosition,
+  standPoint, zIndexFor, componentImages, nextSeatAction, standingSprite, roamTargets,
   visibleOccluders, clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
 } from './lib/scene.mjs'
 /*
  * 独立房间场景的页面逻辑。纯网页：Electron 的房间窗口（有 window.fish，preload.cjs）和浏览器（没有 window.fish，?state=sleep&demo=1 驱动）都能开。
  *
- * - 读 ../assets/room/scene.json（fetch；fetch 不行时退到 window.fish.sceneConfig()，主进程读文件给），按它生成遮挡块、雨、灯、热气。
- * - 人物：两张 <img> 交替做 0.4 秒交叉淡入淡出；位置 = 锚点脚底 + 高度（heightPx 或 baseHeight × depth(y)）。
- * - 走动：lib/scene.mjs 的 planPath 规划（沿走廊，不穿家具），requestAnimationFrame 匀速走，高度随脚底 y 实时变，播 walk 四帧；
- *   目标是坐姿时到达先播 sit 过渡，离开坐姿时倒放。状态变化不打断正在走的路，只改目的地（从当前位置重新规划）。
- * - 行为：lib/scene.mjs 的 behaviorStep 状态机，这里只负责定时 tick、把目的地变成走动、把姿势画出来。
+ * 默认读 ../assets/room2/scene2.json（v2 组件化）；?scene=v1 读旧版 ../assets/room/scene.json。fetch 不行时退到 window.fish.sceneConfig(版本)。
+ * 按解析结果的 version 走哪套渲染：
+ * - v2：壳子 <img> → 一组“物件”（每件家具一个 .thing，里面两张 <img> 交替做 0.4 秒交叉淡入淡出；她是 #actor），按底边 y 排 z-index，
+ *   flat 的地毯垫底 → 环境层（窗外雨在家具后面，台灯光晕在上面）→ 气泡。她到了带 composite 的锚点：走到站位 → 播 sit-1..4 → 淡入合成图、隐藏人物；
+ *   离开时先淡出合成图换回空家具、在站位淡入站姿，再走（lib/scene.mjs 的 nextSeatAction 决定下一步）。
+ * - v1：背景画 → 人物 → 按多边形裁出来的遮挡块 → 环境效果。
+ * - 走动：planPath 规划（沿走廊，不穿家具），requestAnimationFrame 匀速走，高度随脚底 y 实时变，播 walk 四帧；
+ *   普通坐姿锚点到达先播 sit 过渡、离开倒放。状态变化不打断正在走的路，只改目的地（从当前位置重新规划）。
+ * - 行为：behaviorStep 状态机，这里只负责定时 tick、把目的地变成走动、把姿势画出来。
  * - 页面上不显示任何调试文字；开发者工具里可用 window.roomDemo。
  */
 ;(() => {
   const api = window.fish ?? null
   const query = new URLSearchParams(typeof location !== 'undefined' ? location.search : '')
   const DEMO = query.get('demo') === '1'
-  const SCENE_URL = `../${SCENE_FILE}`
+  const VERSION = query.get('scene') === 'v1' ? 'v1' : 'v2'
+  const SCENE_URL = `../${sceneFileFor(VERSION)}`
   const RAIN_DROPS = 48
   const PRELOAD_TIMEOUT_MS = 3000
 
   const $ = (id) => document.getElementById(id)
   const stage = $('stage')
+  const bg = $('bg')
+  const thingsEl = $('things')
   const actor = $('actor')
   const poses = [$('pose-a'), $('pose-b')]
   const occludersEl = $('occluders')
@@ -37,6 +45,8 @@ import {
 
   let scene = null
   const sprites = {} // 图名 → 真正加载到的路径
+  const natural = {} // 组件图名 → { width, height }（算气泡位置用）
+  const things = {} // v2：组件名 → { el, layers: [img, img], active, image }
   let behavior = createBehavior(now(), random)
   let view = { state: 'idle', badge: false }
   let handoff = false
@@ -45,6 +55,8 @@ import {
   let place = { anchor: HOME, x: 0, y: 0, height: 0, facing: 1 } // 站定时在哪
   let walk = null // { path, target, startedAt, facing, raf }
   let transition = null // { timer, cancel }
+  let seated = false // v2：合成图正显示着（她“在家具里”，#actor 隐藏）
+  let instant = false // settle()/进场：所有过渡一步到位
   let wakeTimer = null
   let handoffTimer = null
   let bubbleTimer = null
@@ -68,13 +80,14 @@ import {
   async function fetchScene() {
     let error = null
     try {
+      if (typeof fetch !== 'function') throw new Error('没有 fetch')
       const response = await fetch(SCENE_URL)
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       return { json: await response.json(), error: null }
     } catch (err) { error = err }
     if (typeof api?.sceneConfig === 'function') {
       try {
-        const data = await api.sceneConfig()
+        const data = await api.sceneConfig(VERSION)
         if (data?.scene) return { json: data.scene, error: null }
         if (data?.error) error = new Error(data.error)
       } catch (err) { error = err }
@@ -85,7 +98,7 @@ import {
   async function loadSpriteIndex() {
     if (typeof api?.sceneConfig !== 'function') return
     try {
-      const data = await api.sceneConfig()
+      const data = await api.sceneConfig(VERSION)
       for (const [name, rel] of Object.entries(data?.sprites ?? {})) if (typeof rel === 'string') sprites[name] = `../${rel}`
     } catch { /* 没有就逐目录试 */ }
   }
@@ -94,6 +107,10 @@ import {
     if (!json) { console.warn(`[room] 读不到 scene.json：${error?.message || error}`); return null }
     try { scene = parseScene(json) } catch (err) { console.warn(`[room] scene.json 不对：${err?.message || err}`); return null }
     layout()
+    stage.classList.toggle('v2', scene.version === 2)
+    if (bg) bg.src = backdropSrc(scene)
+    behavior = createBehavior(now(), random, roamTargets(scene))
+    buildThings()
     buildOccluders()
     buildAmbient()
     return scene
@@ -114,12 +131,86 @@ import {
       tryAt(0)
     })
   }
+  /** 预加载一张组件图（空家具/合成图），记下原始尺寸。 */
+  function preloadComponent(name) {
+    return new Promise((resolve) => {
+      const img = document.createElement('img')
+      const ok = () => { natural[name] = { width: img.naturalWidth || 0, height: img.naturalHeight || 0 }; resolve(name) }
+      img.addEventListener('load', ok, { once: true })
+      img.addEventListener('error', () => resolve(null), { once: true })
+      img.src = componentSrc(name)
+      if (img.complete && img.naturalWidth > 0) ok()
+    })
+  }
   function preloadAll() {
     if (!scene) return Promise.resolve()
     const names = sceneSpriteNames(scene)
-    return Promise.race([Promise.all(names.map(preload)), new Promise((resolve) => setTimeout(resolve, PRELOAD_TIMEOUT_MS))])
+    const jobs = [...names.map(preload), ...sceneComponentImages(scene).map(preloadComponent)]
+    return Promise.race([Promise.all(jobs), new Promise((resolve) => setTimeout(resolve, PRELOAD_TIMEOUT_MS))])
   }
   function src(name) { return sprites[name] ?? spriteCandidates(name)[0] }
+
+  // ───────── 家具组件（v2） ─────────
+  function buildThings() {
+    if (thingsEl) thingsEl.textContent = ''
+    for (const key of Object.keys(things)) delete things[key]
+    if (scene.version !== 2 || !thingsEl) return
+    for (const c of scene.components) {
+      const el = document.createElement('div')
+      el.className = 'thing'
+      el.dataset.name = c.name
+      el.style.setProperty('--x', `${c.x}px`)
+      el.style.setProperty('--y', `${c.y}px`)
+      el.style.setProperty('--z', String(zIndexFor(c)))
+      const layers = [0, 1].map(() => {
+        const img = document.createElement('img')
+        img.className = 'layer'
+        img.alt = ''
+        img.draggable = false
+        el.appendChild(img)
+        return img
+      })
+      layers[0].src = componentSrc(c.image)
+      layers[0].style.setProperty('--s', String(c.scale))
+      layers[0].classList.add('active')
+      things[c.name] = { el, layers, active: 0, image: c.image }
+      thingsEl.appendChild(el)
+    }
+  }
+  /** 组件换图：fade 时两张 <img> 交替淡入淡出（空家具 ↔ 合成图、合成图 ↔ 合成图），否则直接换。 */
+  function setThing(name, { image, scale }, fade) {
+    const thing = things[name]
+    if (!thing || thing.image === image) return
+    thing.image = image
+    thing.el.dataset.image = image
+    if (fade) {
+      const incoming = thing.layers[1 - thing.active]
+      incoming.src = componentSrc(image)
+      incoming.style.setProperty('--s', String(scale))
+      thing.layers[thing.active].classList.remove('active')
+      incoming.classList.add('active')
+      thing.active = 1 - thing.active
+    } else {
+      const current = thing.layers[thing.active]
+      current.src = componentSrc(image)
+      current.style.setProperty('--s', String(scale))
+    }
+  }
+  function renderThings(fade) {
+    if (scene?.version !== 2) return
+    const images = componentImages(scene, seated ? place.anchor : null)
+    for (const [name, view] of Object.entries(images)) setThing(name, view, fade)
+  }
+  /** 坐进合成图时气泡放在合成图顶上（她的头在家具图里），否则在人物头顶。 */
+  function placeBubble() {
+    const anchor = currentAnchor()
+    const comp = seated && anchor?.composite ? scene.components.find((c) => c.name === anchor.component) : null
+    if (comp) {
+      const h = (natural[anchor.composite]?.height || 400) * anchor.compositeScale
+      bubbleEl.style.setProperty('--bx', `${comp.x}px`)
+      bubbleEl.style.setProperty('--by', `${Math.round(comp.y - h * 0.92)}px`)
+    }
+  }
 
   // ───────── 遮挡块 / 环境 ─────────
   function buildOccluders() {
@@ -176,7 +267,9 @@ import {
     stage.classList.toggle('sleep', state === 'sleep')
     stage.classList.toggle('offline', state === 'offline')
     stage.classList.toggle('reduced', reduced)
-    lampEl.classList.toggle('off', state === 'sleep' || state === 'offline')
+    const off = state === 'sleep' || state === 'offline'
+    lampEl.classList.toggle('off', off)
+    stage.classList.toggle('lamp-off', off) // v2：台灯熄了，书桌组件压暗一点
   }
 
   // ───────── 人物 ─────────
@@ -187,6 +280,14 @@ import {
     actor.style.setProperty('--facing', String(facing))
     bubbleEl.style.setProperty('--bx', `${x}px`)
     bubbleEl.style.setProperty('--by', `${y - height - 14}px`)
+    if (scene?.version === 2) actor.style.setProperty('--z', String(zIndexFor({ y })))
+  }
+  /** v2：人物显示/隐藏（坐进合成图时隐藏；#actor 的 opacity 过渡和组件的交叉淡入淡出同时进行）。 */
+  function setAway(away) {
+    seated = away
+    actor.classList.toggle('away', away)
+    if (away) placeBubble()
+    else setPlace(place.x, place.y, place.height, place.facing)
   }
   /** 换图：fade 时两张 <img> 交替淡入淡出，否则直接换当前那张的 src（走路帧、过渡帧）。 */
   function showSprite(name, { fade = true } = {}) {
@@ -194,7 +295,7 @@ import {
     if (next === currentSrc) return
     currentSrc = next
     actor.dataset.sprite = name
-    if (fade && !reduced) {
+    if (fade && !reduced && !instant && !seated) {
       const incoming = poses[1 - activePose]
       incoming.src = next
       poses[activePose].classList.remove('active')
@@ -205,10 +306,16 @@ import {
     }
   }
   function currentAnchor() { return scene?.anchors?.[place.anchor] ?? null }
-  function standingPose() { return poseFor({ state: view.state, handoff, anchor: currentAnchor() }) }
+  function standingPose() {
+    const anchor = currentAnchor()
+    if (scene?.version === 2) return poseFor({ state: view.state, handoff, anchor: anchor?.sprite ? anchor : { sprite: standingSprite(scene) } })
+    return poseFor({ state: view.state, handoff, anchor })
+  }
+  /** happy / 递文件期间她要单独画出来（原地换表情），不坐进合成图。 */
+  function holding() { return handoff || view.state === 'happy' }
   /** 站定时按状态/锚点换图（走路和过渡期间不动）。 */
   function refreshPose() {
-    if (!scene || walk || transition) return
+    if (!scene || walk || transition || seated) return // 坐在合成图里时人物是隐藏的
     showSprite(standingPose())
   }
   /** 直接落在锚点上（进场、settle）。 */
@@ -216,8 +323,13 @@ import {
     const anchor = scene.anchors[name] ?? scene.anchors[HOME] ?? Object.values(scene.anchors)[0]
     if (!anchor) return
     // 锚点的姿势图是按它所在位置画的，站定后朝向只看锚点的 flip（走路时才按方向翻转）
-    place = { anchor: name in scene.anchors ? name : HOME, x: anchor.x, y: anchor.y, height: anchorHeight(scene, anchor), facing: anchor.flip ? -1 : 1 }
+    const resolved = name in scene.anchors ? name : HOME
+    const at = standPoint(scene, resolved) ?? { x: anchor.x, y: anchor.y }
+    // 合成图锚点站在支路末端，高度按那里的 depth；普通锚点照 heightPx / depth
+    const height = anchor.composite ? heightAt(scene, at.y) : anchorHeight(scene, anchor)
+    place = { anchor: resolved, x: at.x, y: at.y, height, facing: anchor.flip ? -1 : 1 }
     setPlace(place.x, place.y, place.height, place.facing)
+    if (seated) placeBubble()
     updateOccluders()
   }
   function cancelTransition() {
@@ -226,7 +338,7 @@ import {
   /** 按 fps 逐帧播放（不淡入淡出），播完调 done。 */
   function playFrames(frames, fps, done) {
     cancelTransition()
-    if (!frames?.length || reduced) { done(); return }
+    if (!frames?.length || reduced || instant) { done(); return }
     const step = 1000 / fps
     let i = 0
     const tick = () => {
@@ -249,10 +361,11 @@ import {
   function walkFrames() { return scene.animations.walk ?? null }
   function sitFrames() { return scene.animations.sit ?? null }
   /** 到了：站定在目标锚点；目标是坐姿就先播 sit 过渡再换成锚点的图。 */
-  function arrive(target, { instant = false } = {}) {
+  function arrive(target) {
     stopWalk()
     placeAt(target)
     const anchor = currentAnchor()
+    if (scene.version === 2 && anchor?.composite) { applyDestination(); return } // 坐下、淡入合成图由 nextSeatAction 安排
     const pose = standingPose()
     const sit = sitFrames()
     if (!instant && anchor && isSeated(anchor.sprite) && pose === anchor.sprite && sit) {
@@ -281,7 +394,7 @@ import {
     let path
     try { path = planPath(scene, from, target) } catch (err) { console.warn(`[room] ${err?.message || err}`); placeAt(target); refreshPose(); return }
     stopWalk()
-    if (path.length <= 0) { arrive(target); return }
+    if (path.length <= 0 || instant) { arrive(target); return } // settle()：直接落位
     walk = { path, target, startedAt: now(), facing: initialFacing, x: path.points[0].x, y: path.points[0].y, raf: null }
     actor.classList.add('walking')
     updateOccluders()
@@ -293,22 +406,65 @@ import {
     const target = behavior.destination in scene.anchors ? behavior.destination : HOME
     if (walk) { if (walk.target !== target) beginWalk(target); return }
     if (transition) return // 过渡播完会再调一次
+    if (scene.version === 2) { advanceComposite(target); return }
     if (place.anchor === target) { refreshPose(); return }
+    leaveAndWalk(target)
+  }
+  /** 从普通坐姿锚点起身（倒放 sit）再走；站着就直接走。 */
+  function leaveAndWalk(target) {
     const anchor = currentAnchor()
     const sit = sitFrames()
-    if (!reduced && anchor && isSeated(anchor.sprite) && sit && actor.dataset.sprite === anchor.sprite) {
+    if (!reduced && !instant && anchor && !anchor.composite && isSeated(anchor.sprite) && sit && actor.dataset.sprite === anchor.sprite) {
       playFrames([...sit.frames].reverse(), sit.fps, applyDestination) // 起身后按那时的目的地走
     } else beginWalk(target)
+  }
+  /** 等 ms 毫秒再接着安排（交叉淡入淡出期间算过渡，不接新动作）；instant 时立刻。 */
+  function after(ms, done) {
+    cancelTransition()
+    if (instant || reduced) { done(); return }
+    transition = { timer: setTimeout(() => { transition = null; done() }, ms) }
+  }
+  /** v2：按 nextSeatAction 一步步来，每步做完再调 applyDestination。 */
+  function advanceComposite(target) {
+    const action = nextSeatAction(scene, { anchor: place.anchor, seated }, target, { hold: holding() })
+    const fade = !instant && !reduced
+    if (action === 'unseat') {
+      // 合成图淡出换回空家具，同时在站位淡入站姿（或 happy/done）
+      showSprite(standingPose(), { fade: false })
+      setAway(false)
+      renderThings(fade)
+      after(FADE_MS, applyDestination)
+    } else if (action === 'walk') {
+      leaveAndWalk(target)
+    } else if (action === 'seat') {
+      if (place.anchor !== target) placeAt(target)
+      const sit = sitFrames()
+      const seat = () => { setAway(true); renderThings(fade); after(FADE_MS, applyDestination) }
+      if (sit && actor.dataset.sprite !== sit.frames[sit.frames.length - 1]) playFrames(sit.frames, sit.fps, seat)
+      else seat()
+    } else if (action === 'swap') {
+      placeAt(target)
+      renderThings(fade)
+      placeBubble()
+      after(FADE_MS, applyDestination)
+    } else {
+      if (place.anchor !== target) placeAt(target)
+      refreshPose()
+    }
   }
   /** 截图/演示用：立刻走完当前这段路。 */
   function settle() {
     cancelTransition()
-    if (walk) arrive(walk.target, { instant: true })
-    else {
-      const target = behavior.destination in (scene?.anchors ?? {}) ? behavior.destination : HOME
-      if (scene && place.anchor !== target) { placeAt(target); showSprite(standingPose(), { fade: false }) }
-      else refreshPose()
-    }
+    instant = true
+    try {
+      if (walk) arrive(walk.target)
+      else if (scene?.version === 2) applyDestination()
+      else {
+        const target = behavior.destination in (scene?.anchors ?? {}) ? behavior.destination : HOME
+        if (scene && place.anchor !== target) { placeAt(target); showSprite(standingPose(), { fade: false }) }
+        else refreshPose()
+      }
+    } finally { instant = false }
   }
 
   // ───────── 行为 ─────────
@@ -339,7 +495,7 @@ import {
     applyState({ state: 'happy', badge: view.badge })
     handoff = true
     clearTimeout(handoffTimer)
-    handoffTimer = setTimeout(() => { handoff = false; refreshPose() }, HANDOFF_MS)
+    handoffTimer = setTimeout(() => { handoff = false; applyDestination(); refreshPose() }, HANDOFF_MS)
     refreshPose()
   }
 
@@ -369,10 +525,11 @@ import {
       [48000, () => step({ type: 'roam', target: 'bookshelf', stayMs: 8000 })],
       [62000, () => applyState({ state: 'watch' })],
       [74000, () => applyState({ state: 'idle' })],
+      [80000, () => step({ type: 'roam', target: scene?.anchors?.rug ? 'rug' : 'front', stayMs: 8000 })],
     ]
     const loop = () => {
       for (const [at, fn] of script) setTimeout(fn, at)
-      setTimeout(loop, 86000)
+      setTimeout(loop, 98000)
     }
     loop()
   }
@@ -397,6 +554,7 @@ import {
     incoming, reply: (fish) => reply(typeof fish === 'string' ? { fish } : fish), roam: (target, stayMs) => step({ type: 'roam', target, stayMs }),
     settle, bubble: showBubble, hideBubble,
     behavior: () => behavior, place: () => ({ ...place }), walking: () => Boolean(walk), sprite: () => actor.dataset.sprite, scene: () => scene,
+    seated: () => seated, things: () => Object.fromEntries(Object.entries(things).map(([name, t]) => [name, t.image])),
   }
   window.showBubble = showBubble
   window.hideBubble = hideBubble
@@ -408,13 +566,14 @@ import {
     if (scene) {
       placeAt(HOME)
       showSprite(standingPose(), { fade: false })
-      step({ type: 'tick' })
+      instant = true // 进场直接坐在床上（v2 是合成图），不播过渡
+      try { step({ type: 'tick' }) } finally { instant = false }
     }
     const initialState = query.get('state')
     if (initialState && (!api || DEMO)) applyState({ state: initialState, badge: query.get('badge') === '1' })
     if (query.get('bubble')) showBubble(query.get('bubble'), 60_000)
     if (DEMO && scene) runDemo()
-    api?.roomReady?.({ hasScene: Boolean(scene), hasSprites: Object.keys(sprites).length > 0, demo: DEMO })
+    api?.roomReady?.({ hasScene: Boolean(scene), hasSprites: Object.keys(sprites).length > 0, demo: DEMO, scene: scene ? `v${scene.version}` : null })
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready)
   else ready()

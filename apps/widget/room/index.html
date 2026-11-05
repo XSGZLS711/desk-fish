@@ -10,13 +10,16 @@
 </head>
 <body>
   <!--
-    舞台固定 1536×1024（和 ../assets/room/wallpaper-night.png 一样），按窗口等比缩放。
-    层次（z 从低到高）：背景图 → 人物（两张 <img> 交替做 0.4 秒交叉淡入淡出）→ 遮挡块（背景同一张图按多边形裁出来盖在人物上面，
-    只在 scene.json 里 over 命中当前锚点或为 * 时显示）→ 环境效果（窗里的雨、台灯光晕、杯子热气）→ 睡觉时的暗蓝层 → 气泡。
-    遮挡块、雨丝、光晕、热气都由 room.js 按 scene.json 生成；页面上不显示调试文字。
+    舞台固定 1536×1024，按窗口等比缩放。默认是 v2 组件化场景（../assets/room2/scene2.json），?scene=v1 切回旧版（写实夜景画 + 遮挡多边形）。
+    v2 层次：壳子 #bg（shell.png）→ 物件（#things 里每件家具一个 .thing，加上人物 #actor；按底边 y 排 z-index，地毯这种 flat 的垫底；
+    每件家具两张 <img> 交替做 0.4 秒交叉淡入淡出，她坐进家具时整块换成“家具 + 她”的合成图、人物隐藏）→ 环境层（窗外的雨在家具后面，
+    台灯光晕在上面）→ 睡觉时的暗蓝层 → 气泡。
+    v1 层次：背景图 → 人物 → 遮挡块（#occluders，背景按多边形裁出来盖在人物上）→ 环境效果 → 暗蓝层 → 气泡。
+    家具、遮挡块、雨丝、光晕、热气都由 room.js 按场景文件生成；页面上不显示调试文字。
   -->
   <div id="stage" data-state="idle" aria-label="啾啾的房间">
-    <img id="bg" src="../assets/room/wallpaper-night.png" alt="" draggable="false">
+    <img id="bg" src="../assets/room2/shell.png" alt="" draggable="false">
+    <div id="things"></div>
     <div id="actor" role="img" aria-label="啾啾">
       <img class="pose active" id="pose-a" alt="" draggable="false">
       <img class="pose" id="pose-b" alt="" draggable="false">

@@ -24,11 +24,11 @@ npx electron . --capture=/tmp/room-shots
 npx electron . --translate=/path/a.pdf --skip-translation
 npx electron . --mode=wallpaper                      # 壁纸房间模式启动（不改 widget.json 里记住的模式，但之后切模式会存）
 npm run smoke -- --mode=wallpaper
-npx electron . --capture=/tmp/shots --mode=wallpaper # 只截壁纸那组（+ 房间场景六张）
-npx electron . --room-demo                           # 启动直接开房间窗口并自动演示（去窗边、回床、收到消息、回复、睡觉、书桌）
+npx electron . --capture=/tmp/shots --mode=wallpaper # 只截壁纸那组（+ 房间场景七张）
+npx electron . --room-demo                           # 启动直接开房间窗口并自动演示（去窗边、回床、收到消息、回复、睡觉、书架、书桌、地毯）
 ```
 
-- `--smoke` 等待角色和房间初始化后打印 `smoke ok`，10 秒未收到就失败退出。它还会藏着开一个房间窗口，等房间页的 `room:ready`（`hasScene` 必须为真，即 `scene.json` 读到并校验通过）。
+- `--smoke` 等待角色和房间初始化后打印 `smoke ok`，10 秒未收到就失败退出。它还会藏着开一个房间窗口，等房间页的 `room:ready`（`hasScene` 必须为真且 `scene` 是 `v2`，即 `assets/room2/scene2.json` 读到并校验通过）。
 - `--room-demo` 启动直接打开房间窗口（带 `?demo=1`），页面自己循环演示，不轮询桥、不存窗口位置。
 - `--state=<state>` 锁定 idle / sleep / watch / translate / wait / happy / offline；在托盘的调试菜单中恢复自动。
 - `--translate=<pdf>` 启动后直接翻译。`--skip-translation`、`DESK_FISH_SKIP_TRANSLATION=1` 和托盘里的离线翻译开关仍有效。
@@ -70,15 +70,115 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 
 ## 房间场景（apps/widget/room/）
 
-![房间场景六个状态（云端 headless Chromium 截图）](img/room-scene-browser.jpg)
+![房间场景 v2（Mac 上 npx electron . --capture 的真实截图）](img/room2-scene.png)
 
-上图是云端用 headless Chromium 打开 `room/index.html?demo=1` 截的：坐床、走路、坐书桌（椅背挡住身子）、睡觉（被子盖住下半身、熄灯、暗蓝）、趴床看手机、回复气泡。目标效果是 [room-scene-preview.png](img/room-scene-preview.png)（`python3 tools/preview-scene.py --each` 画的）。
+上图是 Mac 上 `npx electron . --capture=/tmp/shots` 截的七张 `widget-room-*.png`（坐床沿待机、睡被窝、趴床玩手机、回复气泡、坐桌前、坐地毯看书、走廊上走），目标效果是 [room2-preview.png](img/room2-preview.png)（`python3 tools/compose-room2.py --each` 拼的）。
 
-房间是一个**纯网页**（零依赖，不用打包）：`room/index.html` + `room/room.css` + `room/room.js`（ESM）+ `room/lib/scene.mjs`（纯函数，`test/scene.test.mjs` 直接测）。Electron 的房间窗口（`main.mjs` 的 `openRoom()`，普通窗口、有标题栏、可缩放、默认 960×640、关闭只是隐藏）和浏览器都能打开。几何数据全在 `assets/room/scene.json`。
+房间是一个**纯网页**（零依赖，不用打包）：`room/index.html` + `room/room.css` + `room/room.js`（ESM）+ `room/lib/scene.mjs`（纯函数，`test/scene.test.mjs` 直接测）。Electron 的房间窗口（`main.mjs` 的 `openRoom()`，普通窗口、有标题栏、可缩放、默认 960×640、关闭只是隐藏）和浏览器都能打开。
 
-### 三层结构
+现在默认是 **v2 组件化**（旅かえる / 猫咪后院的做法）：同一画风的房间底图 + 一件件“空家具”组件 + “家具 + 她”的合成图，她坐到某件家具上时整块换掉那件家具，人和家具的互动是画出来的，不是贴上去的。布局全在 `assets/room2/scene2.json`。旧版 v1（一张写实夜景画 + 遮挡多边形 + 贴纸人物，`assets/room/scene.json`）还在，页面加 `?scene=v1` 切回去调试，见本节末尾。
 
-舞台固定 1536×1024（和背景图一样），按窗口大小等比缩放（`transform: scale`，letterbox 是深色底）。从下到上：
+### 层次（v2）
+
+舞台固定 1536×1024（和 `shell.png` 一样），按窗口大小等比缩放（`transform: scale`，letterbox 是深色底）。
+
+| 层 | 元素 | 做什么 |
+|---|---|---|
+| 底图 | `<img id="bg">` | `assets/room2/shell.png`：摆好家具的完整卧室 |
+| 窗外的雨 | `#rain`（z 5） | `ambient.window.polygon` 里 48 条雨丝循环下落；在所有家具后面 |
+| 物件 | `#things` 里每件家具一个 `.thing`，加上人物 `#actor` | 都用**底边中点** `--x`/`--y` 定位；z-index = 10 + 底边 y（y 越大越靠前），`flat: true` 的（地毯）固定 1 永远垫底。每件家具里两张 `<img class="layer">` 交替做 0.4 秒交叉淡入淡出（空家具 ↔ 合成图），`--s` 是缩放；人物也是两张 `<img>` 交替淡入淡出，高度 `--h` 随脚底 y 近大远小 |
+| 台灯 | `#lamp`（z 2001） | `ambient.lamp` 的 `radial-gradient` 光晕轻微呼吸；sleep/offline 熄灭，同时 `#stage.lamp-off` 把 `desk` 组件（含坐桌前的合成图）用 CSS filter 压暗 |
+| 氛围 | `#night`、`#stage.offline` | sleep 整体叠 25% 暗蓝；offline 整体 `grayscale(1)` |
+| 气泡 | `#bubble` | 人物头顶，走路时跟着人；坐进合成图时放在合成图顶上 |
+
+组件图和空家具都盖在底图上同一个位置：空家具图和底图那件家具一模一样（所以换来换去家具不跳位），合成图和空家具同尺寸、同 bbox。`prefers-reduced-motion` 时关掉雨、呼吸、走路/坐下帧和所有淡入淡出。
+
+### 合成图替换
+
+锚点带 `composite` 时，那件家具和她是一张图：
+
+- **到达**：沿走廊走到这个锚点的**站位**（支路末端；没有支路就是最近的走廊点。锚点自己的 `x,y` 是家具的底边中点，她不会走进床里）→ 在站位播 `sit-1..4`（8 fps）→ 家具淡入合成图（`compositeScale`）、人物同时淡出。
+- **离开**：合成图淡出换回空家具，同时在站位淡入站姿（`sit-1`）→ 0.4 秒后再走。
+- **同一件家具换姿势**（坐床沿 → 睡被窝 → 趴着玩手机，三个锚点站位相同）：不起身，两张合成图直接交叉淡入淡出。
+- **happy / 递文件**：要单独画她的表情，先换回空家具、在站位显示 `happy` / `done`；之后状态让她留在这里就再坐回去。
+- 不带 `composite` 的锚点（`window` / `bookshelf` / `front`）照 v1：走到锚点，坐姿（`sit-*` / `hug-*`）先播坐下帧再换成锚点的 `sprite`，离开倒放。
+
+下一步做什么由 `scene.mjs` 的 `nextSeatAction(scene, { anchor, seated }, target, { hold })` 决定（`unseat` / `walk` / `seat` / `swap` / `none`），页面每做完一步再问一次；过渡期间状态变了不打断，做完按最新目的地继续。
+
+### scene2.json 每个字段
+
+坐标都是 `shell.png` 的像素。改完 `python3 tools/compose-room2.py --each /tmp/room2.png` 看一眼（需要 Pillow；不带 `--each` 画走廊和锚点），`npm test` 会校验（图都在、引用都对、走廊连通）。
+
+| 字段 | 含义 |
+|---|---|
+| `shell` / `width` / `height` | 底图文件名（在 `assets/room2/`）和尺寸 |
+| `depth.floorFar` / `floorNear` / `far` / `near`、`baseHeight` | 近大远小：单独画她时，脚底 y 在 `floorFar` 处高度 = `baseHeight × far`，在 `floorNear` 处 = `baseHeight × near`，中间线性 |
+| `components[].name` / `image` | 组件名（锚点用它引用）、空家具图名（`assets/room2/<image>.png`） |
+| `components[].x` / `y` / `scale` | 底边中点和缩放（图原始尺寸 × scale） |
+| `components[].flat` | `true` 时永远垫底（地毯），不按 y 排 |
+| `anchors.<名>.component` / `composite` / `compositeScale` | 她在这里时把哪件组件换成哪张合成图、按多少缩放（省略时跟组件的 scale） |
+| `anchors.<名>.x` / `y` | 合成图锚点：家具的底边中点（说明用，渲染按组件位置）；普通锚点：她的脚底 |
+| `anchors.<名>.sprite` / `flip` / `heightPx` | 普通锚点：站在这里用哪张图（按 `sprites-room2` → `sprites-anim` → `sprites-v2` → `sprites-room` 找）、是否翻转、固定高度 |
+| `walk.corridor` / `walk.spurs.<锚点>` | 地板走廊路点、从走廊到锚点（站位）的支路；支路第一个点必须正好是走廊上的点 |
+| `ambient.window.polygon` / `ambient.lamp` | 下雨范围；台灯光晕中心和半径 |
+| `animations`（可省略） | 走路/坐下帧；省略时用 `walk-1..4`（6 fps）和 `sit-1..4`（8 fps），`sit-1` 也是站姿 |
+
+挂件用到的锚点名：`bed`（待机）、`sleep`、`desk`、`phone`，偶尔去的 `front` / `window` / `bookshelf` / `rug` 按场景里有哪些来（`roamTargets(scene)`）。
+
+### 怎么加一件家具
+
+1. 画两张同尺寸、同 bbox 的图放进 `assets/room2/`：空家具 `sofa-empty.png`（和底图那件家具一致）、她坐在上面的合成图 `sofa-sit.png`。
+2. `scene2.json` 加一行组件：`{ "name": "sofa", "image": "sofa-empty", "x": …, "y": …, "scale": … }`。
+3. 加一个锚点：`"sofa": { "component": "sofa", "composite": "sofa-sit", "x": …, "y": … }`，再在 `walk.spurs` 里给它一条从走廊到站位的支路。
+4. `python3 tools/compose-room2.py --each` 看效果、`npm test` 校验；想让她闲着时也去，把名字加进 `scene.mjs` 的 `ROAM_TARGETS`。
+
+### 走动
+
+`room/lib/scene.mjs` 的 `planPath(scene, from, to)`：当前位置 → 最近的走廊/支路点（走到一半换目的地时把当前坐标投影到最近的线段上）→ 沿走廊（Dijkstra，图很小）→ 目标支路 → 站位。`walkPosition()` 按每秒 180 舞台像素匀速插值，高度随脚底 y 用 `depth` 实时变（近大远小），朝向看当前这段的水平方向（竖直段沿用上一段）；向左走 `scaleX(-1)`。页面用 `requestAnimationFrame` 每帧更新位置、z-index 和 `walk-1..4`（6 fps）。**状态变化不打断正在走的路，只改目的地**（从当前位置重新规划）。
+
+### 行为
+
+`behaviorStep()` 是纯状态机（`test/scene.test.mjs` 用注入的时钟和随机数测）：
+
+| 情况 | 目的地 | v2 的样子 |
+|---|---|---|
+| idle / wait / offline | `bed`；每 2–5 分钟随机去 `front` / `window` / `bookshelf` / `rug` 之一（场景里有的）待 1–2 分钟再回床，不连续去同一处；刚回到 idle 重新计时 | 坐床沿 `bed-sit`；出门时 `hug-knees` / `stand-back-up` / `sit-read` / 坐地毯看书 `rug-read` |
+| sleep | `sleep` | 睡被窝 `bed-sleep`，熄灯、书桌压暗、暗蓝 |
+| watch / translate | `desk` | 坐椅子背对镜头 `desk-sit` |
+| 收到消息（`fish:chat-incoming`） | `phone`，最多等 60 秒 | 趴床玩手机 `bed-phone` |
+| 回复到了（`fish:chat-reply`） | 回当前状态的位置 | 头顶气泡 8 秒 |
+| happy / 递文件（`fish:translate-done`） | 原地 | 站在家具旁 `happy` / `done`（2.6 秒） |
+
+优先级：看手机 > sleep > desk > happy 原地 > 出去逛 > 床。
+
+### 浏览器直接打开（演示）
+
+没有 `window.fish` 时由查询串驱动：`?state=sleep`、`?bubble=你好`、`?demo=1`（自动循环：去窗边 → 回床 → 收到消息 → 回复 → 睡觉 → 书架 → 书桌 → 地毯）、`?scene=v1`（旧版）。Chrome 不允许 `file://` 页面加载 ES module 和 fetch，所以起个静态服务：
+
+```bash
+cd apps/widget && python3 -m http.server 8765
+open 'http://localhost:8765/room/index.html?demo=1'
+```
+
+Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面自己演示）。开发者工具里可用 `roomDemo.state('watch')`、`roomDemo.incoming()`、`roomDemo.reply('…')`、`roomDemo.roam('rug', 5000)`、`roomDemo.settle()`（立刻走完、过渡一步到位）、`roomDemo.behavior()`、`roomDemo.seated()`、`roomDemo.things()`（每件家具当前显示哪张图）。
+
+### Electron 侧
+
+- `openRoom()`：`BrowserWindow`（普通窗口，`minWidth` 320）加载 `room/index.html`，同一份 `preload.cjs`；关闭 `preventDefault` + `hide()`，退出时才真关；`resize` / `moved` 存进 `widget.json` 的 `room`。
+- `send()` 同时推给挂件窗口和房间窗口（各自报过 ready 之后）：`fish:state`、`fish:bubble`、`fish:chat-incoming`、`fish:chat-reply`、`fish:writing-phase`、`fish:translate-done`。房间页报 `room:ready`（`{ hasScene, hasSprites, demo, scene: 'v2' }`）后主进程立刻再推一次状态。
+- 点挂件里的她 → `fish:open-room` → `openRoom()`；托盘「打开房间」；「打开 DSH」留在托盘。
+- 页面先 `fetch('../assets/room2/scene2.json')`（`?scene=v1` 时是 `../assets/room/scene.json`），不行再 `window.fish.sceneConfig(版本)` 让主进程读；主进程还顺便给各 sprite 目录的清单，页面预加载就不用逐个目录试。
+- `--smoke` 要房间页报 `hasScene` 且 `scene` 是 `v2`；`--capture` 截七张 `widget-room-{bed,desk,sleep,phone,reply,walking,rug}.png`。
+
+### 已知限制
+
+- 单独画的她（走路、站姿、窗边/书架/抱膝）和合成图里的她比例不完全一致：合成图里坐着的她比站位上坐下帧的她略大，淡入合成图时能看出人变大一点；要调就改 `scene2.json` 的 `baseHeight` / `depth` 或合成图的 `compositeScale`。
+- 走路帧、坐下帧只有一组（朝右），向左走是镜像；床上换姿势没有过渡帧，直接交叉淡入淡出。
+- 房间窗口里暂时不能点手机说话、不能拖 PDF：用挂件或托盘。
+
+### 旧版 v1（`?scene=v1`）
+
+一张写实夜景画 `assets/room/wallpaper-night.png` + 人物 + 遮挡块：背景同一张图按 `occluders[].polygon` 裁一块（`clip-path`）盖在人物上面，只在 `over` 命中当前锚点或为 `*` 时显示。目标效果 [room-scene-preview.png](img/room-scene-preview.png)（`python3 tools/preview-scene.py --each`），云端 headless Chromium 截图 [room-scene-browser.jpg](img/room-scene-browser.jpg)。`scene.mjs` 的校验、走廊、行为函数对两种文件都能用（按有没有 `components` 分）。
 
 | 层 | 元素 | 做什么 |
 |---|---|---|
@@ -89,11 +189,6 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 | 氛围 | `#night`、`#stage.offline` | sleep 整体叠 25% 暗蓝；offline 整体 `grayscale(1)` |
 | 气泡 | `#bubble` | 头顶，走路时跟着人 |
 
-`prefers-reduced-motion` 时关掉雨、呼吸和走路/坐下帧，姿势直接切。
-
-### scene.json 每个字段怎么调
-
-坐标都是背景图的像素。改完 `python3 tools/preview-scene.py --each /tmp/scene.png` 看一眼（需要 Pillow），`npm test` 会校验。
 
 | 字段 | 含义 | 调法 |
 |---|---|---|
@@ -113,51 +208,6 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 | `ambient.mug.x` / `y` | 热气起点 | — |
 | `animations.walk` / `sit` | 帧名、`fps`、`facing`（walk 朝右，向左走翻转） | 帧在 `assets/sprites-anim/`，同组帧要对齐到同一画布底部居中 |
 
-挂件用到的锚点名固定：`bed`（待机）、`front` / `window` / `bookshelf`（偶尔去）、`sleep`、`desk`、`phone`，缺一个 `npm test` 不过。
-
-### 走动
-
-`room/lib/scene.mjs` 的 `planPath(scene, from, to)`：当前位置 → 最近的走廊/支路点（走到一半换目的地时把当前坐标投影到最近的线段上）→ 沿走廊（Dijkstra，图很小）→ 目标支路 → 锚点。`walkPosition()` 按每秒 180 舞台像素匀速插值，高度随脚底 y 用 `depth` 实时变（近大远小），朝向看当前这段的水平方向（竖直段沿用上一段）；向左走 `scaleX(-1)`。页面用 `requestAnimationFrame` 每帧更新位置和 `walk-1..4`（6 fps）。到达后目标图是坐姿（`sit-*` / `hug-*`）就先播 `sit-1..4`（8 fps）再淡入锚点的图；离开坐姿倒放。**状态变化不打断正在走的路，只改目的地**（从当前位置重新规划）。
-
-### 行为
-
-`behaviorStep()` 是纯状态机（`test/scene.test.mjs` 用注入的时钟和随机数测）：
-
-| 情况 | 目的地 | 图 |
-|---|---|---|
-| idle / wait / offline | `bed`；每 2–5 分钟随机去 `front` / `window` / `bookshelf` 之一待 1–2 分钟再回床，不连续去同一处；刚回到 idle 重新计时 | 锚点的 `sprite` |
-| sleep | `sleep` | `lie-sleep`，被子遮挡 |
-| watch / translate | `desk` | `sit-back`，椅背遮挡 |
-| 收到消息（`fish:chat-incoming`） | `phone`（趴床举手机），最多等 60 秒 | `lie-phone`，矮被子遮挡 |
-| 回复到了（`fish:chat-reply`） | 回当前状态的位置 | 头顶气泡 8 秒 |
-| happy / 递文件（`fish:translate-done`） | 原地 | `happy` / `done`（2.6 秒） |
-
-优先级：看手机 > sleep > desk > happy 原地 > 出去逛 > 床。
-
-### 浏览器直接打开（演示）
-
-没有 `window.fish` 时由查询串驱动：`?state=sleep`、`?bubble=你好`、`?demo=1`（自动循环：去窗边 → 回床 → 收到消息 → 回复 → 睡觉 → 书桌）。Chrome 不允许 `file://` 页面加载 ES module 和 fetch，所以起个静态服务：
-
-```bash
-cd apps/widget && python3 -m http.server 8765
-open 'http://localhost:8765/room/index.html?demo=1'
-```
-
-Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面自己演示）。开发者工具里可用 `roomDemo.state('watch')`、`roomDemo.incoming()`、`roomDemo.reply('…')`、`roomDemo.roam('window', 5000)`、`roomDemo.settle()`（立刻走完）、`roomDemo.behavior()`。
-
-### Electron 侧
-
-- `openRoom()`：`BrowserWindow`（普通窗口，`minWidth` 320）加载 `room/index.html`，同一份 `preload.cjs`；关闭 `preventDefault` + `hide()`，退出时才真关；`resize` / `moved` 存进 `widget.json` 的 `room`。
-- `send()` 同时推给挂件窗口和房间窗口（各自报过 ready 之后）：`fish:state`、`fish:bubble`、`fish:chat-incoming`、`fish:chat-reply`、`fish:writing-phase`、`fish:translate-done`。房间页报 `room:ready` 后主进程立刻再推一次状态。
-- 点挂件里的她 → `fish:open-room` → `openRoom()`；托盘「打开房间」；「打开 DSH」留在托盘。
-- 页面先 `fetch('../assets/room/scene.json')`，不行再 `window.fish.sceneConfig()` 让主进程读；主进程还顺便给各 sprite 目录的清单，页面预加载就不用逐个目录试。
-
-### 已知限制
-
-- 云端只有 node:test、`node --check` 和 headless Chromium（上面那张图）；Electron 窗口、托盘、截图要在 Mac 真机验。
-- 房间窗口里暂时不能点手机说话、不能拖 PDF：用挂件或托盘。
-- 走路帧、坐下帧只有一组（朝右），向左走是镜像；躺下/起床没有过渡，直接淡入淡出。
-- `scene.json` 的数值（锚点、遮挡多边形、走廊）在本地看图调，这个 PR 不动 `assets/`。
 
 ## 小屋里的日常（旧的 SVG 小屋，托盘「小屋模式」）
 

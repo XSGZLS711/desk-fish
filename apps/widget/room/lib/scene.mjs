@@ -1,14 +1,22 @@
 /**
- * 独立房间场景的纯函数：scene.json 校验、近大远小、沿走廊的路径规划、走动插值、遮挡可见性、行为状态机。
+ * 独立房间场景的纯函数：场景文件校验、近大远小、沿走廊的路径规划、走动插值、遮挡可见性、组件/合成图替换、行为状态机。
  * 不依赖 DOM 和 Electron；room/room.js、main.mjs 和 test/scene.test.mjs 共用。
  *
- * 坐标全是舞台坐标（wallpaper-night.png 的像素，1536×1024），页面用 transform: scale 整体缩放。
- * 走动：当前位置 → 最近的走廊/支路点 → 沿走廊 → 目标锚点的支路 → 锚点，匀速 WALK_SPEED 像素/秒。
+ * 两种场景文件（parseScene 按有没有 components 分）：
+ * - v2（默认，assets/room2/scene2.json）：同画风的壳子 shell.png + 一件件家具组件（底边中点定位、按底边 y 排前后、flat 垫底）+ 她；
+ *   锚点带 composite 时，她到位后把该组件整块换成“家具 + 她”的合成图，人物隐藏。
+ * - v1（旧版，assets/room/scene.json，?scene=v1）：一张写实夜景画 + 按多边形裁出来的遮挡块 + 人物贴图。
+ *
+ * 坐标全是舞台坐标（1536×1024 的像素），页面用 transform: scale 整体缩放。
+ * 走动：当前位置 → 最近的走廊/支路点 → 沿走廊 → 目标锚点的支路 → 站位，匀速 WALK_SPEED 像素/秒。
  */
 import { selectIdleAction } from '../../lib/room.mjs'
 
-/** scene.json 和各 sprite 目录，都相对 apps/widget/（页面在 room/ 下，前面再加 ../）。 */
-export const SCENE_FILE = 'assets/room/scene.json'
+/** 场景文件和各 sprite 目录，都相对 apps/widget/（页面在 room/ 下，前面再加 ../）。 */
+export const SCENE_FILE = 'assets/room2/scene2.json'
+export const SCENE_FILE_V1 = 'assets/room/scene.json'
+/** v2 的壳子、家具组件、合成图都在场景文件旁边。 */
+export const SCENE_DIR = 'assets/room2'
 export const SCENE_SPRITE_DIRS = Object.freeze(['assets/sprites-room2', 'assets/sprites-anim', 'assets/sprites-v2', 'assets/sprites-room'])
 /** 走路速度：舞台像素/秒。 */
 export const WALK_SPEED = 180
@@ -16,7 +24,7 @@ export const WALK_SPEED = 180
 export const FADE_MS = 400
 /** 待机位、偶尔去的地方、节奏（比小屋模式慢得多）。 */
 export const HOME = 'bed'
-export const ROAM_TARGETS = Object.freeze(['front', 'window', 'bookshelf'])
+export const ROAM_TARGETS = Object.freeze(['front', 'window', 'bookshelf', 'rug']) // 场景里没有的锚点会被 roamTargets 去掉
 export const ROAM_DELAY_MS = Object.freeze([120_000, 300_000]) // 每 2–5 分钟出去一次
 export const ROAM_STAY_MS = Object.freeze([60_000, 120_000]) // 待 1–2 分钟
 export const READING_MS = 60_000 // 看手机最多等回复这么久
@@ -26,6 +34,20 @@ export const HANDOFF_MS = 2_600 // 递文件的 done 图
 export const STATE_POSES = Object.freeze({ idle: 'idle', sleep: 'sleep', watch: 'watch', translate: 'write', wait: 'idle', happy: 'happy', offline: 'idle' })
 /** 这些姿势是坐着的：到达时先播 animations.sit，离开时倒放。 */
 export const SEATED_PATTERN = /^(sit|hug)[-_]/
+/** 场景文件没写 animations 时用的走路/坐下帧（assets/sprites-anim/，同组帧对齐到同一画布、底部居中）。sit 的第一帧是站姿。 */
+export const DEFAULT_ANIMATIONS = Object.freeze({
+  walk: Object.freeze({ frames: Object.freeze(['walk-1', 'walk-2', 'walk-3', 'walk-4']), fps: 6, facing: 'right' }),
+  sit: Object.freeze({ frames: Object.freeze(['sit-1', 'sit-2', 'sit-3', 'sit-4']), fps: 8, facing: 'right' }),
+})
+/** v2 的 z-index：flat 组件（地毯）固定 Z_FLAT，其它物件（家具、她）是 Z_BASE + 底边 y。环境层、气泡在 CSS 里放在 Z_TOP 以上。 */
+export const Z_FLAT = 1
+export const Z_BASE = 10
+export const Z_TOP = 2000
+
+/** ?scene=v1 → 旧版场景文件，其它都是 v2。 */
+export function sceneFileFor(version) { return version === 'v1' ? SCENE_FILE_V1 : SCENE_FILE }
+/** 是不是 v2 组件化场景（有 components 数组）。 */
+export function isComponentScene(json) { return Array.isArray(json?.components) }
 
 // ───────────────────────── scene.json 校验 ─────────────────────────
 
@@ -50,30 +72,60 @@ function points(value, what, min) {
 function same(a, b) { return a[0] === b[0] && a[1] === b[1] }
 
 /**
- * 校验并整理 scene.json（去掉 comment），字段不对就抛中文错误。
- * @returns {{ image: string, width: number, height: number, depth: object, baseHeight: number, anchors: object, walk: object, occluders: object[], ambient: object, animations: object }}
+ * 校验并整理场景文件（去掉 comment），字段不对就抛中文错误。有 components 的按 v2 解析，否则按 v1。
+ * @returns {{ version: 1|2, image: string|null, shell: string|null, width: number, height: number, depth: object, baseHeight: number,
+ *   components: object[], anchors: object, walk: object, occluders: object[], ambient: object, animations: object }}
  */
 export function parseScene(json) {
   if (!json || typeof json !== 'object') throw new Error('scene.json 不是对象')
-  if (typeof json.image !== 'string' || !json.image) throw new Error('scene.json 缺 image（背景图文件名）')
+  const v2 = isComponentScene(json)
+  if (v2) {
+    if (typeof json.shell !== 'string' || !json.shell) throw new Error('scene2.json 缺 shell（壳子图文件名）')
+  } else if (typeof json.image !== 'string' || !json.image) throw new Error('scene.json 缺 image（背景图文件名）')
   const width = positive(json.width, 'width')
   const height = positive(json.height, 'height')
   const d = json.depth ?? {}
   const depth = { floorFar: num(d.floorFar, 'depth.floorFar'), floorNear: num(d.floorNear, 'depth.floorNear'), far: positive(d.far, 'depth.far'), near: positive(d.near, 'depth.near') }
   if (!(depth.floorFar < depth.floorNear)) throw new Error('depth.floorFar 要小于 depth.floorNear')
   const baseHeight = positive(json.baseHeight, 'baseHeight')
+  const components = []
+  if (v2) {
+    if (json.components.length === 0) throw new Error('scene2.json 的 components 是空的')
+    for (const [i, c] of json.components.entries()) {
+      if (!c || typeof c !== 'object') throw new Error(`组件 ${i} 不是对象`)
+      const name = typeof c.name === 'string' && c.name ? c.name : null
+      if (!name) throw new Error(`组件 ${i} 缺 name`)
+      if (components.some((o) => o.name === name)) throw new Error(`组件 ${name} 重名`)
+      if (typeof c.image !== 'string' || !c.image) throw new Error(`组件 ${name} 缺 image`)
+      components.push({ name, image: c.image, x: num(c.x, `组件 ${name} 的 x`), y: num(c.y, `组件 ${name} 的 y`), scale: c.scale == null ? 1 : positive(c.scale, `组件 ${name} 的 scale`), flat: c.flat === true })
+    }
+  }
   if (!json.anchors || typeof json.anchors !== 'object' || Object.keys(json.anchors).length === 0) throw new Error('scene.json 缺 anchors')
   const anchors = {}
   for (const [name, a] of Object.entries(json.anchors)) {
     if (!a || typeof a !== 'object') throw new Error(`锚点 ${name} 不是对象`)
-    if (typeof a.sprite !== 'string' || !a.sprite) throw new Error(`锚点 ${name} 缺 sprite`)
-    anchors[name] = { x: num(a.x, `锚点 ${name} 的 x`), y: num(a.y, `锚点 ${name} 的 y`), sprite: a.sprite, flat: a.flat === true }
-    if (a.heightPx != null) anchors[name].heightPx = positive(a.heightPx, `锚点 ${name} 的 heightPx`)
-    if (a.flip != null) anchors[name].flip = a.flip === true
+    const anchor = { x: num(a.x, `锚点 ${name} 的 x`), y: num(a.y, `锚点 ${name} 的 y`), flat: a.flat === true }
+    if (v2 && a.component != null) {
+      const comp = components.find((c) => c.name === a.component)
+      if (!comp) throw new Error(`锚点 ${name} 的 component 引用了不存在的组件 ${JSON.stringify(a.component)}`)
+      anchor.component = comp.name
+    }
+    if (v2 && a.composite != null) {
+      if (!anchor.component) throw new Error(`锚点 ${name} 有 composite 但缺 component（替换哪件家具）`)
+      if (typeof a.composite !== 'string' || !a.composite) throw new Error(`锚点 ${name} 的 composite 要是图名`)
+      anchor.composite = a.composite
+      anchor.compositeScale = a.compositeScale == null ? components.find((c) => c.name === anchor.component).scale : positive(a.compositeScale, `锚点 ${name} 的 compositeScale`)
+    }
+    if (typeof a.sprite === 'string' && a.sprite) anchor.sprite = a.sprite
+    else if (!anchor.composite) throw new Error(`锚点 ${name} 缺 sprite`)
+    if (a.heightPx != null) anchor.heightPx = positive(a.heightPx, `锚点 ${name} 的 heightPx`)
+    if (a.flip != null) anchor.flip = a.flip === true
+    anchors[name] = anchor
   }
   const corridor = points(json.walk?.corridor, 'walk.corridor', 2)
   const spurs = {}
   for (const [name, pts] of Object.entries(json.walk?.spurs ?? {})) {
+    if (name === 'comment') continue
     if (!anchors[name]) throw new Error(`walk.spurs.${name} 不是锚点`)
     const spur = points(pts, `walk.spurs.${name}`, 2)
     if (!corridor.some((c) => same(c, spur[0]))) throw new Error(`walk.spurs.${name} 的第一个点 ${JSON.stringify(spur[0])} 不在走廊上`)
@@ -93,21 +145,38 @@ export function parseScene(json) {
   if (am.lamp) ambient.lamp = { x: num(am.lamp.x, 'ambient.lamp.x'), y: num(am.lamp.y, 'ambient.lamp.y'), radius: positive(am.lamp.radius, 'ambient.lamp.radius'), effect: 'glow' }
   if (am.mug) ambient.mug = { x: num(am.mug.x, 'ambient.mug.x'), y: num(am.mug.y, 'ambient.mug.y'), effect: 'steam' }
   const animations = {}
-  for (const [name, anim] of Object.entries(json.animations ?? {})) {
+  for (const [name, anim] of Object.entries(json.animations ?? DEFAULT_ANIMATIONS)) {
     if (name === 'comment') continue
     if (!Array.isArray(anim?.frames) || anim.frames.length === 0 || anim.frames.some((f) => typeof f !== 'string' || !f)) throw new Error(`animations.${name} 缺 frames`)
     animations[name] = { frames: [...anim.frames], fps: positive(anim.fps, `animations.${name}.fps`), facing: anim.facing === 'left' ? 'left' : 'right' }
   }
-  return { image: json.image, width, height, depth, baseHeight, anchors, walk: { corridor, spurs }, occluders, ambient, animations }
+  return {
+    version: v2 ? 2 : 1, image: v2 ? null : json.image, shell: v2 ? json.shell : null, width, height, depth, baseHeight,
+    components, anchors, walk: { corridor, spurs }, occluders, ambient, animations,
+  }
 }
 
 /** 场景用到的全部图名（锚点姿势 + 动画帧 + 状态底图），预加载和校验用。 */
 export function sceneSpriteNames(scene) {
   const names = new Set(Object.values(STATE_POSES))
   names.add('done')
-  for (const a of Object.values(scene.anchors)) names.add(a.sprite)
+  for (const a of Object.values(scene.anchors)) if (a.sprite) names.add(a.sprite)
   for (const anim of Object.values(scene.animations)) for (const f of anim.frames) names.add(f)
   return [...names]
+}
+
+/** v2 用到的全部组件图（空家具 + 合成图），都在 SCENE_DIR 里；v1 没有。 */
+export function sceneComponentImages(scene) {
+  const names = new Set()
+  for (const c of scene.components ?? []) names.add(c.image)
+  for (const a of Object.values(scene.anchors)) if (a.composite) names.add(a.composite)
+  return [...names]
+}
+/** 组件图路径（页面在 room/ 下所以 base 是 ../）。 */
+export function componentSrc(name, base = '../') { return `${base}${SCENE_DIR}/${name}.png` }
+/** 场景底图路径：v2 是壳子，v1 是夜景画。 */
+export function backdropSrc(scene, base = '../') {
+  return scene.version === 2 ? `${base}${SCENE_DIR}/${scene.shell}` : `${base}assets/room/${scene.image}`
 }
 
 /** 一张图可能在哪些路径（按 SCENE_SPRITE_DIRS 顺序；页面在 room/ 下所以 base 是 ../）。 */
@@ -122,6 +191,10 @@ export function spriteCandidates(name, base = '../') {
  */
 export function missingSprites(scene, exists) {
   return sceneSpriteNames(scene).filter((name) => !spriteCandidates(name, '').some((p) => exists(p)))
+}
+/** 查缺的组件图（v2）：返回缺的图名。 */
+export function missingComponentImages(scene, exists) {
+  return sceneComponentImages(scene).filter((name) => !exists(componentSrc(name, '')))
 }
 
 // ───────────────────────── 近大远小 ─────────────────────────
@@ -141,6 +214,20 @@ export function anchorHeight(scene, anchor) { return anchor.heightPx ?? heightAt
 
 const key = (p) => `${p[0]},${p[1]}`
 const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1])
+const nearestCorridorPoint = (corridor, p) => corridor.reduce((best, c) => (dist(c, p) < dist(best, p) ? c : best), corridor[0])
+
+/**
+ * 她在锚点上时脚底站在哪：普通锚点就是锚点 x,y；合成图锚点是支路末端（没有支路就是最近的走廊点）——
+ * 走到这里、播坐下帧、再淡入合成图；离开时也从这里淡入站姿再走。
+ */
+export function standPoint(scene, name) {
+  const a = scene.anchors[name]
+  if (!a) return null
+  if (!a.composite) return { x: a.x, y: a.y }
+  const spur = scene.walk.spurs[name]
+  const p = spur ? spur[spur.length - 1] : nearestCorridorPoint(scene.walk.corridor, [a.x, a.y])
+  return { x: p[0], y: p[1] }
+}
 
 /**
  * 走廊 + 支路 + 锚点连成的图。锚点有支路就接支路末端，没有就接最近的走廊点（例如 front 直接站在走廊下方）。
@@ -166,7 +253,9 @@ export function walkGraph(scene) {
   for (const [name, a] of Object.entries(scene.anchors)) {
     const p = [a.x, a.y]
     const spur = spurs[name]
-    const attach = spur ? spur[spur.length - 1] : corridor.reduce((best, c) => (dist(c, p) < dist(best, p) ? c : best), corridor[0])
+    const attach = spur ? spur[spur.length - 1] : nearestCorridorPoint(corridor, p)
+    // 合成图锚点的 x,y 是家具的底边中点（她不会走进床里）：走到支路末端（站位）就停，坐下后整块换图
+    if (a.composite) { anchorNode[name] = add(attach); continue }
     link(attach, p)
     anchorNode[name] = key(p)
   }
@@ -291,6 +380,57 @@ export function clipPolygon(polygon, width, height) {
   return `polygon(${polygon.map(([x, y]) => `${pct(x, width)} ${pct(y, height)}`).join(', ')})`
 }
 
+// ───────────────────────── 组件、合成图（v2） ─────────────────────────
+
+/** 物件（家具组件、她）的 z-index：flat 的永远垫底，其它按底边 y（y 越大越靠前）。 */
+export function zIndexFor(thing) { return thing.flat ? Z_FLAT : Z_BASE + Math.round(thing.y) }
+/** 物件按画的先后排（后面的盖住前面的）；同 z 时保持原顺序。 */
+export function thingOrder(things) {
+  return things.map((t, i) => ({ t, i, z: zIndexFor(t) })).sort((a, b) => a.z - b.z || a.i - b.i).map(({ t }) => t.name)
+}
+
+/**
+ * 她坐在 seated（锚点名；没坐进合成图就是 null）时，每件组件显示哪张图、缩放多少。
+ * @returns {Record<string, { image: string, scale: number, composite: boolean }>}
+ */
+export function componentImages(scene, seated = null) {
+  const a = seated ? scene.anchors[seated] : null
+  const out = {}
+  for (const c of scene.components ?? []) {
+    out[c.name] = a?.composite && a.component === c.name ? { image: a.composite, scale: a.compositeScale, composite: true } : { image: c.image, scale: c.scale, composite: false }
+  }
+  return out
+}
+
+const samePoint = (a, b) => Boolean(a && b) && Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6
+
+/**
+ * 合成图替换的状态机：她现在 { anchor, seated }（seated = 合成图正显示着），要去 target，下一步做什么。页面做完一步再问一次，直到 'none'。
+ * - 'unseat'：合成图淡出换回空家具，同时在站位淡入站姿（之后才能走或换图）
+ * - 'walk'：沿走廊走到 target 的站位
+ * - 'seat'：在站位播坐下帧，再淡入 target 的合成图、隐藏人物
+ * - 'swap'：同一个站位的两张合成图直接交叉淡入淡出（坐床沿 → 睡被窝 → 趴着玩手机）
+ * - 'none'：已经就位（普通锚点直接换图、happy/递文件原地换图都在这里）
+ * hold：happy/递文件期间不坐进合成图（要单独画她的表情）。
+ */
+export function nextSeatAction(scene, current, target, { hold = false } = {}) {
+  const tgt = scene.anchors[target]
+  if (!tgt) return 'none'
+  const here = standPoint(scene, current.anchor)
+  const there = standPoint(scene, target)
+  if (current.seated) {
+    if (hold) return 'unseat'
+    if (current.anchor === target) return 'none'
+    if (tgt.composite && samePoint(here, there)) return 'swap'
+    return 'unseat'
+  }
+  if (!samePoint(here, there)) return 'walk'
+  return tgt.composite && !hold ? 'seat' : 'none'
+}
+
+/** 站着（不在合成图里、也不在普通锚点上）时用的图：sit 动画第一帧是同画风的站姿。 */
+export function standingSprite(scene) { return scene.animations.sit?.frames[0] ?? scene.animations.walk?.frames[0] ?? 'idle' }
+
 // ───────────────────────── 姿势 ─────────────────────────
 
 export function isSeated(spriteName) { return typeof spriteName === 'string' && SEATED_PATTERN.test(spriteName) }
@@ -322,8 +462,14 @@ export function destinationFor(b) {
   return HOME
 }
 
-export function createBehavior(now = 0, random = Math.random) {
-  return { state: 'idle', reading: false, readingUntil: null, roam: null, lastRoam: null, roamUntil: null, nextRoamAt: now + roamDelay(random), replyUntil: null, destination: HOME }
+/** 场景里实际有的出门目的地（v1 没有 rug）。 */
+export function roamTargets(scene) {
+  const list = ROAM_TARGETS.filter((name) => scene?.anchors?.[name])
+  return list.length ? list : [...ROAM_TARGETS]
+}
+
+export function createBehavior(now = 0, random = Math.random, targets = ROAM_TARGETS) {
+  return { roamTargets: [...targets], state: 'idle', reading: false, readingUntil: null, roam: null, lastRoam: null, roamUntil: null, nextRoamAt: now + roamDelay(random), replyUntil: null, destination: HOME }
 }
 
 function canRoam(b) { return (b.state === 'idle' || b.state === 'wait') && !b.reading }
@@ -369,7 +515,7 @@ export function behaviorStep(b, event, now, random = Math.random) {
   if (next.replyUntil != null && now >= next.replyUntil) next.replyUntil = null
   if (next.roam && next.roamUntil != null && now >= next.roamUntil) { next.roam = null; next.roamUntil = null; next.nextRoamAt = now + roamDelay(random) }
   if (canRoam(next) && !next.roam && now >= next.nextRoamAt) {
-    next.roam = selectIdleAction(next.lastRoam, random, ROAM_TARGETS)
+    next.roam = selectIdleAction(next.lastRoam, random, next.roamTargets ?? ROAM_TARGETS)
     next.lastRoam = next.roam
     next.roamUntil = now + roamStay(random)
   }
