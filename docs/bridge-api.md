@@ -1,11 +1,11 @@
 # 桥插件 API（dsh-desk-fish-bridge）
 
-DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注册三条路由，给 Mac 桌面挂件用，不开新端口。
+DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注册四条路由，给 Mac 桌面挂件用，不开新端口。
 地址就是 DSH 网页的地址：Windows 桌面版默认 `http://127.0.0.1:57544`，Mac 经隧道访问同一个端口。
 
 安装见 [bridge-install.md](bridge-install.md)。
 
-## 访问控制（三条路由都一样，按顺序检查）
+## 访问控制（四条路由都一样，按顺序检查）
 
 | 检查 | 不通过 |
 |---|---|
@@ -31,6 +31,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 |---|---|---|
 | `DSH_HOME` | `~/.dsh` | 鱼的状态文件：`whale-log.jsonl`、`whale-night.json`、`whale-session.json`、`bili-whale.config.json` |
 | `DESK_FISH_HOME` | `~/.desk-fish` | `bridge.key`、`plans/*.json`（claude-task 的方案） |
+| `BILI_AI_HOME` | `~/.bili-ai` | 鱼的小本本：`dm-await-state.json`、`notebooks/聊天原文.md`（只读） |
 
 ## `GET /desk-fish/status`
 
@@ -44,6 +45,10 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
     "lastLog": { "at": "2026-11-04T21:36:07.996Z", "kind": "night", "note": "14:30 觉：逛热门，看 MC 建筑 BV1o1xC6DEAa" },
     "night": { "window": "18:00–20:00", "nextWakeText": "2026-11-05 18:55", "wakesToday": 3 },
     "sessionId": "bili-whale"
+  },
+  "chat": {
+    "lastIncomingAt": "2026-11-05T13:29:51.000Z",
+    "latest": { "at": "2026-11-05T13:30:00.000Z", "channel": "挂件", "bv": null, "owner": "啾啾，在房间里干嘛呢", "fish": "在书桌前看平板呢，老大要人家过来吗？" }
   },
   "plans": [
     { "id": "20261105-a1", "status": "pending", "created_at": "2026-11-05T01:00:00.000Z", "brief": "找个 PDF 技能",
@@ -60,6 +65,8 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | `fish.night` | `whale-night.json`：`window` ← `window`，`nextWakeText` ← `atText`（`fired: true` 时为 `null`），`wakesToday` ← `wakes`。缺失/损坏 → `null` |
 | `fish.sessionId` | `whale-session.json` 的 `id`。缺失/损坏 → `null` |
 | `fish.state` | 见下 |
+| `chat.lastIncomingAt` | `$BILI_AI_HOME/dm-await-state.json` 的 `lastIncoming`（秒，误写成毫秒也认）转 ISO = 老大最近一条 B 站私信到达的时间。缺失/损坏/不是正数 → `null` |
+| `chat.latest` | `聊天原文.md` 最后一次来回，结构同 `/desk-fish/chat` 的 `exchanges[0]`；文件缺失或一块都解析不出 → `null` |
 | `plans` | `plans/*.json` 里 **`status` 为 `pending`** 的方案摘要（待老大确认的），按 `created_at` 倒序；全字段用 `/desk-fish/plans` |
 | `dsh.port` | DSH 网页服务端口；拿不到为 `null` |
 
@@ -79,7 +86,11 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 - `text` 去首尾空白后不能为空，最多 500 字（按 Unicode 字符数）。
 - 会话 id 读 `$DSH_HOME/whale-session.json` 的 `id`。
-- 投给鱼的内容：`（来自桌面挂件的话，当作老大在私信里说的）\n` + `text`，调用
+- 投给鱼的内容：前缀（`lib/state.js` 的 `SAY_PREFIX`）+ `text`，前缀是
+  `（来自桌面挂件的话：这是老大直接对你说的。回复不要发 B 站私信，把这次来回按小本本的格式追加到 ~/.bili-ai/notebooks/聊天原文.md，标题渠道写「挂件」，老大原话就是下面这句，人家原话写你的回复；其余规矩照旧。）\n`。
+  她的回复不经过这个接口：挂件轮询 `/desk-fish/chat`（或 status 的 `chat.latest`），等出现新的「挂件」块。
+  鱼的 persona.md 要追加 [persona-chat-widget.md](persona-chat-widget.md) 那段，她才知道这么办。
+- 调用
   `sessionController.prompt({ sessionId, content: [{ type: 'text', text }] }, signal)`。
   `signal` 是一个永不 abort 的 AbortSignal（DSH 要求必须传；挂件断开不打断鱼）。
 - DSH 重启后、bili-whale 第一次投递前，会话还没载入，`prompt` 报 `session "<id>" not found`：
@@ -107,6 +118,46 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 `$DESK_FISH_HOME/plans/*.json` 原样返回（全字段，格式见 `tools/claude-task.mjs`），排除 `status: "dropped"`，按 `created_at` 倒序。
 目录不存在 → `[]`；单个文件损坏或没有 `id` → 跳过。
+
+## `GET /desk-fish/chat?limit=5`
+
+```json
+{
+  "ok": true,
+  "lastIncomingAt": "2026-11-05T13:29:51.000Z",
+  "exchanges": [
+    { "at": "2026-11-05T13:30:00.000Z", "channel": "挂件", "bv": null, "owner": "啾啾，在房间里干嘛呢", "fish": "在书桌前看平板呢，老大要人家过来吗？" },
+    { "at": "2026-11-02T06:50:00.000Z", "channel": "评论", "bv": "BV1R6pE6TE4j", "owner": "@lucian的小跟班 看看人家的小鱼还会画图", "fish": "看到啦——……" }
+  ]
+}
+```
+
+- `limit`：1–50，默认 5。不是数或没给 → 5；小于 1 → 1，大于 50 → 50（夹到边上，不回 400）。
+- `lastIncomingAt` 同 status 的 `chat.lastIncomingAt`。
+- `exchanges` 来自 `$BILI_AI_HOME/notebooks/聊天原文.md`，只读文件末尾 128KB（截断处不完整的那块丢掉），**最新在前**。
+  文件缺失 → `[]`，HTTP 仍是 200。
+
+### 聊天原文.md 怎么解析（`lib/state.js` 的 `parseChatNotebook`）
+
+```
+### 2026-11-02 14:50 / 14:56 · 评论（BV1R6pE6TE4j）
+老大原话：@lucian的小跟班 看看人家的小鱼还会画图
+人家原话：看到啦——……
+发送状态：……
+```
+
+| 字段 | 来源 |
+|---|---|
+| `at` | 标题的**第一个**时间（老大说话的时间），按 Windows 本机时区解释，转成 ISO（UTC）。第二个时间（回复时间）忽略；`时:分:秒` 也认 |
+| `channel` | `·` 后面、BV 括号前面的原文：`私信`、`评论`、`挂件`，以及 `回复`、`评论分享` 等其它原文 |
+| `bv` | 括号里的 `BV…`（全角、半角括号都认）；没有 → `null` |
+| `owner` | 块里第一行 `老大原话：` 后面的内容；没有 → `''` |
+| `fish` | 块里第一行 `人家原话：` 后面的内容；没有 → `''`（例如她还没写回复） |
+
+- 一块从 `### ` 标题开始，到下一个 `### ` 为止；`发送状态：`、`后续复核：` 等其它行忽略，第一个标题之前的内容（文件头）忽略。
+- 跳过不抛错：标题解析不了（这块一直跳到下一个 `### `）、日期不存在（如 `02-30`）、`老大原话` 和 `人家原话` 都没有。
+- "最新"按文件顺序算：文件是按时间往下追加的，取最后 `limit` 块再倒过来，**不按 `at` 重排**
+  （评论块的第一个时间是老大发评论的时间，她可能隔很久才看到、才追加；按 `at` 排，刚写进去的那块可能排不到最前）。
 
 ## 错误码总表
 
