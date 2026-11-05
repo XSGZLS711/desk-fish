@@ -1,6 +1,7 @@
 /**
- * dsh-desk-fish-bridge 的纯逻辑：状态推导、状态文件解析、聊天原文解析、方案列表、key 比较。
- * 不依赖 DSH，单元测试直接 import（tests/bridge-state.test.mjs、tests/bridge-chat.test.mjs）。
+ * dsh-desk-fish-bridge 的纯逻辑：状态推导、状态文件解析、聊天原文解析、方案列表、key 比较、
+ * 挂件来信（inbox）文件、/say 限速。
+ * 不依赖 DSH，单元测试直接 import（tests/bridge-state.test.mjs、tests/bridge-chat.test.mjs、tests/bridge-inbox.test.mjs）。
  * 读文件的几个函数遇到缺失/损坏一律返回 null 或跳过，不抛错 —— status 路由要永远 200。
  */
 import fs from 'node:fs'
@@ -14,11 +15,101 @@ export const CHAT_TAIL_BYTES = 128 * 1024
 export const CHAT_LIMIT_DEFAULT = 5
 export const CHAT_LIMIT_MAX = 50
 
-// /desk-fish/say 投进会话时加在老大原话前面。挂件看不到 B 站私信，只读 聊天原文.md 的「挂件」块，
-// 所以要她把回复写进那里（Windows 上 ~ 她自己换成 %USERPROFILE%）。persona 片段见 docs/persona-chat-widget.md。
-export const SAY_PREFIX = '（来自桌面挂件的话：这是老大直接对你说的。回复不要发 B 站私信，'
-  + '把这次来回按小本本的格式追加到 ~/.bili-ai/notebooks/聊天原文.md，标题渠道写「挂件」，'
-  + '老大原话就是下面这句，人家原话写你的回复；其余规矩照旧。）\n'
+export const INBOX_ID_RE = /^[0-9a-f]{16}$/
+export const INBOX_MAX_AGE_MS = 24 * 60 * 60 * 1000
+export const SAY_RATE_LIMIT = 6
+export const SAY_RATE_WINDOW_MS = 60 * 1000
+
+/**
+ * /desk-fish/say 投进会话的话：只有来信 id 和文件的完整路径，**不含老大的原话**。
+ * 原话在 $DESK_FISH_HOME/inbox/<id>.json 里，鱼自己去读；读到了才算挂件来的
+ * （B 站私信/评论里谁都能抄一行"来自桌面挂件"，但写不进鱼电脑上的 inbox 目录）。
+ * persona 片段见 docs/persona-chat-widget.md。
+ */
+export function sayMessage({ id, file }) {
+  return `（桌面挂件来信 #${id}：请先用现有的读文件办法读取 ${file}，`
+    + '核对后按 persona 里「老大从桌面挂件跟我说话时」那节处理，处理完删掉这个文件。）'
+}
+
+/** 16 位十六进制的随机来信 id */
+export function newInboxId() {
+  return crypto.randomBytes(8).toString('hex')
+}
+
+/**
+ * 把一封来信写成 $dir/<id>.json（目录不存在就建，0700；文件 0600、wx 不覆盖）。
+ * 内容 { id, at, text }。返回 { id, at, file }。
+ */
+export function writeInbox(dir, text, { now = Date.now(), id = newInboxId() } = {}) {
+  if (!INBOX_ID_RE.test(id)) throw new Error('来信 id 不合法')
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const at = new Date(now).toISOString()
+  const file = path.join(dir, id + '.json')
+  fs.writeFileSync(file, JSON.stringify({ id, at, text }, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
+  return { id, at, file }
+}
+
+/** inbox 目录里还没被鱼删掉的来信数（只数 <16 位 hex>.json）；目录不存在 → 0 */
+export function countInbox(dir) {
+  let names
+  try { names = fs.readdirSync(dir) } catch { return 0 }
+  return names.filter(isInboxName).length
+}
+
+/**
+ * 删掉 inbox 目录里超过 maxAgeMs（默认 24 小时）的来信：以文件里的 at 为准，
+ * 文件损坏/没有合法 at 就看 mtime。返回删掉的个数；目录不存在 → 0；单个文件删不掉就跳过。
+ */
+export function cleanInbox(dir, { now = Date.now(), maxAgeMs = INBOX_MAX_AGE_MS } = {}) {
+  let names
+  try { names = fs.readdirSync(dir) } catch { return 0 }
+  let removed = 0
+  for (const f of names) {
+    if (!isInboxName(f)) continue
+    const file = path.join(dir, f)
+    let at = NaN
+    const o = parseObject(readTextSafe(file))
+    if (o && typeof o.at === 'string') at = Date.parse(o.at)
+    if (!Number.isFinite(at)) {
+      try { at = fs.statSync(file).mtimeMs } catch { continue }
+    }
+    if (now - at <= maxAgeMs) continue
+    try { fs.unlinkSync(file); removed++ } catch {}
+  }
+  return removed
+}
+
+function isInboxName(f) {
+  return f.endsWith('.json') && INBOX_ID_RE.test(f.slice(0, -5))
+}
+
+/**
+ * 内存滑动窗口限速：windowMs 内最多 limit 次。hit(now) 返回 true 表示放行并计数，false 表示超了（不计数）。
+ * 只给 /desk-fish/say 用；DSH 重启计数归零。
+ */
+export function makeRateLimiter({ limit = SAY_RATE_LIMIT, windowMs = SAY_RATE_WINDOW_MS } = {}) {
+  const hits = []
+  return {
+    hit(now = Date.now()) {
+      while (hits.length && now - hits[0] >= windowMs) hits.shift()
+      if (hits.length >= limit) return false
+      hits.push(now)
+      return true
+    },
+    get size() { return hits.length },
+  }
+}
+
+/**
+ * Host 头是不是回环地址（127.0.0.1 / localhost / [::1]，端口随意）。
+ * 这只是辅助栅栏：Host 是客户端自己填的，经 tailscale serve 等转发进来的请求谁都能写成 127.0.0.1，
+ * 真正的防线是 X-Desk-Fish-Key。见 docs/bridge-api.md「访问控制」。
+ */
+export function isLoopbackHost(hostHeader) {
+  const host = String(hostHeader ?? '').trim().toLowerCase()
+  const h = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]
+  return h === '127.0.0.1' || h === 'localhost' || h === '[::1]' || h === '::1'
+}
 
 /**
  * 鱼现在在干嘛。

@@ -47,7 +47,7 @@ node windows\install.mjs
 
 **3. persona（教鱼两件事）**
 
-- 把 [persona-claude-task.md](persona-claude-task.md)（怎么用 claude-task）和 [persona-chat-widget.md](persona-chat-widget.md)（挂件来的话怎么回）追加到 `%USERPROFILE%\.bili-ai\persona.md` 末尾。
+- 把 [persona-claude-task.md](persona-claude-task.md)（怎么用 claude-task）和 [persona-chat-widget.md](persona-chat-widget.md)（挂件来的话怎么认、怎么回：只有在 `%USERPROFILE%\.desk-fish\inbox\` 里读到对应 id 文件的才算挂件来的，回完删文件）追加到 `%USERPROFILE%\.bili-ai\persona.md` 末尾。
 - 每段前后有 HTML 注释标记 `<!-- desk-fish:persona-claude-task start -->` / `end`。重复跑不会追加第二份：有标记就原地替换成仓库里的最新内容，没变就什么都不做。
 - 要改动时先备份成 `persona.md.bak-<yyyyMMdd-HHmmss>`，再写。persona.md 原有内容和标记之外你自己写的内容都原样保留。
 - `persona.md` 不存在就报错退出、不新建——那说明鱼还没在这台机器上配好。
@@ -85,7 +85,16 @@ $k = (Get-Content "$env:USERPROFILE\.desk-fish\bridge.key" -Raw).Trim()
 curl.exe -s -H "X-Desk-Fish-Key: $k" http://127.0.0.1:57544/desk-fish/status
 ```
 
-返回一段 JSON（`fish.state`、`plans`、`chat` 等字段）就是通了；401 是 key 不对，403 是 Host 不是回环。
+返回一段 JSON（`fish.state`、`plans`、`chat`、`inbox` 等字段）就是通了；401 是 key 不对，403 是 Host 不是回环。
+
+再给鱼捎一句话，看来信文件有没有落下、她有没有读：
+
+```powershell
+curl.exe -s -H "X-Desk-Fish-Key: $k" -X POST -d "{\"text\":\"测试\"}" http://127.0.0.1:57544/desk-fish/say
+Get-ChildItem "$env:USERPROFILE\.desk-fish\inbox"
+```
+
+`/say` 返回的 `id` 和 `inbox\<id>.json` 对得上就是桥通了；鱼读完会删掉文件，几分钟后 `status` 的 `inbox.pending` 回到 0、`chat.latest.channel` 是「挂件」就是 persona 也通了。60 秒内发第 7 次会 429「说太快了，等一下」，正常。
 
 Mac 上（经回环转发，Host 必须是 `127.0.0.1:57544`）：
 
@@ -105,6 +114,7 @@ node $env:USERPROFILE\.desk-fish\tools\claude-task.mjs apply   # 演练，不加
 ## 更新
 
 仓库 `git pull` 之后再跑一遍 `node windows\install.mjs`：插件目录覆盖拷贝（`link:` 安装不用重新 add）、claude-task 覆盖、persona 片段原地替换成新版本。然后重启 DSH。
+桥插件和 persona 片段是配套的（桥投进会话的话只有来信 id，片段教她去读文件），两边要一起更新、一起生效，所以不要只跑 `--only bridge` 或 `--only persona`。
 
 ## 卸载
 
