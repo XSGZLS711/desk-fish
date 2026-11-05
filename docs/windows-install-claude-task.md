@@ -1,5 +1,7 @@
 # 在 Windows 上安装 claude-task
 
+> 已并入 [windows-install.md](windows-install.md)：`node windows\install.mjs` 一条命令连桥插件、persona 一起装好。下面是手动步骤，留作参考。
+
 前提：这台机器上有 Claude Code（`claude --version` 能输出版本）、git、node（DSH 自带的也行）。
 
 1. 把 `tools/claude-task.mjs` 放到 `%USERPROFILE%\.desk-fish\tools\claude-task.mjs`。
