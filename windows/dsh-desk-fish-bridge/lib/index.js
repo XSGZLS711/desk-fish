@@ -1,10 +1,11 @@
 /**
  * dsh-desk-fish-bridge
  *
- * 在 DSH 自己的网页服务上挂三条路由，给 Mac 桌面挂件用（不开新端口）：
- *   GET  /desk-fish/status   鱼在干嘛 + 待确认方案 + DSH 端口
- *   POST /desk-fish/say      { text } 投一句话进鱼的会话
+ * 在 DSH 自己的网页服务上挂四条路由，给 Mac 桌面挂件用（不开新端口）：
+ *   GET  /desk-fish/status   鱼在干嘛 + 最近一次聊天 + 待确认方案 + DSH 端口
+ *   POST /desk-fish/say      { text } 投一句话进鱼的会话（她把回复写进 聊天原文.md 的「挂件」块）
  *   GET  /desk-fish/plans    claude-task 方案列表（不含 dropped）
+ *   GET  /desk-fish/chat     最近几次来回（聊天原文.md）+ 主人最近一条私信的到达时间
  * 每个请求：Host 必须是回环（否则 403），请求头 X-Desk-Fish-Key 必须等于
  * $DESK_FISH_HOME/bridge.key 的内容（否则 401）。key 文件启动时不存在就生成。
  * 不走 DSH 的登录 cookie（挂件拿不到），所以不调 connection.requestRejection。
@@ -17,13 +18,13 @@ import crypto from 'node:crypto'
 import {
   deriveState, readLastLogLine, parseNight, parseSession,
   listPlans, summarizePlan, keyMatches, readTextSafe,
+  defaultBiliHome, clampChatLimit, readChat, readLastIncoming, SAY_PREFIX,
 } from './state.js'
 
 const TAG = '[desk-fish-bridge]'
 const SAY_MAX = 500
 const BODY_LIMIT = 16 * 1024
 const SAY_ACCEPT_MS = 8000 // prompt 8 秒内没报错就当投进去了，不等鱼把话说完
-const SAY_PREFIX = '（来自桌面挂件的话，当作老大在私信里说的）\n'
 
 function homes() {
   const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
@@ -31,6 +32,7 @@ function homes() {
   return {
     dshHome,
     fishHome,
+    biliHome: defaultBiliHome(),
     keyFile: path.join(fishHome, 'bridge.key'),
     plansDir: path.join(fishHome, 'plans'),
     logFile: path.join(dshHome, 'whale-log.jsonl'),
@@ -183,8 +185,23 @@ export default {
           night: night ? { window: night.window, nextWakeText: night.nextWakeText, wakesToday: night.wakesToday } : null,
           sessionId,
         },
+        chat: {
+          lastIncomingAt: readLastIncoming(H.biliHome),
+          latest: readChat({ biliHome: H.biliHome, limit: 1 })[0] ?? null,
+        },
         plans,
         dsh: { port: dshPort(ctx) },
+      })
+    })
+
+    route('/desk-fish/chat', async (req, res) => {
+      if (!onlyGet(req, res)) return
+      let limit
+      try { limit = new URL(req.url ?? '', 'http://127.0.0.1').searchParams.get('limit') } catch {}
+      json(res, 200, {
+        ok: true,
+        lastIncomingAt: readLastIncoming(H.biliHome),
+        exchanges: readChat({ biliHome: H.biliHome, limit: clampChatLimit(limit) }),
       })
     })
 
@@ -239,6 +256,6 @@ export default {
       })
     }
 
-    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans`)
+    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat`)
   },
 }
