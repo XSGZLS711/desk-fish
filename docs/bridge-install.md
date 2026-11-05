@@ -14,13 +14,15 @@
 4. 第一次启动会生成 `%USERPROFILE%\.desk-fish\bridge.key`。DSH 日志里能看到：
    ```
    [desk-fish-bridge] 已生成 key 文件：C:\Users\<用户名>\.desk-fish\bridge.key
-   [desk-fish-bridge] 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans
+   [desk-fish-bridge] 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat
    ```
 5. 本机自测（PowerShell，端口换成你的 DSH 端口，默认 57544）：
    ```powershell
    $k = (Get-Content "$env:USERPROFILE\.desk-fish\bridge.key" -Raw).Trim()
    curl.exe -s -H "X-Desk-Fish-Key: $k" http://127.0.0.1:57544/desk-fish/status
    ```
+
+6. 把 [persona-chat-widget.md](persona-chat-widget.md) 那段追加到鱼的 `persona.md` 末尾（只追加，不改别的），她才知道挂件来的话要写进 `聊天原文.md` 的「挂件」块。
 
 更新插件：覆盖拷贝目录后重启 DSH（`link:` 安装不用重新 add）。卸载：`dsh plugin --profile desktop remove dsh-desk-fish-bridge`，再重启。
 
@@ -39,12 +41,12 @@ Mac 经隧道访问时 Host 是 `127.0.0.1:57544`，能过回环栅栏；直接�
 
 ## 在 Mac 上用空白 DSH 自测（开发用）
 
-不碰 `~/.dsh` 和 `~/.desk-fish`，全部放在临时目录：
+不碰 `~/.dsh`、`~/.desk-fish`、`~/.bili-ai`，全部放在临时目录：
 
 ```bash
-export DSH_HOME=/tmp/desk-fish-dsh-test DESK_FISH_HOME=/tmp/desk-fish-home-test
+export DSH_HOME=/tmp/desk-fish-dsh-test DESK_FISH_HOME=/tmp/desk-fish-home-test BILI_AI_HOME=/tmp/desk-fish-bili-test
 DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
-mkdir -p $DSH_HOME $DESK_FISH_HOME/plans
+mkdir -p $DSH_HOME $DESK_FISH_HOME/plans $BILI_AI_HOME/notebooks
 "$DSH" plugin --profile web add link:"$PWD/windows/dsh-desk-fish-bridge"
 "$DSH" web --no-open --port 3998 > $DSH_HOME/web.log 2>&1 &
 ```
@@ -57,6 +59,8 @@ const fs=require("fs"),now=Date.now(),D=process.env.DSH_HOME,F=process.env.DESK_
 fs.writeFileSync(D+"/whale-log.jsonl",JSON.stringify({at:new Date(now-120e3).toISOString(),kind:"night",target:null,note:"看 MC 建筑"})+"\n")
 fs.writeFileSync(D+"/whale-night.json",JSON.stringify({window:"18:00–20:00",atText:"2026-11-05 18:55",fired:false,wakes:3,startsAt:now-1800e3,endsAt:now+1800e3}))
 fs.writeFileSync(F+"/plans/p1.json",JSON.stringify({id:"p1",status:"pending",created_at:new Date().toISOString(),brief:"测试",projects:[{name:"a",kind:"skill",recommend:true}]}))'
+echo '{"owner":1,"queue":[],"lastIncoming":1793599311}' > $BILI_AI_HOME/dm-await-state.json
+cp tests/fixtures/chat-notebook.md $BILI_AI_HOME/notebooks/聊天原文.md
 ```
 
 逐条验：
@@ -67,6 +71,7 @@ curl -s -w ' %{http_code}\n' $U/desk-fish/status                                
 curl -s -w ' %{http_code}\n' -H "Host: 10.0.0.9:3998" -H "X-Desk-Fish-Key: $K" $U/desk-fish/status   # 403
 curl -s -H "X-Desk-Fish-Key: $K" $U/desk-fish/status                                   # state=watching
 curl -s -H "X-Desk-Fish-Key: $K" $U/desk-fish/plans                                    # 全字段，不含 dropped
+curl -s -H "X-Desk-Fish-Key: $K" "$U/desk-fish/chat?limit=2"                           # 挂件块在前；lastIncomingAt 非空
 curl -s -w ' %{http_code}\n' -H "X-Desk-Fish-Key: $K" -X POST -d '{"text":"hi"}' $U/desk-fish/say      # 503（还没有 whale-session.json）
 echo '{"id":"bili-whale","startedAt":1}' > $DSH_HOME/whale-session.json
 mkdir -p $DSH_HOME/whale-work
@@ -77,7 +82,7 @@ curl -s -w ' %{http_code}\n' -H "X-Desk-Fish-Key: $K" -X POST -d '{"text":"hi"}'
 
 ```bash
 pkill -f "cli.js web --no-open --port 3998"
-rm -rf /tmp/desk-fish-dsh-test /tmp/desk-fish-home-test
+rm -rf /tmp/desk-fish-dsh-test /tmp/desk-fish-home-test /tmp/desk-fish-bili-test
 ```
 
-纯函数的单元测试：`node --test "tests/**/*.test.mjs"`（`tests/bridge-state.test.mjs`）。
+纯函数的单元测试：`node --test "tests/**/*.test.mjs"`（`tests/bridge-state.test.mjs`、`tests/bridge-chat.test.mjs`）。
