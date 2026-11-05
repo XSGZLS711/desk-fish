@@ -13,3 +13,6 @@ __pycache__/
 apps/widget/node_modules/
 apps/widget/dist/
 .worktrees/
+
+# 打包时 scripts/dist.mjs 复制进来的翻译模块副本
+apps/widget/vendor/

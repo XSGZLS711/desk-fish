@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { mapStatus, extractNote, STATES } from './lib/state.mjs'
 import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS } from './lib/room.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
+import { resolveTranslatorUrl } from './lib/translator-path.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 // 正常只用回环转发的 57544；DESK_FISH_DSH_URL 只给本机测试桥插件用（例如 http://127.0.0.1:3998/）
@@ -25,7 +26,7 @@ const STATUS_URL = `${DSH_URL}desk-fish/status`
 const DESK_FISH_HOME = path.join(os.homedir(), '.desk-fish')
 const KEY_FILE = path.join(DESK_FISH_HOME, 'bridge.key')
 const POSITION_FILE = path.join(DESK_FISH_HOME, 'widget.json')
-const PDF_TRANSLATE_URL = new URL('../../packages/pdf-translate/index.mjs', import.meta.url)
+const PDF_TRANSLATE_URL = resolveTranslatorUrl(import.meta.url) // 打包后用 vendor/pdf-translate，仓库里回退到 packages/pdf-translate
 const POLL_MS = 5_000
 const FETCH_TIMEOUT_MS = 5_000
 const SMOKE_TIMEOUT_MS = 10_000

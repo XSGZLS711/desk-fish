@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import test from 'node:test'
+import { resolveTranslatorUrl } from '../lib/translator-path.mjs'
 import * as room from '../lib/room.mjs'
 
 const here = fileURLToPath(new URL('..', import.meta.url))
@@ -78,7 +79,7 @@ function main(ui, argv = ['electron', '.']) {
   const handlers = {}
   const context = vm.createContext({
     ...room, Date, AbortSignal, ...ui.time, console: { log: (...s) => logs.push(s.join(' ')), warn() {}, error: (...s) => logs.push(s.join(' ')) },
-    URL, path, fileURLToPath, os: { homedir: () => '/tmp' }, fs: { existsSync: () => true },
+    URL, path, fileURLToPath, resolveTranslatorUrl, os: { homedir: () => '/tmp' }, fs: { existsSync: () => true },
     process: { argv, env: {} },
     app: { requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then() {} }) },
     ipcMain: { on(ch, fn) { handlers[ch] = fn }, handle(ch, fn) { handlers[ch] = fn } }, shell: { showItemInFolder() {} },

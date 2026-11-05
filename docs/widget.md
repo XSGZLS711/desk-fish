@@ -129,6 +129,74 @@ npx electron . --translate=/path/a.pdf --skip-translation
 
 - 透明窗口仍会拦截整个 420×320 矩形的点击，没有点击穿透（`setIgnoreMouseEvents`）。
 - PDF 最稳妥的放置点是角色身上；家具区域是原生拖动区域，不保证能接到文件。
-- 一次只翻一份，翻译不能取消；翻译模块按仓库相对路径加载（打包成 .app 时要改，见 PLAN.md 阶段 3）。
+- 一次只翻一份，翻译不能取消。
+- 打出来的 .app 没有签名、没有自定义图标：见「打包与登录自启」的已知问题。
 - 只在 macOS 上试过；托盘图标是模板图。
 - 房间里的随机小动作还没有专门的 sprite，接 sprite（`assets/sprites-v2`）后先共用待机图。
+
+## 打包与登录自启
+
+挂件可以打成独立的 macOS `.app`（不签名、不做 dmg），装进 `~/Applications/`，由 launchd 登录自启。不装包时在仓库里 `npm start` 的玩法不变。
+
+### 打包
+
+```bash
+cd apps/widget
+npm install                     # Electron 33 + @electron/packager（都是 devDependency，CI 不装）
+npm run dist                    # 当前机器的架构；Apple Silicon 就是 arm64
+npm run dist -- --arch=x64      # 或 --arch=arm64
+open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼托盘图标、桌面出现啾啾，Dock 里没有图标
+```
+
+`scripts/dist.mjs` 做两件事：
+
+1. 把 `packages/pdf-translate/`（`index.mjs`、`translate.mjs`、`babeldoc_events.py`）复制到 `apps/widget/vendor/pdf-translate/`（已 `.gitignore`）。
+   `main.mjs` 用 `lib/translator-path.mjs` 找翻译模块：`vendor/pdf-translate/index.mjs` 存在就用它（打包后），否则回退到 `../../packages/pdf-translate/index.mjs`（仓库里跑）。
+2. 调 `@electron/packager` 打到 `dist/啾啾-darwin-<arch>/啾啾.app`：`name` 啾啾、`appBundleId` `com.lucian.desk-fish.widget`、`asar: false`（翻译模块要 spawn 包里的 `babeldoc_events.py`，文件得真实存在）、
+   `Info.plist` 加 `LSUIElement=true`（没有 Dock 图标）；`test/`、`scripts/`、`dist/`、`node_modules/`、`*.md`、`package-lock.json` 不进包。
+
+包里的布局：
+
+| 包内路径 | 内容 |
+|---|---|
+| `啾啾.app/Contents/MacOS/啾啾` | 可执行文件（launchd 指向这里） |
+| `啾啾.app/Contents/Resources/app/` | `main.mjs`、`preload.cjs`、`index.html`、`fish.css`、`renderer.js`、`lib/`、`assets/` |
+| `啾啾.app/Contents/Resources/app/vendor/pdf-translate/` | 翻译模块副本 |
+
+**BabelDOC 不进包**：翻译模块仍然是到本机 `~/Projects/Large_Projects/BabelDOC` 仓库里 `uv run babeldoc`（见 [pdf-translate.md](pdf-translate.md)），
+`BABELDOC_DIR` / `UV_BIN` 环境变量照旧。launchd 的 plist 给的 `PATH` 含 `/opt/homebrew/bin`，所以 `uv` 要能在那里找到。
+
+### 装成登录自启
+
+```bash
+bash mac/install-widget.sh            # 打包 + 安装 + 拉起
+bash mac/install-widget.sh --no-dist  # 跳过打包，用 dist/ 里已有的 .app
+launchctl list | grep desk-fish       # 应看到 com.lucian.desk-fish.widget.app（和转发 com.lucian.desk-fish.dsh-tunnel）
+tail -f ~/.desk-fish/logs/widget.log
+```
+
+脚本做的事（可重复运行，每次整个替换）：
+
+| 步骤 | 结果 |
+|---|---|
+| `npm run dist`（没装依赖会先 `npm install`） | `apps/widget/dist/啾啾-darwin-<arch>/啾啾.app` |
+| 停掉旧的仓库模式服务 `com.lucian.desk-fish.widget`（在跑的话） | 它的 plist 改名为 `~/Library/LaunchAgents/com.lucian.desk-fish.widget.plist.disabled`，不再开机启动 |
+| 停掉在跑的 `com.lucian.desk-fish.widget.app` 和手动打开的啾啾 | 替换 .app 前先退出 |
+| `ditto` 复制 .app | `~/Applications/啾啾.app` |
+| 复制 `mac/launchd/com.lucian.desk-fish.widget.app.plist`（`/Users/lucian` 换成当前 `$HOME`） | `~/Library/LaunchAgents/com.lucian.desk-fish.widget.app.plist`：RunAtLoad、KeepAlive（SuccessfulExit=false，自己点"退出"不会被拉起来；崩了会），日志 `~/.desk-fish/logs/widget.log` |
+| `launchctl bootstrap gui/$UID …` | 立刻启动，以后登录自动启动 |
+
+卸载：
+
+```bash
+bash mac/uninstall-widget.sh   # bootout、删 plist、删 ~/Applications/啾啾.app；不动 ~/.desk-fish/ 和仓库里的 dist/
+```
+
+要回到仓库模式（直接跑 `node_modules` 里的 Electron）：卸载后把 `.plist.disabled` 改回 `.plist` 再 `launchctl bootstrap`，卸载脚本会打印这条命令。
+
+### 已知问题
+
+- **没有签名、没有公证**。自己在本机打的包直接 `open` 没问题；如果 .app 是从别处拷来的（带 `com.apple.quarantine` 属性），第一次打开会被 Gatekeeper 拦：右键 → 打开，或者 `xattr -dr com.apple.quarantine ~/Applications/啾啾.app`（安装脚本已经顺手做了）。
+- **图标是 Electron 默认的**：仓库里没有 `.icns`（`assets/sprites*/` 是 PNG）。想要自定义图标，把 `apps/widget/assets/icon.icns` 放进去再 `npm run dist` 就会被用上（从 PNG 做 icns：`iconutil -c icns <name>.iconset`）。
+- **云端（Linux）能跨平台打出 darwin 包但跑不了**，托盘、窗口、launchd 的真实验证要在 Mac 上做。
+- 升级 = 重新 `bash mac/install-widget.sh`（窗口位置、钥匙都在 `~/.desk-fish/`，不受影响）。

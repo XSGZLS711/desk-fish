@@ -10,7 +10,7 @@ Mac 上所有对鱼的访问都走 `http://127.0.0.1:57544`，由 launchd 常驻
 | | 鱼缸：Windows `lushan-laptop` | 桌子：Mac |
 |---|---|---|
 | Tailscale 地址 | `100.79.219.19` | `100.80.26.89` |
-| 跑什么 | DSH 桌面版（webServer 端口固定 `57544`）、`dsh-bili-whale`（鱼本体，B 站私信/会话）、`dsh-remote-url`、`dsh-desk-fish-bridge`（待做）、`~/.desk-fish/tools/claude-task.mjs`（鱼的手） | `mac/dsh-tunnel.py`（launchd 常驻的回环转发）、`apps/widget`（Electron 挂件，待做）、`packages/pdf-translate` + BabelDOC（待做）、浏览器、Claude Code |
+| 跑什么 | DSH 桌面版（webServer 端口固定 `57544`）、`dsh-bili-whale`（鱼本体，B 站私信/会话）、`dsh-remote-url`、`dsh-desk-fish-bridge`（待做）、`~/.desk-fish/tools/claude-task.mjs`（鱼的手） | `mac/dsh-tunnel.py`（launchd 常驻的回环转发）、`apps/widget`（Electron 挂件，打成 `~/Applications/啾啾.app` 由 launchd 登录自启）、`packages/pdf-translate`（打进 .app）+ BabelDOC（本机仓库，不打包）、浏览器、Claude Code |
 | 鱼的状态在哪 | `~/.dsh/whale-log.jsonl`、`whale-night.json`、`whale-session.json`；方案在 `~/.desk-fish/plans/*.json` | 没有。Mac 上的 `~/.dsh`、`~/.bili-ai` 是旧副本，**不要让 Mac 的鱼醒来** |
 | 对外暴露 | 只有 `57544`，经 `tailscale serve --tcp=57544` | 不暴露任何端口；`127.0.0.1:57544` 只本机可见 |
 
@@ -136,6 +136,10 @@ Mac（桌子）：
 | `~/.desk-fish/bin/dsh-tunnel.py` | `mac/dsh-tunnel.py` 的部署副本 |
 | `~/Library/LaunchAgents/com.lucian.desk-fish.dsh-tunnel.plist` | `mac/launchd/` 的部署副本，RunAtLoad + KeepAlive |
 | `~/.desk-fish/logs/dsh-tunnel.log` | 转发日志，"连不上 …" 就看这里 |
+| `~/Applications/啾啾.app` | 挂件打包后的部署副本（`apps/widget` 的 `npm run dist` 产物，`mac/install-widget.sh` 装），翻译模块副本在 `Contents/Resources/app/vendor/pdf-translate/` |
+| `~/Library/LaunchAgents/com.lucian.desk-fish.widget.app.plist` | `mac/launchd/` 的部署副本，RunAtLoad + KeepAlive(SuccessfulExit=false)，登录自启 .app；旧的仓库模式 `com.lucian.desk-fish.widget.plist` 安装时会被改名为 `.disabled` |
+| `~/.desk-fish/logs/widget.log` | 挂件日志（launchd 的 stdout/stderr） |
+| `~/.desk-fish/widget.json` | 挂件记住的窗口位置 |
 | `~/.desk-fish/bridge.key` | 和 Windows 同一个值，手动抄过来，不进仓库 |
 | `~/Projects/Large_Projects/BabelDOC` | 翻译引擎所在仓库，不改它 |
 | `~/Desktop/` | 翻译结果输出目录 |
@@ -160,5 +164,5 @@ Mac（桌子）：
 | `windows/dsh-remote-url` | 源码头部注释 `windows/dsh-remote-url/lib/index.js`；装法见 `cordis.patch.yml` |
 | `mac/dsh-tunnel.py` + `mac/launchd/` | 脚本头部注释；本文第 3 节 |
 | `windows/dsh-desk-fish-bridge` | 接口 [bridge-api.md](bridge-api.md)；Windows 安装见上；Mac 空白 DSH 自测 [bridge-install.md](bridge-install.md) |
-| `apps/widget` | `docs/widget.md`（随 `feat/widget` 来） |
-| `packages/pdf-translate` | `docs/pdf-translate.md`（随 `feat/pdf` 来） |
+| `apps/widget` + `mac/install-widget.sh` / `mac/uninstall-widget.sh` | [widget.md](widget.md)（「打包与登录自启」一节）；测试 `apps/widget/test/`、`tests/widget-state.test.mjs` |
+| `packages/pdf-translate` | [pdf-translate.md](pdf-translate.md)；测试 `tests/pdf-translate.test.mjs` |

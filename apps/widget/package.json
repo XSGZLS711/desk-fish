@@ -7,9 +7,11 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "smoke": "electron . --smoke"
+    "smoke": "electron . --smoke",
+    "dist": "node scripts/dist.mjs"
   },
   "devDependencies": {
+    "@electron/packager": "20.3.0",
     "electron": "33.4.11"
   },
   "license": "MIT"
