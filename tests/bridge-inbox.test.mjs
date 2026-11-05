@@ -178,6 +178,8 @@ test('/say：先写 inbox/<id>.json，投进会话的只有 id 和路径，响�
 
   assert.equal(prompts.length, 1)
   assert.equal(prompts[0].sessionId, 'bili-whale')
+  assert.equal(prompts[0].mode, 'queue', '和 bili-whale 一样排队开新回合，不带 mode 会走 followup 被拒')
+  assert.equal(prompts[0].requestId, `desk-fish-${r.body.id}`)
   assert.deepEqual(prompts[0].content.map((c) => c.type), ['text'])
   const spoken = prompts[0].content[0].text
   assert.equal(spoken, sayMessage({ id: r.body.id, file }))
@@ -246,10 +248,10 @@ test('启动时清掉 inbox 里超过 24 小时的来信，新的留着', async 
 })
 
 test('/say：投递同步失败 → 500 并删掉来信；没会话 → 503 不写文件；key/Host 不对先挡住', async (t) => {
-  const { routes, H } = mount(t, { prompt: async () => { throw new Error('prompt rejected') } })
+  const { routes, H } = mount(t, { prompt: async () => { throw Object.assign(new Error('prompt rejected'), { data: { reason: 'Error: agent idle' } }) } })
   const r = await say(routes, H.key, '投不进去')
   assert.equal(r.status, 500)
-  assert.match(r.body.error, /^投递失败：prompt rejected/)
+  assert.match(r.body.error, /^投递失败：prompt rejected（Error: agent idle）/)
   assert.equal(countInbox(H.inbox), 0, '失败的来信不留着')
 
   assert.equal((await say(routes, 'wrong-key', 'x')).status, 401)

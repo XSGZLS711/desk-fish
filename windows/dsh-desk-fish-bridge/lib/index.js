@@ -105,16 +105,28 @@ function fishWorkDir(dshHome) {
  * 投进鱼的会话。DSH 重启后、bili-whale 第一次投递前，会话还没载入控制器，prompt 会报
  * session "<id>" not found —— 这时照 bili-whale 的做法先 create({sessionId,cwd})（已有会话会被复用）再投一次。
  */
-async function deliver(controller, { sessionId, content, signal, dshHome }) {
+async function deliver(controller, { sessionId, content, signal, dshHome, requestId }) {
+  // 和 dsh-bili-whale 一样带 mode:'queue' + requestId：不带 mode 时 DSH 走 agent.followup（追加到进行中的回合），
+  // 鱼空闲时就抛 "prompt rejected"（session/agent-busy）；queue 模式会排队开新回合。
+  const request = { sessionId, content, mode: 'queue', requestId }
   try {
-    return await controller.prompt({ sessionId, content }, signal)
+    return await controller.prompt(request, signal)
   } catch (e) {
-    if (!/not found/i.test(String(e?.message ?? e)) || typeof controller.create !== 'function') throw e
+    if (!/not found/i.test(String(e?.message ?? e)) || typeof controller.create !== 'function') throw withReason(e)
     const cwd = fishWorkDir(dshHome)
-    if (!cwd) throw e
+    if (!cwd) throw withReason(e)
     await controller.create({ sessionId, cwd })
-    return await controller.prompt({ sessionId, content }, signal)
+    try { return await controller.prompt(request, signal) } catch (e2) { throw withReason(e2) }
   }
+}
+
+/** DSH 的 RemoteError 把真正原因放在 data.reason（比如 "prompt rejected" 下面的 agent 状态），拼进 message 方便排错 */
+function withReason(e) {
+  const reason = e?.data?.reason ?? e?.reason
+  if (reason && e && typeof e === 'object' && !String(e.message ?? '').includes(String(reason))) {
+    try { e.message = `${e.message}（${reason}）` } catch {}
+  }
+  return e
 }
 
 function service(ctx, name) {
@@ -255,7 +267,7 @@ export default {
       // DSH 的 prompt 第二个参数必须是 AbortSignal（内部直接 signal.throwIfAborted()，不传会抛 TypeError）。
       // 这里给一个永不 abort 的：挂件断开连接不该打断鱼正在说的话。
       const signal = new AbortController().signal
-      const job = deliver(controller, { sessionId, content, signal, dshHome: H.dshHome })
+      const job = deliver(controller, { sessionId, content, signal, dshHome: H.dshHome, requestId: `desk-fish-${id}` })
       let timer
       const outcome = await Promise.race([
         job.then(() => ({ done: true }), (error) => ({ error })),
