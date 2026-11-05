@@ -36,9 +36,17 @@ if ($PubKey -notmatch '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp\d+) [A-Za-z0-9+/=]
 }
 
 Step "1/6 Install OpenSSH Server"
-$cap = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*'
-if ($cap.State -ne 'Installed') { Add-WindowsCapability -Online -Name $cap.Name | Out-Null }
-Write-Host "    $($cap.Name) installed"
+if (Get-Service sshd -ErrorAction SilentlyContinue) {
+  # Already present (Windows capability or the winget package Microsoft.OpenSSH.Beta): skip the slow download.
+  Write-Host "    sshd service already exists, skipping the download"
+} else {
+  $cap = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*'
+  if ($cap.State -ne 'Installed') {
+    Write-Host "    downloading from Windows Update (can be slow; alternative: winget install --id Microsoft.OpenSSH.Beta -e, then re-run)"
+    Add-WindowsCapability -Online -Name $cap.Name | Out-Null
+  }
+  Write-Host "    $($cap.Name) installed"
+}
 
 Step "2/6 Start sshd (Automatic)"
 Set-Service -Name sshd -StartupType Automatic
