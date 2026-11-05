@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="fish.css">
   <script src="renderer.js" type="module"></script>
 </head>
-<body class="room offline" data-mode="room">
+<body class="compact offline" data-mode="compact">
 
   <svg id="room" viewBox="0 0 420 320" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="啾啾的蓝白小屋，有窗、床、书架、书桌和电话">
     <defs>
@@ -66,7 +66,7 @@
   <button id="phone-hotspot" hidden aria-label="跟她说话" title="跟她说话…"></button>
   <form id="chat-form" hidden><label class="sr-only" for="chat-input">给啾啾留言</label><input id="chat-input" maxlength="2000" placeholder="跟啾啾说句话…" autocomplete="off"><button type="submit">发送</button><button id="chat-close" type="button" aria-label="关闭输入框">×</button></form>
   <div id="bubble" role="status" aria-live="polite"><span class="text"></span></div>
-  <div id="fish" title="点我打开 DSH · 拖我挪位置 · 把 PDF 交给我翻译">
+  <div id="fish" title="点我打开房间 · 拖我挪位置 · 把 PDF 交给我翻译">
     <div id="whale-wrap">
       <!-- 人物：一张 sprite，src 由 renderer.js 按状态从 lib/sprites.mjs 取（默认 idle.png，先在这里写上让首屏就开始加载）。 -->
       <div id="whale" role="img" aria-label="啾啾，大头 Q 版的鲸鱼娘女仆">

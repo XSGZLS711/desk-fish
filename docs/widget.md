@@ -1,13 +1,15 @@
 # 桌面挂件（apps/widget）
 
-啾啾默认住在一个 420×320 的蓝白小屋里。窗口透明、无边框、置顶，可以拖动；托盘可切换回原来的 250×310 紧凑模式，或者切到「壁纸房间」——把桌面壁纸换成夜景房间图，她小小地坐在壁纸的床上（见下文「壁纸房间模式」）。位置和模式保存在 `~/.desk-fish/widget.json`（`mode` 是 `room` / `compact` / `wallpaper`），旧的 `{ x, y }` 文件仍能读取，未指定模式时默认房间。
+挂件分两块：**挂件 = 紧凑版的她**（250×310 透明置顶小窗，只有人物、状态、气泡、说话），**房间 = 独立的分层动画场景**（点她打开一个普通窗口，她在夜景房间里走动、坐下、躺着看手机，见下文「房间场景」）。两边共用主进程推的状态。
+
+挂件默认是紧凑模式；托盘还能切到「小屋模式」（旧的 420×320 蓝白 SVG 小屋）和「壁纸房间」（备选方案，把桌面壁纸换成夜景房间图、她贴在壁纸上）。位置、模式和房间窗口的大小位置保存在 `~/.desk-fish/widget.json`（`mode` 是 `compact` / `room` / `wallpaper`，`room` 字段是房间窗口的 `{ x, y, width, height }`），旧的 `{ x, y }` 文件仍能读取，未指定模式时默认紧凑。
 
 人物是 AI 生成的 8 张 PNG sprite（`apps/widget/assets/sprites-v2/`，透明底，约 330×410），按状态换图；房间、气泡、zzz、角标、断线插头这些叠加层仍是 Inline SVG（内联矢量图）和 CSS animation（样式动画）。
 房间、家具、气泡、zzz、角标、断线插头这些仍是 Inline SVG（内联矢量图）与 CSS animation（样式动画），没有远程图片或新增依赖。
 
-![房间模式各状态（Electron 截图）](img/widget-room.png)
+![小屋模式各状态（Electron 截图）](img/widget-room.png)
 
-上图是 Mac 上 `npx electron . --capture=…` 的真实 Electron 截图拼图（2026-11-05）：待机、睡觉、看平板、写字、看书、坐床、拿手机、回话气泡、输入框、夜景、紧凑模式、递文件。旧的紧凑模式预览仍在 [widget-states.png](img/widget-states.png)。
+上图是旧 SVG 小屋模式在 Mac 上 `npx electron . --capture=…` 的真实 Electron 截图拼图（2026-11-05）：待机、睡觉、看平板、写字、看书、坐床、拿手机、回话气泡、输入框、夜景、紧凑模式、递文件。旧的紧凑模式预览仍在 [widget-states.png](img/widget-states.png)。
 
 ## 运行
 
@@ -22,14 +24,16 @@ npx electron . --capture=/tmp/room-shots
 npx electron . --translate=/path/a.pdf --skip-translation
 npx electron . --mode=wallpaper                      # 壁纸房间模式启动（不改 widget.json 里记住的模式，但之后切模式会存）
 npm run smoke -- --mode=wallpaper
-npx electron . --capture=/tmp/shots --mode=wallpaper # 只截壁纸那组
+npx electron . --capture=/tmp/shots --mode=wallpaper # 只截壁纸那组（+ 房间场景六张）
+npx electron . --room-demo                           # 启动直接开房间窗口并自动演示（去窗边、回床、收到消息、回复、睡觉、书桌）
 ```
 
-- `--smoke` 等待角色和房间初始化后打印 `smoke ok`，10 秒未收到就失败退出。
+- `--smoke` 等待角色和房间初始化后打印 `smoke ok`，10 秒未收到就失败退出。它还会藏着开一个房间窗口，等房间页的 `room:ready`（`hasScene` 必须为真，即 `scene.json` 读到并校验通过）。
+- `--room-demo` 启动直接打开房间窗口（带 `?demo=1`），页面自己循环演示，不轮询桥、不存窗口位置。
 - `--state=<state>` 锁定 idle / sleep / watch / translate / wait / happy / offline；在托盘的调试菜单中恢复自动。
 - `--translate=<pdf>` 启动后直接翻译。`--skip-translation`、`DESK_FISH_SKIP_TRANSLATION=1` 和托盘里的离线翻译开关仍有效。
 - `--chat-demo` 在启动 1.2 秒后模拟消息，3 秒后模拟回复，分别记录 `[chat-incoming]` 与 `[chat-reply]`。演示锁定 idle，不发送网络留言，也不覆盖保存的窗口偏好；正常状态轮询仍可运行。
-- `--capture=<目录>` 强制房间模式，通过真正的 `capturePage`（页面截图）生成各状态 PNG 后退出，不需要系统屏幕录制权限。它保留原七种状态、`idle-bubble`、`translate-writing`、`translate-done`、`sleep-wait`，增加 `idle-browse`、`idle-window`、`idle-bed`、`idle-stretch`、`phone-reading`、`chat-reply`、`chat-input`、`night` 和 `compact`，最后切到壁纸模式再截 `wallpaper-idle`、`wallpaper-sleep`、`wallpaper-desk`、`wallpaper-phone`、`wallpaper-reply` 五张（窗口铺满主屏，壁纸图画在 `html` 背景上，只有截图时才这样）。加 `--mode=wallpaper` 只截壁纸这五张。文件名为 `widget-<名称>.png`，截图不会覆盖保存的位置和模式。
+- `--capture=<目录>` 强制小屋模式，通过真正的 `capturePage`（页面截图）生成各状态 PNG 后退出，不需要系统屏幕录制权限。它保留原七种状态、`idle-bubble`、`translate-writing`、`translate-done`、`sleep-wait`，增加 `idle-browse`、`idle-window`、`idle-bed`、`idle-stretch`、`phone-reading`、`chat-reply`、`chat-input`、`night` 和 `compact`，然后切到壁纸模式截 `wallpaper-idle`、`wallpaper-sleep`、`wallpaper-desk`、`wallpaper-phone`、`wallpaper-reply` 五张（窗口铺满主屏，壁纸图画在 `html` 背景上，只有截图时才这样），最后打开房间窗口截 `room-bed`、`room-desk`、`room-sleep`、`room-phone`、`room-reply`、`room-walking`（走到一半）六张。加 `--mode=wallpaper` 只截壁纸五张和房间六张。文件名为 `widget-<名称>.png`，截图不会覆盖保存的位置和模式。
 - `--mode=room|compact|wallpaper` 指定启动模式，盖过 `widget.json` 里记住的；smoke 和 capture 也认。
 
 正常启动仍只允许一个实例；再次启动会提示已有啾啾。smoke、capture、chat-demo 独立运行。
@@ -58,13 +62,104 @@ npx electron . --capture=/tmp/shots --mode=wallpaper # 只截壁纸那组
 
 优先级：递文件 > 刚收到消息 > 看手机 > 走路 > 状态。
 
-- **尺寸**：紧凑模式人物高约 250 px；房间模式 `#fish` 是 132×148.5 的占位（`lib/room.mjs` 的 `ANCHORS` 按它算），人物高约 150 px，贴底居中（`object-fit: contain`）。
+- **尺寸**：紧凑模式人物高约 250 px；小屋模式 `#fish` 是 132×148.5 的占位（`lib/room.mjs` 的 `ANCHORS` 按它算），人物高约 150 px，贴底居中（`object-fit: contain`）。
 - **换图**：直接覆盖 `assets/sprites-v2/<名字>.png`（保持透明底、人物贴底、比例接近 4:5）就行；改映射只动 `lib/sprites.mjs`，`test/sprites.test.mjs` 会检查每个状态都落到存在的文件。
   `assets/sprites/` 是头小一点的第一版，留作备选，没有接线。
 - **去掉的动画**：眨眼、发饰摆动、手臂挥动、笔迹逐行出现这些只对 SVG 子元素有效的动画都没了；呼吸、走路起伏、递文件位移、看手机位移改成作用于整张图的 `transform`。
 - **smoke**：`fish:ready` 要等 `idle.png` 解码完（或 3 秒超时）和 `anchors.json` 读完再发，`hasFish` 是 `naturalWidth > 0`，`hasRoom` 是 `#room-desk` 里有东西，`hasAnchors` 是锚点文件读到了；`--smoke` 前两者都要为真，`--smoke --mode=wallpaper` 还要第三个。
 
-## 小屋里的日常
+## 房间场景（apps/widget/room/）
+
+![房间场景六个状态（云端 headless Chromium 截图）](img/room-scene-browser.jpg)
+
+上图是云端用 headless Chromium 打开 `room/index.html?demo=1` 截的：坐床、走路、坐书桌（椅背挡住身子）、睡觉（被子盖住下半身、熄灯、暗蓝）、趴床看手机、回复气泡。目标效果是 [room-scene-preview.png](img/room-scene-preview.png)（`python3 tools/preview-scene.py --each` 画的）。
+
+房间是一个**纯网页**（零依赖，不用打包）：`room/index.html` + `room/room.css` + `room/room.js`（ESM）+ `room/lib/scene.mjs`（纯函数，`test/scene.test.mjs` 直接测）。Electron 的房间窗口（`main.mjs` 的 `openRoom()`，普通窗口、有标题栏、可缩放、默认 960×640、关闭只是隐藏）和浏览器都能打开。几何数据全在 `assets/room/scene.json`。
+
+### 三层结构
+
+舞台固定 1536×1024（和背景图一样），按窗口大小等比缩放（`transform: scale`，letterbox 是深色底）。从下到上：
+
+| 层 | 元素 | 做什么 |
+|---|---|---|
+| 背景 | `<img id="bg">` | `wallpaper-night.png` 原图 |
+| 人物 | `#actor` 里两张 `<img class="pose">` | 盒子就是脚底那个点（`--x`/`--y`），图从这个点向上长、`object-position: 50% 100%` 贴底居中、高度 `--h`；换姿势时两张图交替 0.4 秒交叉淡入淡出；走路帧和坐下帧直接换 src 不淡 |
+| 遮挡 | `#occluders` 里每个 occluder 一个 `<div>` | 背景同一张图做 `background-image`、`clip-path: polygon(...)` 裁出家具那块盖在人物上面；只在 `over` 命中当前锚点或为 `*` 时显示，走路时只剩 `*` 的 |
+| 环境 | `#ambient` | 窗玻璃多边形里 48 条雨丝循环下落（`clip-path` 限制在窗内）；台灯 `radial-gradient` 光晕轻微呼吸，sleep/offline 时熄灭并把画里的灯压暗；杯子上方三个小圆淡出上升 |
+| 氛围 | `#night`、`#stage.offline` | sleep 整体叠 25% 暗蓝；offline 整体 `grayscale(1)` |
+| 气泡 | `#bubble` | 头顶，走路时跟着人 |
+
+`prefers-reduced-motion` 时关掉雨、呼吸和走路/坐下帧，姿势直接切。
+
+### scene.json 每个字段怎么调
+
+坐标都是背景图的像素。改完 `python3 tools/preview-scene.py --each /tmp/scene.png` 看一眼（需要 Pillow），`npm test` 会校验。
+
+| 字段 | 含义 | 调法 |
+|---|---|---|
+| `image` / `width` / `height` | 背景图和尺寸 | 换图要同步改尺寸、重标所有坐标 |
+| `depth.floorFar` / `floorNear` / `far` / `near` | 近大远小：脚底 y 在 `floorFar` 处人物高度乘 `far`，在 `floorNear` 处乘 `near`，中间线性，外面夹住 | 窗边太小就把 `far` 调大 |
+| `baseHeight` | 站在最近处的人物高度（像素） | 整体大小 |
+| `anchors.<名>.x` / `y` | 脚底中点 | 她站哪 |
+| `anchors.<名>.sprite` | 站在这里用哪张图（不带 .png），按 `sprites-room2` → `sprites-anim` → `sprites-v2` → `sprites-room` 找 | 换姿势 |
+| `anchors.<名>.heightPx` | 固定高度，写了就不按 depth 算 | 躺姿、坐椅子这种和地板深度对不上的用它 |
+| `anchors.<名>.flat` | 躺姿标记（现在只是说明用） | — |
+| `anchors.<名>.flip` | `true` 时站定后水平翻转 | — |
+| `walk.corridor` | 地板走廊的路点，所有走动沿它走 | 她穿家具了就加路点绕开 |
+| `walk.spurs.<锚点>` | 从走廊某个点到锚点的支路；第一个点必须正好是走廊上的点 | 没有支路的锚点直接接最近的走廊点（`front`） |
+| `occluders[].polygon` / `over` | 遮挡多边形、对哪些锚点生效（`*` 永远） | 椅背没挡住就调多边形 |
+| `ambient.window.polygon` | 窗玻璃（下雨范围） | — |
+| `ambient.lamp.x` / `y` / `radius` | 光晕中心和半径 | — |
+| `ambient.mug.x` / `y` | 热气起点 | — |
+| `animations.walk` / `sit` | 帧名、`fps`、`facing`（walk 朝右，向左走翻转） | 帧在 `assets/sprites-anim/`，同组帧要对齐到同一画布底部居中 |
+
+挂件用到的锚点名固定：`bed`（待机）、`front` / `window` / `bookshelf`（偶尔去）、`sleep`、`desk`、`phone`，缺一个 `npm test` 不过。
+
+### 走动
+
+`room/lib/scene.mjs` 的 `planPath(scene, from, to)`：当前位置 → 最近的走廊/支路点（走到一半换目的地时把当前坐标投影到最近的线段上）→ 沿走廊（Dijkstra，图很小）→ 目标支路 → 锚点。`walkPosition()` 按每秒 180 舞台像素匀速插值，高度随脚底 y 用 `depth` 实时变（近大远小），朝向看当前这段的水平方向（竖直段沿用上一段）；向左走 `scaleX(-1)`。页面用 `requestAnimationFrame` 每帧更新位置和 `walk-1..4`（6 fps）。到达后目标图是坐姿（`sit-*` / `hug-*`）就先播 `sit-1..4`（8 fps）再淡入锚点的图；离开坐姿倒放。**状态变化不打断正在走的路，只改目的地**（从当前位置重新规划）。
+
+### 行为
+
+`behaviorStep()` 是纯状态机（`test/scene.test.mjs` 用注入的时钟和随机数测）：
+
+| 情况 | 目的地 | 图 |
+|---|---|---|
+| idle / wait / offline | `bed`；每 2–5 分钟随机去 `front` / `window` / `bookshelf` 之一待 1–2 分钟再回床，不连续去同一处；刚回到 idle 重新计时 | 锚点的 `sprite` |
+| sleep | `sleep` | `lie-sleep`，被子遮挡 |
+| watch / translate | `desk` | `sit-back`，椅背遮挡 |
+| 收到消息（`fish:chat-incoming`） | `phone`（趴床举手机），最多等 60 秒 | `lie-phone`，矮被子遮挡 |
+| 回复到了（`fish:chat-reply`） | 回当前状态的位置 | 头顶气泡 8 秒 |
+| happy / 递文件（`fish:translate-done`） | 原地 | `happy` / `done`（2.6 秒） |
+
+优先级：看手机 > sleep > desk > happy 原地 > 出去逛 > 床。
+
+### 浏览器直接打开（演示）
+
+没有 `window.fish` 时由查询串驱动：`?state=sleep`、`?bubble=你好`、`?demo=1`（自动循环：去窗边 → 回床 → 收到消息 → 回复 → 睡觉 → 书桌）。Chrome 不允许 `file://` 页面加载 ES module 和 fetch，所以起个静态服务：
+
+```bash
+cd apps/widget && python3 -m http.server 8765
+open 'http://localhost:8765/room/index.html?demo=1'
+```
+
+Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面自己演示）。开发者工具里可用 `roomDemo.state('watch')`、`roomDemo.incoming()`、`roomDemo.reply('…')`、`roomDemo.roam('window', 5000)`、`roomDemo.settle()`（立刻走完）、`roomDemo.behavior()`。
+
+### Electron 侧
+
+- `openRoom()`：`BrowserWindow`（普通窗口，`minWidth` 320）加载 `room/index.html`，同一份 `preload.cjs`；关闭 `preventDefault` + `hide()`，退出时才真关；`resize` / `moved` 存进 `widget.json` 的 `room`。
+- `send()` 同时推给挂件窗口和房间窗口（各自报过 ready 之后）：`fish:state`、`fish:bubble`、`fish:chat-incoming`、`fish:chat-reply`、`fish:writing-phase`、`fish:translate-done`。房间页报 `room:ready` 后主进程立刻再推一次状态。
+- 点挂件里的她 → `fish:open-room` → `openRoom()`；托盘「打开房间」；「打开 DSH」留在托盘。
+- 页面先 `fetch('../assets/room/scene.json')`，不行再 `window.fish.sceneConfig()` 让主进程读；主进程还顺便给各 sprite 目录的清单，页面预加载就不用逐个目录试。
+
+### 已知限制
+
+- 云端只有 node:test、`node --check` 和 headless Chromium（上面那张图）；Electron 窗口、托盘、截图要在 Mac 真机验。
+- 房间窗口里暂时不能点手机说话、不能拖 PDF：用挂件或托盘。
+- 走路帧、坐下帧只有一组（朝右），向左走是镜像；躺下/起床没有过渡，直接淡入淡出。
+- `scene.json` 的数值（锚点、遮挡多边形、走廊）在本地看图调，这个 PR 不动 `assets/`。
+
+## 小屋里的日常（旧的 SVG 小屋，托盘「小屋模式」）
 
 - 房间有墙、地板、地毯、窗帘、床、书架、桌灯、书桌和放电话的小边桌。书桌复用原来的桌板、书本、纸张和笔形状，并放置平板。
 - 白天窗外明亮，夜晚是深蓝天空、月亮和星星。本机时间 19:00–06:59 使用夜景，轮询时更新。睡眠时也切夜景并调暗房间。
@@ -74,14 +169,16 @@ npx electron . --capture=/tmp/shots --mode=wallpaper # 只截壁纸那组
 - wait 是独立头顶角标，可以叠加在睡眠、写字、阅读电话等动作上。
 - 启用 Reduced motion（减少动态效果）时保留静态姿势并关闭行走和循环动画。
 
-## 壁纸房间模式
+## 壁纸房间模式（备选）
 
-参考视频里的效果：桌面壁纸就是一张夜晚蓝调的手绘房间（床、书桌、台灯、雨夜窗户），她小小地坐在壁纸的床上玩手机；给她发消息她就走过去拿起手机看，回复到了头顶冒气泡；也会走去书桌、窗边、书架。托盘「壁纸房间」切进去，「房间模式」/「紧凑模式」切回来（窗口恢复原来的尺寸和位置）。
+> 2026-11-05 晚看过效果后决定改成上面的独立房间场景：壁纸模式换图 + 平移像贴纸，窗口永远置顶、家具没法遮挡她，融入感做不出来。这一节保留作备选，托盘里还能切。
+
+参考视频里的效果：桌面壁纸就是一张夜晚蓝调的手绘房间（床、书桌、台灯、雨夜窗户），她小小地坐在壁纸的床上玩手机；给她发消息她就走过去拿起手机看，回复到了头顶冒气泡；也会走去书桌、窗边、书架。托盘「壁纸房间」切进去，「小屋模式」/「紧凑模式」切回来（窗口恢复原来的尺寸和位置）。
 
 ### 原理
 
 - **壁纸**：`assets/room/wallpaper-night.png`（AI 生成，1536×1024）就是桌面壁纸本身，挂件不画房间。托盘「把房间设成壁纸」先把它复制到 `~/.desk-fish/wallpaper-night.png`（.app 升级后路径不会失效），再 `osascript -e 'tell application "System Events" to set picture of every desktop to "<绝对路径>"'`。只在你点菜单时设，不会自动改壁纸。
-- **透明穿透窗**：壁纸模式下窗口铺满主显示器的整个 `screen.getPrimaryDisplay().bounds`（不是 workArea，壁纸是铺满全屏的），透明、无边框、置顶、所有桌面可见、不可拖。默认 `win.setIgnoreMouseEvents(true, { forward: true })`——鼠标事件穿透到下面的窗口和桌面，但 mousemove 仍转发给页面；渲染层在 `mousemove` 时判断指针是否落在人物 `#fish`、手机热区、输入框或正在显示的气泡上，是就 `fish:set-ignore-mouse(false)` 接住鼠标，离开就恢复穿透。所以点她能打开 DSH、右键她有菜单、点热区弹输入框，其它地方照常点桌面图标。
+- **透明穿透窗**：壁纸模式下窗口铺满主显示器的整个 `screen.getPrimaryDisplay().bounds`（不是 workArea，壁纸是铺满全屏的），透明、无边框、置顶、所有桌面可见、不可拖。默认 `win.setIgnoreMouseEvents(true, { forward: true })`——鼠标事件穿透到下面的窗口和桌面，但 mousemove 仍转发给页面；渲染层在 `mousemove` 时判断指针是否落在人物 `#fish`、手机热区、输入框或正在显示的气泡上，是就 `fish:set-ignore-mouse(false)` 接住鼠标，离开就恢复穿透。所以点她能打开房间窗口、右键她有菜单、点热区弹输入框，其它地方照常点桌面图标。
 - **锚点**：`assets/room/anchors.json` 记录人物在壁纸里各位置的归一化坐标。macOS 壁纸「填充屏幕」= 等比缩放到刚好盖住屏幕、居中、裁掉多的（CSS `background-size: cover`），`lib/wallpaper.mjs` 的 `mapAnchor(anchor, image, screen)` 按同样的算法把 0–1 坐标换算成屏幕逻辑像素的脚底中点和人物像素高度（Retina 的 2x 由系统处理，渲染层用 `window.innerWidth/innerHeight` 就是逻辑尺寸），`mapHotspot` 同理算热区矩形。渲染层把 `#fish` 的 `left/top` 用脚底中点和高度算出来，sprite `object-fit: contain; object-position: 50% 100%` 贴底居中。`display-metrics-changed`（换显示器、改分辨率）时主进程重新铺满并发 `fish:screen`，渲染层重算。
 
 ### anchors.json 字段
@@ -176,8 +273,8 @@ npx electron . --capture=/tmp/shots --mode=wallpaper # 只截壁纸那组
 
 ## 原有交互与翻译
 
-- 点角色（位移小于 4px）打开 DSH；拖角色移动窗口，房间的其他拖动区域也能挪动窗口。
-- 右键或托盘打开菜单：显示/隐藏、跟她说话、房间/紧凑模式、打开 DSH、翻译 PDF、立即刷新状态、调试和退出。
+- 点角色（位移小于 4px）打开房间窗口；拖角色移动窗口，小屋的其他拖动区域也能挪动窗口。
+- 右键或托盘打开菜单：显示/隐藏、跟她说话、打开房间、紧凑/小屋/壁纸模式、打开 DSH、翻译 PDF、立即刷新状态、调试和退出。
 - 将 PDF 放到角色身上，或通过菜单选 PDF，调用 `packages/pdf-translate`。一次只翻一份。
 - 翻译时隐藏站姿腿、显示坐姿、纸张和笔，手轻轻往返，笔迹逐行出现，阶段改变时换纸。渲染层不订阅 `fish:progress`，不显示进度条或数字；原有 `onProgress` 保留兼容。
 - 真正成功时通过 `fish:translate-done` 起身，走到房间前方，再递出文件，同时显示「翻好了」，整个动作 2.6 秒。随后回 idle，下一次轮询恢复桥插件状态，并在 Finder 里选中结果。
@@ -190,17 +287,17 @@ npx electron . --capture=/tmp/shots --mode=wallpaper # 只截壁纸那组
 新增的 IPC（进程间通信）接口为：
 
 - 主 → 渲染：`fish:mode` / `onMode(cb)`、`fish:screen` / `onScreen(cb)`（壁纸模式的显示器逻辑尺寸）、`fish:chat-incoming` / `onChatIncoming(cb)`、`fish:chat-reply` / `onChatReply(cb)`、`fish:open-chat` / `onOpenChat(cb)`。订阅均可取消。
-- 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:wallpaper-config` / `wallpaperConfig()` 返回校验过的 `anchors.json` 和各 sprite 目录里有的图；`fish:set-ignore-mouse` / `setIgnoreMouse(bool)` 壁纸模式的点击穿透开关（其它模式主进程不理）。
+- 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:wallpaper-config` / `wallpaperConfig()` 返回校验过的 `anchors.json` 和各 sprite 目录里有的图；`fish:set-ignore-mouse` / `setIgnoreMouse(bool)` 壁纸模式的点击穿透开关（其它模式主进程不理）；`fish:open-room` / `openRoom()` 打开房间窗口；`fish:scene-config` / `sceneConfig()` 返回校验过的 `scene.json` 和 sprite 清单；`room:ready` / `roomReady({ hasScene, hasSprites })` 房间页的握手。
 
 原有的 `fish:state`、`fish:bubble`、`fish:progress`、`fish:writing-phase`、`fish:translate-done`、打开 DSH、放 PDF、菜单、调试和拖动接口保留。状态仍由调试锁定 > 本地翻译临时状态 > 桥轮询结果决定。
 
-`lib/room.mjs` 不依赖 Electron，负责锚点选择、待机随机动作和间隔、朝向、消息时间戳判断及气泡截断；`lib/wallpaper.mjs` 负责壁纸模式的坐标映射、锚点→sprite、走路时长、模式名校验和设壁纸的 AppleScript。`test/room.test.mjs`、`test/wallpaper.test.mjs` 测试这些边界；`test/animation.test.mjs` 使用 Test double（测试替身，在 `test/harness.mjs` 里）和可控时钟执行实际主进程与渲染层代码，覆盖翻译、消息生命周期、发送错误、模式持久化、尺寸和演示。`lib/tray-icon.mjs` 保留原有托盘模板图标。
+`lib/room.mjs` 不依赖 Electron，负责锚点选择、待机随机动作和间隔、朝向、消息时间戳判断及气泡截断；`lib/wallpaper.mjs` 负责壁纸模式的坐标映射、锚点→sprite、走路时长、模式名校验和设壁纸的 AppleScript；`room/lib/scene.mjs` 负责房间场景的 `scene.json` 校验、近大远小、路径规划、走动插值、遮挡可见性和行为状态机。`test/room.test.mjs`、`test/wallpaper.test.mjs`、`test/scene.test.mjs` 测试这些边界；`test/animation.test.mjs` 和 `test/scene.test.mjs` 使用 Test double（测试替身，在 `test/harness.mjs` 里：可控时钟、假 DOM、`BrowserWindow` 替身）执行实际主进程、挂件渲染层和房间页代码，覆盖翻译、消息生命周期、发送错误、模式持久化、尺寸、演示、房间窗口和多窗口推送。`lib/tray-icon.mjs` 保留原有托盘模板图标。
 
 开发者工具里可调用 `showBubble('…')`、`hideBubble()`、`setFishState('sleep')`、`roomDemo.incoming()`、`roomDemo.reply({ fish: '收到啦' })`、`roomDemo.action('browse')`。
 
 ## 状态表
 
-房间模式和紧凑模式共用这张表。桥插件 `GET /desk-fish/status` 的响应经 `apps/widget/lib/state.mjs` 的 `mapStatus(json, prevNote)` 变成 `{ state, badge, bubble }`：
+三种挂件模式和房间场景共用这张表。桥插件 `GET /desk-fish/status` 的响应经 `apps/widget/lib/state.mjs` 的 `mapStatus(json, prevNote)` 变成 `{ state, badge, bubble }`：
 
 | 条件 | 挂件状态 | 样子 |
 |---|---|---|
@@ -227,7 +324,7 @@ npx electron . --capture=/tmp/shots --mode=wallpaper # 只截壁纸那组
 
 ## 已知限制
 
-- 房间/紧凑模式的透明窗口仍会拦截整个矩形的点击，点击穿透只在壁纸模式有。
+- 小屋/紧凑模式的透明窗口仍会拦截整个矩形的点击，点击穿透只在壁纸模式有。
 - PDF 最稳妥的放置点是角色身上；家具区域是原生拖动区域，不保证能接到文件。
 - 一次只翻一份，翻译不能取消。
 - 打出来的 .app 没有签名、没有自定义图标：见「打包与登录自启」的已知问题。

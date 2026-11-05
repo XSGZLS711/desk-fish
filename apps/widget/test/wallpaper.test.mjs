@@ -182,7 +182,8 @@ test('mode names and the wallpaper AppleScript', () => {
   assert.deepEqual([...MODES], ['room', 'compact', 'wallpaper'])
   assert.equal(normalizeMode('wallpaper'), 'wallpaper')
   assert.equal(normalizeMode('compact'), 'compact')
-  assert.equal(normalizeMode('nope'), 'room')
+  assert.equal(normalizeMode('nope'), 'compact', '默认紧凑模式')
+  assert.equal(normalizeMode(undefined), 'compact')
   assert.equal(normalizeMode(undefined, null), null)
   assert.equal(wallpaperScript('/Users/lucian/.desk-fish/wallpaper-night.png'), 'tell application "System Events" to set picture of every desktop to "/Users/lucian/.desk-fish/wallpaper-night.png"')
   assert.equal(wallpaperScript('/tmp/a"b\\c.png'), 'tell application "System Events" to set picture of every desktop to "/tmp/a\\"b\\\\c.png"')
@@ -417,12 +418,13 @@ test('renderer: pointer over the character, hotspot, bubble or input stops the c
   assert.deepEqual(ui.ignoreMouse.at(-1), false, '气泡显示时可以点它关掉')
   ui.docListeners.mouseleave()
   assert.deepEqual(ui.ignoreMouse.at(-1), true)
-  // 壁纸模式点人物只打开 DSH，不拖窗口
+  // 壁纸模式点人物只打开房间窗口（打开 DSH 在托盘里），不拖窗口
   ui.fish.listeners.pointerdown({ button: 0, screenX: 10, screenY: 10, pointerId: 1 })
   ui.fish.listeners.pointermove({ screenX: 60, screenY: 60, pointerId: 1 })
   ui.fish.listeners.pointerup({ screenX: 11, screenY: 11, pointerId: 1 })
   assert.equal(ui.api.drags ?? 0, 0)
-  assert.equal(ui.api.opened, 1)
+  assert.equal(ui.api.rooms, 1)
+  assert.equal(ui.api.opened, undefined)
   // 房间模式不管穿透
   ui.callbacks.Mode('room')
   const before = ui.ignoreMouse.length

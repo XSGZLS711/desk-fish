@@ -96,6 +96,17 @@ STATUS.md                      给验收用的进度报告，每个阶段更新
 - 验收：`npm test`、`npm run check` 全绿（`test/wallpaper.test.mjs` 覆盖映射、回退、持久化；`animation.test.mjs` 替身适配）；Mac 上 `npm run smoke -- --mode=wallpaper` 打印 `smoke ok`；`npx electron . --capture=/tmp/shots --mode=wallpaper` 五张图里她坐在床上、躺在床上、背对书桌、站在手机旁、头顶气泡；托盘设壁纸后肉眼看她坐在壁纸的床上；穿透生效（点桌面图标正常）、点她开 DSH、点手机弹输入框、拖 PDF 或托盘翻译仍可用。
 - 之后：无家具版姿势图（`assets/sprites-room2/`）生成后只改 `anchors.json` 的 `sprite`。
 
+### 阶段 6：独立房间场景（2026-11-05 晚，看过壁纸模式后改）
+壁纸模式换图 + 平移像贴纸，而且壁纸窗口永远置顶、家具没法遮挡她，融入感做不出来。改成：**房间 = 独立的分层动画场景**（单独窗口，也能在浏览器打开），**挂件 = 紧凑版的她**（状态、气泡、说话，点一下打开房间），两边共用状态。
+
+**H. `feat/room-scene`（apps/widget/room/ + main.mjs）**
+- 场景页纯网页零依赖：`index.html` + `room.css` + `room.js` + `lib/scene.mjs`（纯函数）。读 `assets/room/scene.json`（素材和几何数据已定在 8d5f5f0）。
+- 渲染层次：背景图 → 人物（两张 `<img>` 交叉淡入淡出）→ 每个 occluder 一个 `clip-path` 的背景裁块（只对 `over` 命中的锚点显示）→ 环境效果（窗里下雨、台灯呼吸、杯子热气；sleep 暗蓝、offline 灰）→ 气泡。
+- 走动沿 `walk.corridor` + `spurs`，`requestAnimationFrame` 匀速 180 px/s，高度随 `depth` 实时变，`walk-1..4` 循环、向左翻转；到坐姿锚点先播 `sit-1..4`，离开倒放；状态变化不打断只改目的地。
+- 行为：待机 `bed`，每 2–5 分钟去 `front`/`window`/`bookshelf` 待 1–2 分钟；sleep → `sleep`；watch/translate → `desk`；消息 → `phone` 趴着看，回复头顶气泡 8 秒；happy/递文件原地换图。
+- Electron：`openRoom()` 普通可缩放窗口（960×640，位置存 `widget.json.room`，关闭只隐藏），`send()` 同时推两个窗口；挂件默认紧凑，点她开房间，托盘「打开房间」/「打开 DSH」；`--room-demo`、`--capture` 多六张 `room-*`、`--smoke` 要 `room:ready` 的 `hasScene`。
+- 验收：`npm test`、`npm run check` 全绿（`test/scene.test.mjs`）；Mac 上 `npm run smoke` 打印 `smoke ok`；`npx electron . --room-demo` 看她起身、沿走廊走到窗边再回床、趴床看手机、回复冒气泡；`--capture` 六张房间图里椅背挡住坐桌的她、被子盖住躺着的她；浏览器 `python3 -m http.server` 开 `room/index.html?demo=1` 同样效果。
+
 ## 约定
 
 - 分支 `feat/<部件>`、`chore/<事>`；PR 到 main；CI 绿了由编排会话合并（squash）。

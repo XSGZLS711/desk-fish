@@ -86,6 +86,7 @@ test('preload preserves existing progress API and exposes unsubscribable animati
 
 test('phone interrupts idle, keeps reading across polls, times out, and reply lasts eight seconds', () => {
   const ui = renderer()
+  ui.callbacks.Mode('room') // 小屋模式才在锚点之间走；默认是紧凑模式
   ui.send('fish:state', { state: 'idle' })
   ui.callbacks.ChatIncoming()
   assert.equal(ui.fish.properties['--x'], String(room.ANCHORS.phone.x) + 'px')
@@ -111,6 +112,7 @@ test('phone interrupts idle, keeps reading across polls, times out, and reply la
 
 test('compact cancels idle roaming and switching back keeps the current phone interaction', () => {
   const ui = renderer()
+  ui.callbacks.Mode('room')
   ui.send('fish:state', { state: 'idle' })
   ui.time.advance(20_001)
   assert.ok(ui.body.dataset.action)
@@ -257,6 +259,7 @@ test('mode restores from widget.json, resizes on screen, saves mode and uses cur
 
 test('sprite src follows state, handoff, incoming message and walking; offline adds the gray marker', () => {
   const ui = renderer()
+  ui.callbacks.Mode('room')
   const src = () => ui.sprite.src
   ui.send('fish:state', { state: 'idle' })
   assert.equal(src(), 'assets/sprites-v2/idle.png')

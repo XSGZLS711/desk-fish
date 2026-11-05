@@ -23,7 +23,8 @@ export const FISH_BOX_RATIO = 1
 export const WALK_MS_PER_100PX = 300
 export const WALK_MAX_MS = 2000
 
-export function normalizeMode(value, fallback = 'room') {
+/** 不认识的模式名退回 fallback；挂件默认紧凑模式（独立房间场景是单独的窗口，点她就开）。 */
+export function normalizeMode(value, fallback = 'compact') {
   return MODES.includes(value) ? value : fallback
 }
 

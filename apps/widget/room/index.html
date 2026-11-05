@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>啾啾的房间</title>
+  <link rel="stylesheet" href="room.css">
+  <script src="room.js" type="module"></script>
+</head>
+<body>
+  <!--
+    舞台固定 1536×1024（和 ../assets/room/wallpaper-night.png 一样），按窗口等比缩放。
+    层次（z 从低到高）：背景图 → 人物（两张 <img> 交替做 0.4 秒交叉淡入淡出）→ 遮挡块（背景同一张图按多边形裁出来盖在人物上面，
+    只在 scene.json 里 over 命中当前锚点或为 * 时显示）→ 环境效果（窗里的雨、台灯光晕、杯子热气）→ 睡觉时的暗蓝层 → 气泡。
+    遮挡块、雨丝、光晕、热气都由 room.js 按 scene.json 生成；页面上不显示调试文字。
+  -->
+  <div id="stage" data-state="idle" aria-label="啾啾的房间">
+    <img id="bg" src="../assets/room/wallpaper-night.png" alt="" draggable="false">
+    <div id="actor" role="img" aria-label="啾啾">
+      <img class="pose active" id="pose-a" alt="" draggable="false">
+      <img class="pose" id="pose-b" alt="" draggable="false">
+    </div>
+    <div id="occluders"></div>
+    <div id="ambient">
+      <div id="rain" hidden></div>
+      <div id="lamp" hidden></div>
+      <div id="steam" hidden><i></i><i></i><i></i></div>
+    </div>
+    <div id="night"></div>
+    <div id="bubble" role="status" aria-live="polite"><span class="text"></span></div>
+  </div>
+</body>
+</html>
