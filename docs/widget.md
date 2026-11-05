@@ -2,9 +2,10 @@
 
 啾啾默认住在一个 420×320 的蓝白小屋里。窗口透明、无边框、置顶，可以拖动；托盘可切换回原来的 250×310 紧凑模式。位置和模式保存在 `~/.desk-fish/widget.json`，旧的 `{ x, y }` 文件仍能读取，未指定模式时默认房间。
 
-角色保留蓝发女仆少女的人形、鲸尾发饰，以及上一轮的写字和递文件动作。房间、家具和角色均使用 Inline SVG（内联矢量图）与 CSS animation（样式动画），没有远程图片或新增依赖。
+人物是 AI 生成的 8 张 PNG sprite（`apps/widget/assets/sprites-v2/`，透明底，约 330×410），按状态换图；房间、气泡、zzz、角标、断线插头这些叠加层仍是 Inline SVG（内联矢量图）和 CSS animation（样式动画）。
+房间、家具、气泡、zzz、角标、断线插头这些仍是 Inline SVG（内联矢量图）与 CSS animation（样式动画），没有远程图片或新增依赖。
 
-![房间与角色的静态预览](img/widget-room.png)
+![房间模式各状态（Electron 截图）](img/widget-room.png)
 
 上图是 Mac 上 `npx electron . --capture=…` 的真实 Electron 截图拼图（2026-11-05）：待机、睡觉、看平板、写字、看书、坐床、拿手机、回话气泡、输入框、夜景、紧凑模式、递文件。旧的紧凑模式预览仍在 [widget-states.png](img/widget-states.png)。
 
@@ -30,6 +31,34 @@ npx electron . --translate=/path/a.pdf --skip-translation
 正常启动仍只允许一个实例；再次启动会提示已有啾啾。smoke、capture、chat-demo 独立运行。
 
 桥插件默认地址为 `http://127.0.0.1:57544/`。测试时可用 `DESK_FISH_DSH_URL` 指向本机测试桥。钥匙从 `~/.desk-fish/bridge.key` 读取，不进入渲染层或日志。状态请求在钥匙存在时携带 `X-Desk-Fish-Key`；发送留言必须有钥匙。
+
+## 形象（sprite）
+
+人物是 `index.html` 里唯一的一张 `<img id="sprite">`，`renderer.js` 在状态、递文件、看手机、刚收到消息、走路这几个量变化时调 `refreshSprite()`，
+按 `lib/sprites.mjs` 的纯函数 `spriteFor({ state, handoff, surprised, reading, walking })` 换 `src`（路径相对 `index.html`）。启动时预加载全部 8 张，切换不闪白。
+
+| 情况 | 图 | 叠加的 CSS/SVG |
+|---|---|---|
+| `idle` | `idle.png` | 呼吸（底部为轴的小幅 `scaleY`） |
+| `sleep` | `sleep.png` | 慢呼吸、zzz；房间里躺床靠旋转人物容器（`#whale-wrap`），锚点不动 |
+| `watch` | `watch.png` | 呼吸 |
+| `translate` | `write.png` | 换纸阶段（`fish:writing-phase`）轻轻顿一下；图里自带桌子，房间里写字时隐藏房间书桌 |
+| 翻译完成递文件（`body.handoff`） | `done.png` | 从右侧轻轻滑进来、停住、2.3 秒后淡出 |
+| `happy` | `happy.png` | 小幅跃动、小星星 |
+| `offline` | `idle.png` | `#sprite.gray`（灰度 + 半透明）、断线插头 |
+| `wait` | 底图照旧 | 头顶红色"!"角标 |
+| 看手机（`body.reading`） | `phone.png` | 从右下拿起来的小位移 |
+| 刚收到消息的第一秒（`fish:chat-incoming` 刚到、还在走向手机） | `surprised.png` | 轻轻一跳；`SURPRISED_MS = 1000`，略长于走路的 900 ms |
+| 走路（`body.walking`） | `idle.png` | 上下起伏 |
+| 房间小动作 browse / window / bed / stretch | `idle.png` | 只换位置。大头版房间姿势图已切好在 `assets/sprites-room/`（walk、sit-bed、sleep-bed、read、stretch、back、wave、tea；原图 `docs/img/sprite-sheet-room-poses-bighead.png`），还没接：接时在 `spriteFor` 里按 `action` 加分支 |
+
+优先级：递文件 > 刚收到消息 > 看手机 > 走路 > 状态。
+
+- **尺寸**：紧凑模式人物高约 250 px；房间模式 `#fish` 是 132×148.5 的占位（`lib/room.mjs` 的 `ANCHORS` 按它算），人物高约 150 px，贴底居中（`object-fit: contain`）。
+- **换图**：直接覆盖 `assets/sprites-v2/<名字>.png`（保持透明底、人物贴底、比例接近 4:5）就行；改映射只动 `lib/sprites.mjs`，`test/sprites.test.mjs` 会检查每个状态都落到存在的文件。
+  `assets/sprites/` 是头小一点的第一版，留作备选，没有接线。
+- **去掉的动画**：眨眼、发饰摆动、手臂挥动、笔迹逐行出现这些只对 SVG 子元素有效的动画都没了；呼吸、走路起伏、递文件位移、看手机位移改成作用于整张图的 `transform`。
+- **smoke**：`fish:ready` 要等 `idle.png` 解码完（或 3 秒超时）再发，`hasFish` 是 `naturalWidth > 0`，`hasRoom` 是 `#room-desk` 里有东西；`--smoke` 两者都要为真。
 
 ## 小屋里的日常
 
@@ -132,7 +161,7 @@ npx electron . --translate=/path/a.pdf --skip-translation
 - 一次只翻一份，翻译不能取消。
 - 打出来的 .app 没有签名、没有自定义图标：见「打包与登录自启」的已知问题。
 - 只在 macOS 上试过；托盘图标是模板图。
-- 房间里的随机小动作还没有专门的 sprite，接 sprite（`assets/sprites-v2`）后先共用待机图。
+- 房间里的随机小动作还没有专门的 sprite，先共用待机图；大头版房间姿势图已生成（见「形象」），待接入。
 
 ## 打包与登录自启
 

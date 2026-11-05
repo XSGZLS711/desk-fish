@@ -1,7 +1,9 @@
 import { ANCHORS, WALK_MS, READING_MS, REPLY_MS, selectIdleAction, idleDelay, anchorFor, facingDirection, truncateBubble } from './lib/room.mjs'
+import { SURPRISED_MS, spriteFor, spriteSources } from './lib/sprites.mjs'
 /*
  * 挂件渲染层：只管画和交互。所有对外动作（打开 DSH、翻译、拖窗口、菜单）都经 window.fish（preload.cjs）交给主进程。
  * 直接用浏览器打开 index.html 也能看样子：没有 window.fish 时用空实现，?state=sleep&badge=1 预览状态。
+ * 人物是一张 <img id="sprite">：状态、递文件、看手机、刚收到消息、走路 → 哪张图，全在 lib/sprites.mjs 的 spriteFor；这里只负责在这些量变化时调 refreshSprite()。
  */
 ;(() => {
   const STATES = ['idle', 'sleep', 'watch', 'translate', 'wait', 'happy', 'offline']
@@ -29,7 +31,9 @@ import { ANCHORS, WALK_MS, READING_MS, REPLY_MS, selectIdleAction, idleDelay, an
   const fishEl = document.getElementById('fish')
   const bubbleEl = document.getElementById('bubble')
   const bubbleText = bubbleEl.querySelector('.text')
+  const sprite = document.getElementById('sprite')
   let handoffTimer = null
+  let surprisedTimer = null
   let sheetTimer = null
   let mode = 'room'
   let currentAnchor = 'front'
@@ -39,14 +43,33 @@ import { ANCHORS, WALK_MS, READING_MS, REPLY_MS, selectIdleAction, idleDelay, an
   const phone = document.getElementById('phone')
   const form = document.getElementById('chat-form')
   const input = document.getElementById('chat-input')
-  // Reuse the previous desk, paper, pen and book geometry in the permanent room.
-  const roomDesk = document.getElementById('room-desk')
-  const desk = document.querySelector('#whale .desk')?.cloneNode(true)
-  if (desk && roomDesk) {
-    desk.querySelectorAll('.sleeve, .skin, .writing-hand').forEach((el) => el.remove())
-    desk.removeAttribute('class')
-    roomDesk.append(desk)
-    roomDesk.insertAdjacentHTML('beforeend', '<path d="M65 210 L65 174 L94 174 L98 210Z" fill="#426887"/><path d="M69 179 H90 L93 203 H69Z" fill="#bfeaf8"/><path class="pen" d="M164 198 L178 209"/><path class="pen-tip" d="M178 209 L181 211"/>')
+
+  // ───────── 人物 sprite ─────────
+  // 预加载 8 张图，换状态时不闪白；引用留在数组里，图不会被回收。
+  const preloaded = spriteSources().map((src) => { const img = document.createElement('img'); img.src = src; return img })
+  /** 按当前 body 上的状态、递文件、看手机、刚收到消息、走路选图，变了才换 src。 */
+  function refreshSprite() {
+    const view = spriteFor({
+      state: body.dataset.state,
+      handoff: body.classList.contains('handoff'),
+      surprised: body.classList.contains('surprised'),
+      reading,
+      walking: body.classList.contains('walking'),
+    })
+    if (sprite.dataset.sprite !== view.name) {
+      sprite.dataset.sprite = view.name
+      sprite.src = view.src
+    }
+    sprite.classList.toggle('gray', view.gray)
+  }
+  /** 首屏的 idle.png 加载完（或出错、或等了 3 秒）再向主进程报 ready，smoke 的 hasFish 才有意义。 */
+  function whenSpriteLoaded() {
+    if (sprite.complete && sprite.naturalWidth > 0) return Promise.resolve()
+    return new Promise((resolve) => {
+      sprite.addEventListener('load', resolve, { once: true })
+      sprite.addEventListener('error', resolve, { once: true })
+      setTimeout(resolve, 3000)
+    })
   }
   function moveTo(anchor, instant = false) {
     const previous = ANCHORS[currentAnchor]
@@ -61,7 +84,9 @@ import { ANCHORS, WALK_MS, READING_MS, REPLY_MS, selectIdleAction, idleDelay, an
     if (changed && !instant) walkTimer = setTimeout(() => {
       body.classList.remove('walking')
       fishEl.style.setProperty('--facing', '1')
+      refreshSprite()
     }, WALK_MS)
+    refreshSprite()
   }
   function stopIdle() {
     clearTimeout(idleTimer)
@@ -98,10 +123,17 @@ import { ANCHORS, WALK_MS, READING_MS, REPLY_MS, selectIdleAction, idleDelay, an
     moveTo(anchorFor(body.dataset.state, reading ? 'reading' : null), true)
     scheduleIdle()
   }
+  function stopSurprise() {
+    clearTimeout(surprisedTimer)
+    surprisedTimer = null
+    body.classList.remove('surprised')
+    refreshSprite()
+  }
   function stopReading() {
     clearTimeout(readingTimer)
     reading = false
     body.classList.remove('reading')
+    stopSurprise()
     moveTo(anchorFor(body.dataset.state))
     scheduleIdle()
   }
@@ -112,6 +144,10 @@ import { ANCHORS, WALK_MS, READING_MS, REPLY_MS, selectIdleAction, idleDelay, an
     body.classList.remove('handoff')
     reading = true
     body.classList.add('reading')
+    // 第一秒是 surprised.png（还在走向手机），之后换 phone.png。
+    body.classList.add('surprised')
+    clearTimeout(surprisedTimer)
+    surprisedTimer = setTimeout(stopSurprise, SURPRISED_MS)
     moveTo('phone')
     clearTimeout(readingTimer)
     readingTimer = setTimeout(stopReading, READING_MS)
@@ -170,6 +206,7 @@ import { ANCHORS, WALK_MS, READING_MS, REPLY_MS, selectIdleAction, idleDelay, an
     if (typeof view?.night === 'boolean') body.classList.toggle('night', view.night)
     if ((previousState !== state || !body.dataset.action) && anchorFor(state, reading ? 'reading' : null) !== currentAnchor) moveTo(anchorFor(state, reading ? 'reading' : null))
     if (!idleTimer || previousState !== state) scheduleIdle()
+    refreshSprite()
   }
 
   // ───────── 气泡 ─────────
@@ -203,8 +240,9 @@ import { ANCHORS, WALK_MS, READING_MS, REPLY_MS, selectIdleAction, idleDelay, an
     if (reading) stopReading()
     applyState({ state: 'happy', badge: body.classList.contains('wait') })
     stopIdle()
-    body.classList.add('handoff')
+    body.classList.add('handoff') // done.png：举着打勾的译稿递出去
     moveTo('front')
+    refreshSprite()
     clearTimeout(handoffTimer)
     handoffTimer = setTimeout(() => {
       body.classList.remove('handoff')
@@ -297,7 +335,7 @@ import { ANCHORS, WALK_MS, READING_MS, REPLY_MS, selectIdleAction, idleDelay, an
   api.onBubble((b) => showBubble(b?.text, b?.ms))
 
   // 调试口子：开发者工具里可以直接 showBubble('…') / hideBubble() / setFishState('sleep')
-  window.roomDemo = { incoming, reply, action: performAction, mode: applyMode, openChat }
+  window.roomDemo = { incoming, reply, action: performAction, mode: applyMode, openChat, sprite: refreshSprite, preloaded }
   window.showBubble = showBubble
   window.hideBubble = hideBubble
   window.setFishState = (s) => api.setState(s)
@@ -311,7 +349,12 @@ import { ANCHORS, WALK_MS, READING_MS, REPLY_MS, selectIdleAction, idleDelay, an
       if (q.get('done') === '1') translateDone()
     }
     body.classList.toggle('night', new Date().getHours() < 7 || new Date().getHours() >= 19)
-    api.ready({ hasRoom: Boolean(document.getElementById('room-desk')?.children.length), hasFish: Boolean(document.querySelector('#whale .face') && document.querySelector('#whale .body')) })
+    refreshSprite()
+    // hasFish：sprite 真的解码出来了（naturalWidth > 0）；hasRoom：房间书桌在 SVG 里。主进程 --smoke 靠这两个判断。
+    whenSpriteLoaded().then(() => api.ready({
+      hasRoom: Boolean(document.getElementById('room-desk')?.children.length),
+      hasFish: Boolean(sprite && sprite.naturalWidth > 0),
+    }))
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready)
   else ready()
