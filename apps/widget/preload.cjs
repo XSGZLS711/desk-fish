@@ -34,8 +34,8 @@ contextBridge.exposeInMainWorld('fish', {
   openDsh: () => ipcRenderer.send('fish:open-dsh'),
   /** 点她：打开独立的房间窗口（room/index.html） */
   openRoom: () => ipcRenderer.send('fish:open-room'),
-  /** 房间页：fetch 不到 scene.json 时让主进程读 → { scene } 或 { scene: null, error } */
-  sceneConfig: () => ipcRenderer.invoke('fish:scene-config'),
+  /** 房间页：fetch 不到场景文件时让主进程读（version 'v1' 是旧版 assets/room/scene.json，其它是 v2 的 assets/room2/scene2.json）→ { scene, sprites } 或 { scene: null, error } */
+  sceneConfig: (version) => ipcRenderer.invoke('fish:scene-config', version),
   /** 房间页的 smoke 握手：{ hasScene, hasSprites } */
   roomReady: (info) => ipcRenderer.send('room:ready', info ?? {}),
   dropPdf: (filePath) => ipcRenderer.send('fish:drop-pdf', String(filePath)),

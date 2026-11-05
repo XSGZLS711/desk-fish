@@ -4,14 +4,17 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
 import {
-  SCENE_FILE, WALK_SPEED, HOME, ROAM_TARGETS, ROAM_DELAY_MS, ROAM_STAY_MS, READING_MS, REPLY_MS, HANDOFF_MS, FADE_MS,
+  SCENE_FILE, SCENE_FILE_V1, WALK_SPEED, HOME, ROAM_TARGETS, ROAM_DELAY_MS, ROAM_STAY_MS, READING_MS, REPLY_MS, HANDOFF_MS, FADE_MS,
   parseScene, sceneSpriteNames, spriteCandidates, missingSprites, depth, heightAt, anchorHeight, walkGraph, onWalkGraph, planPath,
   walkDurationMs, walkPosition, occluderVisible, visibleOccluders, clipPolygon, isSeated, poseFor,
-  createBehavior, behaviorStep, destinationFor, nextWakeAt, roamDelay, roamStay,
+  createBehavior, behaviorStep, destinationFor, nextWakeAt, roamDelay, roamStay, roamTargets,
+  SCENE_DIR, DEFAULT_ANIMATIONS, Z_FLAT, Z_BASE, sceneFileFor, isComponentScene, sceneComponentImages, missingComponentImages, componentSrc, backdropSrc,
+  standPoint, zIndexFor, thingOrder, componentImages, nextSeatAction, standingSprite,
 } from '../room/lib/scene.mjs'
 import { here, read, renderer, main, roomRenderer } from './harness.mjs'
 
-const raw = () => JSON.parse(read(SCENE_FILE))
+// 前半测 v1（旧版：画 + 遮挡多边形，?scene=v1）和两版共用的纯函数；文件末尾「v2 组件化」一节测默认的 scene2.json。
+const raw = () => JSON.parse(read(SCENE_FILE_V1))
 const scene = parseScene(raw())
 const exists = (p) => existsSync(path.join(here, p))
 const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg ?? ''} ${a} ≠ ${b}`)
@@ -19,13 +22,15 @@ const polylineLength = (pts) => pts.reduce((sum, p, i) => (i ? sum + Math.hypot(
 
 // ───────── scene.json 校验 ─────────
 
-test('the committed scene.json parses, every sprite it names exists on disk and every occluder refers to real anchors', () => {
+test('v1: the committed scene.json parses, every sprite it names exists on disk and every occluder refers to real anchors', () => {
+  assert.equal(SCENE_FILE, 'assets/room2/scene2.json', '默认是 v2')
+  assert.equal(scene.version, 1)
   assert.equal(scene.width, 1536)
   assert.equal(scene.height, 1024)
   assert.ok(exists(`assets/room/${scene.image}`), '背景图在仓库里')
   assert.deepEqual(Object.keys(scene.anchors).sort(), ['bed', 'bookshelf', 'desk', 'front', 'phone', 'sleep', 'window'])
   assert.ok(scene.anchors[HOME], '待机位 bed 存在')
-  for (const target of ROAM_TARGETS) assert.ok(scene.anchors[target], `偶尔去的 ${target} 存在`)
+  assert.deepEqual(roamTargets(scene), ['front', 'window', 'bookshelf'], 'v1 没有地毯，出门目的地按场景里的锚点表')
   assert.deepEqual(missingSprites(scene, exists), [], '每个锚点的 sprite 和动画帧都找得到')
   for (const name of sceneSpriteNames(scene)) assert.ok(spriteCandidates(name, '').some(exists), name)
   for (const oc of scene.occluders) for (const ref of oc.over) assert.ok(ref === '*' || scene.anchors[ref], `${oc.name} over ${ref}`)
@@ -260,7 +265,7 @@ test('behaviour: idle roaming every 2–5 minutes to front/window/bookshelf for 
   const picks = []
   let seed = 0
   const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280 }
-  let b = createBehavior(0, rnd)
+  let b = createBehavior(0, rnd, roamTargets(scene))
   assert.ok(b.nextRoamAt >= ROAM_DELAY_MS[0] && b.nextRoamAt <= ROAM_DELAY_MS[1])
   assert.equal(nextWakeAt(b), b.nextRoamAt)
   let now = 0
@@ -303,15 +308,20 @@ test('behaviour: idle roaming every 2–5 minutes to front/window/bookshelf for 
 
 // ───────── 房间页（room/room.js 在替身里跑） ─────────
 
-async function roomPage(options) {
-  const ui = roomRenderer(options)
+async function roomPage(options = {}) {
+  const search = options.search ?? '?scene=v1'
+  const ui = roomRenderer({ ...options, search: search.includes('scene=') ? search : `${search}${search ? '&' : '?'}scene=v1` })
   await new Promise((resolve) => setTimeout(resolve, 5)) // fetch/preload 的微任务
   return ui
 }
 
-test('room page: loads scene.json, sits on the bed with the right height, builds occluders/rain/lamp/steam and reports ready', async () => {
+test('room page v1 (?scene=v1): loads scene.json, sits on the bed with the right height, builds occluders/rain/lamp/steam and reports ready', async () => {
   const ui = await roomPage()
-  assert.deepEqual(ui.readyInfo, [{ hasScene: true, hasSprites: true, demo: false }])
+  assert.deepEqual(ui.fetched, ['../assets/room/scene.json'])
+  assert.equal(ui.els.bg.src, '../assets/room/wallpaper-night.png')
+  assert.ok(!ui.stage.classList.contains('v2'))
+  assert.equal(ui.els.things.children.length, 0, 'v1 没有家具组件')
+  assert.deepEqual(ui.readyInfo, [{ hasScene: true, hasSprites: true, demo: false, scene: 'v1' }])
   assert.equal(ui.documentElement.properties['--stage-w'], '1536px')
   assert.equal(ui.documentElement.properties['--scale'], String(Math.min(960 / 1536, 640 / 1024)))
   assert.deepEqual(ui.place(), { x: 430, y: 800, height: anchorHeight(scene, scene.anchors.bed), facing: 1 })
@@ -335,7 +345,7 @@ test('room page: loads scene.json, sits on the bed with the right height, builds
   assert.equal(ui.bubble.properties['--by'], `${800 - anchorHeight(scene, scene.anchors.bed) - 14}px`)
 })
 
-test('room page: watch walks bed → desk along the corridor after standing up, height follows depth, chair appears only when seated', async () => {
+test('room page v1: watch walks bed → desk along the corridor after standing up, height follows depth, chair appears only when seated', async () => {
   const ui = await roomPage()
   ui.send('State', { state: 'watch' })
   // 先倒放 sit（坐着起身），4 帧 8fps = 500 ms
@@ -374,7 +384,7 @@ test('room page: watch walks bed → desk along the corridor after standing up, 
   assert.equal(active[0].src, '../assets/sprites-room2/sit-back.png')
 })
 
-test('room page: a state change mid-walk re-routes from the current spot without teleporting', async () => {
+test('room page v1: a state change mid-walk re-routes from the current spot without teleporting', async () => {
   const ui = await roomPage()
   ui.send('State', { state: 'watch' })
   ui.time.advance(2500)
@@ -402,7 +412,7 @@ test('room page: a state change mid-walk re-routes from the current spot without
   assert.ok(ui.demo().walking(), '离线回到床')
 })
 
-test('room page: a message sends her to lie on the bed with the phone, the reply bubbles for eight seconds and she returns', async () => {
+test('room page v1: a message sends her to lie on the bed with the phone, the reply bubbles for eight seconds and she returns', async () => {
   const ui = await roomPage()
   ui.send('State', { state: 'watch' })
   ui.time.advance(12_000)
@@ -440,7 +450,7 @@ test('room page: a message sends her to lie on the bed with the phone, the reply
   assert.ok(!ui.bubble.classList.contains('show'))
 })
 
-test('room page: idle roaming goes to front/window/bookshelf and comes back; reduced motion skips frames', async () => {
+test('room page v1: idle roaming goes to front/window/bookshelf and comes back; reduced motion skips frames', async () => {
   const ui = await roomPage()
   ui.run('Math.random = () => 0')
   // 刚回到 idle 时重新计时（最短 2 分钟）：先去书桌再回来
@@ -472,7 +482,7 @@ test('room page: idle roaming goes to front/window/bookshelf and comes back; red
   assert.equal(calm.actor.dataset.sprite, 'sit-back', '也不播坐下帧')
 })
 
-test('room page: settle() finishes the walk at once for screenshots; demo mode runs without window.fish', async () => {
+test('room page v1: settle() finishes the walk at once for screenshots; demo mode runs without window.fish', async () => {
   const ui = await roomPage()
   ui.send('State', { state: 'watch' })
   ui.time.advance(1500)
@@ -495,13 +505,13 @@ test('room page: settle() finishes the walk at once for screenshots; demo mode r
   assert.equal(demo.demo().behavior().reading, false)
   // Electron 里 --room-demo（有 window.fish 且 demo=1）时主进程推的状态不打断演示
   const electronDemo = await roomPage({ search: '?demo=1' })
-  assert.deepEqual(electronDemo.readyInfo, [{ hasScene: true, hasSprites: true, demo: true }])
+  assert.deepEqual(electronDemo.readyInfo, [{ hasScene: true, hasSprites: true, demo: true, scene: 'v1' }])
   assert.equal(electronDemo.callbacks.State, undefined)
 })
 
-test('room page: falls back to window.fish.sceneConfig when fetch fails and reports hasScene=false when neither works', async () => {
+test('room page v1: falls back to window.fish.sceneConfig when fetch fails and reports hasScene=false when neither works', async () => {
   const viaIpc = await roomPage({ fetchOk: false })
-  assert.deepEqual(viaIpc.readyInfo, [{ hasScene: true, hasSprites: true, demo: false }])
+  assert.deepEqual(viaIpc.readyInfo, [{ hasScene: true, hasSprites: true, demo: false, scene: 'v1' }])
   assert.equal(viaIpc.actor.dataset.sprite, 'sit-edge')
   // 主进程给了图的目录表：直接用它的路径，不逐个目录试
   const indexed = await roomPage({ fish: { sceneConfig: async () => ({ scene: raw(), sprites: { 'sit-edge': 'assets/sprites-room2/sit-edge.png', 'walk-1': 'assets/sprites-anim/walk-1.png' } }) } })
@@ -510,7 +520,7 @@ test('room page: falls back to window.fish.sceneConfig when fetch fails and repo
   assert.ok(imgs.includes('../assets/sprites-anim/walk-1.png'))
   assert.ok(!imgs.includes('../assets/sprites-room2/walk-1.png'), '知道在哪就不试别的目录')
   const none = await roomPage({ fetchOk: false, sceneJson: null })
-  assert.deepEqual(none.readyInfo, [{ hasScene: false, hasSprites: false, demo: false }])
+  assert.deepEqual(none.readyInfo, [{ hasScene: false, hasSprites: false, demo: false, scene: null }])
   assert.equal(none.occluders.children.length, 0)
   none.send('State', { state: 'watch' }) // 没场景也不炸
   const broken = await roomPage({ sceneJson: { width: 1 } })
@@ -605,20 +615,25 @@ test('main: send() reaches both windows after room:ready, scene-config serves th
   for (const channel of ['fish:writing-phase', 'fish:translate-done']) { app.run(`send('${channel}', { stage: 'x' })`); assert.equal(room.sent.at(-1)[0], channel) }
   const config = await app.handlers['fish:scene-config']()
   assert.equal(config.scene.width, 1536)
-  assert.equal(config.scene.anchors.bed.sprite, 'sit-edge')
+  assert.equal(config.scene.version, 2, '默认给 v2 的 scene2.json')
+  assert.equal(config.scene.anchors.bed.composite, 'bed-sit')
   assert.equal(config.error, null)
+  const v1 = await app.handlers['fish:scene-config']({}, 'v1')
+  assert.equal(v1.scene.version, 1)
+  assert.equal(v1.scene.anchors.bed.sprite, 'sit-edge')
   assert.equal(config.sprites['sit-edge'], 'assets/sprites-room2/sit-edge.png')
   assert.equal(config.sprites['walk-1'], 'assets/sprites-anim/walk-1.png')
   assert.equal(config.sprites.happy, 'assets/sprites-v2/happy.png')
   app.run("fs.readFileSync = () => '{ nope'")
   const broken = await app.handlers['fish:scene-config']()
   assert.equal(broken.scene, null)
-  assert.match(broken.error, /scene\.json 失败/)
+  assert.match(broken.error, /读 assets\/room2\/scene2\.json 失败/)
   const source = read('main.mjs')
   assert.match(source, /label: .*打开房间/)
   assert.match(source, /'打开 DSH', click: openDsh/)
   assert.match(source, /ROOM_SHOTS/)
-  for (const name of ['room-bed', 'room-desk', 'room-sleep', 'room-phone', 'room-reply', 'room-walking']) assert.ok(source.includes(`'${name}'`), name)
+  for (const name of ['room-bed', 'room-desk', 'room-sleep', 'room-phone', 'room-reply', 'room-walking', 'room-rug']) assert.ok(source.includes(`'${name}'`), name)
+  assert.match(source, /window\.roomDemo\.roam\(/, 'room-rug 让她去地毯')
 })
 
 test('main: --smoke also opens a hidden room window and waits for room:ready with hasScene; --room-demo loads ?demo=1', async () => {
@@ -631,7 +646,7 @@ test('main: --smoke also opens a hidden room window and waits for room:ready wit
   app.windows[0].emit('ready-to-show')
   assert.equal(app.windows[0].visible, false, 'smoke 时房间窗口不显示')
   assert.deepEqual(app.exits, [])
-  app.handlers['room:ready']({}, { hasScene: true, hasSprites: true })
+  app.handlers['room:ready']({}, { hasScene: true, hasSprites: true, scene: 'v2' })
   await ready
   assert.deepEqual(app.exits, [0])
   assert.ok(app.logs.includes('smoke ok'))
@@ -643,7 +658,15 @@ test('main: --smoke also opens a hidden room window and waits for room:ready wit
   badApp.handlers['room:ready']({}, { hasScene: false })
   await badReady
   assert.deepEqual(badApp.exits, [1])
-  assert.ok(badApp.logs.some((s) => s.includes('smoke fail') && s.includes('scene.json')))
+  assert.ok(badApp.logs.some((s) => s.includes('smoke fail') && s.includes('scene2.json')))
+  // 房间页默认用了 v1：也算失败
+  const old = renderer(), oldApp = mainWithRoom(old, ['electron', '.', '--smoke'])
+  const oldReady = oldApp.onceHandlers['fish:ready']({}, { hasFish: true, hasRoom: true })
+  await new Promise(setImmediate)
+  oldApp.handlers['room:ready']({}, { hasScene: true, scene: 'v1' })
+  await oldReady
+  assert.deepEqual(oldApp.exits, [1])
+  assert.ok(oldApp.logs.some((s) => s.includes('smoke fail') && s.includes('v1')))
   // --room-demo
   const demoUi = renderer(), demo = mainWithRoom(demoUi, ['electron', '.', '--room-demo'])
   demo.run("openRoom({ demo: true })")
@@ -662,14 +685,403 @@ test('preload exposes openRoom, sceneConfig and roomReady; room page files exist
   assert.match(preload, /openRoom: \(\) => ipcRenderer\.send\('fish:open-room'\)/)
   assert.match(preload, /roomReady: \(info\) => ipcRenderer\.send\('room:ready', info \?\? \{\}\)/)
   const html = read('room/index.html')
-  const order = ['<img id="bg"', '<div id="actor"', '<div id="occluders"', '<div id="ambient"', '<div id="night"', '<div id="bubble"']
+  const order = ['<img id="bg"', '<div id="things"', '<div id="actor"', '<div id="occluders"', '<div id="ambient"', '<div id="night"', '<div id="bubble"']
   const positions = order.map((token) => html.indexOf(token))
-  assert.ok(positions.every((p, i) => p >= 0 && (i === 0 || p > positions[i - 1])), '背景 → 人物 → 遮挡 → 环境 → 暗蓝层 → 气泡')
+  assert.ok(positions.every((p, i) => p >= 0 && (i === 0 || p > positions[i - 1])), '壳子/背景 → 家具组件 → 人物 → 遮挡（v1）→ 环境 → 暗蓝层 → 气泡')
+  assert.match(html, /<img id="bg" src="\.\.\/assets\/room2\/shell\.png"/, '默认先显示 v2 壳子')
+  assert.match(preload, /sceneConfig: \(version\) => ipcRenderer\.invoke\('fish:scene-config', version\)/)
   assert.match(html, /<script src="room\.js" type="module">/)
   assert.doesNotMatch(html.replace(/<!--[\s\S]*?-->/g, ''), /debug|调试/i, '页面上没有调试文字（注释不算）')
   const css = read('room/room.css')
-  for (const token of ['transform: translate(-50%, -50%) scale(var(--scale))', 'object-position: 50% 100%', 'clip-path', 'prefers-reduced-motion', 'grayscale(1)', 'radial-gradient', '#rain i', '#steam i', 'opacity var(--fade-ms)']) assert.ok(css.includes(token), `room.css 缺 ${token}`)
+  for (const token of ['.thing .layer', 'scale(var(--s, 1))', '#stage.v2 #actor.away', '#stage.lamp-off .thing[data-name="desk"]', 'z-index: var(--z', 'transform: translate(-50%, -50%) scale(var(--scale))', 'object-position: 50% 100%', 'clip-path', 'prefers-reduced-motion', 'grayscale(1)', 'radial-gradient', '#rain i', '#steam i', 'opacity var(--fade-ms)']) assert.ok(css.includes(token), `room.css 缺 ${token}`)
   assert.equal(FADE_MS, 400)
   assert.match(read('room/room.js'), /requestAnimationFrame/)
   assert.match(read('renderer.js'), /api\.openRoom/)
+})
+
+// ───────────────────────── v2 组件化（默认，assets/room2/scene2.json） ─────────────────────────
+
+const raw2 = () => JSON.parse(read(SCENE_FILE))
+const scene2 = parseScene(raw2())
+const at = (p) => [p.x, p.y]
+
+test('v2: scene2.json parses, every component/composite image and sprite exists, anchors reference real components, v1 still parses', () => {
+  assert.equal(scene2.version, 2)
+  assert.ok(isComponentScene(raw2()) && !isComponentScene(raw()))
+  assert.equal(sceneFileFor('v1'), SCENE_FILE_V1)
+  assert.equal(sceneFileFor(null), SCENE_FILE)
+  assert.equal(scene2.shell, 'shell.png')
+  assert.ok(exists(`${SCENE_DIR}/${scene2.shell}`), '壳子在仓库里')
+  assert.equal(backdropSrc(scene2), '../assets/room2/shell.png')
+  assert.equal(backdropSrc(scene), '../assets/room/wallpaper-night.png')
+  assert.deepEqual(scene2.components.map((c) => c.name).sort(), ['bed', 'desk', 'rug'])
+  assert.deepEqual(sceneComponentImages(scene2).sort(), ['bed-empty', 'bed-phone', 'bed-sit', 'bed-sleep', 'desk-empty', 'desk-sit', 'rug-empty', 'rug-read'])
+  assert.deepEqual(missingComponentImages(scene2, exists), [], '空家具和合成图都在 assets/room2/')
+  assert.deepEqual(missingSprites(scene2, exists), [], '普通锚点的 sprite、走路/坐下帧、状态图都找得到')
+  assert.equal(componentSrc('bed-sit'), '../assets/room2/bed-sit.png')
+  assert.deepEqual(Object.keys(scene2.anchors).sort(), ['bed', 'bookshelf', 'desk', 'front', 'phone', 'rug', 'sleep', 'window'])
+  for (const [name, a] of Object.entries(scene2.anchors)) {
+    if (a.composite) {
+      assert.ok(scene2.components.some((c) => c.name === a.component), `${name} 引用的组件 ${a.component} 存在`)
+      assert.ok(a.compositeScale > 0)
+      assert.equal(a.sprite, undefined)
+    } else assert.ok(a.sprite, `${name} 没有合成图就要有 sprite`)
+  }
+  const bedJson = raw2().anchors.bed
+  assert.deepEqual({ ...scene2.anchors.bed }, { x: bedJson.x, y: bedJson.y, flat: false, component: 'bed', composite: 'bed-sit', compositeScale: bedJson.compositeScale })
+  assert.deepEqual(['bed', 'sleep', 'phone'].map((n) => scene2.anchors[n].composite), ['bed-sit', 'bed-sleep', 'bed-phone'])
+  assert.equal(scene2.anchors.desk.composite, 'desk-sit')
+  assert.equal(scene2.anchors.rug.composite, 'rug-read')
+  assert.equal(scene2.anchors.rug.flat, true)
+  assert.deepEqual(roamTargets(scene2), ['front', 'window', 'bookshelf', 'rug'])
+  assert.deepEqual(scene2.animations, JSON.parse(JSON.stringify(DEFAULT_ANIMATIONS)), '没写 animations 时用 walk-1..4 / sit-1..4')
+  assert.equal(standingSprite(scene2), 'sit-1', 'sit 第一帧是站姿')
+  assert.ok(scene2.ambient.window && scene2.ambient.lamp && !scene2.ambient.mug)
+  assert.deepEqual(scene2.occluders, [])
+  assert.ok(!('comment' in scene2.components[0]) && !('comment' in scene2.anchors.bed), 'comment 字段被去掉')
+  // v1 仍然能用同一个 parseScene
+  assert.equal(parseScene(raw()).version, 1)
+})
+
+test('v2: corridor and spurs are connected; composite anchors stop at the spur end and never walk into the furniture', () => {
+  for (const [name, spur] of Object.entries(scene2.walk.spurs)) assert.ok(scene2.walk.corridor.some(([x, y]) => x === spur[0][0] && y === spur[0][1]), `${name} 的支路接在走廊上`)
+  const names = Object.keys(scene2.anchors)
+  for (const from of names) for (const to of names) {
+    const r = planPath(scene2, from, to)
+    assert.deepEqual(at(r.points[0]), at(standPoint(scene2, from)), `${from}→${to} 从站位出发`)
+    assert.deepEqual(at(r.points.at(-1)), at(standPoint(scene2, to)), `${from}→${to} 停在站位`)
+    close(r.length, polylineLength(r.points))
+    for (const p of r.points) assert.ok(onWalkGraph(scene2, at(p)), `${from}→${to} 经过 ${p.x},${p.y}`)
+  }
+  const spurEnd = (name) => { const p = scene2.walk.spurs[name].at(-1); return { x: p[0], y: p[1] } }
+  for (const [name, a] of Object.entries(scene2.anchors)) {
+    if (a.composite) assert.deepEqual(standPoint(scene2, name), spurEnd(name), `${name} 的站位是支路末端，不是家具的底边中点`)
+    else assert.deepEqual(standPoint(scene2, name), { x: a.x, y: a.y }, `${name} 普通锚点站在锚点上`)
+  }
+  assert.notDeepEqual(standPoint(scene2, 'bed'), { x: scene2.anchors.bed.x, y: scene2.anchors.bed.y })
+  assert.deepEqual(standPoint(scene2, 'sleep'), standPoint(scene2, 'bed'))
+  assert.deepEqual(standPoint(scene2, 'phone'), standPoint(scene2, 'bed'))
+  assert.equal(standPoint(scene2, 'attic'), null)
+  assert.equal(planPath(scene2, 'bed', 'sleep').length, 0, '床上换姿势不用走')
+  const route = planPath(scene2, 'bed', 'desk')
+  const corridorKeys = new Set(scene2.walk.corridor.map(([x, y]) => `${x},${y}`))
+  assert.ok(route.points.slice(1, -1).some((p) => corridorKeys.has(`${p.x},${p.y}`)), '床到书桌走走廊')
+  for (const from of names) for (const to of names) {
+    for (const p of planPath(scene2, from, to).points) {
+      for (const a of Object.values(scene2.anchors)) if (a.composite) assert.ok(!(p.x === a.x && p.y === a.y), `${from}→${to} 不会走进 ${a.component} 的底边中点`)
+    }
+  }
+  // 没有支路的合成图锚点：站在最近的走廊点
+  const json = raw2()
+  delete json.walk.spurs.rug
+  const rug = json.anchors.rug
+  const nearest = json.walk.corridor.reduce((best, c) => (Math.hypot(c[0] - rug.x, c[1] - rug.y) < Math.hypot(best[0] - rug.x, best[1] - rug.y) ? c : best))
+  assert.deepEqual(standPoint(parseScene(json), 'rug'), { x: nearest[0], y: nearest[1] })
+})
+
+test('v2: parseScene rejects bad component scenes with Chinese messages', () => {
+  const bad = (mutate, pattern) => {
+    const json = raw2()
+    mutate(json)
+    assert.throws(() => parseScene(json), pattern)
+  }
+  bad((j) => { delete j.shell }, /缺 shell/)
+  bad((j) => { j.components = [] }, /components 是空的/)
+  bad((j) => { delete j.components[0].name }, /组件 0 缺 name/)
+  bad((j) => { j.components[1].name = j.components[0].name }, new RegExp(`组件 ${raw2().components[0].name} 重名`))
+  bad((j) => { delete j.components.find((c) => c.name === 'bed').image }, /组件 bed 缺 image/)
+  bad((j) => { j.components.find((c) => c.name === 'bed').scale = 0 }, /组件 bed 的 scale 要是正数/)
+  bad((j) => { j.anchors.bed.component = 'sofa' }, /锚点 bed 的 component 引用了不存在的组件 "sofa"/)
+  bad((j) => { delete j.anchors.bed.component }, /锚点 bed 有 composite 但缺 component/)
+  bad((j) => { j.anchors.bed.compositeScale = -1 }, /锚点 bed 的 compositeScale 要是正数/)
+  bad((j) => { delete j.anchors.window.sprite }, /锚点 window 缺 sprite/)
+  bad((j) => { j.walk.spurs.desk[0] = [1, 1] }, /spurs\.desk 的第一个点 \[1,1\] 不在走廊上/)
+  // compositeScale 省略时跟组件的 scale
+  const json = raw2()
+  delete json.anchors.desk.compositeScale
+  json.components.find((c) => c.name === 'desk').scale = 0.66
+  assert.equal(parseScene(json).anchors.desk.compositeScale, 0.66)
+})
+
+test('v2: things stack by bottom y, flat ones (the rug) always at the back', () => {
+  const comp = (name) => scene2.components.find((c) => c.name === name)
+  assert.ok(comp('desk').y < comp('bed').y && comp('rug').y > comp('bed').y, '地毯底边 y 最大，但它是 flat')
+  assert.deepEqual(thingOrder(scene2.components), ['rug', 'desk', 'bed'], 'flat 的地毯垫底，其余按底边 y')
+  assert.equal(zIndexFor(comp('rug')), Z_FLAT)
+  assert.equal(zIndexFor({ y: 790 }), Z_BASE + 790)
+  assert.ok(Z_FLAT < Z_BASE)
+  // 她站在床的站位在床前面；站在窗边（书桌和床之间的后方）在书桌前、床后；在地毯上永远在地毯上面
+  const her = (y) => ({ name: 'her', y })
+  assert.deepEqual(thingOrder([...scene2.components, her(standPoint(scene2, 'bed').y)]).slice(-2), ['bed', 'her'])
+  assert.deepEqual(thingOrder([...scene2.components, her(scene2.anchors.window.y)]), ['rug', 'desk', 'her', 'bed'])
+  assert.deepEqual(thingOrder([...scene2.components, her(1000)])[0], 'rug')
+  assert.deepEqual(thingOrder([{ name: 'a', y: 5 }, { name: 'b', y: 5 }]), ['a', 'b'], '同 z 保持原顺序')
+})
+
+test('v2: composite swap state machine — arrive → seat (swap in), leave → unseat (restore), bed poses swap in place, hold stays out', () => {
+  const empty = { bed: 'bed-empty', desk: 'desk-empty', rug: 'rug-empty' }
+  const imagesOf = (seated) => Object.fromEntries(Object.entries(componentImages(scene2, seated)).map(([k, v]) => [k, v.image]))
+  assert.deepEqual(imagesOf(null), empty)
+  assert.deepEqual(imagesOf('bed'), { ...empty, bed: 'bed-sit' })
+  assert.deepEqual(imagesOf('sleep'), { ...empty, bed: 'bed-sleep' })
+  assert.deepEqual(imagesOf('desk'), { ...empty, desk: 'desk-sit' })
+  assert.deepEqual(imagesOf('rug'), { ...empty, rug: 'rug-read' })
+  assert.deepEqual(imagesOf('window'), empty, '普通锚点不换家具')
+  assert.deepEqual(componentImages(scene2, 'desk').desk, { image: 'desk-sit', scale: scene2.anchors.desk.compositeScale, composite: true })
+  assert.deepEqual(componentImages(scene2, null).desk, { image: 'desk-empty', scale: scene2.components.find((c) => c.name === 'desk').scale, composite: false })
+  // 一步步推进：坐在床上 → 去书桌
+  const run = (current, target, opts) => {
+    const steps = []
+    let s = { ...current }
+    for (let guard = 0; guard < 10; guard++) {
+      const action = nextSeatAction(scene2, s, target, opts)
+      steps.push(action)
+      if (action === 'none') break
+      if (action === 'unseat') s = { ...s, seated: false }
+      if (action === 'walk') s = { anchor: target, seated: false }
+      if (action === 'seat' || action === 'swap') s = { anchor: target, seated: true }
+    }
+    return { steps, end: s }
+  }
+  assert.deepEqual(run({ anchor: 'bed', seated: true }, 'desk'), { steps: ['unseat', 'walk', 'seat', 'none'], end: { anchor: 'desk', seated: true } })
+  assert.deepEqual(run({ anchor: 'bed', seated: true }, 'sleep'), { steps: ['swap', 'none'], end: { anchor: 'sleep', seated: true } }, '同一个站位直接换合成图')
+  assert.deepEqual(run({ anchor: 'sleep', seated: true }, 'phone').steps, ['swap', 'none'])
+  assert.deepEqual(run({ anchor: 'desk', seated: true }, 'window'), { steps: ['unseat', 'walk', 'none'], end: { anchor: 'window', seated: false } }, '去普通锚点：换回空家具、走、直接换图')
+  assert.deepEqual(run({ anchor: 'window', seated: false }, 'rug').steps, ['walk', 'seat', 'none'])
+  assert.deepEqual(run({ anchor: 'bed', seated: false }, 'phone').steps, ['seat', 'none'], '站在床边换了目的地：直接坐成新姿势')
+  assert.deepEqual(run({ anchor: 'bed', seated: true }, 'bed').steps, ['none'])
+  // 中途换目的地：起身后（还没走）改去地毯，下一步就按新目的地走
+  assert.equal(nextSeatAction(scene2, { anchor: 'bed', seated: false }, 'desk'), 'walk')
+  assert.equal(nextSeatAction(scene2, { anchor: 'bed', seated: false }, 'rug'), 'walk')
+  // 走回原处：不用走，重新坐下
+  assert.equal(nextSeatAction(scene2, { anchor: 'bed', seated: false }, 'bed'), 'seat')
+  // happy/递文件：起身原地换表情，不坐回去
+  assert.deepEqual(run({ anchor: 'desk', seated: true }, 'desk', { hold: true }), { steps: ['unseat', 'none'], end: { anchor: 'desk', seated: false } })
+  assert.equal(nextSeatAction(scene2, { anchor: 'desk', seated: false }, 'desk', { hold: true }), 'none')
+  assert.equal(nextSeatAction(scene2, { anchor: 'bed', seated: false }, 'attic'), 'none', '不存在的锚点不动')
+})
+
+test('v2: behaviour roams to front/window/bookshelf/rug and maps states to scene anchors', () => {
+  let seed = 0
+  const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280 }
+  let b = createBehavior(0, rnd, roamTargets(scene2))
+  const picks = new Set()
+  for (let i = 0; i < 24; i++) {
+    b = behaviorStep(b, { type: 'tick' }, nextWakeAt(b), rnd)
+    picks.add(b.roam)
+    assert.ok(scene2.anchors[b.destination], `${b.destination} 是 scene2 的锚点`)
+    b = behaviorStep(b, { type: 'tick' }, b.roamUntil, rnd)
+  }
+  assert.deepEqual([...picks].sort(), ['bookshelf', 'front', 'rug', 'window'])
+  for (const [state, anchor] of [['sleep', 'sleep'], ['watch', 'desk'], ['translate', 'desk'], ['idle', HOME]]) {
+    assert.equal(destinationFor({ state }), anchor)
+    assert.ok(scene2.anchors[anchor])
+  }
+  assert.equal(destinationFor({ reading: true }), 'phone')
+})
+
+// ───────── v2 房间页 ─────────
+
+async function roomPage2(options = {}) {
+  const ui = roomRenderer(options)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  return ui
+}
+const walkUntilStopped = (ui) => { for (let guard = 0; ui.demo().walking() && guard < 400; guard++) ui.time.advance(50) }
+
+test('room page v2 (default): shell + components stacked by y, she starts already sitting on the bed composite', async () => {
+  const ui = await roomPage2()
+  assert.deepEqual(ui.fetched, ['../assets/room2/scene2.json'])
+  assert.deepEqual(ui.readyInfo, [{ hasScene: true, hasSprites: true, demo: false, scene: 'v2' }])
+  assert.ok(ui.stage.classList.contains('v2'))
+  assert.equal(ui.els.bg.src, '../assets/room2/shell.png')
+  const things = ui.things()
+  assert.deepEqual(Object.keys(things), scene2.components.map((c) => c.name))
+  assert.equal(things.bed.shown, '../assets/room2/bed-sit.png', '待机：床整块换成坐床沿的合成图')
+  const bedComp = scene2.components.find((c) => c.name === 'bed')
+  assert.equal(things.bed.scale, scene2.anchors.bed.compositeScale)
+  assert.equal(things.desk.shown, '../assets/room2/desk-empty.png')
+  assert.equal(things.desk.scale, scene2.components.find((c) => c.name === 'desk').scale)
+  assert.equal(things.rug.z, Z_FLAT)
+  assert.equal(things.bed.z, Z_BASE + bedComp.y)
+  assert.ok(things.desk.z < things.bed.z, '书桌在床后面')
+  assert.equal(things.bed.el.properties['--x'], `${bedComp.x}px`)
+  assert.equal(things.bed.el.properties['--y'], `${bedComp.y}px`)
+  assert.equal(things.bed.el.children.length, 2, '两张 <img> 交替淡入淡出')
+  assert.ok(ui.demo().seated())
+  assert.ok(ui.actor.classList.contains('away'), '坐进合成图时人物隐藏')
+  assert.equal(ui.demo().place().anchor, HOME)
+  assert.equal(ui.occluders.children.length, 0, 'v2 没有遮挡多边形')
+  assert.equal(ui.rain.children.length, 48)
+  assert.equal(ui.rain.properties['clip-path'], clipPolygon(scene2.ambient.window.polygon, 1536, 1024))
+  assert.equal(ui.lamp.properties['--lx'], `${scene2.ambient.lamp.x}px`)
+  assert.equal(ui.steam.hidden, true, 'scene2 没有杯子')
+  // 预加载了组件图和 sprite
+  const preloaded = ui.created.filter((el) => el.tag === 'img').map((el) => el.src)
+  for (const name of sceneComponentImages(scene2)) assert.ok(preloaded.includes(componentSrc(name)), name)
+  for (const name of ['walk-1', 'sit-4', 'stand-back-up', 'hug-knees']) assert.ok(preloaded.some((src) => src.endsWith(`/${name}.png`)), name)
+  // 气泡在合成图顶上
+  assert.equal(ui.bubble.properties['--bx'], `${bedComp.x}px`)
+})
+
+test('room page v2: watch → bed composite fades back to the empty bed, she stands, walks the corridor, sits and the desk becomes desk-sit', async () => {
+  const ui = await roomPage2()
+  ui.send('State', { state: 'watch' })
+  // 起身：床换回空床，同时在站位淡入站姿
+  assert.equal(ui.things().bed.shown, '../assets/room2/bed-empty.png')
+  assert.ok(!ui.actor.classList.contains('away'))
+  assert.ok(!ui.demo().seated())
+  assert.equal(ui.actor.dataset.sprite, 'sit-1')
+  const bedStand = standPoint(scene2, 'bed')
+  assert.deepEqual([ui.place().x, ui.place().y], at(bedStand))
+  close(ui.place().height, heightAt(scene2, bedStand.y))
+  assert.equal(ui.actor.properties['--z'], String(Z_BASE + bedStand.y), '站在床前')
+  assert.ok(!ui.demo().walking(), '淡出淡入的 0.4 秒里不走')
+  ui.time.advance(FADE_MS - 1)
+  assert.ok(!ui.demo().walking())
+  ui.time.advance(17)
+  assert.ok(ui.demo().walking(), '淡完了开始走')
+  assert.match(ui.actor.dataset.sprite, /^walk-[1-4]$/)
+  const seen = []
+  for (let i = 0; i < 6; i++) { ui.time.advance(400); seen.push(ui.place()) }
+  for (const p of seen) {
+    assert.ok(onWalkGraph(scene2, [p.x, p.y], 1), `${p.x},${p.y} 在走廊上`)
+    close(p.height, heightAt(scene2, p.y), '近大远小')
+    assert.equal(ui.actor.properties['--z'] !== undefined, true)
+  }
+  assert.ok(seen.at(-1).x < seen[0].x && seen.at(-1).facing === -1, '书桌在床左边：往左走，翻转')
+  walkUntilStopped(ui)
+  // 到了：站位播 sit-1..4，再淡入 desk-sit、人物隐藏
+  assert.deepEqual([ui.place().x, ui.place().y], at(standPoint(scene2, 'desk')))
+  assert.match(ui.actor.dataset.sprite, /^sit-[1-4]$/)
+  assert.equal(ui.things().desk.shown, '../assets/room2/desk-empty.png', '坐下帧播完前还是空桌')
+  ui.time.advance(500)
+  assert.equal(ui.things().desk.shown, '../assets/room2/desk-sit.png')
+  assert.equal(ui.things().desk.scale, scene2.anchors.desk.compositeScale)
+  assert.ok(ui.actor.classList.contains('away'))
+  assert.ok(ui.demo().seated())
+  assert.equal(ui.demo().place().anchor, 'desk')
+  // 交叉淡入淡出：desk 组件的另一张 <img> 变成 active
+  const layers = ui.things().desk.el.children
+  assert.equal(layers.filter((img) => img.classList.contains('active')).length, 1)
+  assert.equal(layers[1].classList.contains('active'), true)
+  assert.equal(layers[0].src, '../assets/room2/desk-empty.png', '旧图留在下面那张淡出')
+})
+
+test('room page v2: sleep swaps bed composites in place, dims the lamp and desk; a message → phone, reply → back with a bubble', async () => {
+  const ui = await roomPage2()
+  ui.send('State', { state: 'sleep' })
+  assert.ok(!ui.demo().walking(), '床上换姿势不走')
+  assert.equal(ui.things().bed.shown, '../assets/room2/bed-sleep.png')
+  assert.ok(ui.actor.classList.contains('away'))
+  assert.ok(ui.stage.classList.contains('sleep'))
+  assert.ok(ui.stage.classList.contains('lamp-off'), '熄灯：书桌组件压暗')
+  assert.ok(ui.lamp.classList.contains('off'))
+  ui.send('State', { state: 'offline' })
+  assert.ok(ui.stage.classList.contains('offline') && ui.stage.classList.contains('lamp-off'))
+  ui.send('State', { state: 'idle' })
+  assert.ok(!ui.stage.classList.contains('lamp-off'))
+  ui.time.advance(FADE_MS)
+  assert.equal(ui.things().bed.shown, '../assets/room2/bed-sit.png')
+  ui.send('ChatIncoming', {})
+  ui.time.advance(FADE_MS)
+  assert.equal(ui.things().bed.shown, '../assets/room2/bed-phone.png', '趴床看手机')
+  assert.equal(ui.demo().place().anchor, 'phone')
+  ui.send('ChatReply', { fish: '收到啦' })
+  assert.ok(ui.bubble.classList.contains('show'))
+  assert.equal(ui.text.textContent, '收到啦')
+  ui.time.advance(FADE_MS)
+  assert.equal(ui.things().bed.shown, '../assets/room2/bed-sit.png', '回原位坐床沿')
+  ui.time.advance(REPLY_MS)
+  assert.ok(!ui.bubble.classList.contains('show'))
+})
+
+test('room page v2: changing destination mid-walk re-routes; arriving at the rug sits down into rug-read; leaving a plain anchor stands up first', async () => {
+  const ui = await roomPage2()
+  ui.send('State', { state: 'watch' })
+  ui.time.advance(FADE_MS + 1500)
+  assert.ok(ui.demo().walking())
+  const before = ui.place()
+  ui.demo().roam('rug', 60_000)
+  ui.send('State', { state: 'idle' })
+  ui.demo().roam('rug', 60_000)
+  assert.ok(ui.demo().walking(), '没有打断，只换目的地')
+  const after = ui.place()
+  assert.ok(Math.hypot(after.x - before.x, after.y - before.y) < 1, '从当前位置继续')
+  walkUntilStopped(ui)
+  assert.deepEqual([ui.place().x, ui.place().y], at(standPoint(scene2, 'rug')))
+  ui.time.advance(600)
+  assert.equal(ui.things().rug.shown, '../assets/room2/rug-read.png')
+  assert.equal(ui.things().desk.shown, '../assets/room2/desk-empty.png', '书桌没被坐过')
+  assert.equal(ui.things().bed.shown, '../assets/room2/bed-empty.png')
+  assert.ok(ui.actor.classList.contains('away'))
+  ui.demo().roam('bookshelf', 60_000)
+  assert.equal(ui.things().rug.shown, '../assets/room2/rug-read.png', '合成图还在淡入（0.4 秒）时不接新动作')
+  ui.time.advance(FADE_MS)
+  // 去书架（普通锚点，坐姿 sit-read）：地毯换回空毯 → 走 → sit 帧 → sit-read
+  assert.equal(ui.things().rug.shown, '../assets/room2/rug-empty.png', '淡完了接着起身')
+  ui.time.advance(FADE_MS + 20)
+  assert.ok(ui.demo().walking())
+  walkUntilStopped(ui)
+  ui.time.advance(600)
+  assert.equal(ui.actor.dataset.sprite, 'sit-read')
+  assert.ok(!ui.actor.classList.contains('away'))
+  assert.deepEqual([ui.place().x, ui.place().y], [scene2.anchors.bookshelf.x, scene2.anchors.bookshelf.y])
+  assert.equal(ui.actor.properties['--z'], String(Z_BASE + scene2.anchors.bookshelf.y), '书架前：按脚底 y 排在书桌前面')
+  assert.ok(Number(ui.actor.properties['--z']) > ui.things().desk.z)
+  // 从普通坐姿离开：先倒放 sit 起身
+  ui.demo().roam(null)
+  assert.equal(ui.actor.dataset.sprite, 'sit-4')
+  ui.time.advance(600)
+  assert.ok(ui.demo().walking())
+  walkUntilStopped(ui)
+  ui.time.advance(600)
+  assert.equal(ui.things().bed.shown, '../assets/room2/bed-sit.png', '回床坐床沿')
+})
+
+test('room page v2: happy/handoff stands her up beside the furniture with the right face, then she sits back down', async () => {
+  const ui = await roomPage2()
+  ui.send('State', { state: 'watch' })
+  ui.demo().settle()
+  assert.equal(ui.things().desk.shown, '../assets/room2/desk-sit.png')
+  ui.send('State', { state: 'happy' })
+  assert.equal(ui.things().desk.shown, '../assets/room2/desk-empty.png', 'happy 要单独画她')
+  assert.equal(ui.actor.dataset.sprite, 'happy')
+  assert.ok(!ui.actor.classList.contains('away'))
+  ui.time.advance(FADE_MS)
+  assert.ok(!ui.demo().walking())
+  ui.send('TranslateDone')
+  assert.equal(ui.actor.dataset.sprite, 'done')
+  ui.time.advance(HANDOFF_MS)
+  assert.equal(ui.actor.dataset.sprite, 'happy')
+  ui.send('State', { state: 'watch' })
+  ui.time.advance(600)
+  assert.equal(ui.things().desk.shown, '../assets/room2/desk-sit.png', '又坐回桌前')
+  ui.send('State', { state: 'idle' })
+  ui.demo().settle()
+  assert.equal(ui.things().bed.shown, '../assets/room2/bed-sit.png', 'settle 一步到位')
+  assert.equal(ui.things().desk.shown, '../assets/room2/desk-empty.png')
+  assert.ok(!ui.demo().walking())
+})
+
+test('room page v2: idle roaming picks from the scene anchors (rug included); reduced motion skips frames and fades', async () => {
+  const ui = await roomPage2()
+  ui.run('Math.random = () => 0.99')
+  ui.time.advance(ui.demo().behavior().nextRoamAt - ui.time.now() + 1)
+  const target = ui.demo().behavior().roam
+  assert.ok(roamTargets(scene2).includes(target))
+  assert.deepEqual(ui.demo().behavior().roamTargets, roamTargets(scene2))
+  const calm = await roomPage2({ reduced: true })
+  calm.send('State', { state: 'watch' })
+  assert.ok(calm.demo().walking(), '减少动态效果：不等淡出，直接走')
+  calm.time.advance(12_000)
+  assert.equal(calm.things().desk.shown, '../assets/room2/desk-sit.png', '也不播坐下帧')
+  // ?scene=v1 能切回旧版；fetch 不行时 sceneConfig 收到版本
+  const versions = []
+  const viaIpc = await roomPage2({ fetchOk: false, fish: { sceneConfig: async (v) => { versions.push(v); return { scene: raw2() } } } })
+  assert.ok(versions.length >= 1 && versions.every((v) => v === 'v2'))
+  assert.equal(viaIpc.readyInfo[0].scene, 'v2')
+  const old = await roomPage2({ search: '?scene=v1' })
+  assert.equal(old.readyInfo[0].scene, 'v1')
+  assert.equal(old.els.things.children.length, 0)
 })

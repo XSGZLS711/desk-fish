@@ -1,7 +1,8 @@
 /*
- * 独立房间场景的样式。舞台 #stage 固定 1536×1024（CSS 变量 --stage-w/--stage-h 由 room.js 按 scene.json 设），
+ * 独立房间场景的样式。舞台 #stage 固定 1536×1024（CSS 变量 --stage-w/--stage-h 由 room.js 按场景文件设），
  * 用 transform: scale(var(--scale)) 整体缩放到窗口里，letterbox 用深色底。
- * 人物位置：--x/--y 是脚底中点（舞台坐标）、--h 是高度、--facing 1/-1。
+ * 人物位置：--x/--y 是脚底中点（舞台坐标）、--h 是高度、--facing 1/-1；v2 里 --z 是按脚底 y 算的 z-index。
+ * 家具组件（v2，#stage.v2）：.thing 的 --x/--y 是底边中点、--z 是 z-index，里面的 .layer 用 --s 缩放。
  */
 :root {
   --stage-w: 1536px;
@@ -61,7 +62,38 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 #stage[data-state="idle"] #actor:not(.walking) .pose.active { animation: breathe 3.2s ease-in-out infinite; }
 @keyframes breathe { 0%, 100% { transform: translateX(-50%) scaleX(var(--facing, 1)) scaleY(1); } 50% { transform: translateX(-50%) scaleX(var(--facing, 1)) scaleY(1.012); } }
 
-/* ───── 遮挡块：背景同一张图，按多边形裁一块画在人物上面 ───── */
+/* ───── v2：家具组件和人物按底边 y 排前后 ─────
+ * #things 和 #ambient 不设 z-index（不成为层叠上下文），里面的 .thing、#rain、#lamp 直接和 #actor 在 #stage 里比 z。 */
+#things { left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.thing { position: absolute; left: var(--x, 0px); top: var(--y, 0px); width: 0; height: 0; z-index: var(--z, 10); }
+.thing .layer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  max-width: none;
+  transform: translateX(-50%) scale(var(--s, 1));
+  transform-origin: center bottom;
+  opacity: 0;
+  transition: opacity var(--fade-ms) ease, filter 900ms ease;
+  pointer-events: none;
+  user-select: none;
+}
+.thing .layer.active { opacity: 1; }
+/* 台灯熄了（sleep/offline）：书桌组件（含坐在桌前的合成图）压暗一点 */
+#stage.lamp-off .thing[data-name="desk"] .layer { filter: brightness(0.72) saturate(0.85); }
+#stage.v2 #bg { z-index: 0; }
+#stage.v2 #actor { z-index: var(--z, 900); transition: opacity var(--fade-ms) ease; }
+/* 坐进合成图：人物淡出（和家具换成合成图同时进行） */
+#stage.v2 #actor.away { opacity: 0; }
+#stage.v2 #ambient { z-index: auto; }
+#stage.v2 #rain { z-index: 5; } /* 窗外的雨：在壳子上、所有家具后面 */
+#stage.v2 #lamp, #stage.v2 #steam { z-index: 2001; }
+#stage.v2 #lamp.off { animation: none; opacity: 0; } /* 灯本身画在书桌组件里，熄灯靠组件压暗 */
+#stage.v2 #night { z-index: 2002; }
+#stage.v2 #bubble { z-index: 2003; }
+#stage.v2 #occluders { display: none; }
+
+/* ───── 遮挡块（v1）：背景同一张图，按多边形裁一块画在人物上面 ───── */
 #occluders { left: 0; top: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
 #occluders .occluder {
   position: absolute;
@@ -175,3 +207,4 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 }
 #stage.reduced #rain { display: none; }
 #stage.reduced #lamp, #stage.reduced #steam i, #stage.reduced #actor .pose.active { animation: none; }
+#stage.reduced .thing .layer, #stage.reduced #actor { transition: none; }

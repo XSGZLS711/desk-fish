@@ -11,9 +11,10 @@
  *   `--mode=room|compact|wallpaper` 启动用这个模式（盖过 widget.json 记住的）。
  * - 壁纸房间模式：窗口铺满主显示器（screen.getPrimaryDisplay().bounds）、透明、置顶、默认鼠标穿透（setIgnoreMouseEvents(true, { forward: true })），
  *   渲染层按指针位置经 fish:set-ignore-mouse 决定什么时候接鼠标；人物位置由 assets/room/anchors.json 决定（fish:wallpaper-config 把它读给渲染层）。
- * - 独立房间场景：挂件默认是紧凑模式（只有她），点她 openRoom() 开一个普通的、可缩放的窗口加载 room/index.html（分层动画场景，
- *   几何数据在 assets/room/scene.json），大小位置记在 widget.json 的 room 字段，关闭只是隐藏。send() 把状态/气泡/消息同时推给两个窗口。
- *   `--room-demo` 启动直接开房间并自动演示；`--capture` 多截 room-* 六张；`--smoke` 还要房间页报 room:ready（hasScene）。
+ * - 独立房间场景：挂件默认是紧凑模式（只有她），点她 openRoom() 开一个普通的、可缩放的窗口加载 room/index.html（组件化场景 v2，
+ *   布局在 assets/room2/scene2.json；旧版 v1 在 assets/room/scene.json，页面 ?scene=v1），大小位置记在 widget.json 的 room 字段，关闭只是隐藏。
+ *   send() 把状态/气泡/消息同时推给两个窗口。
+ *   `--room-demo` 启动直接开房间并自动演示；`--capture` 多截 room-* 七张；`--smoke` 还要房间页报 room:ready（hasScene）。
  */
 import { app, BrowserWindow, Tray, Menu, nativeImage, shell, ipcMain, screen, dialog, powerMonitor } from 'electron'
 import { execFile } from 'node:child_process'
@@ -26,7 +27,7 @@ import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, tr
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 import { normalizeMode, indexSprites, parseAnchorsConfig, wallpaperScript, ANCHORS_FILE, WALLPAPER_FILE, SPRITE_DIRS } from './lib/wallpaper.mjs'
 import { resolveTranslatorUrl } from './lib/translator-path.mjs'
-import { SCENE_FILE, SCENE_SPRITE_DIRS, parseScene } from './room/lib/scene.mjs'
+import { SCENE_SPRITE_DIRS, parseScene, sceneFileFor } from './room/lib/scene.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 // 正常只用回环转发的 57544；DESK_FISH_DSH_URL 只给本机测试桥插件用（例如 http://127.0.0.1:3998/）
@@ -593,10 +594,12 @@ function openRoom({ show = true, demo = false } = {}) {
 }
 
 /**
- * 房间页要的配置：scene.json（校验过；页面自己 fetch 不到时的后路）+ 各 sprite 目录里有哪些图（名字 → 相对 apps/widget 的路径，
- * 页面预加载就不用逐个目录试）。scene.json 坏了 scene 为 null，错误写进日志和返回值。
+ * 房间页要的配置：场景文件（校验过；页面自己 fetch 不到时的后路）+ 各 sprite 目录里有哪些图（名字 → 相对 apps/widget 的路径，
+ * 页面预加载就不用逐个目录试）。version 是 'v1' 读旧版 assets/room/scene.json，其它读 v2 的 assets/room2/scene2.json。
+ * 场景文件坏了 scene 为 null，错误写进日志和返回值。
  */
-function sceneConfig() {
+function sceneConfig(version = 'v2') {
+  const SCENE_FILE = sceneFileFor(version)
   const listing = {}
   for (const dir of SCENE_SPRITE_DIRS) {
     try { listing[dir] = fs.readdirSync(path.join(HERE, dir)).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4)) } catch { listing[dir] = [] }
@@ -717,13 +720,13 @@ ipcMain.on('fish:set-ignore-mouse', (_event, ignore) => {
 })
 ipcMain.on('fish:open-dsh', openDsh)
 ipcMain.on('fish:open-room', () => openRoom())
-ipcMain.handle('fish:scene-config', () => sceneConfig())
+ipcMain.handle('fish:scene-config', (_event, version) => sceneConfig(version))
 let roomReadyInfo = null
 const roomReadyWaiters = []
 ipcMain.on('room:ready', (_event, info) => {
   roomReady = true
   roomReadyInfo = info ?? {}
-  console.log(`[room] 房间页就绪：scene=${info?.hasScene ? '有' : '没读到 scene.json'}，sprite=${info?.hasSprites ? '有' : '无'}`)
+  console.log(`[room] 房间页就绪：scene=${info?.hasScene ? `有（${info?.scene ?? 'v2'}）` : '没读到场景文件'}，sprite=${info?.hasSprites ? '有' : '无'}`)
   pushState() // 让新开的房间窗口拿到当前状态
   for (const resolve of roomReadyWaiters.splice(0)) resolve(roomReadyInfo)
 })
@@ -839,7 +842,10 @@ async function captureWallpaper(dir) {
   await captureRoom(dir)
 }
 
-/** 独立房间场景的截图：床上待机、书桌、睡觉、趴床看手机、回复气泡、走到一半。settle() 跳过走路直接落位，走路那张不 settle。 */
+/**
+ * 独立房间场景的截图：坐床沿待机、坐桌前、睡被窝、趴床看手机、回复气泡、走到一半、坐地毯看书。
+ * settle() 跳过走路和过渡直接落位，走路那张不 settle。
+ */
 const ROOM_SHOTS = [
   { name: 'room-bed', state: 'idle' },
   { name: 'room-desk', state: 'watch' },
@@ -847,12 +853,13 @@ const ROOM_SHOTS = [
   { name: 'room-phone', state: 'idle', incoming: true },
   { name: 'room-reply', state: 'idle', reply: true },
   { name: 'room-walking', state: 'watch', walking: true },
+  { name: 'room-rug', state: 'idle', roam: 'rug' },
 ]
 
 async function captureRoom(dir) {
   openRoom({ show: true })
   const info = await whenRoomReady()
-  if (!info?.hasScene) throw new Error('房间页没读到 scene.json，截不了房间')
+  if (!info?.hasScene) throw new Error('房间页没读到场景文件，截不了房间')
   const page = roomWin.webContents
   for (const shot of ROOM_SHOTS) {
     fish.debugState = null
@@ -861,6 +868,7 @@ async function captureRoom(dir) {
     pushState()
     if (shot.incoming) chatIncoming({ demo: true })
     if (shot.reply) chatReply({ fish: '收到啦！我就在房间里陪你，今天也一起慢慢来吧。' })
+    if (shot.roam) await page.executeJavaScript(`window.roomDemo.roam(${JSON.stringify(shot.roam)}, 600000)`)
     if (shot.walking) {
       await wait(1500) // 从床到书桌约 980 像素、5 秒多，1.5 秒时正走在走廊上
     } else {
@@ -903,19 +911,19 @@ if (SMOKE) {
       app.exit(1)
       return
     }
-    // 房间窗口也要能加载：藏着开一个，等它报 room:ready 且读到了 scene.json
+    // 房间窗口也要能加载：藏着开一个，等它报 room:ready 且读到了 v2 场景文件（assets/room2/scene2.json）
     openRoom({ show: false })
     let room
     try { room = await whenRoomReady() } catch (err) { clearTimeout(timer); console.log(`smoke fail: ${err.message}`); app.exit(1); return }
-    if (!room?.hasScene) {
+    if (!room?.hasScene || (room.scene != null && room.scene !== 'v2')) {
       clearTimeout(timer)
-      console.log('smoke fail: 房间页没读到 scene.json')
+      console.log(room?.hasScene ? `smoke fail: 房间页默认用了 ${room.scene}，应该是 v2（scene2.json）` : `smoke fail: 房间页没读到场景文件 ${sceneFileFor('v2')}`)
       app.exit(1)
       return
     }
     const { fake } = await loadTranslator()
     clearTimeout(timer)
-    console.log(`smoke: 模式=${mode}，托盘=${tray ? '有' : '无'}，房间=有（scene.json 已读），翻译模块=${fake ? '假实现（packages/pdf-translate 还没接上）' : '已接上'}${mode === 'wallpaper' ? `，窗口=${windowSize().width}x${windowSize().height}` : ''}`)
+    console.log(`smoke: 模式=${mode}，托盘=${tray ? '有' : '无'}，房间=有（${sceneFileFor('v2')} 已读），翻译模块=${fake ? '假实现（packages/pdf-translate 还没接上）' : '已接上'}${mode === 'wallpaper' ? `，窗口=${windowSize().width}x${windowSize().height}` : ''}`)
     console.log('smoke ok')
     app.exit(0)
   })

@@ -107,6 +107,13 @@ STATUS.md                      给验收用的进度报告，每个阶段更新
 - Electron：`openRoom()` 普通可缩放窗口（960×640，位置存 `widget.json.room`，关闭只隐藏），`send()` 同时推两个窗口；挂件默认紧凑，点她开房间，托盘「打开房间」/「打开 DSH」；`--room-demo`、`--capture` 多六张 `room-*`、`--smoke` 要 `room:ready` 的 `hasScene`。
 - 验收：`npm test`、`npm run check` 全绿（`test/scene.test.mjs`）；Mac 上 `npm run smoke` 打印 `smoke ok`；`npx electron . --room-demo` 看她起身、沿走廊走到窗边再回床、趴床看手机、回复冒气泡；`--capture` 六张房间图里椅背挡住坐桌的她、被子盖住躺着的她；浏览器 `python3 -m http.server` 开 `room/index.html?demo=1` 同样效果。
 
+**I. `feat/room2`：v2 组件化（apps/widget/room/）**——v1 的“画 + 遮挡多边形 + 贴纸人物”看着她和家具没有互动，改成同画风底图 + 空家具组件 + “家具 + 她”合成图（素材和 `assets/room2/scene2.json` 定稿在 4a01fb4，机位 E）。
+- 房间页默认读 `scene2.json`；`?scene=v1` 切回旧版，`scene.mjs` 的校验/走廊/行为对两种文件都能用。
+- 渲染：底图 → 物件（家具组件 + 她，底边中点定位，按底边 y 排 z-index，`flat` 的地毯垫底）→ 环境（窗外雨在家具后、台灯光晕在上）→ 气泡。每件家具两张 `<img>` 交替 0.4 秒交叉淡入淡出。
+- 合成图：她到带 `composite` 的锚点 → 走到站位（支路末端）→ 播 `sit-1..4` → 家具淡入合成图、人物隐藏；离开先换回空家具、站位淡入站姿再走；床上三个姿势直接互换；happy/递文件站在家具旁换表情。熄灯时书桌组件压暗。
+- 行为照 v1，出门目的地按场景锚点表（v2 多了 `rug`）。
+- 验收：`npm test`、`npm run check` 全绿（v2 用例：scene2.json 校验、z 排序、合成图替换状态机、v1 仍通过）；`npm run smoke` 要房间页报 `scene: 'v2'`；`--capture` 七张 `widget-room-*.png` 对照 `docs/img/room2-preview.png`：坐床沿、睡被窝、趴床玩手机、坐桌前、坐地毯看书、走廊上走（近大远小）；`--room-demo` 换图时没有闪白、家具不跳位。截图拼在 `docs/img/room2-scene.png`。
+
 ## 约定
 
 - 分支 `feat/<部件>`、`chore/<事>`；PR 到 main；CI 绿了由编排会话合并（squash）。
