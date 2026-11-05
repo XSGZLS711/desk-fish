@@ -109,3 +109,83 @@ body.offline .tail-clip { animation: none; }
   body.translate .paper-line { animation: none !important; stroke-dashoffset: 0; opacity: 1; }
   body.handoff .handoff-arm { animation: none !important; opacity: 1; transform: translate(5px, -2px) rotate(-4deg); }
 }
+
+/* Room layout; compact keeps the original 250 × 310 character. */
+#room, #blanket { position: absolute; inset: 0; width: 420px; height: 320px; pointer-events: none; }
+#room { transition: filter .7s; }
+#blanket { z-index: 2; display: none; }
+.room-shell { stroke: #9fbed1; stroke-width: 2; }
+.night-sky { display: none; }
+body.night .window-sky, body.sleep .window-sky, body.offline .window-sky { fill: #324c71; }
+body.night .day-sky, body.sleep .day-sky, body.offline .day-sky { display: none; }
+body.night .night-sky, body.sleep .night-sky { display: inline; }
+body.room.sleep #room { filter: brightness(.7) saturate(.8); }
+body.room.offline #room { filter: grayscale(1) brightness(.64); }
+body.offline .lamp-light { display: none; }
+body.room #fish { width: 132px; height: 148.5px; left: 0; top: 0; bottom: auto; z-index: 1; transform: translate(var(--x, 147px), var(--y, 155px)); transition: transform .9s ease-in-out; }
+body.room #whale-wrap { transform: scaleX(var(--facing, 1)); }
+body.room.walking #whale { animation: walking .25s ease-in-out infinite; }
+body.room.walking .standing-legs { display: inline; }
+body.room.walking .sitting-legs, body.room.walking .desk, body.room.walking .prop-screen { display: none; }
+body.room.sleep:not(.reading) #whale-wrap { transform: translate(6px, -3px) rotate(-90deg) scale(.8); }
+body.room.sleep:not(.reading) #blanket { display: block; }
+body.room.sleep .shadow { display: none; }
+body.room #bubble { max-width: 370px; top: 5px; z-index: 5; }
+body.room #bubble .text { -webkit-line-clamp: 5; }
+body.room #fish .desk { display: none; }
+body.room.translate:not(.walking):not(.reading) #fish .desk { display: inline; }
+body.room.watch:not(.walking):not(.reading) .standing-legs { display: none; }
+body.room.watch:not(.walking):not(.reading) .sitting-legs { display: inline; }
+#room-desk { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.reading-arm, .reading-book { display: none; }
+body.reading:not(.walking) .reading-arm { display: inline; }
+body.reading .rest-arms .right-arm, body.reading .prop-screen, body.reading .desk, body.reading .cheer-arm, body.reading .handoff-arm { display: none !important; }
+body.reading .eyes-open { display: inline; transform: translateY(4px); }
+body.reading .eyes-closed, body.reading .eyes-happy, body.reading .zzz { display: none; }
+body.reading .head { transform: rotate(7deg); transform-origin: 120px 143px; }
+body.reading .pose { animation: none; transform: none; }
+body.reading .standing-legs { display: inline; }
+body.reading .sitting-legs { display: none; }
+body.reading #whale-wrap { filter: none; opacity: 1; }
+#phone { position: absolute; left: 358px; top: 203px; z-index: 3; width: 30px; height: 30px; padding: 0; border: 0; background: transparent; cursor: pointer; -webkit-app-region: no-drag; }
+#phone:focus-visible { outline: 2px solid #4c91b4; border-radius: 5px; }
+body.reading #phone .phone-screen { fill: #c7f4ff; filter: drop-shadow(0 0 3px #8ce6ff); }
+body.reading:not(.walking) #phone svg { opacity: .15; }
+body.reading .screen-glow { animation: screen-glow 2s infinite; }
+body.room[data-action="browse"]:not(.walking) .reading-book { display: inline; }
+body.room[data-action="browse"]:not(.walking) .rest-arms { transform: translateY(-8px); }
+body.room[data-action="window"]:not(.walking) .head { transform: rotate(-9deg); transform-origin: 120px 143px; }
+body.room[data-action="bed"]:not(.walking) .standing-legs { display: none; }
+body.room[data-action="bed"]:not(.walking) .sitting-legs { display: inline; transform-origin: 120px 226px; animation: swing-legs 1.5s ease-in-out infinite; }
+body.room[data-action="stretch"]:not(.walking) .rest-arms .left-arm { transform-origin: 98px 156px; animation: stretch-left 3s ease-in-out infinite; }
+body.room[data-action="stretch"]:not(.walking) .rest-arms .right-arm { transform-origin: 142px 156px; animation: stretch-right 3s ease-in-out infinite; }
+body.room.handoff .handoff-arm { animation-delay: .9s; animation-duration: 1.7s; }
+body.compact #room, body.compact #blanket, body.compact #phone { display: none; }
+#chat-form { position: absolute; z-index: 8; left: 16px; right: 16px; bottom: 8px; display: flex; gap: 5px; padding: 7px; border: 1px solid #99bbce; border-radius: 12px; background: #f5fbfff5; box-shadow: 0 3px 12px #34506d25; -webkit-app-region: no-drag; }
+#chat-form[hidden] { display: none; }
+#chat-input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--ink); font: 12px var(--font); user-select: text; -webkit-user-select: text; }
+#chat-input:focus-visible { box-shadow: inset 0 -1px #549aba; }
+#chat-form button { border: 0; border-radius: 6px; padding: 4px 7px; background: #d5eaf4; color: var(--ink); font: 12px var(--font); cursor: pointer; }
+#chat-form button:disabled { opacity: .5; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@keyframes walking { 50% { transform: translateY(-4px) rotate(1.5deg); } }
+@keyframes swing-legs { 50% { transform: rotate(6deg); } }
+@keyframes stretch-left { 40%, 65% { transform: rotate(110deg); } }
+@keyframes stretch-right { 40%, 65% { transform: rotate(-110deg); } }
+
+body.reading:not(.walking) .reading-arm { transform-origin: 145px 172px; animation: pick-phone .4s ease-out both; }
+#phone svg { transition: opacity .35s; }
+@keyframes pick-phone { from { transform: translate(10px, 12px) rotate(10deg); opacity: 0; } to { transform: none; opacity: 1; } }
+/* These rules follow room animations so reduced motion also covers walking and phone pickup. */
+@media (prefers-reduced-motion: reduce) {
+  body.room #fish { transition: none; }
+  body.room.walking #whale, body.room[data-action] .sitting-legs, body.room[data-action] .rest-arms > g,
+  body.reading .reading-arm { animation: none; }
+}
+
+body.room.offline #phone { filter: grayscale(1) brightness(.64); }
+body.room.sleep:not(.reading) .standing-legs, body.room.sleep:not(.reading) .rest-arms { display: none; }
+
+body.room.offline.reading #whale-wrap { filter: grayscale(1); opacity: .65; }
+body.reading .rest-arms, body.room.walking .rest-arms { display: inline; }
+body.reading .sparkles { display: none; }

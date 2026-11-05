@@ -2,7 +2,7 @@
  * desk-fish 桌面挂件主进程。
  *
  * - 透明、无边框、置顶的小窗口画啾啾；托盘菜单：显示/隐藏、打开 DSH、翻译 PDF、调试、退出。
- * - 每 20 秒 GET http://127.0.0.1:57544/desk-fish/status（桥插件，带 X-Desk-Fish-Key），
+ * - 每 5 秒 GET http://127.0.0.1:57544/desk-fish/status（桥插件，带 X-Desk-Fish-Key），
  *   用 lib/state.mjs 的 mapStatus 翻成表情推给渲染层。
  * - 拖 PDF 到鱼身上 → packages/pdf-translate 的 translatePdf；模块还没合并时用 3 秒的假实现。
  * - `--smoke`：渲染层报 ready 就打印 smoke ok 退出 0；10 秒没报打印 smoke timeout 退出 1。
@@ -15,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mapStatus, extractNote, STATES } from './lib/state.mjs'
+import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS } from './lib/room.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -25,15 +26,18 @@ const DESK_FISH_HOME = path.join(os.homedir(), '.desk-fish')
 const KEY_FILE = path.join(DESK_FISH_HOME, 'bridge.key')
 const POSITION_FILE = path.join(DESK_FISH_HOME, 'widget.json')
 const PDF_TRANSLATE_URL = new URL('../../packages/pdf-translate/index.mjs', import.meta.url)
-const POLL_MS = 20_000
+const POLL_MS = 5_000
 const FETCH_TIMEOUT_MS = 5_000
 const SMOKE_TIMEOUT_MS = 10_000
 const HANDOFF_MS = 2_600
-const WIN_W = 250
-const WIN_H = 310
+const WIN_W = 420
+const WIN_H = 320
+const COMPACT_W = 250
+const COMPACT_H = 310
 
 const argv = process.argv.slice(1)
 const SMOKE = argv.includes('--smoke')
+const CHAT_DEMO = argv.includes('--chat-demo')
 const startStateArg = (argv.find((a) => a.startsWith('--state=')) ?? '').slice('--state='.length)
 const CAPTURE_DIR = (argv.find((a) => a.startsWith('--capture=')) ?? '').slice('--capture='.length) || null
 const TRANSLATE_ARG = (argv.find((a) => a.startsWith('--translate=')) ?? '').slice('--translate='.length) || null
@@ -60,6 +64,79 @@ let translating = false
 let dragOrigin = null
 let saveTimer = null
 let activityTimer = null
+let mode = 'room'
+let chatSeeded = false // 第一次拿到 chat 只记下来，不把启动前的旧消息/旧回复演一遍
+let lastIncomingSeen = null
+let lastReplySeen = null // replyKey(chat.latest)
+let localReadingSince = null
+let localReadingTimer = null
+
+function windowSize() { return mode === 'compact' ? { width: COMPACT_W, height: COMPACT_H } : { width: WIN_W, height: WIN_H } }
+function chatIncoming(payload = {}) {
+  console.log('[chat-incoming] reading phone')
+  send('fish:chat-incoming', payload)
+}
+function chatReply(exchange) {
+  console.log('[chat-reply] reply received')
+  localReadingSince = null
+  clearTimeout(localReadingTimer)
+  send('fish:chat-reply', { ...exchange, fish: truncateBubble(exchange.fish) })
+}
+function processChat(chat) {
+  let changed = false
+  if (!chatSeeded) {
+    chatSeeded = true
+    lastIncomingSeen = typeof chat?.lastIncomingAt === 'string' ? chat.lastIncomingAt : null
+    lastReplySeen = replyKey(chat?.latest)
+    return false
+  }
+  if (shouldStartReading(chat, lastIncomingSeen)) {
+    lastIncomingSeen = chat.lastIncomingAt
+    // A successful local send is already animated. Do not reset its 60-second limit.
+    if (!localReadingSince) { chatIncoming({ at: chat.lastIncomingAt }); changed = true }
+  }
+  if (shouldShowReply(chat, lastReplySeen)) {
+    lastReplySeen = replyKey(chat.latest)
+    if (replyMatchesIncoming(chat) && (!localReadingSince || Date.parse(chat.latest.at) + CHAT_CLOCK_SLACK_MS >= localReadingSince)) { chatReply(chat.latest); changed = true }
+  }
+  return changed
+}
+async function say(text) {
+  if (typeof text !== 'string' || !text.trim() || text.length > 2000) return { ok: false, error: '请输入 1–2000 字的留言' }
+  const key = readBridgeKey()
+  if (!key) return { ok: false, error: '缺少 bridge.key，暂时发不出去' }
+  try {
+    const startedAt = Date.now()
+    const response = await fetch(`${DSH_URL}desk-fish/say`, {
+      method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Desk-Fish-Key': key },
+      body: JSON.stringify({ text: text.trim() }), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    })
+    const result = await response.json().catch(() => null)
+    if (!response.ok || result?.ok !== true) return { ok: false, error: String(result?.error || `发送失败（HTTP ${response.status}）`) }
+    localReadingSince = startedAt
+    clearTimeout(localReadingTimer)
+    localReadingTimer = setTimeout(() => { localReadingSince = null }, 60_000)
+    chatIncoming({ local: true })
+    return { ok: true, sessionId: result.sessionId }
+  } catch (error) { return { ok: false, error: describeFetchError(error) } }
+}
+function openChat() {
+  win?.show()
+  win?.focus()
+  send('fish:open-chat')
+}
+function setMode(next) {
+  mode = next === 'compact' ? 'compact' : 'room'
+  if (win && !win.isDestroyed()) {
+    const { width, height } = windowSize()
+    const bounds = win.getBounds()
+    const area = screen.getDisplayMatching(bounds).workArea
+    win.setBounds({ width, height, x: Math.max(area.x, Math.min(bounds.x, area.x + area.width - width)), y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) })
+  }
+  send('fish:mode', mode)
+  refreshTray()
+  savePositionSoon()
+}
 
 const fish = {
   polled: { state: 'offline', badge: false, bubble: null }, // 最近一次轮询的结果
@@ -83,7 +160,8 @@ function send(channel, payload) {
 }
 
 function pushState() {
-  send('fish:state', currentView())
+  const hour = new Date().getHours()
+  send('fish:state', { ...currentView(), night: hour < 7 || hour >= 19 })
   refreshTray()
 }
 
@@ -156,8 +234,9 @@ async function poll() {
     }
     if (fish.activity === 'idle') fish.activity = null
     pushState()
+    const chatChanged = !CHAT_DEMO && view.state !== 'offline' && processChat(json.chat)
     console.log(`[poll] state=${view.state}${view.badge ? ' badge' : ''}${fish.lastError ? ' error=' + fish.lastError : ''}`)
-    if (view.bubble && fish.activity !== 'happy') bubble(view.bubble, 6000)
+    if (view.bubble && fish.activity !== 'happy' && !chatChanged && !localReadingSince) bubble(view.bubble, 6000)
   } finally {
     polling = false
   }
@@ -269,29 +348,30 @@ function openDsh() {
 }
 
 function onSomeDisplay(x, y) {
-  return screen.getAllDisplays().some(({ workArea: a }) => x >= a.x && y >= a.y && x + WIN_W <= a.x + a.width && y + WIN_H <= a.y + a.height)
+  return screen.getAllDisplays().some(({ workArea: a }) => x >= a.x && y >= a.y && x + windowSize().width <= a.x + a.width && y + windowSize().height <= a.y + a.height)
 }
 
 function initialPosition() {
   try {
     const saved = JSON.parse(fs.readFileSync(POSITION_FILE, 'utf8'))
+    if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO) mode = saved?.mode === 'compact' ? 'compact' : 'room'
     if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y) && onSomeDisplay(saved.x, saved.y)) return saved
   } catch {
     // 没存过或文件坏了：放右下角
   }
   const a = screen.getPrimaryDisplay().workArea
-  return { x: a.x + a.width - WIN_W - 24, y: a.y + a.height - WIN_H - 24 }
+  return { x: a.x + a.width - windowSize().width - 24, y: a.y + a.height - windowSize().height - 24 }
 }
 
 function savePositionSoon() {
-  if (SMOKE || CAPTURE_DIR) return
+  if (SMOKE || CAPTURE_DIR || CHAT_DEMO) return
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
     if (!win || win.isDestroyed()) return
     const [x, y] = win.getPosition()
     try {
       fs.mkdirSync(DESK_FISH_HOME, { recursive: true })
-      fs.writeFileSync(POSITION_FILE, `${JSON.stringify({ x, y })}\n`)
+      fs.writeFileSync(POSITION_FILE, `${JSON.stringify({ x, y, mode })}\n`)
     } catch (err) {
       console.warn(`[widget] 记不住窗口位置：${err.message}`)
     }
@@ -308,8 +388,7 @@ function toggleWindow() {
 function createWindow() {
   const { x, y } = initialPosition()
   win = new BrowserWindow({
-    width: WIN_W,
-    height: WIN_H,
+    ...windowSize(),
     x,
     y,
     show: false,
@@ -354,7 +433,7 @@ function createWindow() {
   win.on('hide', refreshTray)
   win.on('moved', savePositionSoon)
   win.loadFile(path.join(HERE, 'index.html'))
-  console.log(`[widget] 窗口 ${WIN_W}x${WIN_H} @ ${x},${y}`)
+  console.log(`[widget] 窗口 ${windowSize().width}x${windowSize().height} @ ${x},${y}`)
 }
 
 // ───────────────────────── 托盘 ─────────────────────────
@@ -376,6 +455,9 @@ function buildMenu() {
     ...lines,
     { type: 'separator' },
     { label: win?.isVisible() ? '隐藏啾啾' : '显示啾啾', click: toggleWindow },
+    { label: '跟她说话…', click: openChat },
+    { label: '房间模式', type: 'radio', checked: mode === 'room', click: () => setMode('room') },
+    { label: '紧凑模式', type: 'radio', checked: mode === 'compact', click: () => setMode('compact') },
     { label: '打开 DSH', click: openDsh },
     { label: '翻译 PDF…', click: pickPdf },
     { label: '立即刷新状态', click: () => poll() },
@@ -429,10 +511,19 @@ function createTray() {
 ipcMain.on('fish:ready', () => {
   const first = !rendererReady
   rendererReady = true
+  send('fish:mode', mode)
   pushState()
   startPolling()
+  if (first && CHAT_DEMO && !SMOKE && !CAPTURE_DIR) {
+    setDebugState('idle')
+    setTimeout(() => {
+      chatIncoming({ demo: true })
+      setTimeout(() => chatReply({ at: new Date().toISOString(), channel: '挂件', bv: null, owner: '演示留言', fish: '收到啦！我就在小屋里陪你，今天也一起慢慢来吧。' }), 3000)
+    }, 1200)
+  }
   if (first && TRANSLATE_ARG && !SMOKE && !CAPTURE_DIR) translate(path.resolve(TRANSLATE_ARG))
 })
+ipcMain.handle('fish:say', (_event, text) => say(text))
 ipcMain.on('fish:open-dsh', openDsh)
 ipcMain.on('fish:drop-pdf', (_event, filePath) => translate(filePath))
 ipcMain.on('fish:set-state', (_event, state) => setDebugState(state))
@@ -445,7 +536,7 @@ ipcMain.on('fish:drag-start', () => {
 ipcMain.on('fish:drag-move', () => {
   if (!win || !dragOrigin) return
   const c = screen.getCursorScreenPoint()
-  win.setBounds({ x: dragOrigin.x + c.x - dragOrigin.cursor.x, y: dragOrigin.y + c.y - dragOrigin.cursor.y, width: WIN_W, height: WIN_H })
+  win.setBounds({ x: dragOrigin.x + c.x - dragOrigin.cursor.x, y: dragOrigin.y + c.y - dragOrigin.cursor.y, ...windowSize() })
 })
 ipcMain.on('fish:drag-end', () => {
   dragOrigin = null
@@ -460,12 +551,19 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 async function captureAllStates(dir) {
   fs.mkdirSync(dir, { recursive: true })
   await win.webContents.executeJavaScript("document.documentElement.style.background = '#eef3fa'")
+  setMode('room')
   const shots = [
     ...STATES.map((s) => ({ name: s, state: s })),
     { name: 'idle-bubble', state: 'idle', bubble: '翻好了～在 Finder 里给你摆好啦' },
     { name: 'translate-writing', state: 'translate', phase: 'Translate' },
     { name: 'translate-done', state: 'happy', done: true },
     { name: 'sleep-wait', state: 'sleep', badge: true },
+    ...['browse', 'window', 'bed', 'stretch'].map((action) => ({ name: `idle-${action}`, state: 'idle', action })),
+    { name: 'phone-reading', state: 'idle', incoming: true },
+    { name: 'chat-reply', state: 'idle', reply: true },
+    { name: 'chat-input', state: 'idle', input: true },
+    { name: 'night', state: 'idle', night: true },
+    { name: 'compact', state: 'idle', compact: true },
   ]
   for (const shot of shots) {
     fish.debugState = null
@@ -473,18 +571,24 @@ async function captureAllStates(dir) {
     fish.polled = { state: shot.state, badge: Boolean(shot.badge), bubble: null }
     if (shot.state === 'wait') fish.debugState = 'wait'
     pushState()
+    await win.webContents.executeJavaScript(`document.body.classList.toggle('night', ${Boolean(shot.night)})`)
+    if (shot.action) await win.webContents.executeJavaScript(`window.roomDemo.action(${JSON.stringify(shot.action)})`)
+    if (shot.incoming) chatIncoming({ demo: true })
+    if (shot.reply) chatReply({ fish: '收到啦！我就在小屋里陪你，今天也一起慢慢来吧。' })
+    if (shot.input) send('fish:open-chat')
+    if (shot.compact) setMode('compact')
     if (shot.phase) send('fish:writing-phase', { stage: shot.phase })
     if (shot.done) {
       send('fish:translate-done')
       bubble('翻好了', HANDOFF_MS)
     }
     if (shot.bubble) bubble(shot.bubble, 10_000)
-    await wait(shot.bubble || shot.done ? 900 : shot.phase ? 2300 : 700)
+    await wait(shot.done ? 1450 : shot.phase ? 2300 : 1150)
     const image = await win.webContents.capturePage()
     const file = path.join(dir, `widget-${shot.name}.png`)
     fs.writeFileSync(file, image.toPNG())
     console.log(`[capture] ${file}`)
-    if (shot.bubble || shot.done) await win.webContents.executeJavaScript('window.hideBubble()')
+    await win.webContents.executeJavaScript("window.hideBubble(); document.getElementById('chat-form').hidden = true")
   }
 }
 
@@ -510,7 +614,7 @@ if (SMOKE) {
     app.exit(1)
   }, SMOKE_TIMEOUT_MS)
   ipcMain.once('fish:ready', async (_event, info) => {
-    if (!info?.hasFish) {
+    if (!info?.hasFish || !info?.hasRoom) {
       clearTimeout(timer)
       console.log('smoke fail: 渲染层没画出鱼')
       app.exit(1)
@@ -524,7 +628,7 @@ if (SMOKE) {
   })
 }
 
-if (!SMOKE && !CAPTURE_DIR && !app.requestSingleInstanceLock()) {
+if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !app.requestSingleInstanceLock()) {
   console.log('[widget] 已经有一只啾啾在桌上了，这个实例退出')
   app.quit()
 } else {

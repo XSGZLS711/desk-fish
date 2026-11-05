@@ -21,6 +21,11 @@ contextBridge.exposeInMainWorld('fish', {
   onTranslateDone: (cb) => on('fish:translate-done', cb),
   /** 气泡：{ text, ms } */
   onBubble: (cb) => on('fish:bubble', cb),
+  onMode: (cb) => on('fish:mode', cb),
+  onChatIncoming: (cb) => on('fish:chat-incoming', cb),
+  onChatReply: (cb) => on('fish:chat-reply', cb),
+  onOpenChat: (cb) => on('fish:open-chat', cb),
+  say: (text) => ipcRenderer.invoke('fish:say', text),
   openDsh: () => ipcRenderer.send('fish:open-dsh'),
   dropPdf: (filePath) => ipcRenderer.send('fish:drop-pdf', String(filePath)),
   /** 调试用：强制切状态；传 null 恢复自动 */
