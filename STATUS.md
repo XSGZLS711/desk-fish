@@ -7,7 +7,7 @@
 
 ## 新对话第一件事
 1. `gh pr list`：看 `feat/wallpaper-room` 的 PR 到哪了（云会话开的，它结束不会通知）。验收：`cd apps/widget && npm run smoke -- --mode=wallpaper`、`npx electron . --capture=/tmp/shots --mode=wallpaper` 看她是不是坐在壁纸的床上；托盘「把房间设成壁纸」；点击穿透是否生效。合并后 `bash mac/install-widget.sh` 重装。
-2. 让用户去 Windows 的 Claude 会话"Tailscale 端口转发 DSH 网页服务"放行跨会话消息，然后在 Windows 仓库里跑 `node windows\install.mjs --dry-run` 再去掉 `--dry-run`（docs/windows-install.md）。装好、bridge.key 落到 Mac 后，挂件才会显示鱼的真实状态和聊天。
+2. Windows 侧改走 ssh（docs/windows-ssh.md）：用户在 Mac 生成密钥、在 Windows 以管理员跑一次 `windows/enable-ssh.ps1`（已用 Taildrop 发到 Windows 的下载目录）、Mac 加 `~/.ssh/config`。通了之后编排会话自己 `ssh lushan-laptop` 跑 `node windows\install.mjs`、重启 DSH、把 bridge.key 拷回 `~/.desk-fish/bridge.key`，不再需要 Windows 上的 Claude 会话。
 3. 壁纸模式合并后要本地微调 `apps/widget/assets/room/anchors.json`（位置、高度、调色），改完 `--capture` 看图。
 
 ## 今天合并的（全部在 Mac 验证过）
