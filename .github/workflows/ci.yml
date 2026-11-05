@@ -30,4 +30,4 @@ jobs:
           for f in $(git ls-files '*.py'); do python3 -m py_compile "$f"; done
       # node 22 的 --test 不认目录参数（node 21 起只收 glob），所以用 glob；和 package.json 的 `npm test` 一致。
       - name: Unit tests
-        run: node --test "tests/**/*.test.mjs"
+        run: node --test "tests/**/*.test.mjs" "apps/widget/test/*.test.mjs"
