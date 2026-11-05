@@ -24,7 +24,7 @@
 
 ## 进行中（本会话启动的后台任务，新对话看不到它们的通知）
 - **Codex 房间模式**（在 main 工作树直接改 apps/widget，未提交）：房间场景、随机活动、收到消息拿手机看、点手机弹输入框发 /desk-fish/say、托盘切紧凑模式。它的沙盒里 Electron 会 SIGABRT，所以它没法自测；新对话要自己跑 `npm run smoke`、`--capture`、`--chat-demo` 验证，再提交到 feat/room 开 PR。
-- **桥插件聊天数据**（worktree `.worktrees/bridge-chat`，分支 feat/bridge-chat，一个 opus agent 在做）：status 加 `chat:{lastIncomingAt, latest}`、新路由 `/desk-fish/chat`、say 前缀改成"回复写进聊天原文.md 的挂件块"、persona 片段 docs/persona-chat-widget.md。完成会开 PR。
+- ~~桥插件聊天数据~~ **已合并（PR #6，15:20）**：status 多了 `chat:{lastIncomingAt, latest}`，新路由 `GET /desk-fish/chat?limit=5`，say 前缀改成"回复写进聊天原文.md 的挂件块"，persona 片段在 docs/persona-chat-widget.md（部署 Windows 时要和 claude-task 那段一起追加到她的 persona.md）。68 个测试全绿。注意：挂件判断 `chat.latest` 是否更新时比较整条内容，不要只比 `at`。
 - 两者的契约写在 PLAN.md 阶段 4。
 
 ## 形象（用户 15:00 的要求：以人为主体、头再大一点、再 Q 一点）
