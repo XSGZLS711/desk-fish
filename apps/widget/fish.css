@@ -123,3 +123,7 @@ body.compact #room, body.compact #blanket, body.compact #phone { display: none; 
   body.room #fish { transition: none; }
   body.room.walking #whale { animation: none; }
 }
+
+body.room.offline #phone { filter: grayscale(1) brightness(.64); }
+body.room.offline.reading #whale-wrap { filter: grayscale(1); opacity: .65; }
+body.reading .sparkles { display: none; }

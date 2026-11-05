@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ANCHORS, IDLE_ACTIONS, anchorFor, idleDelay, selectIdleAction, facingDirection, truncateBubble, shouldStartReading, shouldShowReply, replyMatchesIncoming } from '../lib/room.mjs'
+import { ANCHORS, IDLE_ACTIONS, anchorFor, idleDelay, selectIdleAction, facingDirection, truncateBubble, shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey } from '../lib/room.mjs'
 
 const at = (second) => `2026-11-05T04:00:${String(second).padStart(2, '0')}.000Z`
 test('chat timestamps ignore duplicates, stale, missing and malformed bridge data', () => {
@@ -10,12 +10,19 @@ test('chat timestamps ignore duplicates, stale, missing and malformed bridge dat
   assert.equal(shouldStartReading({ lastIncomingAt: at(1) }, at(2)), false)
   assert.ok(shouldStartReading({ lastIncomingAt: at(1) }))
   for (const latest of [null, {}, { at: at(1), fish: '  ' }, { at: 'bad', fish: '你好' }, { at: at(1), fish: 8 }]) assert.equal(shouldShowReply({ latest }), false)
-  const chat = { latest: { at: at(3), fish: '收到' } }
-  assert.ok(shouldShowReply(chat, at(2)))
-  assert.equal(shouldShowReply(chat, at(3)), false)
-  assert.equal(shouldShowReply(chat, at(4)), false)
+  const chat = { latest: { at: at(3), owner: '在吗', fish: '收到' } }
+  assert.ok(shouldShowReply(chat, null))
+  assert.ok(shouldShowReply(chat, replyKey({ at: at(2), owner: '在吗', fish: '收到' })))
+  assert.equal(shouldShowReply(chat, replyKey(chat.latest)), false)
+  // 块标题只到分钟：同一分钟里内容变了也算新回复
+  assert.ok(shouldShowReply({ latest: { at: at(3), owner: '在吗', fish: '收到～' } }, replyKey(chat.latest)))
+  assert.ok(shouldShowReply({ latest: { at: at(3), owner: '还在吗', fish: '收到' } }, replyKey(chat.latest)))
+  assert.equal(replyKey(null), null)
+  assert.equal(replyKey({ at: at(3), fish: ' 收到 ' }), replyKey({ at: at(3), owner: '', fish: '收到' }))
   assert.ok(replyMatchesIncoming({ lastIncomingAt: at(2), latest: { at: at(3) } }))
-  assert.equal(replyMatchesIncoming({ lastIncomingAt: at(4), latest: { at: at(3) } }), false)
+  // 回复块 21:30（分钟精度）早于私信到达的 21:30:45 也算本次的回复
+  assert.ok(replyMatchesIncoming({ lastIncomingAt: '2026-11-05T04:00:45.000Z', latest: { at: '2026-11-05T04:00:00.000Z' } }))
+  assert.equal(replyMatchesIncoming({ lastIncomingAt: '2026-11-05T04:02:00.000Z', latest: { at: '2026-11-05T04:00:00.000Z' } }), false)
 })
 
 test('idle choices stay bounded, avoid immediate repeats and choose usable anchors', () => {

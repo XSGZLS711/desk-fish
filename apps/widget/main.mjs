@@ -15,8 +15,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mapStatus, extractNote, STATES } from './lib/state.mjs'
-import { shouldStartReading, shouldShowReply, replyMatchesIncoming, truncateBubble } from './lib/room.mjs'
+import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS } from './lib/room.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
+import { resolveTranslatorUrl } from './lib/translator-path.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 // 正常只用回环转发的 57544；DESK_FISH_DSH_URL 只给本机测试桥插件用（例如 http://127.0.0.1:3998/）
@@ -25,7 +26,7 @@ const STATUS_URL = `${DSH_URL}desk-fish/status`
 const DESK_FISH_HOME = path.join(os.homedir(), '.desk-fish')
 const KEY_FILE = path.join(DESK_FISH_HOME, 'bridge.key')
 const POSITION_FILE = path.join(DESK_FISH_HOME, 'widget.json')
-const PDF_TRANSLATE_URL = new URL('../../packages/pdf-translate/index.mjs', import.meta.url)
+const PDF_TRANSLATE_URL = resolveTranslatorUrl(import.meta.url) // 打包后用 vendor/pdf-translate，仓库里回退到 packages/pdf-translate
 const POLL_MS = 5_000
 const FETCH_TIMEOUT_MS = 5_000
 const SMOKE_TIMEOUT_MS = 10_000
@@ -65,8 +66,9 @@ let dragOrigin = null
 let saveTimer = null
 let activityTimer = null
 let mode = 'room'
+let chatSeeded = false // 第一次拿到 chat 只记下来，不把启动前的旧消息/旧回复演一遍
 let lastIncomingSeen = null
-let lastReplySeen = null
+let lastReplySeen = null // replyKey(chat.latest)
 let localReadingSince = null
 let localReadingTimer = null
 
@@ -83,14 +85,20 @@ function chatReply(exchange) {
 }
 function processChat(chat) {
   let changed = false
+  if (!chatSeeded) {
+    chatSeeded = true
+    lastIncomingSeen = typeof chat?.lastIncomingAt === 'string' ? chat.lastIncomingAt : null
+    lastReplySeen = replyKey(chat?.latest)
+    return false
+  }
   if (shouldStartReading(chat, lastIncomingSeen)) {
     lastIncomingSeen = chat.lastIncomingAt
     // A successful local send is already animated. Do not reset its 60-second limit.
     if (!localReadingSince) { chatIncoming({ at: chat.lastIncomingAt }); changed = true }
   }
   if (shouldShowReply(chat, lastReplySeen)) {
-    lastReplySeen = chat.latest.at
-    if (replyMatchesIncoming(chat) && (!localReadingSince || Date.parse(chat.latest.at) >= localReadingSince)) { chatReply(chat.latest); changed = true }
+    lastReplySeen = replyKey(chat.latest)
+    if (replyMatchesIncoming(chat) && (!localReadingSince || Date.parse(chat.latest.at) + CHAT_CLOCK_SLACK_MS >= localReadingSince)) { chatReply(chat.latest); changed = true }
   }
   return changed
 }
