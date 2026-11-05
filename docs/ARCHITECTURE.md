@@ -155,9 +155,10 @@ Mac（桌子）：
 | 部件 | 文档 |
 |---|---|
 | 整体 | 这份；阶段计划 [PLAN.md](../PLAN.md)；进度 [STATUS.md](../STATUS.md) |
-| `tools/claude-task.mjs` | 安装与冒烟 [windows-install-claude-task.md](windows-install-claude-task.md)；鱼的 persona 片段 [persona-claude-task.md](persona-claude-task.md)；测试 `tests/claude-task.test.mjs` |
+| Windows 侧安装 | [windows-install.md](windows-install.md)：`node windows\install.mjs` 一条命令装桥插件、claude-task、persona；bridge.key 带到 Mac |
+| `tools/claude-task.mjs` | 安装见上；手动步骤 [windows-install-claude-task.md](windows-install-claude-task.md)；鱼的 persona 片段 [persona-claude-task.md](persona-claude-task.md)；测试 `tests/claude-task.test.mjs` |
 | `windows/dsh-remote-url` | 源码头部注释 `windows/dsh-remote-url/lib/index.js`；装法见 `cordis.patch.yml` |
 | `mac/dsh-tunnel.py` + `mac/launchd/` | 脚本头部注释；本文第 3 节 |
-| `windows/dsh-desk-fish-bridge` | `docs/bridge-api.md`（随 `feat/bridge` 来） |
+| `windows/dsh-desk-fish-bridge` | 接口 [bridge-api.md](bridge-api.md)；Windows 安装见上；Mac 空白 DSH 自测 [bridge-install.md](bridge-install.md) |
 | `apps/widget` | `docs/widget.md`（随 `feat/widget` 来） |
 | `packages/pdf-translate` | `docs/pdf-translate.md`（随 `feat/pdf` 来） |

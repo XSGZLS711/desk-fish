@@ -1,5 +1,7 @@
 # 桥插件安装与自测（dsh-desk-fish-bridge）
 
+> Windows 侧的完整安装（桥插件 + claude-task + persona，一条命令）已经合并到 [windows-install.md](windows-install.md)，优先看那份；下面的 Windows 节是手动步骤，留作参考。
+
 接口说明见 [bridge-api.md](bridge-api.md)。插件零依赖，只有 `package.json`、`cordis.patch.yml`、`lib/`。
 
 ## Windows（鱼所在的机器）
