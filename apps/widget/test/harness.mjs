@@ -1,6 +1,6 @@
 /**
- * 测试替身：可控时钟、假 DOM 元素、在 vm 里跑真实的 renderer.js / main.mjs（Electron 和翻译模块换成替身）。
- * animation.test.mjs 和 wallpaper.test.mjs 共用；本文件不是测试（没有 .test. 后缀）。
+ * 测试替身：可控时钟、假 DOM 元素、在 vm 里跑真实的 renderer.js / room/room.js / main.mjs（Electron 和翻译模块换成替身）。
+ * animation.test.mjs、wallpaper.test.mjs、scene.test.mjs 共用；本文件不是测试（没有 .test. 后缀）。
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
@@ -10,6 +10,7 @@ import { resolveTranslatorUrl } from '../lib/translator-path.mjs'
 import * as room from '../lib/room.mjs'
 import * as sprites from '../lib/sprites.mjs'
 import * as wallpaper from '../lib/wallpaper.mjs'
+import * as scene from '../room/lib/scene.mjs'
 
 export const here = fileURLToPath(new URL('..', import.meta.url))
 export const read = (name) => readFileSync(path.join(here, name), 'utf8')
@@ -19,8 +20,12 @@ export function clock() {
   let nextId = 0
   const timers = new Map()
   return {
+    now: () => now,
     setTimeout(fn, delay) { const id = ++nextId; timers.set(id, { at: now + delay, fn }); return id },
     clearTimeout(id) { timers.delete(id) },
+    // requestAnimationFrame 当作 16 ms 后的一次 setTimeout，回调拿到当时的时间
+    requestAnimationFrame(fn) { return this.setTimeout(() => fn(now), 16) },
+    cancelAnimationFrame(id) { timers.delete(id) },
     advance(ms) {
       const end = now + ms
       for (;;) {
@@ -45,6 +50,8 @@ export function element() {
     src: '', complete: true, naturalWidth: 328, children: [],
     rect: null, // 设了就是 getBoundingClientRect 的返回值（壁纸模式的指针命中测试用）
     getBoundingClientRect() { return this.rect ?? { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 } },
+    appendChild(child) { this.children.push(child); return child },
+    querySelector() { return null },
     classList: {
       add: (...names) => names.forEach((s) => classes.add(s)),
       remove: (...names) => names.forEach((s) => classes.delete(s)),
@@ -80,6 +87,7 @@ export function renderer({ readyState = 'loading', naturalWidth = 328, wallpaper
     onProgress: () => { throw new Error('Renderer must not subscribe to fish:progress') },
     setIgnoreMouse: (ignore) => ignoreMouse.push(ignore),
     dragStart() { api.drags = (api.drags ?? 0) + 1 }, dragMove() {}, dragEnd() {}, openDsh() { api.opened = (api.opened ?? 0) + 1 },
+    openRoom() { api.rooms = (api.rooms ?? 0) + 1 },
   }
   if (wallpaperConfig !== undefined) api.wallpaperConfig = async () => wallpaperConfig
   // The character is one <img id="sprite">; the room desk is static SVG with children.
@@ -106,15 +114,63 @@ export function renderer({ readyState = 'loading', naturalWidth = 328, wallpaper
   }
 }
 
+/** BrowserWindow 替身：记下构造参数和事件处理器，webContents.send 走 dispatch（给 ui.send 或自定义）。 */
+export function browserWindowDouble(dispatch = () => {}) {
+  const instances = []
+  class BrowserWindow {
+    constructor(options) {
+      this.options = options
+      this.handlers = {}
+      this.bounds = { x: options.x, y: options.y, width: options.width, height: options.height }
+      this.visible = false
+      this.destroyed = false
+      this.loaded = null
+      this.sent = []
+      this.scripts = []
+      this.webContents = {
+        send: (channel, payload) => { this.sent.push([channel, payload]); dispatch(channel, payload) },
+        on() {}, setWindowOpenHandler() {},
+        executeJavaScript: async (code) => { this.scripts.push(code); return null },
+        capturePage: async () => ({ toPNG: () => Buffer.from('png') }),
+      }
+      instances.push(this)
+    }
+    on(name, fn) { this.handlers[name] = fn; return this }
+    once(name, fn) { this.handlers[name] = fn; return this }
+    emit(name, ...args) { return this.handlers[name]?.(...args) }
+    loadFile(file, options) { this.loaded = { file, options } }
+    show() { this.visible = true }
+    showInactive() { this.visible = true }
+    focus() {}
+    hide() { this.visible = false }
+    close() { const event = { prevented: false, preventDefault() { this.prevented = true } }; this.emit('close', event); if (!event.prevented) { this.destroyed = true; this.emit('closed') } return event }
+    isVisible() { return this.visible }
+    isDestroyed() { return this.destroyed }
+    getBounds() { return { ...this.bounds } }
+    setBounds(b) { this.bounds = { ...this.bounds, ...b } }
+    getPosition() { return [this.bounds.x, this.bounds.y] }
+    setMenuBarVisibility() {}
+    setAlwaysOnTop() {}
+    setVisibleOnAllWorkspaces() {}
+    setIgnoreMouseEvents() {}
+  }
+  return { BrowserWindow, instances }
+}
+
 export function main(ui, argv = ['electron', '.']) {
   const logs = []
   const handlers = {}
+  const onceHandlers = {}
+  const appHandlers = {}
+  const exits = []
+  const windows = browserWindowDouble(ui.send)
   const context = vm.createContext({
-    ...room, ...wallpaper, Date, AbortSignal, JSON, ...ui.time, console: { log: (...s) => logs.push(s.join(' ')), warn: (...s) => logs.push(s.join(' ')), error: (...s) => logs.push(s.join(' ')) },
+    ...room, ...wallpaper, ...scene, Date, AbortSignal, JSON, Buffer, ...ui.time, console: { log: (...s) => logs.push(s.join(' ')), warn: (...s) => logs.push(s.join(' ')), error: (...s) => logs.push(s.join(' ')) },
+    BrowserWindow: windows.BrowserWindow,
     URL, path, fileURLToPath, resolveTranslatorUrl, os: { homedir: () => '/tmp' }, fs: { existsSync: () => true, readFileSync, readdirSync },
     process: { argv, env: {}, platform: 'darwin' }, execFile() {},
-    app: { requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then() {} }), getAppPath: () => here },
-    ipcMain: { on(ch, fn) { handlers[ch] = fn }, handle(ch, fn) { handlers[ch] = fn } }, shell: { showItemInFolder() {} },
+    app: { requestSingleInstanceLock: () => true, on(name, fn) { appHandlers[name] = fn }, whenReady: () => ({ then() {} }), getAppPath: () => here, exit(code) { exits.push(code) }, quit() { exits.push('quit') } },
+    ipcMain: { on(ch, fn) { handlers[ch] = fn }, handle(ch, fn) { handlers[ch] = fn }, once(ch, fn) { onceHandlers[ch] = fn } }, shell: { showItemInFolder() {} },
     screen: { on() {} },
     STATES: ['idle', 'sleep', 'watch', 'translate', 'wait', 'happy', 'offline'],
     dispatch: ui.send,
@@ -132,5 +188,59 @@ export function main(ui, argv = ['electron', '.']) {
       return new Promise((resolve, reject) => { resolveTranslation = resolve; rejectTranslation = reject })
     } })
   `, context)
-  return { logs, handlers, run: (code) => vm.runInContext(code, context) }
+  return { logs, handlers, onceHandlers, appHandlers, exits, windows: windows.instances, run: (code) => vm.runInContext(code, context) }
+}
+
+/**
+ * 在 vm 里跑 room/room.js（独立房间场景页）。
+ * @param {{ sceneJson?: object|null, fetchOk?: boolean, search?: string, fish?: object|null, screen?: { width: number, height: number }, reduced?: boolean }} options
+ *   sceneJson：fetch 返回的 scene.json 内容（null = fetch 失败）；fish：window.fish 替身（null = 浏览器直接打开）；search：location.search。
+ */
+export function roomRenderer({ sceneJson = JSON.parse(read(scene.SCENE_FILE)), fetchOk = true, search = '', fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true } = {}) {
+  const time = clock()
+  const ids = ['stage', 'actor', 'pose-a', 'pose-b', 'occluders', 'rain', 'lamp', 'steam', 'bubble']
+  const els = Object.fromEntries(ids.map((id) => [id, element()]))
+  for (const el of Object.values(els)) el.hidden = false
+  els['pose-a'].classList.add('active')
+  const text = element()
+  els.bubble.querySelector = () => text
+  const callbacks = {}
+  const readyInfo = []
+  const api = fish === null ? null : {
+    ...Object.fromEntries(['State', 'Bubble', 'ChatIncoming', 'ChatReply', 'TranslateDone'].map((name) => [`on${name}`, (cb) => { callbacks[name] = cb }])),
+    roomReady: (info) => readyInfo.push({ ...info }),
+    sceneConfig: async () => ({ scene: sceneJson, error: sceneJson ? null : '没有' }),
+    ...fish,
+  }
+  const created = []
+  const documentElement = element()
+  const windowListeners = {}
+  const context = vm.createContext({
+    ...scene, ...room, Date, Math, JSON, URLSearchParams, console,
+    setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, requestAnimationFrame: (fn) => time.requestAnimationFrame(fn), cancelAnimationFrame: (id) => time.cancelAnimationFrame(id),
+    performance: { now: time.now },
+    location: { search },
+    fetch: async () => { if (!fetchOk) throw new Error('fetch 不可用'); return { ok: true, json: async () => sceneJson } },
+    window: { fish: api, innerWidth: screen.width, innerHeight: screen.height, addEventListener(name, fn) { windowListeners[name] = fn }, matchMedia: () => ({ matches: reduced, addEventListener() {} }) },
+    document: {
+      readyState: 'complete', documentElement,
+      getElementById: (id) => els[id],
+      createElement: (tag) => { const el = element(); el.tag = tag; el.hidden = false; if (tag === 'img') { el.complete = imagesLoad; el.naturalWidth = imagesLoad ? 300 : 0 } created.push(el); return el },
+      addEventListener() {},
+    },
+  })
+  vm.runInContext(read('room/room.js').replace(/^import [\s\S]*?from '.\/lib\/scene.mjs'\n/m, ''), context)
+  const roomDemo = () => vm.runInContext('window.roomDemo', context)
+  return {
+    time, els, text, api, callbacks, readyInfo, created, documentElement, windowListeners,
+    stage: els.stage, actor: els.actor, poses: [els['pose-a'], els['pose-b']], bubble: els.bubble, occluders: els.occluders, rain: els.rain, lamp: els.lamp, steam: els.steam,
+    send: (name, payload) => callbacks[name]?.(payload),
+    demo: roomDemo,
+    /** 当前显示的那张图的 src */
+    shown: () => { const active = els['pose-a'].classList.contains('active') ? els['pose-a'] : els['pose-b']; return active.src },
+    place: () => ({ x: parseFloat(els.actor.properties['--x']), y: parseFloat(els.actor.properties['--y']), height: parseFloat(els.actor.properties['--h']), facing: Number(els.actor.properties['--facing']) }),
+    visibleOccluders: () => els.occluders.children.filter((el) => !el.hidden).map((el) => el.dataset.name),
+    settled: () => new Promise((resolve) => setImmediate(resolve)),
+    run: (code) => vm.runInContext(code, context),
+  }
 }

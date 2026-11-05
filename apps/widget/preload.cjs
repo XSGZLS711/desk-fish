@@ -1,5 +1,5 @@
 /**
- * 渲染层和主进程之间唯一的桥：window.fish。
+ * 渲染层和主进程之间唯一的桥：window.fish。挂件窗口（index.html）和房间窗口（room/index.html）用同一份。
  * contextIsolation 开着、nodeIntegration 关着，渲染层只能调这里暴露的几个方法。
  */
 const { contextBridge, ipcRenderer, webUtils } = require('electron')
@@ -32,6 +32,12 @@ contextBridge.exposeInMainWorld('fish', {
   setIgnoreMouse: (ignore) => ipcRenderer.send('fish:set-ignore-mouse', Boolean(ignore)),
   onScreen: (cb) => on('fish:screen', cb),
   openDsh: () => ipcRenderer.send('fish:open-dsh'),
+  /** 点她：打开独立的房间窗口（room/index.html） */
+  openRoom: () => ipcRenderer.send('fish:open-room'),
+  /** 房间页：fetch 不到 scene.json 时让主进程读 → { scene } 或 { scene: null, error } */
+  sceneConfig: () => ipcRenderer.invoke('fish:scene-config'),
+  /** 房间页的 smoke 握手：{ hasScene, hasSprites } */
+  roomReady: (info) => ipcRenderer.send('room:ready', info ?? {}),
   dropPdf: (filePath) => ipcRenderer.send('fish:drop-pdf', String(filePath)),
   /** 调试用：强制切状态；传 null 恢复自动 */
   setState: (state) => ipcRenderer.send('fish:set-state', state ?? null),

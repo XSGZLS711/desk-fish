@@ -1,0 +1,177 @@
+/*
+ * 独立房间场景的样式。舞台 #stage 固定 1536×1024（CSS 变量 --stage-w/--stage-h 由 room.js 按 scene.json 设），
+ * 用 transform: scale(var(--scale)) 整体缩放到窗口里，letterbox 用深色底。
+ * 人物位置：--x/--y 是脚底中点（舞台坐标）、--h 是高度、--facing 1/-1。
+ */
+:root {
+  --stage-w: 1536px;
+  --stage-h: 1024px;
+  --scale: 1;
+  --fade-ms: 400ms;
+  --night-color: rgba(10, 24, 64, 0.25);
+  --lamp-color: rgba(255, 214, 140, 0.55);
+}
+html, body { margin: 0; height: 100%; overflow: hidden; background: #070c18; }
+body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
+
+#stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--stage-w);
+  height: var(--stage-h);
+  transform: translate(-50%, -50%) scale(var(--scale));
+  transform-origin: center;
+  overflow: hidden;
+  background: #0b1a33;
+  transition: filter 600ms ease;
+}
+#stage.offline { filter: grayscale(1); }
+#stage > * { position: absolute; }
+
+#bg { left: 0; top: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+
+/* ───── 人物：盒子只是脚底那个点，图从这个点向上长；两张图交替淡入淡出 ───── */
+#actor {
+  left: var(--x, 430px);
+  top: var(--y, 800px);
+  width: 0;
+  height: 0;
+  z-index: 2;
+}
+#actor .pose {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: var(--h, 250px);
+  width: auto;
+  max-width: none;
+  transform: translateX(-50%) scaleX(var(--facing, 1));
+  transform-origin: center bottom;
+  object-fit: contain;
+  object-position: 50% 100%;
+  opacity: 0;
+  transition: opacity var(--fade-ms) ease;
+  pointer-events: none;
+  user-select: none;
+}
+#actor .pose.active { opacity: 1; }
+#actor.snap .pose { transition: none; }
+/* 坐着/趴着时轻微呼吸；走路、睡觉、离线时不呼吸 */
+#stage[data-state="idle"] #actor:not(.walking) .pose.active { animation: breathe 3.2s ease-in-out infinite; }
+@keyframes breathe { 0%, 100% { transform: translateX(-50%) scaleX(var(--facing, 1)) scaleY(1); } 50% { transform: translateX(-50%) scaleX(var(--facing, 1)) scaleY(1.012); } }
+
+/* ───── 遮挡块：背景同一张图，按多边形裁一块画在人物上面 ───── */
+#occluders { left: 0; top: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+#occluders .occluder {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  background: url("../assets/room/wallpaper-night.png") 0 0 / 100% 100% no-repeat;
+}
+#occluders .occluder[hidden] { display: none; }
+
+/* ───── 环境效果 ───── */
+#ambient { left: 0; top: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
+#ambient > * { position: absolute; }
+#ambient [hidden] { display: none; }
+
+/* 雨：窗玻璃多边形里几十条细线循环下落（clip-path 限制在窗内） */
+#rain { left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
+#rain i {
+  position: absolute;
+  top: -12%;
+  width: 1.5px;
+  height: var(--len, 60px);
+  background: linear-gradient(to bottom, rgba(190, 215, 255, 0), rgba(200, 225, 255, 0.55));
+  transform: translateY(0) rotate(6deg);
+  animation: rain-fall var(--dur, 1.4s) linear infinite;
+  animation-delay: var(--delay, 0s);
+}
+@keyframes rain-fall { to { transform: translateY(calc(var(--stage-h) * 0.5)) rotate(6deg); } }
+
+/* 台灯光晕：radial-gradient 轻微呼吸，sleep/offline 熄灭 */
+#lamp {
+  width: calc(var(--r, 170px) * 2);
+  height: calc(var(--r, 170px) * 2);
+  left: calc(var(--lx, 1300px) - var(--r, 170px));
+  top: calc(var(--ly, 255px) - var(--r, 170px));
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--lamp-color) 0%, rgba(255, 200, 120, 0.18) 40%, rgba(255, 190, 110, 0) 70%);
+  mix-blend-mode: screen;
+  opacity: 1;
+  animation: lamp-breathe 4.5s ease-in-out infinite;
+  transition: opacity 900ms ease;
+}
+/* 熄灯：光晕关掉，再用一层暗色乘上去把画里亮着的灯压暗 */
+#lamp.off { animation: none; mix-blend-mode: multiply; background: radial-gradient(circle, rgba(40, 46, 70, 0.9) 0%, rgba(40, 46, 70, 0.7) 35%, rgba(40, 46, 70, 0) 70%); opacity: 1; }
+@keyframes lamp-breathe { 0%, 100% { transform: scale(1); opacity: 0.9; } 50% { transform: scale(1.06); opacity: 1; } }
+
+/* 杯子热气：2–3 个小圆淡出上升 */
+#steam { left: var(--mx, 1285px); top: var(--my, 905px); width: 0; height: 0; }
+#steam i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(230, 238, 255, 0.5);
+  filter: blur(3px);
+  opacity: 0;
+  animation: steam-rise 3.6s ease-out infinite;
+}
+#steam i:nth-child(1) { animation-delay: 0s; --sx: -8px; }
+#steam i:nth-child(2) { animation-delay: 1.2s; --sx: 6px; }
+#steam i:nth-child(3) { animation-delay: 2.4s; --sx: -2px; }
+@keyframes steam-rise {
+  0% { transform: translate(-50%, 0) scale(0.6); opacity: 0; }
+  20% { opacity: 0.6; }
+  100% { transform: translate(calc(-50% + var(--sx, 0px)), -70px) scale(1.4); opacity: 0; }
+}
+
+/* 睡觉：整体叠 25% 暗蓝 */
+#night { left: 0; top: 0; width: 100%; height: 100%; z-index: 5; background: var(--night-color); opacity: 0; transition: opacity 900ms ease; pointer-events: none; }
+#stage.sleep #night { opacity: 1; }
+
+/* ───── 气泡：头顶，跟着人物走 ───── */
+#bubble {
+  left: var(--bx, 430px);
+  top: var(--by, 540px);
+  transform: translate(-50%, -100%) scale(0.9);
+  z-index: 6;
+  max-width: 360px;
+  padding: 14px 20px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #1d2b44;
+  font-size: 26px;
+  line-height: 1.35;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 250ms ease, transform 250ms ease;
+  word-break: break-word;
+}
+#bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -10px;
+  width: 20px;
+  height: 20px;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 4px;
+}
+#bubble.show { opacity: 1; transform: translate(-50%, -100%) scale(1); pointer-events: auto; }
+
+/* 减少动态效果：不下雨、灯不呼吸、不呼吸，姿势直接切 */
+@media (prefers-reduced-motion: reduce) {
+  #rain { display: none; }
+  #lamp, #steam i, #actor .pose.active { animation: none; }
+}
+#stage.reduced #rain { display: none; }
+#stage.reduced #lamp, #stage.reduced #steam i, #stage.reduced #actor .pose.active { animation: none; }

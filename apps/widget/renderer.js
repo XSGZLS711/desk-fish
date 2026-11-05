@@ -21,6 +21,7 @@ import { normalizeMode, mapAnchor, mapHotspot, fishBox, walkDuration, wallpaperS
     onTranslateDone: noop,
     onBubble: noop,
     openDsh: () => console.log('[preview] openDsh'),
+    openRoom: () => console.log('[preview] openRoom'),
     dropPdf: (p) => console.log('[preview] dropPdf', p),
     setState: noop,
     pathForFile: () => '',
@@ -41,7 +42,7 @@ import { normalizeMode, mapAnchor, mapHotspot, fishBox, walkDuration, wallpaperS
   let handoffTimer = null
   let surprisedTimer = null
   let sheetTimer = null
-  let mode = 'room'
+  let mode = 'compact'
   let currentAnchor = 'front'
   let walkTimer, idleTimer, actionTimer, readingTimer
   let reading = false
@@ -387,7 +388,7 @@ import { normalizeMode, mapAnchor, mapHotspot, fishBox, walkDuration, wallpaperS
 
   // ───────── 点鱼 / 拖鱼 ─────────
   // 拖动区域（-webkit-app-region: drag）收不到 mousedown/mouseup，所以鱼本身是 no-drag，
-  // 自己判断：按下到松开位移 < 4px 算点击（打开 DSH），否则就是拖窗口（主进程按光标位置挪）。
+  // 自己判断：按下到松开位移 < 4px 算点击（打开独立的房间窗口；打开 DSH 在托盘里），否则就是拖窗口（主进程按光标位置挪）。
   // 壁纸模式窗口铺满屏幕不能拖，只认点击。
   let press = null
   fishEl.addEventListener('pointerdown', (e) => {
@@ -411,7 +412,7 @@ import { normalizeMode, mapAnchor, mapHotspot, fishBox, walkDuration, wallpaperS
     fishEl.classList.remove('dragging')
     if (mode !== 'wallpaper') api.dragEnd()
     if (cancelled || p.moved) return
-    if (Math.hypot(e.screenX - p.x, e.screenY - p.y) < CLICK_SLOP_PX) api.openDsh()
+    if (Math.hypot(e.screenX - p.x, e.screenY - p.y) < CLICK_SLOP_PX) (api.openRoom ?? api.openDsh)()
   }
   fishEl.addEventListener('pointerup', (e) => endPress(e, false))
   fishEl.addEventListener('pointercancel', (e) => endPress(e, true))

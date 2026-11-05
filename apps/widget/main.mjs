@@ -11,6 +11,9 @@
  *   `--mode=room|compact|wallpaper` 启动用这个模式（盖过 widget.json 记住的）。
  * - 壁纸房间模式：窗口铺满主显示器（screen.getPrimaryDisplay().bounds）、透明、置顶、默认鼠标穿透（setIgnoreMouseEvents(true, { forward: true })），
  *   渲染层按指针位置经 fish:set-ignore-mouse 决定什么时候接鼠标；人物位置由 assets/room/anchors.json 决定（fish:wallpaper-config 把它读给渲染层）。
+ * - 独立房间场景：挂件默认是紧凑模式（只有她），点她 openRoom() 开一个普通的、可缩放的窗口加载 room/index.html（分层动画场景，
+ *   几何数据在 assets/room/scene.json），大小位置记在 widget.json 的 room 字段，关闭只是隐藏。send() 把状态/气泡/消息同时推给两个窗口。
+ *   `--room-demo` 启动直接开房间并自动演示；`--capture` 多截 room-* 六张；`--smoke` 还要房间页报 room:ready（hasScene）。
  */
 import { app, BrowserWindow, Tray, Menu, nativeImage, shell, ipcMain, screen, dialog, powerMonitor } from 'electron'
 import { execFile } from 'node:child_process'
@@ -23,6 +26,7 @@ import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, tr
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 import { normalizeMode, indexSprites, parseAnchorsConfig, wallpaperScript, ANCHORS_FILE, WALLPAPER_FILE, SPRITE_DIRS } from './lib/wallpaper.mjs'
 import { resolveTranslatorUrl } from './lib/translator-path.mjs'
+import { SCENE_FILE, SCENE_SPRITE_DIRS, parseScene } from './room/lib/scene.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 // 正常只用回环转发的 57544；DESK_FISH_DSH_URL 只给本机测试桥插件用（例如 http://127.0.0.1:3998/）
@@ -40,10 +44,13 @@ const WIN_W = 420
 const WIN_H = 320
 const COMPACT_W = 250
 const COMPACT_H = 310
+const ROOM_W = 960
+const ROOM_H = 640
 
 const argv = process.argv.slice(1)
 const SMOKE = argv.includes('--smoke')
 const CHAT_DEMO = argv.includes('--chat-demo')
+const ROOM_DEMO = argv.includes('--room-demo')
 const startStateArg = (argv.find((a) => a.startsWith('--state=')) ?? '').slice('--state='.length)
 const CAPTURE_DIR = (argv.find((a) => a.startsWith('--capture=')) ?? '').slice('--capture='.length) || null
 const TRANSLATE_ARG = (argv.find((a) => a.startsWith('--translate=')) ?? '').slice('--translate='.length) || null
@@ -62,6 +69,11 @@ const LABELS = {
 
 /** @type {BrowserWindow|null} */
 let win = null
+/** @type {BrowserWindow|null} 独立房间场景窗口（room/index.html），关了只是隐藏 */
+let roomWin = null
+let roomReady = false
+let roomBounds = null // widget.json 的 room 字段：{ x, y, width, height }
+let quitting = false
 /** @type {Tray|null} */
 let tray = null
 let rendererReady = false
@@ -71,7 +83,7 @@ let translating = false
 let dragOrigin = null
 let saveTimer = null
 let activityTimer = null
-let mode = MODE_ARG ?? 'room'
+let mode = MODE_ARG ?? 'compact'
 let floating = { x: 0, y: 0 } // 房间/紧凑模式的窗口位置；壁纸模式铺满屏幕时记着它，切回来用
 let chatSeeded = false // 第一次拿到 chat 只记下来，不把启动前的旧消息/旧回复演一遍
 let lastIncomingSeen = null
@@ -228,8 +240,10 @@ function currentView() {
   return { state: fish.activity ?? fish.polled.state, badge: fish.polled.badge }
 }
 
+/** 推给挂件窗口和房间窗口（都只在各自报过 ready 之后）。 */
 function send(channel, payload) {
   if (win && !win.isDestroyed() && rendererReady) win.webContents.send(channel, payload)
+  if (roomWin && !roomWin.isDestroyed() && roomReady) roomWin.webContents.send(channel, payload)
 }
 
 function pushState() {
@@ -316,7 +330,7 @@ async function poll() {
 }
 
 function startPolling() {
-  if (pollTimer || SMOKE || CAPTURE_DIR) return
+  if (pollTimer || SMOKE || CAPTURE_DIR || ROOM_DEMO) return
   poll()
   pollTimer = setInterval(poll, POLL_MS)
 }
@@ -425,11 +439,13 @@ function onSomeDisplay(x, y) {
   return screen.getAllDisplays().some(({ workArea: a }) => x >= a.x && y >= a.y && x + width <= a.x + a.width && y + height <= a.y + a.height)
 }
 
-/** 读 ~/.desk-fish/widget.json：{ x, y, mode }。x/y 永远是房间/紧凑模式的位置（壁纸模式铺满屏幕，不存它的位置）。 */
+/** 读 ~/.desk-fish/widget.json：{ x, y, mode, room }。x/y 永远是房间/紧凑模式的位置（壁纸模式铺满屏幕，不存它的位置）；room 是房间窗口的大小位置。 */
 function initialPosition() {
   try {
     const saved = JSON.parse(fs.readFileSync(POSITION_FILE, 'utf8'))
     if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !MODE_ARG) mode = normalizeMode(saved?.mode)
+    const r = saved?.room
+    if (['x', 'y', 'width', 'height'].every((k) => Number.isFinite(r?.[k])) && r.width >= 320 && r.height >= 240) roomBounds = { x: r.x, y: r.y, width: r.width, height: r.height }
     if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y) && onSomeDisplay(saved.x, saved.y)) return { x: saved.x, y: saved.y }
   } catch {
     // 没存过或文件坏了：放右下角
@@ -439,14 +455,17 @@ function initialPosition() {
 }
 
 function savePositionSoon() {
-  if (SMOKE || CAPTURE_DIR || CHAT_DEMO) return
+  if (SMOKE || CAPTURE_DIR || CHAT_DEMO || ROOM_DEMO) return
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
     if (!win || win.isDestroyed()) return
     if (mode !== 'wallpaper') { const [x, y] = win.getPosition(); floating = { x, y } }
+    if (roomWin && !roomWin.isDestroyed()) roomBounds = roomWin.getBounds()
     try {
       fs.mkdirSync(DESK_FISH_HOME, { recursive: true })
-      fs.writeFileSync(POSITION_FILE, `${JSON.stringify({ x: floating.x, y: floating.y, mode })}\n`)
+      const saved = { x: floating.x, y: floating.y, mode }
+      if (roomBounds) saved.room = { x: roomBounds.x, y: roomBounds.y, width: roomBounds.width, height: roomBounds.height }
+      fs.writeFileSync(POSITION_FILE, `${JSON.stringify(saved)}\n`)
     } catch (err) {
       console.warn(`[widget] 记不住窗口位置：${err.message}`)
     }
@@ -511,6 +530,88 @@ function createWindow() {
   console.log(`[widget] 窗口 ${bounds.width}x${bounds.height} @ ${bounds.x},${bounds.y}（${mode === 'wallpaper' ? '壁纸房间' : mode === 'compact' ? '紧凑' : '房间'}模式）`)
 }
 
+// ───────────────────────── 房间窗口 ─────────────────────────
+
+/** 房间窗口默认大小位置：记住的，否则 960×640 放主屏中间。 */
+function initialRoomBounds() {
+  if (roomBounds && screen.getAllDisplays().some(({ workArea: a }) => roomBounds.x >= a.x && roomBounds.y >= a.y && roomBounds.x < a.x + a.width && roomBounds.y < a.y + a.height)) return roomBounds
+  const a = screen.getPrimaryDisplay().workArea
+  return { x: Math.round(a.x + (a.width - ROOM_W) / 2), y: Math.round(a.y + (a.height - ROOM_H) / 2), width: ROOM_W, height: ROOM_H }
+}
+
+/**
+ * 打开独立房间场景：普通窗口（有标题栏、可缩放），加载 room/index.html，同一份 preload。
+ * 已经有就直接显示（关闭只是隐藏，再开秒出）。demo 时带 ?demo=1 自动演示。
+ */
+function openRoom({ show = true, demo = false } = {}) {
+  if (roomWin && !roomWin.isDestroyed()) {
+    if (show) { roomWin.show(); roomWin.focus() }
+    return roomWin
+  }
+  roomReady = false
+  const bounds = initialRoomBounds()
+  roomWin = new BrowserWindow({
+    ...bounds,
+    minWidth: 320,
+    minHeight: 240,
+    show: false,
+    title: '啾啾的房间',
+    backgroundColor: '#070c18',
+    webPreferences: {
+      preload: path.join(HERE, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: false,
+    },
+  })
+  roomWin.setMenuBarVisibility?.(false)
+  roomWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  roomWin.webContents.on('will-navigate', (event) => event.preventDefault())
+  roomWin.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    if (level >= 2) console.log(`[room] ${message} (${path.basename(sourceId || '')}:${line})`)
+  })
+  roomWin.webContents.on('did-fail-load', (_event, code, desc) => {
+    console.error(`[room] 房间页加载失败：${code} ${desc}`)
+    if (SMOKE) app.exit(1)
+  })
+  roomWin.on('close', (event) => {
+    if (quitting || SMOKE || CAPTURE_DIR) return
+    event.preventDefault() // 关闭只是藏起来，下次秒开
+    roomWin.hide()
+    refreshTray()
+  })
+  roomWin.on('closed', () => { roomWin = null; roomReady = false })
+  roomWin.on('resize', savePositionSoon)
+  roomWin.on('moved', savePositionSoon)
+  roomWin.on('show', refreshTray)
+  roomWin.on('hide', refreshTray)
+  roomWin.once('ready-to-show', () => { if (show) roomWin.show() })
+  roomWin.loadFile(path.join(HERE, 'room', 'index.html'), demo ? { query: { demo: '1' } } : undefined)
+  console.log(`[room] 房间窗口 ${bounds.width}x${bounds.height} @ ${bounds.x},${bounds.y}${demo ? '（演示）' : ''}`)
+  return roomWin
+}
+
+/**
+ * 房间页要的配置：scene.json（校验过；页面自己 fetch 不到时的后路）+ 各 sprite 目录里有哪些图（名字 → 相对 apps/widget 的路径，
+ * 页面预加载就不用逐个目录试）。scene.json 坏了 scene 为 null，错误写进日志和返回值。
+ */
+function sceneConfig() {
+  const listing = {}
+  for (const dir of SCENE_SPRITE_DIRS) {
+    try { listing[dir] = fs.readdirSync(path.join(HERE, dir)).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4)) } catch { listing[dir] = [] }
+  }
+  const sprites = {}
+  for (const dir of SCENE_SPRITE_DIRS) for (const name of listing[dir]) if (!(name in sprites)) sprites[name] = `${dir}/${name}.png`
+  try {
+    return { scene: parseScene(JSON.parse(fs.readFileSync(path.join(HERE, SCENE_FILE), 'utf8'))), sprites, error: null }
+  } catch (err) {
+    const error = `读 ${SCENE_FILE} 失败：${err?.message || err}`
+    console.warn(`[room] ${error}`)
+    return { scene: null, sprites, error }
+  }
+}
+
 /** 显示器增减或分辨率变了：壁纸模式要重新铺满、渲染层重算锚点。 */
 function onDisplayChanged() {
   if (mode === 'wallpaper') applyWallpaperBounds()
@@ -536,9 +637,11 @@ function buildMenu() {
     { type: 'separator' },
     { label: win?.isVisible() ? '隐藏啾啾' : '显示啾啾', click: toggleWindow },
     { label: '跟她说话…', click: openChat },
-    { label: '房间模式', type: 'radio', checked: mode === 'room', click: () => setMode('room') },
+    { label: '打开房间', click: () => openRoom() },
+    { type: 'separator' },
     { label: '紧凑模式', type: 'radio', checked: mode === 'compact', click: () => setMode('compact') },
-    { label: '壁纸房间', type: 'radio', checked: mode === 'wallpaper', click: () => setMode('wallpaper') },
+    { label: '小屋模式（旧 SVG 小屋）', type: 'radio', checked: mode === 'room', click: () => setMode('room') },
+    { label: '壁纸房间（备选）', type: 'radio', checked: mode === 'wallpaper', click: () => setMode('wallpaper') },
     { label: '把房间设成壁纸', click: setDesktopWallpaper },
     { label: '打开 DSH', click: openDsh },
     { label: '翻译 PDF…', click: pickPdf },
@@ -613,6 +716,25 @@ ipcMain.on('fish:set-ignore-mouse', (_event, ignore) => {
   if (win && !win.isDestroyed() && mode === 'wallpaper') win.setIgnoreMouseEvents(Boolean(ignore), { forward: true })
 })
 ipcMain.on('fish:open-dsh', openDsh)
+ipcMain.on('fish:open-room', () => openRoom())
+ipcMain.handle('fish:scene-config', () => sceneConfig())
+let roomReadyInfo = null
+const roomReadyWaiters = []
+ipcMain.on('room:ready', (_event, info) => {
+  roomReady = true
+  roomReadyInfo = info ?? {}
+  console.log(`[room] 房间页就绪：scene=${info?.hasScene ? '有' : '没读到 scene.json'}，sprite=${info?.hasSprites ? '有' : '无'}`)
+  pushState() // 让新开的房间窗口拿到当前状态
+  for (const resolve of roomReadyWaiters.splice(0)) resolve(roomReadyInfo)
+})
+/** 等房间页报 room:ready（已经报过就立刻返回）。 */
+function whenRoomReady(timeoutMs = SMOKE_TIMEOUT_MS) {
+  if (roomReady && roomReadyInfo) return Promise.resolve(roomReadyInfo)
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('房间页没有报 room:ready')), timeoutMs)
+    roomReadyWaiters.push((info) => { clearTimeout(timer); resolve(info) })
+  })
+}
 ipcMain.on('fish:drop-pdf', (_event, filePath) => translate(filePath))
 ipcMain.on('fish:set-state', (_event, state) => setDebugState(state))
 ipcMain.on('fish:menu', () => buildMenu().popup({ window: win ?? undefined }))
@@ -714,6 +836,43 @@ async function captureWallpaper(dir) {
     console.log(`[capture] ${file}`)
     await win.webContents.executeJavaScript("window.hideBubble(); document.getElementById('chat-form').hidden = true")
   }
+  await captureRoom(dir)
+}
+
+/** 独立房间场景的截图：床上待机、书桌、睡觉、趴床看手机、回复气泡、走到一半。settle() 跳过走路直接落位，走路那张不 settle。 */
+const ROOM_SHOTS = [
+  { name: 'room-bed', state: 'idle' },
+  { name: 'room-desk', state: 'watch' },
+  { name: 'room-sleep', state: 'sleep' },
+  { name: 'room-phone', state: 'idle', incoming: true },
+  { name: 'room-reply', state: 'idle', reply: true },
+  { name: 'room-walking', state: 'watch', walking: true },
+]
+
+async function captureRoom(dir) {
+  openRoom({ show: true })
+  const info = await whenRoomReady()
+  if (!info?.hasScene) throw new Error('房间页没读到 scene.json，截不了房间')
+  const page = roomWin.webContents
+  for (const shot of ROOM_SHOTS) {
+    fish.debugState = null
+    fish.activity = null
+    fish.polled = { state: shot.state, badge: false, bubble: null }
+    pushState()
+    if (shot.incoming) chatIncoming({ demo: true })
+    if (shot.reply) chatReply({ fish: '收到啦！我就在房间里陪你，今天也一起慢慢来吧。' })
+    if (shot.walking) {
+      await wait(1500) // 从床到书桌约 980 像素、5 秒多，1.5 秒时正走在走廊上
+    } else {
+      await page.executeJavaScript('window.roomDemo.settle()')
+      await wait(700) // 0.4 秒交叉淡入淡出 + 一点余量
+    }
+    const image = await page.capturePage()
+    const file = path.join(dir, `widget-${shot.name}.png`)
+    fs.writeFileSync(file, image.toPNG())
+    console.log(`[capture] ${file}`)
+    await page.executeJavaScript('window.hideBubble()')
+  }
 }
 
 // ───────────────────────── 启动 ─────────────────────────
@@ -744,15 +903,25 @@ if (SMOKE) {
       app.exit(1)
       return
     }
+    // 房间窗口也要能加载：藏着开一个，等它报 room:ready 且读到了 scene.json
+    openRoom({ show: false })
+    let room
+    try { room = await whenRoomReady() } catch (err) { clearTimeout(timer); console.log(`smoke fail: ${err.message}`); app.exit(1); return }
+    if (!room?.hasScene) {
+      clearTimeout(timer)
+      console.log('smoke fail: 房间页没读到 scene.json')
+      app.exit(1)
+      return
+    }
     const { fake } = await loadTranslator()
     clearTimeout(timer)
-    console.log(`smoke: 模式=${mode}，托盘=${tray ? '有' : '无'}，翻译模块=${fake ? '假实现（packages/pdf-translate 还没接上）' : '已接上'}${mode === 'wallpaper' ? `，窗口=${windowSize().width}x${windowSize().height}` : ''}`)
+    console.log(`smoke: 模式=${mode}，托盘=${tray ? '有' : '无'}，房间=有（scene.json 已读），翻译模块=${fake ? '假实现（packages/pdf-translate 还没接上）' : '已接上'}${mode === 'wallpaper' ? `，窗口=${windowSize().width}x${windowSize().height}` : ''}`)
     console.log('smoke ok')
     app.exit(0)
   })
 }
 
-if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !app.requestSingleInstanceLock()) {
+if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !ROOM_DEMO && !app.requestSingleInstanceLock()) {
   console.log('[widget] 已经有一只啾啾在桌上了，这个实例退出')
   app.quit()
 } else {
@@ -763,10 +932,12 @@ if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {
     // 挂件常驻托盘，窗口没了也不退出
   })
+  app.on('before-quit', () => { quitting = true }) // 退出时房间窗口才真的关
   app.whenReady().then(() => {
     app.dock?.hide()
     createWindow()
     createTray()
+    if (ROOM_DEMO) { fish.debugState = 'idle'; openRoom({ demo: true }) }
     powerMonitor.on('resume', () => poll())
     for (const event of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(event, onDisplayChanged)
   })
