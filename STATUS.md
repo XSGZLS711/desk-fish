@@ -1,24 +1,28 @@
 # 进度报告 / 交接
 
-更新时间：2026-11-05 15:20（编排会话；云对话额度几小时后过期，所以派了三个云会话）
+更新时间：2026-11-05 15:45（编排会话，全自动模式）
 
 ## 一句话
-鱼缸（Windows DSH）和桌子（Mac）已打通；挂件、PDF 翻译、桥插件、claude-task 全部合并并在 Mac 验证；房间模式已在 Mac 真机验证并开 PR #7；sprite 接入、Windows 一键安装、打包 .app 三件事派到云端在做。
+四个部件全部合并并在 Mac 验证；房间模式（PR #7）、sprite 形象（#10）、Windows 一键安装（#8）、打包 .app 与登录自启（#9）今天全部合并；挂件现在以 `~/Applications/啾啾.app` 由 launchd 常驻。正在做"壁纸房间模式"（用户给了参考视频：房间是桌面壁纸，她坐在壁纸的床上玩手机），壁纸和姿势 sprite 已入库，云会话在改挂件。
 
 ## 新对话第一件事
-1. `git status`、`gh pr list`：看 PR #7（feat/room）、以及云会话开的 PR（feat/sprites、chore/windows-install、chore/package-app）各自到哪了。
-   - **#7 合并请用 merge commit 不要 squash**（`gh pr merge 7 --merge`）：feat/sprites 是基于 feat/room 开的，squash 会让它 rebase 时冲突。
-   - feat/sprites 的 PR 要等 #7 合并后再合；合并前必须在 Mac 本地 `cd apps/widget && npm run smoke` + `npx electron . --capture=/tmp/shots` 看图（云端没 Electron，sprite 效果没人看过）。
-   - chore/package-app 的 PR 云端打不了包，本地要 `cd apps/widget && npm install && npm run dist` 再 `bash mac/install-widget.sh` 验证。
-2. 让用户去 Windows 的 Claude 会话"Tailscale 端口转发 DSH 网页服务"放行跨会话消息——桥插件和 claude-task 在 Windows 的安装一直卡在这一步；chore/windows-install 合并后 Windows 上只需 `node windows\install.mjs`。
-3. 房间姿势 sprite（走路/坐床/躺床睡/看书/伸懒腰/背影/挥手/喝茶）还没有大头版：用 Figma generate_image 按 `docs/img/sprite-sheet-2-bighead.png` 的风格重生成一张再切（见下"形象"）。这步只能本地做。
+1. `gh pr list`：看 `feat/wallpaper-room` 的 PR 到哪了（云会话开的，它结束不会通知）。验收：`cd apps/widget && npm run smoke -- --mode=wallpaper`、`npx electron . --capture=/tmp/shots --mode=wallpaper` 看她是不是坐在壁纸的床上；托盘「把房间设成壁纸」；点击穿透是否生效。合并后 `bash mac/install-widget.sh` 重装。
+2. 让用户去 Windows 的 Claude 会话"Tailscale 端口转发 DSH 网页服务"放行跨会话消息，然后在 Windows 仓库里跑 `node windows\install.mjs --dry-run` 再去掉 `--dry-run`（docs/windows-install.md）。装好、bridge.key 落到 Mac 后，挂件才会显示鱼的真实状态和聊天。
+3. 壁纸模式合并后要本地微调 `apps/widget/assets/room/anchors.json`（位置、高度、调色），改完 `--capture` 看图。
 
-## 云会话（2026-11-05 15:10 派出，仓库 XSGZLS711/desk-fish；它们结束不会通知编排会话，自己看 PR）
-| 分支 | 任务 | 本地要做的验证 |
+## 今天合并的（全部在 Mac 验证过）
+| PR | 内容 | 验证 |
 |---|---|---|
-| `feat/sprites`（基于 feat/room） | 人物从内嵌 SVG 换成 `assets/sprites-v2/*.png`；`lib/sprites.mjs` 状态→图映射；房间小动作先共用 idle 图 | smoke、capture 看图 |
-| `chore/windows-install` | `windows/install.mjs` 一键装桥插件 + claude-task + 追加 persona（幂等、备份、dry-run）；`docs/windows-install.md` | 在 Windows 跑一次 |
-| `chore/package-app` | `@electron/packager` 打 `啾啾.app`；翻译模块 vendor 进包；`mac/install-widget.sh` + 新 launchd plist 登录自启 | `npm run dist`、装到 ~/Applications、launchctl |
+| #7 feat/room | 房间模式：小屋、随机活动、拿手机看消息与回话、点手机投话、紧凑/房间切换；回复判断比整条 `latest`（块标题只到分钟）并给 60 秒宽限；启动不重演旧消息 | smoke、21 张截图、测试 |
+| #8 chore/windows-install | `windows/install.mjs` 一键装桥插件 + claude-task + 追加 persona（幂等、备份、dry-run）；`docs/windows-install.md` | 13 个测试、临时目录 dry-run；真 Windows 还没跑 |
+| #9 chore/package-app | `npm run dist` 打 `啾啾.app`（翻译模块 vendor 进包）；`mac/install-widget.sh` 装到 `~/Applications` + launchd `com.lucian.desk-fish.widget.app`；旧的仓库模式 plist 改名 `.disabled` | 本机打包、安装、服务在跑 |
+| #10 feat/sprites | 人物换成 `assets/sprites-v2` 大头 Q 版 PNG，`lib/sprites.mjs` 状态→图映射 | smoke、截图 docs/img/widget-room.png、104 个测试 |
+
+## 壁纸房间模式（阶段 5，进行中）
+- 参考视频：夜晚蓝调插画房间当壁纸，她小小地趴在床上玩手机，发消息就举起手机看、回复；也去书桌。
+- 已入库（main）：`apps/widget/assets/room/wallpaper-night.png`（AI 生成 1536×1024）、`anchors.json`（床/睡/手机/书桌/窗/书架/地毯 7 个锚点，归一化坐标 + 高度 + 用哪张图 + 手机热区 + 调色建议）、`assets/sprites-room2/`（无家具坐/躺姿势 8 张：sit-edge、lie-sleep、sit-back、sit-phone、sit-read、stand-back-up、hug-knees、lie-phone）、`assets/sprites-room/`（带家具的房间姿势 8 张，备用）、预览 `docs/img/wallpaper-anchors-preview.png`。
+- 云会话 `feat/wallpaper-room`（15:30 派出）：第三种模式——全屏透明点击穿透窗口，按 anchors.json 把她放到壁纸里的家具上走动；托盘「把房间设成壁纸」（osascript）；`--capture`/`--smoke` 支持 `--mode=wallpaper`；文档 + PLAN 阶段 5。
+- 生图：Figma generate_image（gpt-image-2.5-sunburst），文件 https://www.figma.com/design/l8ekXWKvFlH44h9Fi7PJI2 ；切图脚本 `tools/slice-sprite-sheet.py`（洋红 chroma key，按内容找列边界）。
 
 ## 已完成并验证
 | 部件 | 位置 | 状态 |
@@ -28,15 +32,10 @@
 | claude-task | `tools/claude-task.mjs` | Mac 验证通过；Windows 安装待那边会话放行 |
 | pdf-translate | `packages/pdf-translate` | 离线真跑通过；挂件已接上并真走过一次 |
 | 桥插件 | `windows/dsh-desk-fish-bridge` | Mac 空白 DSH 验证通过；Windows 未装 |
-| 挂件 | `apps/widget` | PR #3、#5 合并；launchd `com.lucian.desk-fish.widget` 常驻，现在桌面上跑的是 SVG 版鲸鱼娘（Codex 画的）|
+| 挂件 | `apps/widget` | PR #3、#5、#7、#10 合并；`~/Applications/啾啾.app` 由 launchd `com.lucian.desk-fish.widget.app` 常驻（升级 = `bash mac/install-widget.sh`） |
 | 本机联调 | 挂件 ↔ 本机临时桥 | state/角标/气泡全对（`DESK_FISH_DSH_URL=http://127.0.0.1:3998/`）|
-| CI | 55 个测试 | `npm test` 全绿 |
+| CI | 104 个测试 | `npm test` 全绿 |
 
-## 房间模式（PR #7，feat/room，已在 Mac 真机验证）
-- Codex 写的；本会话跑了 `npm run smoke`（ok）、`--capture` 21 张图（docs/img/widget-room.png 是真实截图拼图）、78 个测试全绿。
-- 本会话补的修正：`chat.latest` 是否更新改比整条内容（`replyKey` = at+owner+fish，因为聊天原文.md 块标题只到分钟）；回复时间和 `lastIncomingAt` 比较给 60 秒宽限；启动后第一次拿到 chat 只记录不演旧消息。
-- 还没验证：接真实桥（Windows 桥插件没装）时的发送→回复联动。
-- 桥插件聊天数据（PR #6）已合并：status 多了 `chat:{lastIncomingAt, latest}`，`GET /desk-fish/chat?limit=5`；persona 片段在 docs/persona-chat-widget.md。
 
 ## 形象（用户 15:00 的要求：以人为主体、头再大一点、再 Q 一点）
 - 参考视频帧在用户上传目录（Q 版深蓝长卷发女仆、呆毛、鳍状头饰、围裙小鲸鱼）。
@@ -51,10 +50,10 @@
 2026-10 月出现的开源项目"QQ宠物单机复刻版(AI)"（github 上多个 fork，如 bianlius/qqpet），基于原客户端逆向、Ruffle 跑 Flash、GPL-3.0，可选 OpenAI 兼容的 AI 对话。可借鉴：饥饿/清洁/心情/健康四维养成和"打工、上学、旅游"这类有去有回的小事件（鱼的作息已有，可以把"今天看了几条视频、分享了几次"映射成这类状态）；"房间 + 家具"的空间感；死亡/重生机制不要。它的 Flash 资源有版权，只学玩法不拿素材。
 
 ## 还没做
-- 合并 #7；验收并合并三个云会话的 PR（见上表）。
-- Windows：跑 `windows/install.mjs`；`bridge.key` 落到 Mac `~/.desk-fish/bridge.key`；然后挂件才能显示鱼的真实状态。
-- 房间姿势的大头版 sprite（本地 Figma 生成）。
-- 鱼投话不经过 bili-whale 投递队列的并发问题：dsh-bili-whale 的源码不在这个仓库、Mac 上也没有，要在 Windows 上看了它的队列实现才能改。
+- 壁纸房间 PR 的本地验收与合并（见"新对话第一件事"）。
+- Windows：跑 `windows/install.mjs`；`bridge.key` 落到 Mac。
+- 房间模式（SVG 小屋）里的随机小动作还没用 `sprites-room` 的姿势图；壁纸模式做完后看要不要保留 SVG 小屋。
+- 鱼投话不经过 bili-whale 投递队列的并发问题：dsh-bili-whale 源码不在仓库也不在 Mac，要在 Windows 上看了再改。
 
 ## 怎么验收
 1. `npm test` 全绿。
