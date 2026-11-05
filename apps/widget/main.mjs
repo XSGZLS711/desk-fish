@@ -15,7 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mapStatus, extractNote, STATES } from './lib/state.mjs'
-import { shouldStartReading, shouldShowReply, replyMatchesIncoming, truncateBubble } from './lib/room.mjs'
+import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS } from './lib/room.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -65,8 +65,9 @@ let dragOrigin = null
 let saveTimer = null
 let activityTimer = null
 let mode = 'room'
+let chatSeeded = false // 第一次拿到 chat 只记下来，不把启动前的旧消息/旧回复演一遍
 let lastIncomingSeen = null
-let lastReplySeen = null
+let lastReplySeen = null // replyKey(chat.latest)
 let localReadingSince = null
 let localReadingTimer = null
 
@@ -83,14 +84,20 @@ function chatReply(exchange) {
 }
 function processChat(chat) {
   let changed = false
+  if (!chatSeeded) {
+    chatSeeded = true
+    lastIncomingSeen = typeof chat?.lastIncomingAt === 'string' ? chat.lastIncomingAt : null
+    lastReplySeen = replyKey(chat?.latest)
+    return false
+  }
   if (shouldStartReading(chat, lastIncomingSeen)) {
     lastIncomingSeen = chat.lastIncomingAt
     // A successful local send is already animated. Do not reset its 60-second limit.
     if (!localReadingSince) { chatIncoming({ at: chat.lastIncomingAt }); changed = true }
   }
   if (shouldShowReply(chat, lastReplySeen)) {
-    lastReplySeen = chat.latest.at
-    if (replyMatchesIncoming(chat) && (!localReadingSince || Date.parse(chat.latest.at) >= localReadingSince)) { chatReply(chat.latest); changed = true }
+    lastReplySeen = replyKey(chat.latest)
+    if (replyMatchesIncoming(chat) && (!localReadingSince || Date.parse(chat.latest.at) + CHAT_CLOCK_SLACK_MS >= localReadingSince)) { chatReply(chat.latest); changed = true }
   }
   return changed
 }

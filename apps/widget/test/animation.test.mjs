@@ -168,7 +168,7 @@ test('preload preserves existing progress API and exposes unsubscribable animati
     require: () => ({ contextBridge: { exposeInMainWorld: (_name, value) => { api = value } }, ipcRenderer: ipc }),
   })
   assert.equal(typeof api.onProgress, 'function')
-  for (const [method, channel] of [['onWritingPhase', 'fish:writing-phase'], ['onTranslateDone', 'fish:translate-done']]) {
+  for (const [method, channel] of [['onWritingPhase', 'fish:writing-phase'], ['onTranslateDone', 'fish:translate-done'], ['onMode', 'fish:mode'], ['onChatIncoming', 'fish:chat-incoming'], ['onChatReply', 'fish:chat-reply'], ['onOpenChat', 'fish:open-chat']]) {
     let seen = false
     const off = api[method](() => { seen = true })
     listeners.get(channel)({}, { stage: 'Typesetting' })
@@ -248,7 +248,11 @@ test('chat input sends trimmed text, keeps failed drafts and closes with Escape'
 
 test('poll chat flow emits each event once and does not use an old reply for a new message', () => {
   const ui = renderer(), app = main(ui)
-  app.run(`processChat({ lastIncomingAt: '2026-11-05T04:00:01Z', latest: null })`)
+  // 启动后第一次拿到 chat 只记住，不演启动前的旧消息
+  app.run(`processChat({ lastIncomingAt: '2026-11-05T03:00:00Z', latest: { at: '2026-11-05T03:00:00Z', fish: '昨天的回复' } })`)
+  assert.ok(!ui.body.classList.contains('reading'))
+  assert.equal(ui.text.textContent, '')
+  app.run(`processChat({ lastIncomingAt: '2026-11-05T04:00:01Z', latest: { at: '2026-11-05T03:00:00Z', fish: '昨天的回复' } })`)
   assert.ok(ui.body.classList.contains('reading'))
   app.run(`processChat({ lastIncomingAt: '2026-11-05T04:00:01Z', latest: { at: '2026-11-05T04:00:02Z', fish: '收到啦' } })`)
   assert.equal(ui.text.textContent, '收到啦')
@@ -256,9 +260,14 @@ test('poll chat flow emits each event once and does not use an old reply for a n
   app.run(`processChat({ lastIncomingAt: '2026-11-05T04:00:01Z', latest: { at: '2026-11-05T04:00:02Z', fish: '收到啦' } })`)
   assert.equal(app.logs.filter(s => s.startsWith('[chat-incoming]')).length, 1)
   assert.equal(app.logs.filter(s => s.startsWith('[chat-reply]')).length, 1)
-  app.run(`processChat({ lastIncomingAt: '2026-11-05T04:00:04Z', latest: { at: '2026-11-05T04:00:03Z', fish: '旧消息的回复' } })`)
+  app.run(`processChat({ lastIncomingAt: '2026-11-05T04:05:00Z', latest: { at: '2026-11-05T04:00:02Z', fish: '旧消息的回复' } })`)
   assert.ok(ui.body.classList.contains('reading'))
   assert.equal(app.logs.filter(s => s.startsWith('[chat-reply]')).length, 1)
+  // 同一分钟里她又回了一句：at 相同、内容不同，也要显示
+  app.run(`processChat({ lastIncomingAt: '2026-11-05T04:05:00Z', latest: { at: '2026-11-05T04:05:00Z', fish: '第一句' } })`)
+  app.run(`processChat({ lastIncomingAt: '2026-11-05T04:05:00Z', latest: { at: '2026-11-05T04:05:00Z', fish: '第二句' } })`)
+  assert.equal(ui.text.textContent, '第二句')
+  assert.equal(app.logs.filter(s => s.startsWith('[chat-reply]')).length, 3)
 })
 
 test('say POST uses key and text, reads immediately on success and reports HTTP/network failures', async () => {
@@ -276,6 +285,7 @@ test('say POST uses key and text, reads immediately on success and reports HTTP/
   assert.equal(app.run("request.options.headers['X-Desk-Fish-Key']"), 'test-only-key')
   assert.equal(app.run('request.options.body'), '{"text":"你好"}')
   assert.ok(ui.body.classList.contains('reading'))
+  app.run(`chatSeeded = true`)
   app.run(`processChat({ lastIncomingAt: new Date().toISOString(), latest: null })`)
   assert.equal(app.logs.filter(s => s.startsWith('[chat-incoming]')).length, 1, 'Polling a local send must not restart reading')
   ui.callbacks.ChatReply({ fish: '完成' })

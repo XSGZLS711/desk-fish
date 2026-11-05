@@ -130,7 +130,6 @@ body.room.walking .sitting-legs, body.room.walking .desk, body.room.walking .pro
 body.room.sleep:not(.reading) #whale-wrap { transform: translate(6px, -3px) rotate(-90deg) scale(.8); }
 body.room.sleep:not(.reading) #blanket { display: block; }
 body.room.sleep .shadow { display: none; }
-body.room.sleep .zzz { transform: translate(40px, 50px); }
 body.room #bubble { max-width: 370px; top: 5px; z-index: 5; }
 body.room #bubble .text { -webkit-line-clamp: 5; }
 body.room #fish .desk { display: none; }
@@ -186,3 +185,7 @@ body.reading:not(.walking) .reading-arm { transform-origin: 145px 172px; animati
 
 body.room.offline #phone { filter: grayscale(1) brightness(.64); }
 body.room.sleep:not(.reading) .standing-legs, body.room.sleep:not(.reading) .rest-arms { display: none; }
+
+body.room.offline.reading #whale-wrap { filter: grayscale(1); opacity: .65; }
+body.reading .rest-arms, body.room.walking .rest-arms { display: inline; }
+body.reading .sparkles { display: none; }
