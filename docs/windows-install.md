@@ -1,0 +1,131 @@
+# Windows 侧安装（一条命令）
+
+这一页讲完鱼所在的 Windows 机器上要装的全部东西：桥插件、claude-task、persona 片段，以及怎么把 `bridge.key` 带到 Mac。
+桥插件的接口在 [bridge-api.md](bridge-api.md)；Mac 上用空白 DSH 自测桥插件的办法在 [bridge-install.md](bridge-install.md)；整体分工在 [ARCHITECTURE.md](ARCHITECTURE.md)。
+
+## 前提
+
+- 这台机器上 DeepSeek Harness 桌面版已经在跑，鱼（dsh-bili-whale）已经配好：`%USERPROFILE%\.bili-ai\persona.md` 存在。
+- 有 node（22 以上；系统装的或 DSH 自带的 `resources\runtime\cli\bin` 里那份都行）、git、Claude Code（`claude --version` 能输出版本）。
+- 仓库已经 clone 到本机：`git clone https://github.com/XSGZLS711/desk-fish.git`。
+
+## 一条命令
+
+在仓库根目录打开 PowerShell：
+
+```powershell
+node windows\install.mjs
+```
+
+它会打印每一步做了什么，最后给一段「下一步」。加参数可以控制：
+
+| 参数 | 作用 |
+|---|---|
+| `--dry-run` | 只打印要做什么，不写任何文件、不跑任何命令 |
+| `--only bridge,task,persona` | 只做这几步 |
+| `--skip bridge,task,persona` | 跳过这几步 |
+| `--home <目录>` | 把用户目录换成别的（测试用；默认 `%USERPROFILE%`） |
+
+环境变量：`DSH_BIN` 指定 dsh CLI 的路径（不设就自己找，见下）；`CLAUDE_BIN` 指定 `claude.exe` 的完整路径（doctor 找不到 claude 时用）。
+
+## 每步在做什么
+
+**1. bridge（桥插件）**
+
+- 把仓库里的 `windows\dsh-desk-fish-bridge` 整个目录复制到 `%USERPROFILE%\.dsh\plugins\dsh-desk-fish-bridge`。已存在就覆盖同名文件，目标里多出来的文件不动。
+- 找 dsh CLI，顺序：环境变量 `DSH_BIN` → PATH 里的 `dsh` → `%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh`。
+- 跑 `dsh plugin --profile desktop list`，已经有 `dsh-desk-fish-bridge` 就不再 add；否则跑
+  `dsh plugin --profile desktop add "link:%USERPROFILE%\.dsh\plugins\dsh-desk-fish-bridge"`。
+- 找不到 dsh 或 add 失败：目录照样复制好，屏幕上打印要你手动跑的那条命令，最后退出码 1。
+
+**2. task（claude-task，鱼的手）**
+
+- 把 `tools\claude-task.mjs` 复制到 `%USERPROFILE%\.desk-fish\tools\claude-task.mjs`。
+- 跑 `node %USERPROFILE%\.desk-fish\tools\claude-task.mjs doctor`，输出原样打印。四行都要正常：claude 版本、git、gh（没有也行）、skills 目录。claude 找不到就设 `CLAUDE_BIN` 再跑一次 `--only task`。
+
+**3. persona（教鱼两件事）**
+
+- 把 [persona-claude-task.md](persona-claude-task.md)（怎么用 claude-task）和 [persona-chat-widget.md](persona-chat-widget.md)（挂件来的话怎么回）追加到 `%USERPROFILE%\.bili-ai\persona.md` 末尾。
+- 每段前后有 HTML 注释标记 `<!-- desk-fish:persona-claude-task start -->` / `end`。重复跑不会追加第二份：有标记就原地替换成仓库里的最新内容，没变就什么都不做。
+- 要改动时先备份成 `persona.md.bak-<yyyyMMdd-HHmmss>`，再写。persona.md 原有内容和标记之外你自己写的内容都原样保留。
+- `persona.md` 不存在就报错退出、不新建——那说明鱼还没在这台机器上配好。
+
+## 重启 DSH
+
+完全退出 DeepSeek Harness（托盘图标里也退出），再重新打开。插件只在启动时加载。
+重开后 DSH 日志里能看到：
+
+```
+[desk-fish-bridge] 已生成 key 文件：C:\Users\<用户名>\.desk-fish\bridge.key
+[desk-fish-bridge] 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat
+```
+
+## 把 bridge.key 带到 Mac
+
+`%USERPROFILE%\.desk-fish\bridge.key` 是桥插件的钥匙，Mac 上的挂件每次请求都要带它。把文件内容带到 Mac 的 `~/.desk-fish/bridge.key`：
+
+- 走 U 盘、Tailscale 的文件传输（`tailscale file cp`）、或者手抄。**不要经过聊天软件、不要提交进仓库。**
+- 安装脚本不会把 key 的内容打印到终端，只提示路径。
+- Mac 上：
+
+```bash
+mkdir -p ~/.desk-fish && chmod 700 ~/.desk-fish
+# 把内容写进 ~/.desk-fish/bridge.key 之后：
+chmod 600 ~/.desk-fish/bridge.key
+```
+
+## 怎么验证
+
+Windows 本机（PowerShell，端口默认 57544）：
+
+```powershell
+$k = (Get-Content "$env:USERPROFILE\.desk-fish\bridge.key" -Raw).Trim()
+curl.exe -s -H "X-Desk-Fish-Key: $k" http://127.0.0.1:57544/desk-fish/status
+```
+
+返回一段 JSON（`fish.state`、`plans`、`chat` 等字段）就是通了；401 是 key 不对，403 是 Host 不是回环。
+
+Mac 上（经回环转发，Host 必须是 `127.0.0.1:57544`）：
+
+```bash
+curl -s -H "X-Desk-Fish-Key: $(cat ~/.desk-fish/bridge.key)" http://127.0.0.1:57544/desk-fish/status
+```
+
+claude-task 冒烟（只读，不装任何东西，花一两分钟和少量额度）：
+
+```powershell
+node $env:USERPROFILE\.desk-fish\tools\claude-task.mjs research "看看 anthropics 官方的 skills 仓库" --max-usd 1
+node $env:USERPROFILE\.desk-fish\tools\claude-task.mjs apply   # 演练，不加 --go 不会真装
+```
+
+成功的标志：打印一段给主人的摘要，末尾有「方案号 2026xxxx-xxxx」。
+
+## 更新
+
+仓库 `git pull` 之后再跑一遍 `node windows\install.mjs`：插件目录覆盖拷贝（`link:` 安装不用重新 add）、claude-task 覆盖、persona 片段原地替换成新版本。然后重启 DSH。
+
+## 卸载
+
+```powershell
+dsh plugin --profile desktop remove dsh-desk-fish-bridge
+Remove-Item -Recurse "$env:USERPROFILE\.dsh\plugins\dsh-desk-fish-bridge"
+Remove-Item -Recurse "$env:USERPROFILE\.desk-fish\tools"
+```
+
+persona.md 里的两段：把 `<!-- desk-fish:… start -->` 到 `<!-- desk-fish:… end -->` 之间（含标记）删掉，或从 `persona.md.bak-*` 恢复。然后重启 DSH。
+`%USERPROFILE%\.desk-fish\bridge.key`、`plans\`、`claude-task.log` 要不要留随你。
+
+## 鱼的工作流（装好之后）
+
+1. 主人私信：视频链接 + 「第 3 个项目帮我装上」之类。
+2. 鱼用现有的 `bili.mjs debrief <BV>` 拿字幕，存成文本文件。
+3. 鱼跑 `research "<主人原话>" --from <字幕文件>`，把打印出来的摘要私信给主人。
+4. 主人回「装」或「装 2」。
+5. 鱼跑 `apply --go` 或 `apply --only 2 --go`，把结果私信给主人。
+6. 主人没回、或回「不装」：鱼跑 `drop <id>`。
+
+安全边界：`research` 给 Claude Code 的工具只有搜索、读网页、`gh repo view`、`git ls-remote`，没有写文件和安装权限；`apply` 只会 `git clone` GitHub 仓库到 `~/.claude/skills/`，其它类型只打印命令；没有主人的「装」，鱼不能跑 `apply --go`（写在 persona 里）。
+
+## 测试安装脚本本身
+
+`npm test` 里的 `tests/windows-install.test.mjs`：临时目录当 `--home`，`DSH_BIN` 指向假 dsh（`tests/fixtures/fake-dsh.mjs`），不依赖 Windows。

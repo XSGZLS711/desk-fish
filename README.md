@@ -10,7 +10,8 @@
 |---|---|---|---|
 | `windows/dsh-remote-url/` | Windows 的 DSH 插件 | 启动时把带 token 的网页登录地址写到 `~/.dsh/web-url.txt` | 源码头部注释、`cordis.patch.yml` |
 | `mac/dsh-tunnel.py` + `mac/launchd/` | Mac，launchd 常驻 | 把 Mac 的 `127.0.0.1:57544` 转到 Windows 的 DSH（经 Tailscale） | [ARCHITECTURE.md 第 3 节](docs/ARCHITECTURE.md#3-为什么必须回环转发) |
-| `tools/claude-task.mjs` | Windows（鱼的手） | 主人在 B 站私信"帮我装 X 项目"，鱼调 Claude Code 调研出方案，主人回"装"再执行 | [windows-install-claude-task.md](docs/windows-install-claude-task.md) |
+| `windows/install.mjs` | Windows，仓库根目录跑一次 | 一条命令装好桥插件、claude-task、persona 片段 | [windows-install.md](docs/windows-install.md) |
+| `tools/claude-task.mjs` | Windows（鱼的手） | 主人在 B 站私信"帮我装 X 项目"，鱼调 Claude Code 调研出方案，主人回"装"再执行 | [windows-install.md](docs/windows-install.md) |
 | `docs/persona-claude-task.md` | 追加到 `~/.bili-ai/persona.md` | 教鱼什么时候、怎么用 claude-task | [persona-claude-task.md](docs/persona-claude-task.md) |
 | `tests/` | 云端 CI 和本机 | `claude-task.mjs` 的 node:test 用例，带一个假的 claude | 本文"测试"一节 |
 
@@ -50,7 +51,8 @@ CI（`.github/workflows/ci.yml`）在每个 PR 和 main 的 push 上跑：`node 
 ## 文档
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：鱼缸 / 桌子分工、回环转发的理由、调用关系、磁盘上的文件、安全边界
-- [docs/windows-install-claude-task.md](docs/windows-install-claude-task.md)：在 Windows 上装 claude-task、冒烟测试、鱼的工作流
+- [docs/windows-install.md](docs/windows-install.md)：Windows 侧一条命令装好桥插件、claude-task、persona；重启 DSH、bridge.key 带到 Mac、验证、更新/卸载
+- [docs/windows-install-claude-task.md](docs/windows-install-claude-task.md)：claude-task 的手动安装步骤（已并入上面那份）
 - [docs/persona-claude-task.md](docs/persona-claude-task.md)：追加进鱼 persona 的片段
 - [PLAN.md](PLAN.md)：架构决定、阶段与验收、约定
 - [STATUS.md](STATUS.md)：进度报告
