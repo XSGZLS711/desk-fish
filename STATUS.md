@@ -1,41 +1,50 @@
-# 进度报告
+# 进度报告 / 交接
 
-更新时间：2026-11-05 14:10
+更新时间：2026-11-05 15:05（本会话上下文已满，用户准备开新对话；下面是给新对话的完整交接）
 
 ## 一句话
-阶段 1 的四个部件全部合并进 main，阶段 2 集成在 Mac 上验证通过；Windows 端的桥插件安装和挂件的形象重做正在进行。
+鱼缸（Windows DSH）和桌子（Mac）已打通；挂件、PDF 翻译、桥插件、claude-task 四个部件全部合并并在 Mac 验证；正在做"房间模式"和"真机 Windows 部署"，形象已用 AI 生成了符合用户要求的 Q 版鲸鱼娘 sprite，待接进挂件。
 
-## 昨晚到现在发生了什么
-- 00:30 建仓库、定 PLAN.md、CI。
-- 02:03 三个本地 agent 刚开工就撞上账号的 5 小时用量上限（06:20 才恢复），整晚没有产出。云端会话不受影响，PR #1（CI、claude-task 测试、架构文档）02:40 合并。
-- 07:57 恢复后重开：挂件、桥插件由两个 agent 做，PDF 模块我自己做。三个 PR 在 08:50 前后全部合并。
-- 集成测试（Mac）：挂件真调 BabelDOC 离线翻译一次成功（日志"翻好了"）；用空白 DSH + 桥插件造假状态，挂件轮询到 `state=watch`、待确认角标、气泡显示鱼的最新一条日志。
-- 13:45 用户考试期间关掉了 Tailscale，已重新拉起，Windows 的 DSH 又能连上。
-- 14:00 用户反馈：形象要"人为主体"的鲸鱼娘，翻译不要进度条，改成坐小桌板写字再递文件的动画。已交给 Codex 在分支 feat/whale-girl 上重做。
+## 新对话第一件事
+1. `cd ~/Projects/Large_Projects/desk-fish && git status`：Codex 可能留下了 apps/widget 的未提交改动（房间模式，见下）。`gh pr list` 看有没有 feat/bridge-chat 的 PR。
+2. 让用户去 Windows 的 Claude 会话"Tailscale 端口转发 DSH 网页服务"放行跨会话消息——桥插件和 claude-task 在 Windows 的安装一直卡在这一步。
+3. 把 `apps/widget/assets/sprites-v2/*.png`（大头 Q 版，用户要的）接进挂件，替换现在内嵌 SVG 画的人物；sprites/（第一版头小一点）留作备选。
 
 ## 已完成并验证
-| 部件 | 位置 | 验证 |
+| 部件 | 位置 | 状态 |
 |---|---|---|
-| 连接 | Tailscale + launchd 回环转发 | Mac `http://127.0.0.1:57544` 即 Windows 的 DSH，已登录（cookie 到 12-04） |
-| dsh-remote-url | Windows 已装 | DSH 端口固定 57544，web-url.txt 正常 |
-| claude-task | `tools/claude-task.mjs` | Mac 真实调研 84 秒 0.38 美元；28 个单元测试 |
-| pdf-translate | `packages/pdf-translate` | 离线真跑 15 秒产出 dual PDF；取消可用；6 个测试 |
-| 桥插件 | `windows/dsh-desk-fish-bridge` | Mac 空白 DSH 上三条路由 curl 全过；7 个测试 |
-| 挂件 | `apps/widget` | `npm run smoke` 过；7 个状态截图在 docs/img；真走翻译流程成功；接桥轮询正确 |
-| CI | `.github/workflows/ci.yml` | 每个 PR 跑 node --check、py_compile、51 个 node:test |
+| 连接 | Tailscale + launchd `com.lucian.desk-fish.dsh-tunnel` | Mac `http://127.0.0.1:57544` 即 Windows 的 DSH，已登录（cookie 到 12-04）。用户关掉 Tailscale 后要 `open -a Tailscale` |
+| dsh-remote-url | Windows 已装 | DSH 端口固定 57544 |
+| claude-task | `tools/claude-task.mjs` | Mac 验证通过；Windows 安装待那边会话放行 |
+| pdf-translate | `packages/pdf-translate` | 离线真跑通过；挂件已接上并真走过一次 |
+| 桥插件 | `windows/dsh-desk-fish-bridge` | Mac 空白 DSH 验证通过；Windows 未装 |
+| 挂件 | `apps/widget` | PR #3、#5 合并；launchd `com.lucian.desk-fish.widget` 常驻，现在桌面上跑的是 SVG 版鲸鱼娘（Codex 画的）|
+| 本机联调 | 挂件 ↔ 本机临时桥 | state/角标/气泡全对（`DESK_FISH_DSH_URL=http://127.0.0.1:3998/`）|
+| CI | 55 个测试 | `npm test` 全绿 |
 
-## 进行中
-- Codex：拟人化鲸鱼娘形象 + 写字递文件的翻译动画（feat/whale-girl）。
-- Windows：桥插件安装、claude-task 安装、persona 追加——任务已发给 Windows 的 Claude 会话"Tailscale 端口转发 DSH 网页服务"，它可能在等用户放行跨会话消息。装好后要把 `%USERPROFILE%\.desk-fish\bridge.key` 的内容放到 Mac 的 `~/.desk-fish/bridge.key`。
+## 进行中（本会话启动的后台任务，新对话看不到它们的通知）
+- **Codex 房间模式**（在 main 工作树直接改 apps/widget，未提交）：房间场景、随机活动、收到消息拿手机看、点手机弹输入框发 /desk-fish/say、托盘切紧凑模式。它的沙盒里 Electron 会 SIGABRT，所以它没法自测；新对话要自己跑 `npm run smoke`、`--capture`、`--chat-demo` 验证，再提交到 feat/room 开 PR。
+- **桥插件聊天数据**（worktree `.worktrees/bridge-chat`，分支 feat/bridge-chat，一个 opus agent 在做）：status 加 `chat:{lastIncomingAt, latest}`、新路由 `/desk-fish/chat`、say 前缀改成"回复写进聊天原文.md 的挂件块"、persona 片段 docs/persona-chat-widget.md。完成会开 PR。
+- 两者的契约写在 PLAN.md 阶段 4。
+
+## 形象（用户 15:00 的要求：以人为主体、头再大一点、再 Q 一点）
+- 参考视频帧在用户上传目录（Q 版深蓝长卷发女仆、呆毛、鳍状头饰、围裙小鲸鱼）。
+- 用 Figma 的 generate_image（gpt-image-2.5-sunburst）生成了三张表情表，Figma 文件 https://www.figma.com/design/l8ekXWKvFlH44h9Fi7PJI2 ：
+  - `docs/img/sprite-sheet-1.png`：第一版 8 姿势（idle/sleep/watch/write/done/happy/phone/surprised）→ `apps/widget/assets/sprites/`
+  - `docs/img/sprite-sheet-2-bighead.png`：大头版同 8 姿势 → `apps/widget/assets/sprites-v2/`（**用这套**）
+  - `docs/img/sprite-sheet-room-poses.png`：房间用 8 姿势（走路/坐床/躺床睡/看书/伸懒腰/背影/挥手/喝茶），还没切、也还不是大头版，房间模式接 sprite 时按大头版风格重生成一张再切。
+- 抠图方法：洋红背景 chroma key（脚本在本会话临时目录，逻辑很短：到 #FF00FF 的距离 40–100 做软 alpha + 去色溢，按 4x2 网格切、按内容 bbox 裁）。
+- 用户不要进度条；翻译动画 = 坐桌写字 → 递文件。
+
+## 用户问的 QQ 宠物复刻
+2026-10 月出现的开源项目"QQ宠物单机复刻版(AI)"（github 上多个 fork，如 bianlius/qqpet），基于原客户端逆向、Ruffle 跑 Flash、GPL-3.0，可选 OpenAI 兼容的 AI 对话。可借鉴：饥饿/清洁/心情/健康四维养成和"打工、上学、旅游"这类有去有回的小事件（鱼的作息已有，可以把"今天看了几条视频、分享了几次"映射成这类状态）；"房间 + 家具"的空间感；死亡/重生机制不要。它的 Flash 资源有版权，只学玩法不拿素材。
 
 ## 还没做
-- 挂件开机常驻（launchd 配置已写在 `mac/launchd/com.lucian.desk-fish.widget.plist`，等形象重做合并后再装）。
-- 挂件打包成 .app（现在用 `cd apps/widget && npm start` 跑）。
-- `/desk-fish/say` 挂件侧还没接（桥已经有这条路由）。
-- 鱼投话不经过 bili-whale 的投递队列，她正在说话时投话可能 500。
+- 挂件接 sprite（替换 SVG）；房间模式验证与合并；`/desk-fish/say` 挂件侧接线（Codex 在做）。
+- Windows：桥插件、claude-task、persona 片段安装；`bridge.key` 落到 Mac `~/.desk-fish/bridge.key`。
+- 挂件打包成 .app；鱼投话不经过 bili-whale 投递队列的并发问题。
 
 ## 怎么验收
-1. `cd ~/Projects/Large_Projects/desk-fish && npm test` → 51 个全绿。
-2. `cd apps/widget && npm start` → 桌面出现挂件；托盘菜单能切状态。
-3. 把一个 PDF 拖到她身上 → 走翻译（真翻会花 DeepSeek 额度；`DESK_FISH_SKIP_TRANSLATION=1 npm start` 可离线试）。
-4. Windows 装好桥插件、key 落到 Mac 后，挂件会显示鱼的真实状态；没装前显示离线，托盘里写着原因。
+1. `npm test` 全绿。
+2. `cd apps/widget && npm start`（或 launchd 已在跑）→ 桌面挂件；托盘切状态；拖 PDF 翻译。
+3. Windows 装好桥 + key 落 Mac 后，挂件显示鱼的真实状态；房间模式下给她发消息能看到拿手机和回复。
