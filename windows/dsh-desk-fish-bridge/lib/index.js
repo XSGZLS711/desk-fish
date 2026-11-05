@@ -3,11 +3,14 @@
  *
  * 在 DSH 自己的网页服务上挂四条路由，给 Mac 桌面挂件用（不开新端口）：
  *   GET  /desk-fish/status   鱼在干嘛 + 最近一次聊天 + 待确认方案 + DSH 端口
- *   POST /desk-fish/say      { text } 投一句话进鱼的会话（她把回复写进 聊天原文.md 的「挂件」块）
+ *   POST /desk-fish/say      { text } 给鱼捎一句话：先写成 $DESK_FISH_HOME/inbox/<id>.json，再往会话里
+ *                            投一行只含 id 和路径的通知，鱼自己读文件、回完删文件（回复写进 聊天原文.md 的「挂件」块）。
+ *                            每 60 秒最多 6 次，超了 429。
  *   GET  /desk-fish/plans    claude-task 方案列表（不含 dropped）
  *   GET  /desk-fish/chat     最近几次来回（聊天原文.md）+ 主人最近一条私信的到达时间
- * 每个请求：Host 必须是回环（否则 403），请求头 X-Desk-Fish-Key 必须等于
- * $DESK_FISH_HOME/bridge.key 的内容（否则 401）。key 文件启动时不存在就生成。
+ * 每个请求：请求头 X-Desk-Fish-Key 必须等于 $DESK_FISH_HOME/bridge.key 的内容（否则 401），这是真正的防线；
+ * Host 必须是回环（否则 403）只是辅助栅栏，Host 头可伪造。key 文件启动时不存在就生成。
+ * 启动时顺手删掉 inbox/ 里超过 24 小时的来信。
  * 不走 DSH 的登录 cookie（挂件拿不到），所以不调 connection.requestRejection。
  * 详见 docs/bridge-api.md。
  */
@@ -18,7 +21,8 @@ import crypto from 'node:crypto'
 import {
   deriveState, readLastLogLine, parseNight, parseSession,
   listPlans, summarizePlan, keyMatches, readTextSafe,
-  defaultBiliHome, clampChatLimit, readChat, readLastIncoming, SAY_PREFIX,
+  defaultBiliHome, clampChatLimit, readChat, readLastIncoming,
+  sayMessage, writeInbox, countInbox, cleanInbox, makeRateLimiter, isLoopbackHost,
 } from './state.js'
 
 const TAG = '[desk-fish-bridge]'
@@ -35,6 +39,7 @@ function homes() {
     biliHome: defaultBiliHome(),
     keyFile: path.join(fishHome, 'bridge.key'),
     plansDir: path.join(fishHome, 'plans'),
+    inboxDir: path.join(fishHome, 'inbox'),
     logFile: path.join(dshHome, 'whale-log.jsonl'),
     nightFile: path.join(dshHome, 'whale-night.json'),
     sessionFile: path.join(dshHome, 'whale-session.json'),
@@ -55,10 +60,9 @@ function ensureKey(keyFile) {
   return 'created'
 }
 
+/** 辅助栅栏：Host 头可伪造，挡的是浏览器/DNS rebinding，不是人。真正的防线是 key。 */
 function isLoopbackReq(req) {
-  const host = String(req.headers?.host ?? '').toLowerCase()
-  const h = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]
-  return h === '127.0.0.1' || h === 'localhost' || h === '[::1]' || h === '::1'
+  return isLoopbackHost(req.headers?.host)
 }
 
 function json(res, code, obj) {
@@ -141,6 +145,14 @@ export default {
       console.warn(`${TAG} key 文件生成失败（所有请求都会 401）：${H.keyFile}：${e?.message ?? e}`)
     }
 
+    try {
+      const n = cleanInbox(H.inboxDir)
+      if (n) console.log(`${TAG} 清掉 ${n} 封超过 24 小时的来信：${H.inboxDir}`)
+    } catch (e) {
+      console.warn(`${TAG} 清理来信失败：${H.inboxDir}：${e?.message ?? e}`)
+    }
+    const sayLimiter = makeRateLimiter()
+
     const disposers = []
     function route(pathname, handler) {
       disposers.push(ctx.webServer.register({
@@ -190,6 +202,7 @@ export default {
           latest: readChat({ biliHome: H.biliHome, limit: 1 })[0] ?? null,
         },
         plans,
+        inbox: { pending: countInbox(H.inboxDir) },
         dsh: { port: dshPort(ctx) },
       })
     })
@@ -219,6 +232,8 @@ export default {
       const text = typeof body?.text === 'string' ? body.text.trim() : ''
       if (!text) { json(res, 400, { ok: false, error: '话不能为空' }); return }
       if ([...text].length > SAY_MAX) { json(res, 400, { ok: false, error: `话太长了（最多 ${SAY_MAX} 字）` }); return }
+      // 请求体合法才计数：每 60 秒最多 6 次（内存计数，DSH 重启归零）
+      if (!sayLimiter.hit()) { json(res, 429, { ok: false, error: '说太快了，等一下' }); return }
 
       const sessionId = parseSession(readTextSafe(H.sessionFile))
       if (!sessionId) { json(res, 503, { ok: false, error: '鱼的会话还没建立' }); return }
@@ -227,7 +242,16 @@ export default {
       if (!controller || typeof controller.prompt !== 'function') {
         json(res, 500, { ok: false, error: '会话服务不可用' }); return
       }
-      const content = [{ type: 'text', text: SAY_PREFIX + text }]
+      // 原话落盘到 inbox/<id>.json，投进会话的只有 id 和路径：
+      // 鱼读到这个文件才认"挂件来的话"，B 站上照抄一行前缀冒充不了。
+      let letter
+      try {
+        letter = writeInbox(H.inboxDir, text)
+      } catch (e) {
+        json(res, 500, { ok: false, error: '来信写不进 inbox：' + String(e?.message ?? e) }); return
+      }
+      const { id } = letter
+      const content = [{ type: 'text', text: sayMessage(letter) }]
       // DSH 的 prompt 第二个参数必须是 AbortSignal（内部直接 signal.throwIfAborted()，不传会抛 TypeError）。
       // 这里给一个永不 abort 的：挂件断开连接不该打断鱼正在说的话。
       const signal = new AbortController().signal
@@ -239,15 +263,16 @@ export default {
       ])
       clearTimeout(timer)
       if (outcome.error) {
+        try { fs.unlinkSync(letter.file) } catch {} // 没投进去的来信不留着，免得 status 里一直 pending
         json(res, 500, { ok: false, error: '投递失败：' + String(outcome.error?.message ?? outcome.error) })
         return
       }
       if (outcome.pending) {
-        job.catch((e) => console.warn(`${TAG} 投递在后台失败：${e?.message ?? e}`))
-        json(res, 200, { ok: true, sessionId, pending: true })
+        job.catch((e) => console.warn(`${TAG} 来信 #${id} 投递在后台失败：${e?.message ?? e}`))
+        json(res, 200, { ok: true, sessionId, id, pending: true })
         return
       }
-      json(res, 200, { ok: true, sessionId })
+      json(res, 200, { ok: true, sessionId, id })
     })
 
     if (typeof ctx.effect === 'function') {

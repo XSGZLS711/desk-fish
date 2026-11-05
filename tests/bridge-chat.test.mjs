@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const {
   parseChatNotebook, readChat, readLastIncoming, clampChatLimit, defaultBiliHome,
-  CHAT_TAIL_BYTES, SAY_PREFIX,
+  CHAT_TAIL_BYTES,
 } = await import(path.resolve(HERE, '..', 'windows', 'dsh-desk-fish-bridge', 'lib', 'state.js'))
 
 const FIXTURE = fs.readFileSync(path.join(HERE, 'fixtures', 'chat-notebook.md'), 'utf8')
@@ -167,12 +167,4 @@ test('defaultBiliHome：认 BILI_AI_HOME，默认 ~/.bili-ai', (t) => {
   assert.equal(defaultBiliHome(), path.join(os.homedir(), '.bili-ai'))
   process.env.BILI_AI_HOME = '/tmp/x-bili'
   assert.equal(defaultBiliHome(), '/tmp/x-bili')
-})
-
-test('SAY_PREFIX：要她写挂件块、不发私信', () => {
-  assert.ok(SAY_PREFIX.startsWith('（来自桌面挂件的话：这是老大直接对你说的。'))
-  assert.ok(SAY_PREFIX.includes('不要发 B 站私信'))
-  assert.ok(SAY_PREFIX.includes('~/.bili-ai/notebooks/聊天原文.md'))
-  assert.ok(SAY_PREFIX.includes('标题渠道写「挂件」'))
-  assert.ok(SAY_PREFIX.endsWith('其余规矩照旧。）\n'))
 })
