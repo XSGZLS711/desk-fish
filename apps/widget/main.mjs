@@ -18,7 +18,8 @@ import { mapStatus, extractNote, STATES } from './lib/state.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const DSH_URL = 'http://127.0.0.1:57544/'
+// 正常只用回环转发的 57544；DESK_FISH_DSH_URL 只给本机测试桥插件用（例如 http://127.0.0.1:3998/）
+const DSH_URL = (process.env.DESK_FISH_DSH_URL || 'http://127.0.0.1:57544/').replace(/\/?$/, '/')
 const STATUS_URL = `${DSH_URL}desk-fish/status`
 const DESK_FISH_HOME = path.join(os.homedir(), '.desk-fish')
 const KEY_FILE = path.join(DESK_FISH_HOME, 'bridge.key')
@@ -153,6 +154,7 @@ async function poll() {
       fish.pendingCount = 0
     }
     pushState()
+    console.log(`[poll] state=${view.state}${view.badge ? ' badge' : ''}${fish.lastError ? ' error=' + fish.lastError : ''}`)
     if (view.bubble) bubble(view.bubble, 6000)
   } finally {
     polling = false
