@@ -1,0 +1,368 @@
+{
+  "comment": "独立房间场景的几何数据，坐标都是 wallpaper-night.png（1536×1024）里的像素。渲染顺序：背景图 → 人物 → occluders（把背景图按多边形裁一块再画在人物上面，做遮挡）→ 环境效果。预览：python3 tools/preview-scene.py",
+  "image": "wallpaper-night.png",
+  "width": 1536,
+  "height": 1024,
+  "depth": {
+    "comment": "近大远小：脚底 y 在 floorFar 处人物高度乘 far，在 floorNear 处乘 near，中间线性插值",
+    "floorFar": 560,
+    "floorNear": 1000,
+    "far": 0.62,
+    "near": 1.0
+  },
+  "baseHeight": 300,
+  "anchors": {
+    "front": {
+      "x": 760,
+      "y": 900,
+      "sprite": "hug-knees",
+      "comment": "地毯上抱膝坐"
+    },
+    "bed": {
+      "x": 430,
+      "y": 800,
+      "sprite": "sit-edge",
+      "comment": "坐在床尾前沿，脚垂着"
+    },
+    "sleep": {
+      "x": 330,
+      "y": 642,
+      "sprite": "lie-sleep",
+      "flat": true,
+      "heightPx": 170,
+      "comment": "躺在枕头边，被子盖住下半身（bed-cover 遮挡）"
+    },
+    "phone": {
+      "x": 340,
+      "y": 700,
+      "sprite": "lie-phone",
+      "flat": true,
+      "heightPx": 170,
+      "comment": "趴在床上举手机"
+    },
+    "desk": {
+      "x": 1150,
+      "y": 600,
+      "sprite": "sit-back",
+      "heightPx": 310,
+      "comment": "坐在椅子上背对镜头，椅背挡住身子，头露在椅背上方"
+    },
+    "window": {
+      "x": 610,
+      "y": 620,
+      "sprite": "stand-back-up",
+      "comment": "站在窗前看雨"
+    },
+    "bookshelf": {
+      "x": 985,
+      "y": 690,
+      "sprite": "sit-read",
+      "comment": "坐在书架旁地上看书"
+    }
+  },
+  "walk": {
+    "comment": "地板走廊：所有走动都沿这些路点走，不穿家具。anchor 先投影到最近的路点再沿走廊走",
+    "corridor": [
+      [
+        400,
+        830
+      ],
+      [
+        620,
+        850
+      ],
+      [
+        760,
+        860
+      ],
+      [
+        950,
+        830
+      ],
+      [
+        1130,
+        800
+      ]
+    ],
+    "spurs": {
+      "window": [
+        [
+          620,
+          850
+        ],
+        [
+          610,
+          640
+        ]
+      ],
+      "bookshelf": [
+        [
+          950,
+          830
+        ],
+        [
+          985,
+          700
+        ]
+      ],
+      "desk": [
+        [
+          1130,
+          800
+        ],
+        [
+          1150,
+          640
+        ]
+      ],
+      "bed": [
+        [
+          400,
+          830
+        ],
+        [
+          430,
+          800
+        ]
+      ],
+      "sleep": [
+        [
+          400,
+          830
+        ],
+        [
+          330,
+          700
+        ]
+      ],
+      "phone": [
+        [
+          400,
+          830
+        ],
+        [
+          340,
+          720
+        ]
+      ]
+    }
+  },
+  "occluders": [
+    {
+      "name": "chair",
+      "over": [
+        "desk"
+      ],
+      "polygon": [
+        [
+          1072,
+          372
+        ],
+        [
+          1220,
+          372
+        ],
+        [
+          1232,
+          545
+        ],
+        [
+          1232,
+          612
+        ],
+        [
+          1085,
+          612
+        ],
+        [
+          1072,
+          545
+        ]
+      ],
+      "comment": "椅背 + 椅面，坐桌时挡住她的身子"
+    },
+    {
+      "name": "bed-cover",
+      "over": [
+        "sleep"
+      ],
+      "polygon": [
+        [
+          150,
+          648
+        ],
+        [
+          300,
+          606
+        ],
+        [
+          485,
+          612
+        ],
+        [
+          485,
+          1024
+        ],
+        [
+          0,
+          1024
+        ],
+        [
+          0,
+          700
+        ],
+        [
+          60,
+          670
+        ]
+      ],
+      "comment": "被子，躺着时盖住下半身"
+    },
+    {
+      "name": "bed-cover-low",
+      "over": [
+        "phone"
+      ],
+      "polygon": [
+        [
+          180,
+          700
+        ],
+        [
+          460,
+          690
+        ],
+        [
+          485,
+          720
+        ],
+        [
+          485,
+          1024
+        ],
+        [
+          0,
+          1024
+        ],
+        [
+          0,
+          760
+        ]
+      ],
+      "comment": "趴着玩手机时只盖到腰"
+    },
+    {
+      "name": "dresser",
+      "over": [
+        "*"
+      ],
+      "polygon": [
+        [
+          0,
+          560
+        ],
+        [
+          140,
+          600
+        ],
+        [
+          150,
+          1024
+        ],
+        [
+          0,
+          1024
+        ]
+      ],
+      "comment": "左下角的柜子和绿植，永远在最前面"
+    },
+    {
+      "name": "mug",
+      "over": [
+        "*"
+      ],
+      "polygon": [
+        [
+          1100,
+          860
+        ],
+        [
+          1340,
+          880
+        ],
+        [
+          1340,
+          1024
+        ],
+        [
+          1100,
+          1024
+        ]
+      ],
+      "comment": "右下角的杯子和书，永远在最前面"
+    }
+  ],
+  "ambient": {
+    "window": {
+      "polygon": [
+        [
+          300,
+          0
+        ],
+        [
+          738,
+          0
+        ],
+        [
+          738,
+          348
+        ],
+        [
+          300,
+          348
+        ]
+      ],
+      "effect": "rain",
+      "comment": "雨丝只在窗玻璃里下"
+    },
+    "lamp": {
+      "x": 1300,
+      "y": 255,
+      "radius": 170,
+      "effect": "glow",
+      "comment": "台灯光晕轻微呼吸；sleep/offline 时熄灭"
+    },
+    "mug": {
+      "x": 1285,
+      "y": 905,
+      "effect": "steam"
+    },
+    "night": {
+      "comment": "sleep 时整体压暗 25%，offline 时去色"
+    }
+  },
+  "animations": {
+    "comment": "assets/sprites-anim/：同组帧已对齐到同一画布、底部居中",
+    "walk": {
+      "frames": [
+        "walk-1",
+        "walk-2",
+        "walk-3",
+        "walk-4"
+      ],
+      "fps": 6,
+      "facing": "right",
+      "comment": "向左走时水平翻转"
+    },
+    "sit": {
+      "frames": [
+        "sit-1",
+        "sit-2",
+        "sit-3",
+        "sit-4"
+      ],
+      "fps": 8,
+      "comment": "站→坐的过渡；倒放就是起身"
+    }
+  }
+}
