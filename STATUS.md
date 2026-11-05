@@ -1,37 +1,30 @@
 # 进度报告 / 交接
 
-更新时间：2026-11-05 15:45（编排会话，全自动模式）
+更新时间：2026-11-05 17:00（编排会话，全自动模式）
 
 ## 一句话
-四个部件全部合并并在 Mac 验证；房间模式（PR #7）、sprite 形象（#10）、Windows 一键安装（#8）、打包 .app 与登录自启（#9）今天全部合并；挂件现在以 `~/Applications/啾啾.app` 由 launchd 常驻。正在做"壁纸房间模式"（用户给了参考视频：房间是桌面壁纸，她坐在壁纸的床上玩手机），壁纸和姿势 sprite 已入库，云会话在改挂件。
+**端到端全部打通**：鱼缸（Windows DSH + 桥插件 + claude-task + persona）和桌子（Mac 挂件 .app，壁纸房间模式）已经连上；17:00 从 Mac 挂件接口发的第一句话，鱼读了 inbox 文件、在 `聊天原文.md` 写了「挂件」块回复，挂件收到回复冒了气泡。Mac 经 ssh 全权操作 Windows，不再需要 Windows 上的 Claude 会话。
 
 ## 新对话第一件事
-1. `gh pr list`：看两个安全加固 PR（`fix/claude-task-perms`、`fix/bridge-inbox`，云会话卡片由用户点开）到哪了；合并后经 ssh 在 Windows 重装桥插件 + 装 claude-task + 追加 persona（`node windows\install.mjs`），只重启 DSH 一次。
-2. Windows 侧一律走 `ssh lushan-laptop '<PowerShell>'`（docs/windows-ssh.md，已通）。更新那边的仓库副本：Mac 上 `git archive --format=tar -o /tmp/df.tar origin/main && scp /tmp/df.tar lushan-laptop:df.tar && ssh lushan-laptop 'tar -xf df.tar -C desk-fish; rm df.tar'`。
-3. 壁纸模式合并后要本地微调 `apps/widget/assets/room/anchors.json`（位置、高度、调色），改完 `--capture` 看图。
+1. 看 `gh pr list` 有没有新 PR；`npm test`（138 项）。
+2. Windows 侧一律 `ssh lushan-laptop '<PowerShell>'`（docs/windows-ssh.md）。那边仓库副本在 `C:\Users\zhanshen\desk-fish`（git archive 解压；更新：Mac 上 `git archive --format=tar -o /tmp/df.tar origin/main && scp /tmp/df.tar lushan-laptop:df.tar && ssh lushan-laptop 'tar -xf df.tar -C desk-fish; rm df.tar'`）。装/更新：`ssh lushan-laptop '$env:CLAUDE_BIN="<claude.exe>"; cd desk-fish; node windows\install.mjs'`。
+3. **DSH 重启**：插件只在启动时加载。ssh 能 `taskkill /IM "DeepSeek Harness.exe" /T /F` 杀掉（正常退不掉，只能这样），但从 ssh 启动的 GUI 不会出现在用户桌面（计划任务注册被权限拦了），所以**重开要用户双击**。每次重启鱼都没正常收尾，攒着改。
+4. 下一步可做：挂件壁纸模式的锚点/调色微调（anchors.json → `npx electron . --capture=/tmp/shots --mode=wallpaper`）；房间模式（SVG 小屋）要不要保留；`/say` 的并发（现在桥带 `mode:'queue'`，DSH 会排队，bili-whale 的队列不受影响，观察即可）。
 
-## 今天合并的（全部在 Mac 验证过）
-| PR | 内容 | 验证 |
-|---|---|---|
-| #7 feat/room | 房间模式：小屋、随机活动、拿手机看消息与回话、点手机投话、紧凑/房间切换；回复判断比整条 `latest`（块标题只到分钟）并给 60 秒宽限；启动不重演旧消息 | smoke、21 张截图、测试 |
-| #8 chore/windows-install | `windows/install.mjs` 一键装桥插件 + claude-task + 追加 persona（幂等、备份、dry-run）；`docs/windows-install.md` | 13 个测试、临时目录 dry-run；真 Windows 还没跑 |
-| #9 chore/package-app | `npm run dist` 打 `啾啾.app`（翻译模块 vendor 进包）；`mac/install-widget.sh` 装到 `~/Applications` + launchd `com.lucian.desk-fish.widget.app`；旧的仓库模式 plist 改名 `.disabled` | 本机打包、安装、服务在跑 |
-| #10 feat/sprites | 人物换成 `assets/sprites-v2` 大头 Q 版 PNG，`lib/sprites.mjs` 状态→图映射 | smoke、截图 docs/img/widget-room.png、104 个测试 |
+## 今天打通的链路（2026-11-05）
+| 环节 | 状态 |
+|---|---|
+| Mac ↔ Windows | Tailscale 直连；ssh 已通（`windows/enable-ssh.ps1`，OpenSSH 用 GitHub 的 Win32-OpenSSH MSI 装的，微软更新通道太慢）；Taildrop 可传文件 |
+| 桥插件（Windows） | 装在 `%USERPROFILE%\.dsh\plugins\dsh-desk-fish-bridge`，profile desktop 已 link；**投递必须带 `mode:'queue'` + `requestId`**（和 bili-whale 一样），不带 mode 时 DSH 走 `agent.followup` 在鱼空闲时报 `prompt rejected`（session/agent-busy）——今天修的（428aa4e） |
+| 防冒充 | `/say` 把原话写到 `%USERPROFILE%\.desk-fish\inbox\<id>.json`，会话里只给 id 和路径；persona 让她只认 inbox 里读到的文件；`/say` 每分钟 6 次限速（PR #13） |
+| claude-task（Windows） | 装在 `%USERPROFILE%\.desk-fish\tools\`，doctor 全过；Windows 没有独立 Claude Code CLI，用的是 Claude 桌面版自带的 `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\claude-code\<版本>\<hash>\claude.exe`（`CLAUDE_BIN`，路径随版本变）；research 已收紧权限（PR #12） |
+| persona | 两段已追加（`<!-- desk-fish:persona-claude-task -->`、`<!-- desk-fish:persona-chat-widget -->` 标记，有备份 `persona.md.bak-20261105-162850`） |
+| bridge.key | 已 scp 到 Mac `~/.desk-fish/bridge.key` |
+| 挂件（Mac） | `~/Applications/啾啾.app`，launchd `com.lucian.desk-fish.widget.app`，壁纸模式（`~/.desk-fish/widget.json` mode=wallpaper），壁纸已设为 `~/.desk-fish/wallpaper-night.png` |
+| 端到端 | 17:00 `/say` → `{ok:true,id}` → 她读文件 → `聊天原文.md`「挂件」块 → 挂件 `[chat-reply]`。第一次测试投了两封同样的话（旧重试循环也成功了一次），她答了一次 |
 
-## Windows 侧现状（2026-11-05 16:00，Windows 会话回报）
-- 桥插件已从 ec9bb8b 原样装到 `%USERPROFILE%\.dsh\plugins\dsh-desk-fish-bridge`，DSH 已重启，本机带 key 请求 status 返回 200（fish.state=awake、night.window 13:30–17:00、chat.latest 是 11-04 的私信）。Mac 经隧道请求回 401 = 桥在跑、Mac 没 key。
-- **ssh 已通**（16:12）：Mac `ssh lushan-laptop`（Windows 用户 zhanshen，OpenSSH 用 GitHub 的 MSI 装的，微软更新通道太慢）。`bridge.key` 已 scp 到 Mac `~/.desk-fish/bridge.key`，status 回 200，挂件显示真实状态（state=idle）。仓库 main 已 `git archive` 解压到 Windows `C:\Users\zhanshen\desk-fish`（不是 git clone，更新时重新传 tar）；`node windows\install.mjs --dry-run` 在那边演练正常。
-- claude-task 和两段 persona **没装**：审查发现 research 同时放行 Read + Bash(curl:*) 而输入是不可信字幕，有外泄风险。已提议云会话 `fix/claude-task-perms` 收紧后再装。
-- 审查意见：桥的 Host 回环校验可伪造、真正防线是 key，/say 要限速；persona 的"括号前缀=老大说的"可被 B 站陌生人冒充。已提议云会话 `fix/bridge-inbox`（inbox 随机 id + 限速），合并后重装插件一次。
-- **DSH 在 Windows 上正常退不掉，只能 `taskkill /T /F`，每次重启 bili-whale 都没正常收尾——尽量少重启**，把要改的攒一起。
-
-## 壁纸房间模式（阶段 5，已合并 PR #11）
-- 已在 Mac 验证：坐床沿待机、侧躺睡、书桌背影、趴床举手机看消息（lie-phone）、回复气泡在头顶；`~/.desk-fish/widget.json` 的 mode 已设 wallpaper，`啾啾.app` 重装后以壁纸模式运行。
-- 调锚点：改 `apps/widget/assets/room/anchors.json` → `cd apps/widget && npx electron . --capture=/tmp/shots --mode=wallpaper` 看图。
-- 参考视频：夜晚蓝调插画房间当壁纸，她小小地趴在床上玩手机，发消息就举起手机看、回复；也去书桌。
-- 已入库（main）：`apps/widget/assets/room/wallpaper-night.png`（AI 生成 1536×1024）、`anchors.json`（床/睡/手机/书桌/窗/书架/地毯 7 个锚点，归一化坐标 + 高度 + 用哪张图 + 手机热区 + 调色建议）、`assets/sprites-room2/`（无家具坐/躺姿势 8 张：sit-edge、lie-sleep、sit-back、sit-phone、sit-read、stand-back-up、hug-knees、lie-phone）、`assets/sprites-room/`（带家具的房间姿势 8 张，备用）、预览 `docs/img/wallpaper-anchors-preview.png`。
-- 云会话 `feat/wallpaper-room`（15:30 派出）：第三种模式——全屏透明点击穿透窗口，按 anchors.json 把她放到壁纸里的家具上走动；托盘「把房间设成壁纸」（osascript）；`--capture`/`--smoke` 支持 `--mode=wallpaper`；文档 + PLAN 阶段 5。
-- 生图：Figma generate_image（gpt-image-2.5-sunburst），文件 https://www.figma.com/design/l8ekXWKvFlH44h9Fi7PJI2 ；切图脚本 `tools/slice-sprite-sheet.py`（洋红 chroma key，按内容找列边界）。
+## 今天合并的 PR
+#7 房间模式、#8 Windows 一键安装、#9 打包 .app、#10 sprite 形象、#11 壁纸房间模式、#12 claude-task 权限收紧、#13 桥 inbox 防冒充 + 限速。CI 138 项全绿。
 
 ## 已完成并验证
 | 部件 | 位置 | 状态 |
@@ -58,13 +51,12 @@
 ## 用户问的 QQ 宠物复刻
 2026-10 月出现的开源项目"QQ宠物单机复刻版(AI)"（github 上多个 fork，如 bianlius/qqpet），基于原客户端逆向、Ruffle 跑 Flash、GPL-3.0，可选 OpenAI 兼容的 AI 对话。可借鉴：饥饿/清洁/心情/健康四维养成和"打工、上学、旅游"这类有去有回的小事件（鱼的作息已有，可以把"今天看了几条视频、分享了几次"映射成这类状态）；"房间 + 家具"的空间感；死亡/重生机制不要。它的 Flash 资源有版权，只学玩法不拿素材。
 
-## 还没做
-- 壁纸房间 PR 的本地验收与合并（见"新对话第一件事"）。
-- Windows：跑 `windows/install.mjs`；`bridge.key` 落到 Mac。
-- 房间模式（SVG 小屋）里的随机小动作还没用 `sprites-room` 的姿势图；壁纸模式做完后看要不要保留 SVG 小屋。
-- 鱼投话不经过 bili-whale 投递队列的并发问题：dsh-bili-whale 源码不在仓库也不在 Mac，要在 Windows 上看了再改。
+## 还没做 / 可选
+- 壁纸模式锚点与调色的肉眼微调；房间模式（SVG 小屋）是否保留。
+- 房间姿势 sprite 接进 SVG 房间模式（壁纸模式已经在用 sprites-room2）。
+- 一个可从 ssh 启动 DSH 到用户桌面的办法（计划任务注册被权限拦；可让用户自己在 Windows 建一个 `desk-fish-start-dsh` 计划任务，之后 `Start-ScheduledTask` 就能远程重开）。
 
 ## 怎么验收
 1. `npm test` 全绿。
-2. `cd apps/widget && npm start`（或 launchd 已在跑）→ 桌面挂件；托盘切状态；拖 PDF 翻译。
-3. Windows 装好桥 + key 落 Mac 后，挂件显示鱼的真实状态；房间模式下给她发消息能看到拿手机和回复。
+2. Mac 桌面：她坐在壁纸的床上，状态跟着鱼走（醒着彩色、离线灰）。
+3. `K=$(cat ~/.desk-fish/bridge.key); curl -s -H "X-Desk-Fish-Key: $K" -H "Content-Type: application/json" -X POST -d '{"text":"在吗"}' http://127.0.0.1:57544/desk-fish/say` → `{ok:true,id}`；一两分钟内 `status.inbox.pending` 归零、`chat.latest.channel` 是「挂件」、挂件冒气泡。
