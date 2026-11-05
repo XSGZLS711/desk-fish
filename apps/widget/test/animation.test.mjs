@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import test from 'node:test'
+import { resolveTranslatorUrl } from '../lib/translator-path.mjs'
 
 const here = fileURLToPath(new URL('..', import.meta.url))
 const read = (name) => readFileSync(path.join(here, name), 'utf8')
@@ -67,7 +68,7 @@ function main(ui) {
   const logs = []
   const context = vm.createContext({
     ...ui.time, console: { log: (...s) => logs.push(s.join(' ')), warn() {}, error: (...s) => logs.push(s.join(' ')) },
-    URL, path, fileURLToPath, os: { homedir: () => '/tmp' }, fs: { existsSync: () => true },
+    URL, path, fileURLToPath, resolveTranslatorUrl, os: { homedir: () => '/tmp' }, fs: { existsSync: () => true },
     process: { argv: ['electron', '.'], env: {} },
     app: { requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then() {} }) },
     ipcMain: { on() {} }, shell: { showItemInFolder() {} },
