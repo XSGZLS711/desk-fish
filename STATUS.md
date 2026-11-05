@@ -1,15 +1,24 @@
 # 进度报告 / 交接
 
-更新时间：2026-11-05 15:05（本会话上下文已满，用户准备开新对话；下面是给新对话的完整交接）
+更新时间：2026-11-05 15:20（编排会话；云对话额度几小时后过期，所以派了三个云会话）
 
 ## 一句话
-鱼缸（Windows DSH）和桌子（Mac）已打通；挂件、PDF 翻译、桥插件、claude-task 四个部件全部合并并在 Mac 验证；正在做"房间模式"和"真机 Windows 部署"，形象已用 AI 生成了符合用户要求的 Q 版鲸鱼娘 sprite，待接进挂件。
+鱼缸（Windows DSH）和桌子（Mac）已打通；挂件、PDF 翻译、桥插件、claude-task 全部合并并在 Mac 验证；房间模式已在 Mac 真机验证并开 PR #7；sprite 接入、Windows 一键安装、打包 .app 三件事派到云端在做。
 
 ## 新对话第一件事
-0. **尽量多用云对话（start_session target: cloud，仓库 XSGZLS711/desk-fish）干活**：用户的云对话额度几个小时后过期，先把能在云端做的都派到云端（写代码、写测试、写文档、CI 上验证的部分）；只有必须在 Mac 真机跑的（Electron 截图、BabelDOC、空白 DSH 自测、launchd）才在本地做。云端会话之前开过一次（PR #1）工作正常；云端不受本地 5 小时用量限制。
-1. `cd ~/Projects/Large_Projects/desk-fish && git status`：Codex 可能留下了 apps/widget 的未提交改动（房间模式，见下）。
-2. 让用户去 Windows 的 Claude 会话"Tailscale 端口转发 DSH 网页服务"放行跨会话消息——桥插件和 claude-task 在 Windows 的安装一直卡在这一步。
-3. 把 `apps/widget/assets/sprites-v2/*.png`（大头 Q 版，用户要的）接进挂件，替换现在内嵌 SVG 画的人物；sprites/（第一版头小一点）留作备选。
+1. `git status`、`gh pr list`：看 PR #7（feat/room）、以及云会话开的 PR（feat/sprites、chore/windows-install、chore/package-app）各自到哪了。
+   - **#7 合并请用 merge commit 不要 squash**（`gh pr merge 7 --merge`）：feat/sprites 是基于 feat/room 开的，squash 会让它 rebase 时冲突。
+   - feat/sprites 的 PR 要等 #7 合并后再合；合并前必须在 Mac 本地 `cd apps/widget && npm run smoke` + `npx electron . --capture=/tmp/shots` 看图（云端没 Electron，sprite 效果没人看过）。
+   - chore/package-app 的 PR 云端打不了包，本地要 `cd apps/widget && npm install && npm run dist` 再 `bash mac/install-widget.sh` 验证。
+2. 让用户去 Windows 的 Claude 会话"Tailscale 端口转发 DSH 网页服务"放行跨会话消息——桥插件和 claude-task 在 Windows 的安装一直卡在这一步；chore/windows-install 合并后 Windows 上只需 `node windows\install.mjs`。
+3. 房间姿势 sprite（走路/坐床/躺床睡/看书/伸懒腰/背影/挥手/喝茶）还没有大头版：用 Figma generate_image 按 `docs/img/sprite-sheet-2-bighead.png` 的风格重生成一张再切（见下"形象"）。这步只能本地做。
+
+## 云会话（2026-11-05 15:10 派出，仓库 XSGZLS711/desk-fish；它们结束不会通知编排会话，自己看 PR）
+| 分支 | 任务 | 本地要做的验证 |
+|---|---|---|
+| `feat/sprites`（基于 feat/room） | 人物从内嵌 SVG 换成 `assets/sprites-v2/*.png`；`lib/sprites.mjs` 状态→图映射；房间小动作先共用 idle 图 | smoke、capture 看图 |
+| `chore/windows-install` | `windows/install.mjs` 一键装桥插件 + claude-task + 追加 persona（幂等、备份、dry-run）；`docs/windows-install.md` | 在 Windows 跑一次 |
+| `chore/package-app` | `@electron/packager` 打 `啾啾.app`；翻译模块 vendor 进包；`mac/install-widget.sh` + 新 launchd plist 登录自启 | `npm run dist`、装到 ~/Applications、launchctl |
 
 ## 已完成并验证
 | 部件 | 位置 | 状态 |
@@ -23,10 +32,11 @@
 | 本机联调 | 挂件 ↔ 本机临时桥 | state/角标/气泡全对（`DESK_FISH_DSH_URL=http://127.0.0.1:3998/`）|
 | CI | 55 个测试 | `npm test` 全绿 |
 
-## 进行中（本会话启动的后台任务，新对话看不到它们的通知）
-- **Codex 房间模式**（在 main 工作树直接改 apps/widget，未提交）：房间场景、随机活动、收到消息拿手机看、点手机弹输入框发 /desk-fish/say、托盘切紧凑模式。它的沙盒里 Electron 会 SIGABRT，所以它没法自测；新对话要自己跑 `npm run smoke`、`--capture`、`--chat-demo` 验证，再提交到 feat/room 开 PR。
-- ~~桥插件聊天数据~~ **已合并（PR #6，15:20）**：status 多了 `chat:{lastIncomingAt, latest}`，新路由 `GET /desk-fish/chat?limit=5`，say 前缀改成"回复写进聊天原文.md 的挂件块"，persona 片段在 docs/persona-chat-widget.md（部署 Windows 时要和 claude-task 那段一起追加到她的 persona.md）。68 个测试全绿。注意：挂件判断 `chat.latest` 是否更新时比较整条内容，不要只比 `at`。
-- 两者的契约写在 PLAN.md 阶段 4。
+## 房间模式（PR #7，feat/room，已在 Mac 真机验证）
+- Codex 写的；本会话跑了 `npm run smoke`（ok）、`--capture` 21 张图（docs/img/widget-room.png 是真实截图拼图）、78 个测试全绿。
+- 本会话补的修正：`chat.latest` 是否更新改比整条内容（`replyKey` = at+owner+fish，因为聊天原文.md 块标题只到分钟）；回复时间和 `lastIncomingAt` 比较给 60 秒宽限；启动后第一次拿到 chat 只记录不演旧消息。
+- 还没验证：接真实桥（Windows 桥插件没装）时的发送→回复联动。
+- 桥插件聊天数据（PR #6）已合并：status 多了 `chat:{lastIncomingAt, latest}`，`GET /desk-fish/chat?limit=5`；persona 片段在 docs/persona-chat-widget.md。
 
 ## 形象（用户 15:00 的要求：以人为主体、头再大一点、再 Q 一点）
 - 参考视频帧在用户上传目录（Q 版深蓝长卷发女仆、呆毛、鳍状头饰、围裙小鲸鱼）。
@@ -41,9 +51,10 @@
 2026-10 月出现的开源项目"QQ宠物单机复刻版(AI)"（github 上多个 fork，如 bianlius/qqpet），基于原客户端逆向、Ruffle 跑 Flash、GPL-3.0，可选 OpenAI 兼容的 AI 对话。可借鉴：饥饿/清洁/心情/健康四维养成和"打工、上学、旅游"这类有去有回的小事件（鱼的作息已有，可以把"今天看了几条视频、分享了几次"映射成这类状态）；"房间 + 家具"的空间感；死亡/重生机制不要。它的 Flash 资源有版权，只学玩法不拿素材。
 
 ## 还没做
-- 挂件接 sprite（替换 SVG）；房间模式验证与合并；`/desk-fish/say` 挂件侧接线（Codex 在做）。
-- Windows：桥插件、claude-task、persona 片段安装；`bridge.key` 落到 Mac `~/.desk-fish/bridge.key`。
-- 挂件打包成 .app；鱼投话不经过 bili-whale 投递队列的并发问题。
+- 合并 #7；验收并合并三个云会话的 PR（见上表）。
+- Windows：跑 `windows/install.mjs`；`bridge.key` 落到 Mac `~/.desk-fish/bridge.key`；然后挂件才能显示鱼的真实状态。
+- 房间姿势的大头版 sprite（本地 Figma 生成）。
+- 鱼投话不经过 bili-whale 投递队列的并发问题：dsh-bili-whale 的源码不在这个仓库、Mac 上也没有，要在 Windows 上看了它的队列实现才能改。
 
 ## 怎么验收
 1. `npm test` 全绿。
