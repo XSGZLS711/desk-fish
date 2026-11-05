@@ -78,10 +78,14 @@ function looksLikeNodeScript(file) {
   } catch { return false }
 }
 /** 跑一个命令行工具；.mjs/.js 或 node shebang 的文件用当前 node 跑，.cmd/.bat 走 shell */
+/** shell: true 时 Node 只是把参数拼成一行，路径里有空格（DSH 装在 "DeepSeek Harness" 目录下）必须自己加引号 */
+export function quoteForShell(s) {
+  return /[\s&()^]/.test(s) && !/^".*"$/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s
+}
 function exec(file, args) {
   let cmd = file, all = args, shell = false
   if (isScript(file) || looksLikeNodeScript(file)) { cmd = process.execPath; all = [file, ...args] }
-  else if (/\.(cmd|bat)$/i.test(file)) shell = true
+  else if (/\.(cmd|bat)$/i.test(file)) { shell = true; cmd = quoteForShell(file); all = args.map(quoteForShell) }
   const r = spawnSync(cmd, all, { encoding: 'utf8', shell, windowsHide: true, env: childEnv() })
   return { ok: !r.error && r.status === 0, out: (r.stdout || '') + (r.stderr || ''), err: r.error }
 }
@@ -203,8 +207,12 @@ function nextSteps() {
 
 // ---------- 主流程 ----------
 console.log(`desk-fish Windows 安装${DRY ? '（演练，不动手）' : ''}\n用户目录：${HOME}\n步骤：${todo.join(' → ')}`)
-if (todo.includes('bridge')) stepBridge()
-if (todo.includes('task')) stepTask()
-if (todo.includes('persona')) stepPersona()
-nextSteps()
-if (failed) { console.log(`\n有 ${failed} 步没做成，见上面的 ✗`); process.exit(1) }
+// 只有 `node windows/install.mjs` 直接执行才动手；被 import（测试）时什么都不做
+const RUN_AS_MAIN = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (RUN_AS_MAIN) {
+  if (todo.includes('bridge')) stepBridge()
+  if (todo.includes('task')) stepTask()
+  if (todo.includes('persona')) stepPersona()
+  nextSteps()
+  if (failed) { console.log(`\n有 ${failed} 步没做成，见上面的 ✗`); process.exit(1) }
+}

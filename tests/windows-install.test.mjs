@@ -256,3 +256,11 @@ test('没有 --home 时用 USERPROFILE', t => {
   assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.ok(r.stdout.includes(`用户目录：${sb.home}`))
 })
+
+test('quoteForShell：.cmd 路径里有空格时加引号（DSH 装在 "DeepSeek Harness" 目录）', async () => {
+  const { quoteForShell } = await import('../windows/install.mjs')
+  assert.equal(quoteForShell('C:\\Users\\x\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd'), '"C:\\Users\\x\\AppData\\Local\\Programs\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd"')
+  assert.equal(quoteForShell('plugin'), 'plugin')
+  assert.equal(quoteForShell('link:C:\\Users\\x\\.dsh\\plugins\\dsh-desk-fish-bridge'), 'link:C:\\Users\\x\\.dsh\\plugins\\dsh-desk-fish-bridge')
+  assert.equal(quoteForShell('"already quoted path"'), '"already quoted path"')
+})
