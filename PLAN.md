@@ -68,6 +68,19 @@ STATUS.md                      给验收用的进度报告，每个阶段更新
 - 挂件打包成 .app（electron-builder 或 electron-packager），登录自启。
 - STATUS.md 写清楚：做了什么、怎么验收、已知问题、下一步。
 
+### 阶段 4：房间（2026-11-05 下午用户追加）
+用户看到的效果：给鱼一个房间，她平时在房间里活动；每次给她发消息，房间里的她拿起手机看消息，看完回复。
+
+**E. `feat/bridge-chat` 桥插件加聊天数据**
+- `GET /desk-fish/status` 增加 `chat: { lastIncomingAt, latest }`；新路由 `GET /desk-fish/chat?limit=5` → `{ ok, lastIncomingAt, exchanges }`。
+- 数据来源：`~/.bili-ai/dm-await-state.json` 的 `lastIncoming`（秒）= 主人最近一条私信到达时间；`~/.bili-ai/notebooks/聊天原文.md` 的 `### 日期 时间[ / 时间] · 私信|评论（BV）|挂件` 块，每块一行 `老大原话：` 一行 `人家原话：`。
+- `POST /desk-fish/say` 投进去的话改成要求她把回复写进 `聊天原文.md`（`· 挂件` 块）而不发 B 站私信；persona 片段同步说明。
+
+**F. `feat/room` 挂件房间模式（Codex）**
+- 窗口放大成一个小房间：床、书桌（平板、纸笔）、书架、窗户、放手机的小桌。她在房间里走动、做小动作；sleep 在床上、watch 在书桌看平板、translate 在书桌写字再走到前面递文件、offline 熄灯变灰。
+- 消息：`chat.lastIncomingAt` 变化 → 走到手机旁拿起看（屏幕亮）；`chat.latest` 更新 → 放下手机，气泡显示她的回话。点手机弹出输入框，回车 → 主进程 `POST /desk-fish/say`，随即进入"看手机"等待回话。
+- 托盘可切回紧凑模式（只有人没有房间）。
+
 ## 约定
 
 - 分支 `feat/<部件>`、`chore/<事>`；PR 到 main；CI 绿了由编排会话合并（squash）。
