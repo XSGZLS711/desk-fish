@@ -1,213 +1,201 @@
 {
-  "comment": "组件化房间 v2：壳子（墙/地板/窗/书架）+ 家具组件 + 人物。坐标是壳子 shell.png（1536×1024）里的像素；组件和人物都用“底边中点”定位，按底边 y 排前后（y 越大越靠前）；flat 的组件（地毯）贴在地上，永远在人物和其它家具后面。锚点带 composite 时，她在那里就用“家具 + 她”的合成图整块替换该组件（合成图和空家具来自同比例的表，compositeScale 按“合成图里家具宽度 = 空家具宽度”算）；不带时单独画她。预览：python3 tools/compose-room2.py [--each]",
+  "comment": "组件化房间（机位 E：左前高俯视）。底图 shell.png 已是摆好家具的完整卧室（床沿右墙、床头靠后墙；书桌在窗左下靠后墙；书架左后角；地毯中央；床尾有脚凳）。组件是“盖在底图家具上的空家具图”，与各自的合成图同一张表生成，切换时形状一致。四张床图已按底图床的四角做了透视变形并裁到同一 bbox，scale 1 原位贴上即可 对齐底图的床。锚点带 composite 时她到位就把该组件换成合成图；不带时单独画她。坐标是底图像素（1536×1024），组件/人物用底边中点定位，按底边 y 排前后，flat 的永远垫底。预览：python3 tools/compose-room2.py [--each]",
   "shell": "shell.png",
   "width": 1536,
   "height": 1024,
-  "floorTop": 500,
+  "floorTop": 480,
   "depth": {
-    "floorFar": 520,
+    "floorFar": 480,
     "floorNear": 1000,
-    "far": 0.68,
+    "far": 0.7,
     "near": 1.0
   },
-  "baseHeight": 300,
+  "baseHeight": 280,
   "components": [
     {
-      "name": "bed",
-      "image": "bed",
-      "x": 620,
-      "y": 780,
-      "scale": 1.0,
-      "comment": "贴后墙、床头顶在左墙角（窗下）；空床 511 宽 ×1.0 ≈ 合成图床 469 宽 ×1.09"
-    },
-    {
-      "name": "table",
-      "image": "table",
-      "x": 300,
-      "y": 760,
-      "scale": 0.65,
-      "comment": "左墙边的小圆桌，放手机"
+      "name": "rug",
+      "image": "rug-empty",
+      "x": 725,
+      "y": 940,
+      "scale": 0.86,
+      "flat": true,
+      "comment": "盖住底图地毯（bbox 415–1035 × 560–940）"
     },
     {
       "name": "desk",
-      "image": "desk",
-      "x": 1050,
-      "y": 760,
-      "scale": 0.9,
-      "comment": "贴后墙、书架左边，椅背朝镜头；空桌 461 宽 ×0.9 ≈ 合成图 729 宽 ×0.57"
+      "image": "desk-empty",
+      "x": 505,
+      "y": 590,
+      "scale": 0.57,
+      "comment": "盖住底图书桌 + 椅子（bbox 330–680 × 240–590）"
     },
     {
-      "name": "rug",
-      "image": "rug",
-      "x": 880,
-      "y": 1010,
-      "scale": 0.9,
-      "flat": true,
-      "comment": "前方偏右的空地，平铺在椅子腿下；空毯 481 宽 ×0.9 ≈ 合成图 713 宽 ×0.61"
+      "name": "bed",
+      "image": "bed-empty",
+      "x": 1247,
+      "y": 759,
+      "scale": 1.0,
+      "comment": "已变形到位，bbox (1003, 214, 1491, 759)"
     }
   ],
   "anchors": {
     "bed": {
       "component": "bed",
       "composite": "bed-sit",
-      "compositeScale": 1.09,
-      "x": 620,
-      "y": 780,
-      "comment": "坐床沿（默认待机）"
+      "compositeScale": 1.0,
+      "x": 1247,
+      "y": 759,
+      "comment": "坐床沿朝向房间（默认待机）"
     },
     "sleep": {
       "component": "bed",
       "composite": "bed-sleep",
-      "compositeScale": 1.09,
-      "x": 620,
-      "y": 780
+      "compositeScale": 1.0,
+      "x": 1247,
+      "y": 759
     },
     "phone": {
       "component": "bed",
       "composite": "bed-phone",
-      "compositeScale": 1.09,
-      "x": 620,
-      "y": 780,
+      "compositeScale": 1.0,
+      "x": 1247,
+      "y": 759,
       "comment": "趴床上举手机"
     },
     "desk": {
       "component": "desk",
       "composite": "desk-sit",
       "compositeScale": 0.57,
-      "x": 1050,
-      "y": 760,
-      "comment": "坐椅子背对镜头"
+      "x": 505,
+      "y": 590,
+      "comment": "坐椅子面向笔记本，从后上方看她"
     },
     "rug": {
       "component": "rug",
       "composite": "rug-read",
-      "compositeScale": 0.61,
-      "x": 880,
-      "y": 1010,
+      "compositeScale": 0.86,
+      "x": 725,
+      "y": 940,
       "flat": true,
-      "comment": "坐地毯看书"
+      "comment": "盘坐地毯看书"
     },
     "window": {
-      "x": 420,
-      "y": 900,
-      "sprite": "idle",
-      "comment": "站在床前的空地发呆（窗下是床，站不到窗前；名字沿用 window 给行为状态机）"
+      "x": 800,
+      "y": 600,
+      "sprite": "stand-back-up",
+      "comment": "站在床头柜旁抬头看窗外的雨"
     },
     "bookshelf": {
-      "x": 1370,
-      "y": 720,
+      "x": 340,
+      "y": 660,
       "sprite": "sit-read",
-      "comment": "书架前的地上看书"
+      "comment": "书架前地上看书（盆栽右边）"
     },
     "front": {
-      "x": 1080,
-      "y": 950,
+      "x": 1000,
+      "y": 990,
       "sprite": "hug-knees",
-      "comment": "地毯右前方抱膝"
+      "comment": "地毯右下方抱膝"
     }
   },
   "walk": {
     "corridor": [
       [
-        420,
-        880
+        380,
+        650
       ],
       [
-        620,
-        880
+        380,
+        900
       ],
       [
-        880,
-        890
+        700,
+        985
       ],
       [
         1080,
-        880
-      ],
-      [
-        1300,
-        840
+        965
       ]
     ],
     "spurs": {
-      "bed": [
-        [
-          620,
-          880
-        ],
-        [
-          620,
-          800
-        ]
-      ],
-      "sleep": [
-        [
-          620,
-          880
-        ],
-        [
-          620,
-          800
-        ]
-      ],
-      "phone": [
-        [
-          620,
-          880
-        ],
-        [
-          620,
-          800
-        ]
-      ],
-      "window": [
-        [
-          420,
-          880
-        ],
-        [
-          420,
-          900
-        ]
-      ],
       "desk": [
         [
-          1080,
-          880
+          380,
+          650
         ],
         [
-          1050,
-          790
+          505,
+          615
         ]
       ],
       "bookshelf": [
         [
-          1300,
-          840
+          380,
+          650
         ],
         [
-          1370,
-          730
+          340,
+          660
+        ]
+      ],
+      "window": [
+        [
+          380,
+          650
+        ],
+        [
+          800,
+          610
         ]
       ],
       "rug": [
         [
-          880,
-          890
+          700,
+          985
         ],
         [
-          880,
-          940
+          725,
+          900
         ]
       ],
       "front": [
         [
           1080,
-          880
+          965
         ],
         [
+          1000,
+          990
+        ]
+      ],
+      "bed": [
+        [
           1080,
-          950
+          965
+        ],
+        [
+          1150,
+          880
+        ]
+      ],
+      "sleep": [
+        [
+          1080,
+          965
+        ],
+        [
+          1150,
+          880
+        ]
+      ],
+      "phone": [
+        [
+          1080,
+          965
+        ],
+        [
+          1150,
+          880
         ]
       ]
     }
@@ -216,31 +204,30 @@
     "window": {
       "polygon": [
         [
-          510,
-          60
+          560,
+          20
         ],
         [
-          850,
-          60
+          1040,
+          20
         ],
         [
-          850,
-          340
+          1040,
+          230
         ],
         [
-          510,
-          340
+          560,
+          230
         ]
       ],
       "effect": "rain"
     },
     "lamp": {
-      "comment": "台灯在 desk 组件右上角",
-      "x": 1215,
-      "y": 470,
-      "radius": 150,
-      "effect": "glow"
+      "x": 375,
+      "y": 290,
+      "radius": 120,
+      "effect": "glow",
+      "comment": "书桌左边的台灯"
     }
-  },
-  "floorNote": "壳子有透视：左墙和后墙在 x≈370 交角，墙脚线从 (0,660) 到 (370,500) 再水平到 (1265,500)；书架占 x 1265–1480、底 y≈600。"
+  }
 }
