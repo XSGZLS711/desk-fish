@@ -28,9 +28,9 @@ const PDF_TRANSLATE_URL = new URL('../../packages/pdf-translate/index.mjs', impo
 const POLL_MS = 20_000
 const FETCH_TIMEOUT_MS = 5_000
 const SMOKE_TIMEOUT_MS = 10_000
-const HAPPY_MS = 4_000
-const WIN_W = 220
-const WIN_H = 260
+const HANDOFF_MS = 2_600
+const WIN_W = 250
+const WIN_H = 310
 
 const argv = process.argv.slice(1)
 const SMOKE = argv.includes('--smoke')
@@ -43,7 +43,7 @@ const LABELS = {
   idle: '醒着',
   sleep: '在睡觉',
   watch: '在看/在忙',
-  translate: '在嚼 PDF',
+  translate: '在写译稿',
   wait: '等你确认方案',
   happy: '开心',
   offline: '离线',
@@ -59,6 +59,7 @@ let polling = false
 let translating = false
 let dragOrigin = null
 let saveTimer = null
+let activityTimer = null
 
 const fish = {
   polled: { state: 'offline', badge: false, bubble: null }, // 最近一次轮询的结果
@@ -66,7 +67,7 @@ const fish = {
   prevNote: null, // 已经弹过的 note，去重用
   night: null,
   pendingCount: 0,
-  activity: null, // 主进程自己的临时状态：'translate' | 'happy' | null
+  activity: null, // 主进程自己的临时状态：'translate' | 'happy' | 'idle' | null
   debugState: STATES.includes(startStateArg) ? startStateArg : null, // 调试菜单锁定的状态
 }
 
@@ -153,9 +154,10 @@ async function poll() {
     } else {
       fish.pendingCount = 0
     }
+    if (fish.activity === 'idle') fish.activity = null
     pushState()
     console.log(`[poll] state=${view.state}${view.badge ? ' badge' : ''}${fish.lastError ? ' error=' + fish.lastError : ''}`)
-    if (view.bubble) bubble(view.bubble, 6000)
+    if (view.bubble && fish.activity !== 'happy') bubble(view.bubble, 6000)
   } finally {
     polling = false
   }
@@ -206,29 +208,40 @@ function normalizeProgress(p) {
 
 async function translate(filePath) {
   if (typeof filePath !== 'string' || !filePath) return
-  if (!/\.pdf$/i.test(filePath)) return bubble('我只吃 PDF 哦')
+  if (!/\.pdf$/i.test(filePath)) return bubble('把 PDF 交给我就好啦')
   if (!fs.existsSync(filePath)) return bubble('找不到这个文件')
-  if (translating) return bubble('上一份还没嚼完，等等我～')
+  if (translating) return bubble('上一份还没写完，等等我～')
 
   translating = true
+  clearTimeout(activityTimer)
   setActivity('translate')
-  send('fish:progress', { stage: 'start', percent: 0, message: `开始嚼 ${path.basename(filePath)}` })
+  send('fish:progress', { stage: 'start', percent: 0, message: `开始翻译 ${path.basename(filePath)}` })
   try {
     const { translatePdf, fake } = await loadTranslator()
-    const options = { onProgress: (p) => send('fish:progress', normalizeProgress(p)) }
+    let writingStage = null
+    const options = { onProgress: (p) => {
+      const progress = normalizeProgress(p)
+      send('fish:progress', progress) // preserve the existing IPC contract
+      if (progress.stage !== writingStage) {
+        writingStage = progress.stage
+        send('fish:writing-phase', { stage: writingStage })
+      }
+    } }
     if (skipTranslation) options.skipTranslation = true
     const result = await translatePdf(filePath, options)
     const outputPath = result?.outputPath
     if (fake) {
       bubble('翻译模块还没接上', 5000)
+      setActivity(null)
     } else {
-      bubble('翻好了', 5000)
+      setActivity('happy')
+      send('fish:translate-done')
+      bubble('翻好了', HANDOFF_MS)
+      activityTimer = setTimeout(() => {
+        if (fish.activity === 'happy') setActivity('idle')
+      }, HANDOFF_MS)
       if (outputPath) shell.showItemInFolder(outputPath)
     }
-    setActivity('happy')
-    setTimeout(() => {
-      if (fish.activity === 'happy') setActivity(null)
-    }, HAPPY_MS)
   } catch (err) {
     console.error('[widget] 翻译失败：', err)
     setActivity(null)
@@ -450,7 +463,8 @@ async function captureAllStates(dir) {
   const shots = [
     ...STATES.map((s) => ({ name: s, state: s })),
     { name: 'idle-bubble', state: 'idle', bubble: '翻好了～在 Finder 里给你摆好啦' },
-    { name: 'translate-progress', state: 'translate', progress: { stage: 'translate', percent: 62, message: '翻译中' } },
+    { name: 'translate-writing', state: 'translate', phase: 'Translate' },
+    { name: 'translate-done', state: 'happy', done: true },
     { name: 'sleep-wait', state: 'sleep', badge: true },
   ]
   for (const shot of shots) {
@@ -459,14 +473,18 @@ async function captureAllStates(dir) {
     fish.polled = { state: shot.state, badge: Boolean(shot.badge), bubble: null }
     if (shot.state === 'wait') fish.debugState = 'wait'
     pushState()
-    send('fish:progress', shot.progress ?? null)
+    if (shot.phase) send('fish:writing-phase', { stage: shot.phase })
+    if (shot.done) {
+      send('fish:translate-done')
+      bubble('翻好了', HANDOFF_MS)
+    }
     if (shot.bubble) bubble(shot.bubble, 10_000)
-    await wait(shot.bubble ? 900 : 700)
+    await wait(shot.bubble || shot.done ? 900 : shot.phase ? 2300 : 700)
     const image = await win.webContents.capturePage()
     const file = path.join(dir, `widget-${shot.name}.png`)
     fs.writeFileSync(file, image.toPNG())
     console.log(`[capture] ${file}`)
-    if (shot.bubble) await win.webContents.executeJavaScript('window.hideBubble()')
+    if (shot.bubble || shot.done) await win.webContents.executeJavaScript('window.hideBubble()')
   }
 }
 

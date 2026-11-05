@@ -15,6 +15,10 @@ contextBridge.exposeInMainWorld('fish', {
   onState: (cb) => on('fish:state', cb),
   /** 翻译进度：{ stage, percent, message }；null 表示结束 */
   onProgress: (cb) => on('fish:progress', cb),
+  /** 写字阶段，仅传 stage，不把翻译数字或消息传入角色动画 */
+  onWritingPhase: (cb) => on('fish:writing-phase', cb),
+  /** 翻译成功：站起并递出文件 */
+  onTranslateDone: (cb) => on('fish:translate-done', cb),
   /** 气泡：{ text, ms } */
   onBubble: (cb) => on('fish:bubble', cb),
   openDsh: () => ipcRenderer.send('fish:open-dsh'),

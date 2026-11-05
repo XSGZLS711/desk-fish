@@ -9,7 +9,8 @@
   const noop = () => {}
   const api = window.fish ?? {
     onState: noop,
-    onProgress: noop,
+    onWritingPhase: noop,
+    onTranslateDone: noop,
     onBubble: noop,
     openDsh: () => console.log('[preview] openDsh'),
     dropPdf: (p) => console.log('[preview] dropPdf', p),
@@ -26,13 +27,12 @@
   const fishEl = document.getElementById('fish')
   const bubbleEl = document.getElementById('bubble')
   const bubbleText = bubbleEl.querySelector('.text')
-  const progressEl = document.getElementById('progress')
-  const progressFill = progressEl.querySelector('.fill')
-  const progressPct = progressEl.querySelector('.pct')
-  const progressMsg = progressEl.querySelector('.msg')
+  let handoffTimer = null
+  let sheetTimer = null
 
   // ───────── 状态 ─────────
   function applyState(view) {
+    const previousState = body.dataset.state
     let state = STATES.includes(view?.state) ? view.state : 'idle'
     const badge = Boolean(view?.badge) || state === 'wait'
     if (state === 'wait') state = 'idle' // wait 是角标，底下照常呼吸眨眼
@@ -40,6 +40,14 @@
     body.classList.add(state)
     body.classList.toggle('wait', badge)
     body.dataset.state = state
+    if (state !== 'happy') {
+      clearTimeout(handoffTimer)
+      body.classList.remove('handoff')
+    }
+    if (state !== 'translate' || previousState !== 'translate') {
+      clearTimeout(sheetTimer)
+      body.classList.remove('new-sheet')
+    }
   }
 
   // ───────── 气泡 ─────────
@@ -59,27 +67,24 @@
   }
   bubbleEl.addEventListener('click', hideBubble)
 
-  // ───────── 翻译进度 ─────────
-  function applyProgress(p) {
-    if (!p) {
-      progressEl.classList.remove('indeterminate')
-      progressFill.style.width = '0%'
-      progressPct.textContent = ''
-      progressEl.title = ''
-      return
-    }
-    const pct = Number(p.percent)
-    if (Number.isFinite(pct)) {
-      progressEl.classList.remove('indeterminate')
-      progressFill.style.width = `${Math.max(0, Math.min(100, pct))}%`
-      progressPct.textContent = `${Math.round(pct)}%`
-    } else {
-      progressEl.classList.add('indeterminate')
-      progressPct.textContent = ''
-    }
-    const msg = [p.stage, p.message].filter(Boolean).join(' · ')
-    progressMsg.textContent = msg
-    progressEl.title = msg
+  // Stage-only cues: no percentages, messages, counters, or progress UI.
+  function writingPhase() {
+    if (body.dataset.state !== 'translate') return
+    clearTimeout(sheetTimer)
+    body.classList.remove('new-sheet')
+    void fishEl.offsetWidth // restart the brief sheet movement on a new stage
+    body.classList.add('new-sheet')
+    sheetTimer = setTimeout(() => body.classList.remove('new-sheet'), 550)
+  }
+
+  function translateDone() {
+    applyState({ state: 'happy', badge: body.classList.contains('wait') })
+    body.classList.add('handoff')
+    clearTimeout(handoffTimer)
+    handoffTimer = setTimeout(() => {
+      body.classList.remove('handoff')
+      applyState({ state: 'idle', badge: body.classList.contains('wait') })
+    }, 2600)
   }
 
   // ───────── 点鱼 / 拖鱼 ─────────
@@ -144,7 +149,7 @@
     if (files.length === 0) return
     const pdf = files.find((f) => /\.pdf$/i.test(f.name))
     if (!pdf) {
-      showBubble('我只吃 PDF 哦')
+      showBubble('把 PDF 交给我就好啦')
       return
     }
     const filePath = api.pathForFile(pdf)
@@ -152,13 +157,14 @@
       showBubble('拿不到这个文件的路径')
       return
     }
-    if (files.length > 1) showBubble('一次只吃一份，先嚼这个')
+    if (files.length > 1) showBubble('一次翻一份，先写这一份')
     api.dropPdf(filePath)
   })
 
   // ───────── 接主进程 ─────────
   api.onState(applyState)
-  api.onProgress(applyProgress)
+  api.onWritingPhase(writingPhase)
+  api.onTranslateDone(translateDone)
   api.onBubble((b) => showBubble(b?.text, b?.ms))
 
   // 调试口子：开发者工具里可以直接 showBubble('…') / hideBubble() / setFishState('sleep')
@@ -171,8 +177,8 @@
       const q = new URLSearchParams(location.search)
       applyState({ state: q.get('state') || 'idle', badge: q.get('badge') === '1' })
       if (q.get('bubble')) showBubble(q.get('bubble'), 60_000)
-      if (q.get('percent')) applyProgress({ stage: 'preview', percent: Number(q.get('percent')), message: '' })
+      if (q.get('done') === '1') translateDone()
     }
-    api.ready({ hasFish: Boolean(document.querySelector('#whale .body')) })
+    api.ready({ hasFish: Boolean(document.querySelector('#whale .face') && document.querySelector('#whale .body')) })
   })
 })()
