@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   在这台 Windows（鱼缸）上开 OpenSSH Server，让 Mac（桌子）上的 Claude 能直接 ssh 过来干活。
 

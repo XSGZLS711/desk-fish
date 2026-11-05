@@ -119,8 +119,9 @@ export function resolveSprite(name, index = {}, fallback = FALLBACK_SPRITE) {
 
 /**
  * 壁纸模式选图。优先级和 lib/sprites.mjs 的 spriteFor 一致：
- *   handoff（递文件 done）> surprised（刚收到消息）> reading（看手机 phone）> walking（walk，没有就 idle）> happy > 锚点的 sprite > 状态图。
- * 只有「站在某个锚点」时才用锚点自己的图（坐床 sit-bed、书桌背影 back…）；锚点没写 sprite 或图不存在就退回状态图，再退 idle。
+ *   handoff（递文件 done）> surprised（刚收到消息）> reading（看手机：到了手机锚点就用锚点的图，比如趴床上举手机的 lie-phone；
+ *   还在走或锚点没图就用站着的 phone）> walking（walk，没有就 idle）> happy > 锚点的 sprite > 状态图。
+ * 只有「站在某个锚点」时才用锚点自己的图（坐床 sit-edge、书桌背影 sit-back…）；锚点没写 sprite 或图不存在就退回状态图，再退 idle。
  * @param {{ state?: string, handoff?: boolean, surprised?: boolean, reading?: boolean, walking?: boolean, anchorSprite?: string }} view
  * @param {Record<string, string>} index indexSprites() 的结果
  * @returns {{ name: string, src: string, gray: boolean }}
@@ -131,7 +132,7 @@ export function wallpaperSpriteFor(view = {}, index = {}) {
   let wanted
   if (view.handoff) wanted = 'done'
   else if (view.surprised) wanted = 'surprised'
-  else if (view.reading) wanted = 'phone'
+  else if (view.reading) wanted = (!view.walking && typeof view.anchorSprite === 'string' && index[view.anchorSprite]) ? view.anchorSprite : 'phone'
   else if (view.walking) wanted = WALK_SPRITE
   else if (state === 'happy') wanted = 'happy'
   else wanted = (typeof view.anchorSprite === 'string' && view.anchorSprite) || stateSprite
