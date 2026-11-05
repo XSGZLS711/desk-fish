@@ -9,7 +9,7 @@
 1. 看 `gh pr list` 有没有新 PR；`npm test`（138 项）。
 2. Windows 侧一律 `ssh lushan-laptop '<PowerShell>'`（docs/windows-ssh.md）。那边仓库副本在 `C:\Users\zhanshen\desk-fish`（git archive 解压；更新：Mac 上 `git archive --format=tar -o /tmp/df.tar origin/main && scp /tmp/df.tar lushan-laptop:df.tar && ssh lushan-laptop 'tar -xf df.tar -C desk-fish; rm df.tar'`）。装/更新：`ssh lushan-laptop '$env:CLAUDE_BIN="<claude.exe>"; cd desk-fish; node windows\install.mjs'`。
 3. **DSH 重启**：插件只在启动时加载。ssh 能 `taskkill /IM "DeepSeek Harness.exe" /T /F` 杀掉（正常退不掉，只能这样），但从 ssh 启动的 GUI 不会出现在用户桌面（计划任务注册被权限拦了），所以**重开要用户双击**。每次重启鱼都没正常收尾，攒着改。
-4. 下一步可做：挂件壁纸模式的锚点/调色微调（anchors.json → `npx electron . --capture=/tmp/shots --mode=wallpaper`）；房间模式（SVG 小屋）要不要保留；`/say` 的并发（现在桥带 `mode:'queue'`，DSH 会排队，bili-whale 的队列不受影响，观察即可）。
+4. 下一步可做：房间场景的手感微调（见「独立房间场景」）；要不要删掉 SVG 小屋和壁纸两种旧模式；`/say` 的并发（桥带 `mode:'queue'`，观察即可）。
 
 ## 今天打通的链路（2026-11-05）
 | 环节 | 状态 |
@@ -23,8 +23,14 @@
 | 挂件（Mac） | `~/Applications/啾啾.app`，launchd `com.lucian.desk-fish.widget.app`，壁纸模式（`~/.desk-fish/widget.json` mode=wallpaper），壁纸已设为 `~/.desk-fish/wallpaper-night.png` |
 | 端到端 | 17:00 `/say` → `{ok:true,id}` → 她读文件 → `聊天原文.md`「挂件」块 → 挂件 `[chat-reply]`。第一次测试投了两封同样的话（旧重试循环也成功了一次），她答了一次 |
 
+## 独立房间场景（阶段 6，PR #14 已合并，2026-11-05 18:00）
+- 用户看了壁纸模式觉得突兀（贴纸感、家具挡不住她），改成：房间 = `apps/widget/room/` 的独立分层场景（Electron 窗口，也能浏览器开），挂件 = 紧凑版的她，点她开房间；两边共用主进程推的状态。
+- 几何在 `apps/widget/assets/room/scene.json`（锚点、遮挡多边形、行走走廊、环境效果、动画帧），`python3 tools/preview-scene.py --each` 预览；真实截图 `docs/img/room-scene.png`（坐床尾、走廊走路近大远小、坐桌椅背遮挡、睡觉被子盖住熄灯、趴床玩手机、回复气泡）。
+- 挂件默认紧凑模式；SVG 小屋和壁纸模式留在托盘里当备选。`~/.desk-fish/widget.json` 的 mode 已改 compact。
+- 可调：雨/灯/热气在 scene.json 的 `ambient` 和 `room.css` 变量；走路速度 `WALK_SPEED`、出门节奏 `ROAM_*` 在 `room/lib/scene.mjs` 顶部；椅背/被子没对齐调 `occluders[].polygon`。走路 4 帧腿部差异偏小，看着不够可重生成（`docs/img/sprite-sheet-walk-sit.png`）。
+
 ## 今天合并的 PR
-#7 房间模式、#8 Windows 一键安装、#9 打包 .app、#10 sprite 形象、#11 壁纸房间模式、#12 claude-task 权限收紧、#13 桥 inbox 防冒充 + 限速。CI 138 项全绿。
+#7 房间模式、#8 Windows 一键安装、#9 打包 .app、#10 sprite 形象、#11 壁纸房间模式、#12 claude-task 权限收紧、#13 桥 inbox 防冒充 + 限速、#14 独立房间场景。CI 161 项全绿。
 
 ## 已完成并验证
 | 部件 | 位置 | 状态 |
