@@ -41,7 +41,18 @@
     <rect x="209" y="71" width="33" height="29" rx="3" fill="#fff" stroke="#a4c4d6"/><path d="M215 92 L224 80 L235 92Z" fill="#b9dceb"/>
     <path d="M263 101 V89 M253 88 Q263 67 273 88Z" fill="#c6e4ed" stroke="#8cabc1" stroke-width="2"/>
     <ellipse class="lamp-light" cx="263" cy="102" rx="17" ry="5" fill="#fff2bd" opacity=".7"/>
-    <g id="room-desk" transform="translate(197 110) scale(.55)"></g>
+    <!-- Desk, paper stack, sheet, pen and a small monitor. Static; the character stands/sits in front of it at the "desk" anchor. -->
+    <g id="room-desk" transform="translate(197 110) scale(.55)">
+      <path class="desk-leg" d="M66 222 L63 257 M179 222 L182 257"/>
+      <rect class="desk-top" x="49" y="211" width="144" height="12" rx="4"/>
+      <g class="book"><path d="M58 202 L86 202 L91 210 L61 210 Z"/><path d="M59 197 L84 197 L88 204 L60 204 Z"/><path class="book-cover" d="M57 196 L84 196 L87 199 L58 199 Z"/></g>
+      <g class="writing-sheet">
+        <path class="paper" d="M110 187 L153 187 L165 211 L116 211 Z"/>
+        <path class="paper-line" d="M119 194 L147 194 M121 200 L152 200 M123 206 L147 206"/>
+      </g>
+      <path d="M65 210 L65 174 L94 174 L98 210Z" fill="#426887"/><path d="M69 179 H90 L93 203 H69Z" fill="#bfeaf8"/>
+      <path class="pen" d="M164 198 L178 209"/><path class="pen-tip" d="M178 209 L181 211"/>
+    </g>
     <!-- A side table with a clickable phone above it. -->
     <path d="M354 233 V267 M393 233 V267" stroke="#91b2c8" stroke-width="4"/>
     <rect x="348" y="229" width="51" height="9" rx="4" fill="#eff8fc" stroke="#92b3ca" stroke-width="2"/>
@@ -54,119 +65,10 @@
   <div id="bubble" role="status" aria-live="polite"><span class="text"></span></div>
   <div id="fish" title="点我打开 DSH · 拖我挪位置 · 把 PDF 交给我翻译">
     <div id="whale-wrap">
-      <svg id="whale" viewBox="0 0 240 270" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="girl-title">
-        <title id="girl-title">啾啾，戴鲸尾发饰的蓝发女仆少女</title>
-        <ellipse class="shadow" cx="120" cy="261" rx="59" ry="5"/>
-        <g class="pose">
-          <g class="breath">
-            <!-- Human silhouette: hair behind a separate head, dress, arms and legs. -->
-            <path class="hair" d="M66 99 Q56 126 67 170 L87 160 L91 105 M174 99 Q185 130 172 171 L153 160 L149 105"/>
-            <g class="standing-legs">
-              <path class="stocking" d="M98 221 L99 250 Q105 256 112 250 L114 221 M127 221 L128 250 Q136 256 142 250 L143 221"/>
-              <path class="shoe" d="M99 246 Q104 249 112 246 L113 257 Q100 261 91 257 Q88 251 99 246 Z M129 246 Q136 249 142 246 Q155 251 151 257 Q140 261 128 257 Z"/>
-              <path class="seam" d="M97 252 L110 252 M131 252 L145 252"/>
-            </g>
-            <g class="sitting-legs">
-              <path class="stocking" d="M98 222 Q81 227 89 240 L101 253 L112 248 L105 235 L120 230 M132 223 Q150 225 151 239 L143 253 L132 248 L137 236 L121 232"/>
-              <path class="shoe" d="M101 247 L112 244 L118 255 Q106 262 99 256 Z M132 244 L143 247 L145 257 Q135 260 126 255 Z"/>
-            </g>
-            <g class="dress">
-              <path class="body uniform" d="M103 148 Q120 142 137 148 L149 180 L164 224 Q120 242 76 224 L91 180 Z"/>
-              <path class="hem" d="M77 219 Q120 235 163 219 L167 227 L159 231 L152 229 L146 235 L138 233 L131 238 L123 235 L115 239 L107 235 L99 237 L92 232 L84 233 L74 227 Z"/>
-              <path class="apron" d="M105 153 L135 153 L139 181 L151 217 Q121 230 89 217 L101 180 Z"/>
-              <path class="seam" d="M103 156 L100 181 M137 156 L140 181 M99 186 Q120 192 142 186 M108 204 Q120 209 132 204 L130 215 Q120 219 110 215 Z"/>
-              <path class="collar" d="M106 145 L120 153 L112 165 L100 152 Z M134 145 L120 153 L128 165 L140 152 Z"/>
-              <path class="ribbon" d="M120 161 L111 157 L110 169 L120 165 L130 169 L129 157 Z"/>
-              <circle class="button" cx="120" cy="163" r="3"/>
-            </g>
-            <g class="rest-arms">
-              <g class="left-arm">
-                <path class="sleeve" d="M101 150 Q85 146 83 164 L90 175 L103 168 Z"/>
-                <path class="skin" d="M87 172 Q80 188 88 200 Q94 206 98 200 Q100 196 94 193 L96 175 Z"/>
-                <path class="cuff" d="M85 169 L97 172 L96 179 L83 175 Z"/>
-              </g>
-              <g class="right-arm">
-                <path class="sleeve" d="M139 150 Q155 146 157 164 L150 175 L137 168 Z"/>
-                <path class="skin" d="M145 175 L146 193 Q140 196 142 200 Q146 207 153 200 Q160 188 153 172 Z"/>
-                <path class="cuff" d="M143 172 L155 169 L157 175 L144 179 Z"/>
-              </g>
-            </g>
-            <!-- Skin-coloured face, ears, neck, and blue bob haircut. -->
-            <path class="skin" d="M112 129 L112 149 Q120 157 128 149 L128 129"/>
-            <g class="head">
-              <path class="hair" d="M66 97 Q58 51 92 43 Q130 25 160 51 Q185 65 175 111 L164 138 L76 138 Z"/>
-              <ellipse class="skin" cx="74" cy="108" rx="8" ry="11"/>
-              <ellipse class="skin" cx="166" cy="108" rx="8" ry="11"/>
-              <path class="skin face" d="M76 88 Q79 60 120 59 Q161 60 164 88 L163 113 Q160 141 120 147 Q80 141 77 113 Z"/>
-              <path class="hair fringe" d="M72 88 Q68 53 103 48 Q145 36 165 67 L168 96 Q152 91 141 69 Q141 90 129 98 Q116 85 116 69 Q108 91 91 99 L94 78 Q85 91 72 98 Z"/>
-              <path class="hair side-lock" d="M73 87 Q65 109 73 139 L84 148 L82 112 L87 95 M166 87 Q176 111 167 140 L156 148 L158 112 L153 95"/>
-              <path class="hair-shine" d="M84 63 Q95 54 106 55 M149 58 Q155 61 159 68 M73 115 L76 130 M167 115 L164 130"/>
-              <path class="headband" d="M79 63 L76 55 L86 53 L87 45 L98 46 L103 38 L113 42 L121 35 L129 41 L141 39 L145 47 L156 47 L157 56 L166 60 L161 68 Q120 45 79 63 Z"/>
-              <path class="band" d="M79 63 Q120 43 161 68"/>
-              <!-- The only whale tail is a small hair clip. -->
-              <g class="tail-clip">
-                <path class="tail" d="M169 76 Q153 77 151 61 Q163 59 169 68 Q174 56 186 57 Q188 73 175 78 L176 86 L168 84 Z"/>
-                <path class="seam" d="M158 66 L169 75 L180 63"/>
-                <circle class="button" cx="173" cy="81" r="3"/>
-              </g>
-              <g class="eyes-open">
-                <g class="eye"><ellipse class="iris" cx="100" cy="111" rx="7" ry="10"/><path class="lash" d="M92 104 Q98 99 106 104"/><ellipse class="iris-light" cx="100" cy="116" rx="4" ry="3"/><circle class="glint" cx="98" cy="107" r="2.7"/></g>
-                <g class="eye"><ellipse class="iris" cx="140" cy="111" rx="7" ry="10"/><path class="lash" d="M134 104 Q142 99 148 104"/><ellipse class="iris-light" cx="140" cy="116" rx="4" ry="3"/><circle class="glint" cx="138" cy="107" r="2.7"/></g>
-              </g>
-              <g class="eyes-closed"><path d="M93 111 Q100 117 107 111 M133 111 Q140 117 147 111"/></g>
-              <g class="eyes-happy"><path d="M93 113 Q100 103 107 113 M133 113 Q140 103 147 113"/></g>
-              <ellipse class="blush" cx="89" cy="124" rx="7" ry="3"/><ellipse class="blush" cx="151" cy="124" rx="7" ry="3"/>
-              <path class="mouth" d="M115 128 Q120 133 125 128"/>
-            </g>
-            <g class="prop-screen">
-              <path class="sleeve" d="M101 150 Q85 146 83 164 L90 175 L103 168 Z M139 150 Q155 146 157 164 L150 175 L137 168 Z"/>
-              <path class="skin" d="M86 170 L84 187 L92 193 L99 187 L96 173 Z M144 173 L141 187 L148 193 L156 187 L154 170 Z"/>
-              <rect class="screen-frame" x="90" y="170" width="60" height="40" rx="5"/>
-              <rect class="screen-glow" x="95" y="175" width="50" height="28" rx="2"/>
-              <path class="play" d="M116 182 L116 196 L128 189 Z"/>
-              <path class="skin" d="M86 177 Q78 182 86 194 L94 198 L98 192 L92 187 L94 180 Z M154 177 Q162 182 154 194 L146 198 L142 192 L148 187 L146 180 Z"/>
-            </g>
-            <g class="reading-arm"><path class="sleeve" d="M139 151 Q157 146 160 166 L149 175 L138 166Z"/><path class="skin" d="M150 167 Q164 175 154 191 L139 193 L136 184 L148 181 L145 172Z"/><rect class="screen-frame" x="122" y="164" width="23" height="34" rx="4"/><rect class="screen-glow" x="125" y="168" width="17" height="24" rx="2"/><path class="skin" d="M140 183 Q147 182 148 187 L145 195 L138 195Z"/></g>
-            <g class="reading-book"><path class="paper" d="M95 179 L120 184 L144 179 V205 L120 210 L95 205Z"/><path class="paper-line" d="M120 185 V207 M100 188 L114 191 M126 191 L139 188 M100 195 L114 198 M126 198 L139 195"/></g>
-            <g class="cheer-arm">
-              <path class="sleeve" d="M139 151 Q155 143 160 160 L149 170 L138 165 Z"/>
-              <path class="skin" d="M153 164 Q172 162 169 148 L166 138 Q164 132 160 135 L160 141 Q156 137 154 141 L158 153 L148 155 Z"/>
-              <path class="cuff" d="M149 153 L158 153 L160 162 L151 166 Z"/>
-            </g>
-          </g>
-        </g>
-        <!-- Desk is in front of the seated lap; forearms rest above the board. -->
-        <g class="desk">
-          <path class="desk-leg" d="M66 222 L63 257 M179 222 L182 257"/>
-          <rect class="desk-top" x="49" y="211" width="144" height="12" rx="4"/>
-          <g class="book"><path d="M58 202 L86 202 L91 210 L61 210 Z"/><path d="M59 197 L84 197 L88 204 L60 204 Z"/><path class="book-cover" d="M57 196 L84 196 L87 199 L58 199 Z"/></g>
-          <g class="writing-sheet">
-            <path class="paper" d="M110 187 L153 187 L165 211 L116 211 Z"/>
-            <path class="paper-line line-one" d="M119 194 L147 194"/>
-            <path class="paper-line line-two" d="M121 200 L152 200"/>
-            <path class="paper-line line-three" d="M123 206 L147 206"/>
-          </g>
-          <path class="sleeve" d="M97 165 Q85 160 84 175 L91 184 L102 179 Z"/>
-          <path class="skin" d="M90 180 Q90 195 112 202 Q119 202 117 197 L100 189 L100 180 Z"/>
-          <g class="writing-hand">
-            <path class="sleeve" d="M141 164 Q156 160 160 174 L151 182 L140 178 Z"/>
-            <path class="skin" d="M151 178 L153 189 L141 195 Q134 192 132 197 Q132 203 140 204 L161 196 Q168 191 160 176 Z"/>
-            <path class="pen" d="M132 182 L144 205"/><path class="pen-tip" d="M144 205 L146 209"/>
-            <path class="skin fingers" d="M135 194 Q141 191 143 196 L144 200 Q141 203 137 199"/>
-          </g>
-        </g>
-        <g class="handoff-arm">
-          <path class="sleeve" d="M139 152 Q154 147 160 163 L149 174 L138 168 Z"/>
-          <path class="skin" d="M152 164 Q170 176 185 165 L190 174 Q170 191 148 175 Z"/>
-          <g class="offered-file">
-            <path class="paper" d="M181 143 L212 143 L222 153 L222 191 L181 191 Z"/>
-            <path class="fold" d="M212 143 L212 153 L222 153"/>
-            <path class="paper-line" d="M189 162 L211 162 M189 168 L211 168 M189 174 L204 174"/>
-            <path class="check" d="M194 182 L198 186 L208 178"/>
-            <path class="skin" d="M180 174 Q187 169 189 175 L189 181 Q184 186 179 182 Z"/>
-          </g>
-        </g>
-      </svg>
+      <!-- 人物：一张 sprite，src 由 renderer.js 按状态从 lib/sprites.mjs 取（默认 idle.png，先在这里写上让首屏就开始加载）。 -->
+      <div id="whale" role="img" aria-label="啾啾，大头 Q 版的鲸鱼娘女仆">
+        <img id="sprite" src="assets/sprites-v2/idle.png" alt="" draggable="false">
+      </div>
     </div>
     <svg id="overlay" viewBox="0 0 240 270" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <g class="zzz"><text x="57" y="70">z</text><text x="45" y="52">Z</text><text x="61" y="33">z</text></g>

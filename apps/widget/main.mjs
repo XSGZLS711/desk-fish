@@ -5,7 +5,7 @@
  * - 每 5 秒 GET http://127.0.0.1:57544/desk-fish/status（桥插件，带 X-Desk-Fish-Key），
  *   用 lib/state.mjs 的 mapStatus 翻成表情推给渲染层。
  * - 拖 PDF 到鱼身上 → packages/pdf-translate 的 translatePdf；模块还没合并时用 3 秒的假实现。
- * - `--smoke`：渲染层报 ready 就打印 smoke ok 退出 0；10 秒没报打印 smoke timeout 退出 1。
+ * - `--smoke`：渲染层报 ready（人物 sprite 解码完、房间书桌在）就打印 smoke ok 退出 0；10 秒没报打印 smoke timeout 退出 1。
  * - 其它开关：`--skip-translation`（或 DESK_FISH_SKIP_TRANSLATION=1）离线翻译；`--state=<状态>` 启动即锁定某个状态；
  *   `--translate=<pdf>` 启动后直接翻这个文件（等同拖进来）；`--capture=<目录>` 把每个状态截成 PNG 后退出。
  */
@@ -609,7 +609,7 @@ if (SMOKE) {
   ipcMain.once('fish:ready', async (_event, info) => {
     if (!info?.hasFish || !info?.hasRoom) {
       clearTimeout(timer)
-      console.log('smoke fail: 渲染层没画出鱼')
+      console.log(`smoke fail: 渲染层没画出鱼（sprite=${info?.hasFish ? '有' : '没加载出来'}，房间=${info?.hasRoom ? '有' : '无'}）`)
       app.exit(1)
       return
     }

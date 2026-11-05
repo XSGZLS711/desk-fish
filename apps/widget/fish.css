@@ -7,42 +7,35 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 #bubble.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; cursor: pointer; }
 #bubble .text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 #bubble::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px; background: #fff; border-right: 1.5px solid #92bed5; border-bottom: 1.5px solid #92bed5; transform: rotate(45deg); }
+
+/* ───────── 人物：一张 sprite（assets/sprites-v2/*.png），哪个状态用哪张见 lib/sprites.mjs ───────── */
+/* 紧凑模式：#fish 240×270，人物贴底、高约 250px；房间模式下面把 #fish 缩成 132×148.5，人物高约 150px。 */
 #fish { position: absolute; width: 240px; height: 270px; left: 5px; bottom: 7px; cursor: pointer; -webkit-app-region: no-drag; transition: filter .2s; }
 #fish.dragging { cursor: grabbing; }
 body.drop-hover #fish { filter: drop-shadow(0 0 8px #90d7ff); }
 #whale-wrap, #whale, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
 #overlay { pointer-events: none; }
 #whale-wrap { transition: filter .5s, opacity .5s; }
-#whale { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.shadow { fill: #41647c18; stroke: none; }
-.hair { fill: #8bc8e1; }
-.hair-shine { stroke: #d5f1fa; stroke-width: 3; }
-.skin { fill: #fff0e6; stroke: #937e7e; stroke-width: 1.5; }
-.uniform, .sleeve { fill: #456e98; }
-.hem, .apron, .collar, .cuff, .headband, .stocking { fill: #fbfdff; stroke: #7b9bb6; stroke-width: 1.5; }
-.seam { stroke: #aac6d8; stroke-width: 1.2; }
-.shoe, .band, .ribbon { fill: #355776; }
-.band { fill: none; stroke: #456e98; stroke-width: 4; }
-.button { fill: #94d9e9; stroke: none; }
-.tail { fill: #5eafd0; stroke: #426e92; }
-.iris { fill: #284961; stroke: none; }
-.iris-light { fill: #68b9db; stroke: none; }
-.glint { fill: #fff; stroke: none; }
-.lash, .mouth, .eyes-closed path, .eyes-happy path { stroke: #34506d; stroke-width: 2; fill: none; }
-.blush { fill: #92d7ed; opacity: .65; stroke: none; }
-.screen-frame { fill: #355776; }
-.screen-glow { fill: #b9e7f5; stroke: none; }
-.play { fill: white; stroke: none; }
-.desk-top { fill: #d5e6ef; stroke: #6b94ae; }
-.desk-leg { stroke: #7e9fb4; stroke-width: 5; }
-.book { fill: #fff; stroke: #83a5bc; stroke-width: 1.2; }
-.book-cover { fill: #80b9d0; }
-.paper { fill: #fffefa; stroke: #9db3c3; stroke-width: 1.4; }
-.fold { fill: #e0edf3; stroke: #9db3c3; }
-.paper-line { stroke: #7da4ba; stroke-width: 1.5; }
-.pen { stroke: #355776; stroke-width: 3.5; }
-.pen-tip { stroke: #647c8b; stroke-width: 1.5; }
-.check { stroke: #4ba5ad; stroke-width: 2; }
+body.compact #whale { top: 20px; height: auto; }
+#sprite { display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; image-rendering: auto; pointer-events: none; transform-origin: 50% 100%; filter: drop-shadow(0 3px 2px #41647c2e); }
+/* offline：idle.png 加灰度（renderer 按 spriteFor().gray 加 .gray）。 */
+#sprite.gray { filter: grayscale(1) drop-shadow(0 3px 2px #41647c2e); opacity: .65; }
+/* 呼吸：底部为轴的小幅纵向缩放；眨眼、发饰摆动这类 SVG 子元素动画做不到了，去掉。 */
+body.idle #sprite, body.watch #sprite { animation: breathe 3.6s ease-in-out infinite; }
+body.sleep #sprite { animation: breathe 5s ease-in-out infinite; }
+/* watch：watch.png（抱平板）。translate：write.png（坐在自己的小桌前写字）；换纸阶段轻轻顿一下。 */
+body.translate.new-sheet #sprite { animation: new-sheet .5s ease-out; }
+/* happy：happy.png 小幅跃动 + 叠加小星星。 */
+body.happy:not(.handoff) #sprite { animation: joy 1s ease-in-out infinite; }
+body.happy .sparkles { display: inline; animation: twinkle 1.4s ease-in-out infinite; }
+/* 递文件（翻译成功后的临时姿势，不是第八个状态）：done.png 从右侧轻轻滑进来、停住、淡出。 */
+body.handoff #sprite { animation: hand-out 2.3s ease-in-out both; }
+body.handoff .sparkles { display: none; }
+/* 看手机：phone.png 从右下拿起来；刚收到消息的第一秒是 surprised.png。 */
+body.reading:not(.walking):not(.surprised) #sprite { animation: pick-phone .4s ease-out both; }
+body.surprised #sprite { animation: startle .5s ease-out; }
+
+/* ───────── 叠加层（和人物无关的 SVG）：zzz、角标、小星星、断线插头 ───────── */
 .zzz text { fill: #6b9fbf; font: 700 14px var(--font); }
 .sparkles { fill: #edc56f; stroke: #fff; stroke-width: 1; }
 .badge circle { fill: #ec6471; stroke: #fff; stroke-width: 2; }
@@ -50,67 +43,30 @@ body.drop-hover #fish { filter: drop-shadow(0 0 8px #90d7ff); }
 .ring { fill: #fff; stroke: #a6b1bb; stroke-width: 1.5; }
 .plug { fill: #8998a6; }
 .disconnect { fill: none; stroke: #a6b1bb; stroke-width: 1.5; }
-.eyes-closed, .eyes-happy, .sitting-legs, .prop-screen, .desk, .cheer-arm, .handoff-arm, .zzz, .sparkles, .badge, .unplugged { display: none; }
-.breath { transform-origin: 120px 248px; }
-.eye { transform-box: fill-box; transform-origin: center; animation: blink 5s infinite; }
-.tail-clip { transform-origin: 171px 80px; animation: clip-sway 4s ease-in-out infinite; }
-body.idle .breath, body.watch .breath { animation: breathe 3.6s ease-in-out infinite; }
-body.sleep .breath { animation: breathe 5s ease-in-out infinite; }
-body.sleep .eyes-open, body.offline .eyes-open, body.happy .eyes-open { display: none; }
-body.sleep .eyes-closed, body.offline .eyes-closed, body.sleep .zzz { display: inline; }
-body.sleep .head { transform: rotate(-4deg); transform-origin: 120px 143px; }
+.zzz, .sparkles, .badge, .unplugged { display: none; }
+body.sleep .zzz { display: inline; }
 body.sleep .zzz text { animation: zzz 3s ease-in-out infinite; }
 body.sleep .zzz text:nth-child(2) { animation-delay: -.8s; }
 body.sleep .zzz text:nth-child(3) { animation-delay: -1.6s; }
-body.watch .prop-screen { display: inline; }
-body.watch .rest-arms { display: none; }
-body.watch .eyes-open { transform: translateY(2px); }
-body.watch .screen-glow { animation: screen-glow 3s ease-in-out infinite; }
-body.translate .pose { transform: translateY(8px); }
-body.translate .standing-legs, body.translate .rest-arms { display: none; }
-body.translate .sitting-legs, body.translate .desk { display: inline; }
-body.translate .head { transform: rotate(3deg); transform-origin: 120px 143px; }
-body.translate .eyes-open { transform: translateY(3px); }
-body.translate .writing-hand { transform-origin: 155px 177px; animation: write .6s ease-in-out infinite; }
-body.translate .paper-line { stroke-dasharray: 34; animation: ink 3.6s linear infinite both; }
-body.translate .line-two { animation-delay: .8s; }
-body.translate .line-three { animation-delay: 1.6s; }
-body.translate.new-sheet .writing-sheet { animation: new-sheet .5s ease-out; }
+body.reading .zzz { display: none; }
 body.wait .badge { display: inline; transform-origin: 121px 21px; animation: badge 1.6s ease-in-out infinite; }
-body.happy .eyes-happy, body.happy .sparkles, body.happy .cheer-arm { display: inline; }
-body.happy .rest-arms .right-arm { display: none; }
-body.happy .pose { animation: joy 1s ease-in-out infinite; }
-body.happy .cheer-arm { transform-origin: 144px 159px; animation: wave .6s ease-in-out infinite; }
-body.happy .sparkles { animation: twinkle 1.4s ease-in-out infinite; }
-/* Completion is a temporary pose, not an eighth status. */
-body.handoff .pose { animation: stand-up .35s ease-out both; }
-body.handoff .cheer-arm { display: none; }
-body.handoff .handoff-arm { display: inline; transform-origin: 146px 161px; animation: hand-out 2.3s ease-in-out both; }
-body.handoff .sparkles { display: none; }
-body.offline #whale-wrap { filter: grayscale(1); opacity: .65; }
 body.offline .unplugged { display: inline; }
-body.offline .tail-clip { animation: none; }
-@keyframes breathe { 50% { transform: translateY(-1.5px) scaleY(1.006); } }
-@keyframes blink { 0%, 90%, 96%, 100% { transform: scaleY(1); } 93% { transform: scaleY(.08); } }
-@keyframes clip-sway { 50% { transform: rotate(5deg); } }
+@keyframes breathe { 50% { transform: scaleY(1.015); } }
 @keyframes zzz { 0%, 100% { opacity: .25; transform: translateY(2px); } 50% { opacity: 1; transform: translateY(-4px); } }
-@keyframes screen-glow { 50% { opacity: .65; } }
-@keyframes write { 50% { transform: translate(-3px, 1px) rotate(-4deg); } }
-@keyframes ink { 0%, 10% { stroke-dashoffset: 34; } 45%, 90% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
-@keyframes new-sheet { from { transform: translate(7px, -6px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes new-sheet { 30% { transform: translateY(-3px); } }
 @keyframes badge { 50% { transform: translateY(-2px); } }
 @keyframes joy { 50% { transform: translateY(-4px); } }
-@keyframes wave { 50% { transform: rotate(-12deg); } }
 @keyframes twinkle { 50% { opacity: .45; } }
-@keyframes stand-up { from { transform: translateY(8px); } to { transform: translateY(0); } }
-@keyframes hand-out { 0% { transform: translate(-19px, 15px) rotate(14deg); opacity: 0; } 18%, 90% { transform: translate(5px, -2px) rotate(-4deg); opacity: 1; } 100% { transform: translate(5px, -2px) rotate(-4deg); opacity: 0; } }
+@keyframes hand-out { 0% { transform: translateX(10px); opacity: 0; } 18%, 90% { transform: translateX(0); opacity: 1; } 100% { transform: translateX(0); opacity: 0; } }
+@keyframes pick-phone { from { transform: translate(6px, 6px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes startle { 30% { transform: translateY(-5px); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
-  body.translate .paper-line { animation: none !important; stroke-dashoffset: 0; opacity: 1; }
-  body.handoff .handoff-arm { animation: none !important; opacity: 1; transform: translate(5px, -2px) rotate(-4deg); }
+  body.handoff #sprite { animation: none !important; opacity: 1; transform: none; }
+  body.reading #sprite { animation: none !important; opacity: 1; transform: none; }
 }
 
-/* Room layout; compact keeps the original 250 × 310 character. */
+/* ───────── 房间：420×320 的小屋；紧凑模式保留原来的 250×310 人物窗 ───────── */
 #room, #blanket { position: absolute; inset: 0; width: 420px; height: 320px; pointer-events: none; }
 #room { transition: filter .7s; }
 #blanket { z-index: 2; display: none; }
@@ -122,45 +78,37 @@ body.night .night-sky, body.sleep .night-sky { display: inline; }
 body.room.sleep #room { filter: brightness(.7) saturate(.8); }
 body.room.offline #room { filter: grayscale(1) brightness(.64); }
 body.offline .lamp-light { display: none; }
+/* 房间书桌（index.html 里的静态 SVG，不再从人物克隆）。 */
+#room-desk { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.desk-top { fill: #d5e6ef; stroke: #6b94ae; }
+.desk-leg { stroke: #7e9fb4; stroke-width: 5; }
+.book { fill: #fff; stroke: #83a5bc; stroke-width: 1.2; }
+.book-cover { fill: #80b9d0; }
+.paper { fill: #fffefa; stroke: #9db3c3; stroke-width: 1.4; }
+.paper-line { stroke: #7da4ba; stroke-width: 1.5; }
+.pen { stroke: #355776; stroke-width: 3.5; }
+.pen-tip { stroke: #647c8b; stroke-width: 1.5; }
+/* write.png 自带桌子：她坐在书桌位写字时把房间书桌藏起来，免得两张桌子叠在一起。 */
+body.room.translate:not(.walking):not(.reading) #room-desk { display: none; }
 body.room #fish { width: 132px; height: 148.5px; left: 0; top: 0; bottom: auto; z-index: 1; transform: translate(var(--x, 147px), var(--y, 155px)); transition: transform .9s ease-in-out; }
 body.room #whale-wrap { transform: scaleX(var(--facing, 1)); }
+/* 走路：idle.png 上下起伏（选图在 renderer，这里只管起伏）。 */
 body.room.walking #whale { animation: walking .25s ease-in-out infinite; }
-body.room.walking .standing-legs { display: inline; }
-body.room.walking .sitting-legs, body.room.walking .desk, body.room.walking .prop-screen { display: none; }
-body.room.sleep:not(.reading) #whale-wrap { transform: translate(6px, -3px) rotate(-90deg) scale(.8); }
-body.room.sleep:not(.reading) #blanket { display: block; }
-body.room.sleep .shadow { display: none; }
+body.room.walking #sprite { animation: none; }
+/* 睡觉：sleep.png 是站着闭眼的，躺床靠旋转人物容器；锚点（lib/room.mjs ANCHORS.sleep）不动。 */
+body.room.sleep:not(.reading):not(.walking) #whale-wrap { transform: translate(6px, -3px) rotate(-90deg) scale(.8); }
+body.room.sleep:not(.reading):not(.walking) #blanket { display: block; }
+body.room.sleep:not(.reading):not(.walking) #sprite { filter: none; }
 body.room.sleep .zzz { transform: translate(40px, 50px); }
 body.room #bubble { max-width: 370px; top: 5px; z-index: 5; }
 body.room #bubble .text { -webkit-line-clamp: 5; }
-body.room #fish .desk { display: none; }
-body.room.translate:not(.walking):not(.reading) #fish .desk { display: inline; }
-body.room.watch:not(.walking):not(.reading) .standing-legs { display: none; }
-body.room.watch:not(.walking):not(.reading) .sitting-legs { display: inline; }
-#room-desk { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.reading-arm, .reading-book { display: none; }
-body.reading:not(.walking) .reading-arm { display: inline; }
-body.reading .rest-arms .right-arm, body.reading .prop-screen, body.reading .desk, body.reading .cheer-arm, body.reading .handoff-arm { display: none !important; }
-body.reading .eyes-open { display: inline; transform: translateY(4px); }
-body.reading .eyes-closed, body.reading .eyes-happy, body.reading .zzz { display: none; }
-body.reading .head { transform: rotate(7deg); transform-origin: 120px 143px; }
-body.reading .pose { animation: none; transform: none; }
-body.reading .standing-legs { display: inline; }
-body.reading .sitting-legs { display: none; }
-body.reading #whale-wrap { filter: none; opacity: 1; }
+/* 房间小动作 browse / window / bed / stretch：姿势图还没生成，暂时都是 idle.png，只换位置不换图。 */
 #phone { position: absolute; left: 358px; top: 203px; z-index: 3; width: 30px; height: 30px; padding: 0; border: 0; background: transparent; cursor: pointer; -webkit-app-region: no-drag; }
 #phone:focus-visible { outline: 2px solid #4c91b4; border-radius: 5px; }
+#phone svg { transition: opacity .35s; }
 body.reading #phone .phone-screen { fill: #c7f4ff; filter: drop-shadow(0 0 3px #8ce6ff); }
 body.reading:not(.walking) #phone svg { opacity: .15; }
-body.reading .screen-glow { animation: screen-glow 2s infinite; }
-body.room[data-action="browse"]:not(.walking) .reading-book { display: inline; }
-body.room[data-action="browse"]:not(.walking) .rest-arms { transform: translateY(-8px); }
-body.room[data-action="window"]:not(.walking) .head { transform: rotate(-9deg); transform-origin: 120px 143px; }
-body.room[data-action="bed"]:not(.walking) .standing-legs { display: none; }
-body.room[data-action="bed"]:not(.walking) .sitting-legs { display: inline; transform-origin: 120px 226px; animation: swing-legs 1.5s ease-in-out infinite; }
-body.room[data-action="stretch"]:not(.walking) .rest-arms .left-arm { transform-origin: 98px 156px; animation: stretch-left 3s ease-in-out infinite; }
-body.room[data-action="stretch"]:not(.walking) .rest-arms .right-arm { transform-origin: 142px 156px; animation: stretch-right 3s ease-in-out infinite; }
-body.room.handoff .handoff-arm { animation-delay: .9s; animation-duration: 1.7s; }
+body.room.offline #phone { filter: grayscale(1) brightness(.64); }
 body.compact #room, body.compact #blanket, body.compact #phone { display: none; }
 #chat-form { position: absolute; z-index: 8; left: 16px; right: 16px; bottom: 8px; display: flex; gap: 5px; padding: 7px; border: 1px solid #99bbce; border-radius: 12px; background: #f5fbfff5; box-shadow: 0 3px 12px #34506d25; -webkit-app-region: no-drag; }
 #chat-form[hidden] { display: none; }
@@ -170,19 +118,8 @@ body.compact #room, body.compact #blanket, body.compact #phone { display: none; 
 #chat-form button:disabled { opacity: .5; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @keyframes walking { 50% { transform: translateY(-4px) rotate(1.5deg); } }
-@keyframes swing-legs { 50% { transform: rotate(6deg); } }
-@keyframes stretch-left { 40%, 65% { transform: rotate(110deg); } }
-@keyframes stretch-right { 40%, 65% { transform: rotate(-110deg); } }
-
-body.reading:not(.walking) .reading-arm { transform-origin: 145px 172px; animation: pick-phone .4s ease-out both; }
-#phone svg { transition: opacity .35s; }
-@keyframes pick-phone { from { transform: translate(10px, 12px) rotate(10deg); opacity: 0; } to { transform: none; opacity: 1; } }
-/* These rules follow room animations so reduced motion also covers walking and phone pickup. */
+/* These rules follow room animations so reduced motion also covers walking. */
 @media (prefers-reduced-motion: reduce) {
   body.room #fish { transition: none; }
-  body.room.walking #whale, body.room[data-action] .sitting-legs, body.room[data-action] .rest-arms > g,
-  body.reading .reading-arm { animation: none; }
+  body.room.walking #whale { animation: none; }
 }
-
-body.room.offline #phone { filter: grayscale(1) brightness(.64); }
-body.room.sleep:not(.reading) .standing-legs, body.room.sleep:not(.reading) .rest-arms { display: none; }

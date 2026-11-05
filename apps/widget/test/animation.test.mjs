@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import test from 'node:test'
 import * as room from '../lib/room.mjs'
+import * as sprites from '../lib/sprites.mjs'
 
 const here = fileURLToPath(new URL('..', import.meta.url))
 const read = (name) => readFileSync(path.join(here, name), 'utf8')
@@ -37,6 +38,7 @@ function element() {
   return {
     listeners, properties, hidden: true, value: '', focus() { this.focused = true },
     style: { setProperty(name, value) { properties[name] = value } }, dataset: {}, textContent: '', title: '', offsetWidth: 240,
+    src: '', complete: true, naturalWidth: 328, children: [],
     classList: {
       add: (...names) => names.forEach((s) => classes.add(s)),
       remove: (...names) => names.forEach((s) => classes.delete(s)),
@@ -47,9 +49,10 @@ function element() {
   }
 }
 
-function renderer() {
+function renderer({ readyState = 'loading', naturalWidth = 328 } = {}) {
   const time = clock()
   const body = element(), fish = element(), bubble = element(), text = element()
+  const readyInfo = []
   const callbacks = {}
   bubble.querySelector = () => text
   const api = {
@@ -59,18 +62,23 @@ function renderer() {
     onTranslateDone: (cb) => { callbacks['fish:translate-done'] = cb },
     ...Object.fromEntries(['Mode', 'ChatIncoming', 'ChatReply', 'OpenChat'].map(name => ['on'+name, cb => { callbacks[name] = cb; callbacks['fish:' + name.replace(/[A-Z]/g, (s, i) => (i ? '-' : '') + s.toLowerCase())] = cb }])),
     say: async () => ({ ok: true }),
+    ready: (info) => readyInfo.push(info),
     onProgress: () => { throw new Error('Renderer must not subscribe to fish:progress') },
   }
-  const extra = Object.fromEntries(['phone', 'chat-form', 'chat-input', 'chat-close'].map(id => [id, element()]))
+  // The character is one <img id="sprite">; the room desk is static SVG with children.
+  const extra = Object.fromEntries(['phone', 'chat-form', 'chat-input', 'chat-close', 'sprite', 'room-desk'].map(id => [id, element()]))
   const submit = element()
   extra['chat-form'].querySelector = () => submit
+  extra.sprite.naturalWidth = naturalWidth
+  extra['room-desk'].children = [element()]
+  const created = []
   const context = vm.createContext({
-    ...room, idleDelay: () => 20_000, Date,
+    ...room, ...sprites, idleDelay: () => 20_000, Date,
     window: { fish: api }, console, ...time,
-    document: { body, readyState: 'loading', querySelector: () => null, getElementById: (id) => ({ fish, bubble, ...extra })[id], addEventListener() {} },
+    document: { body, readyState, getElementById: (id) => ({ fish, bubble, ...extra })[id], createElement: () => { const el = element(); created.push(el); return el }, addEventListener() {} },
   })
   vm.runInContext(read('renderer.js').replace(/^import .*$/gm, ''), context)
-  return { time, body, text, bubble, fish, api, extra, submit, callbacks, send: (channel, payload) => callbacks[channel]?.(payload) }
+  return { time, body, text, bubble, fish, api, extra, submit, callbacks, readyInfo, created, sprite: extra.sprite, send: (channel, payload) => callbacks[channel]?.(payload) }
 }
 
 function main(ui, argv = ['electron', '.']) {
@@ -339,4 +347,80 @@ test('mode restores from widget.json, resizes on screen, saves mode and uses cur
   app.handlers['fish:drag-move']()
   assert.equal(app.run('bounds.width'), 250)
   assert.equal(app.run('bounds.height'), 310)
+})
+
+test('sprite src follows state, handoff, incoming message and walking; offline adds the gray marker', () => {
+  const ui = renderer()
+  const src = () => ui.sprite.src
+  ui.send('fish:state', { state: 'idle' })
+  assert.equal(src(), 'assets/sprites-v2/idle.png')
+  ui.send('fish:state', { state: 'sleep' })
+  assert.equal(src(), 'assets/sprites-v2/idle.png', 'front → bed walks with idle.png')
+  ui.time.advance(room.WALK_MS)
+  assert.equal(src(), 'assets/sprites-v2/sleep.png')
+  ui.send('fish:state', { state: 'watch' })
+  assert.ok(ui.body.classList.contains('walking'), 'sleep → desk walks')
+  assert.equal(src(), 'assets/sprites-v2/idle.png', 'walking uses idle.png')
+  ui.time.advance(room.WALK_MS)
+  assert.equal(src(), 'assets/sprites-v2/watch.png')
+  ui.send('fish:state', { state: 'translate' })
+  assert.equal(src(), 'assets/sprites-v2/write.png', 'desk → desk does not walk')
+  ui.send('fish:state', { state: 'wait' })
+  ui.time.advance(room.WALK_MS) // desk → front
+  assert.equal(ui.sprite.dataset.sprite, 'idle')
+  assert.ok(!ui.sprite.classList.contains('gray'))
+  ui.send('fish:state', { state: 'offline' })
+  assert.equal(ui.sprite.dataset.sprite, 'idle')
+  assert.ok(ui.sprite.classList.contains('gray'))
+  ui.send('fish:state', { state: 'happy' })
+  assert.ok(!ui.sprite.classList.contains('gray'))
+  assert.equal(src(), 'assets/sprites-v2/happy.png')
+  ui.callbacks['fish:translate-done']()
+  assert.equal(src(), 'assets/sprites-v2/done.png', 'handoff beats walking back to front')
+  ui.time.advance(room.WALK_MS)
+  assert.equal(src(), 'assets/sprites-v2/done.png')
+  ui.time.advance(2600 - room.WALK_MS)
+  assert.equal(src(), 'assets/sprites-v2/idle.png')
+  assert.equal(ui.body.dataset.state, 'idle')
+  ui.callbacks.ChatIncoming()
+  assert.equal(src(), 'assets/sprites-v2/surprised.png', 'first second after a message')
+  ui.time.advance(room.WALK_MS)
+  assert.equal(src(), 'assets/sprites-v2/surprised.png')
+  ui.time.advance(sprites.SURPRISED_MS - room.WALK_MS)
+  assert.equal(src(), 'assets/sprites-v2/phone.png')
+  assert.ok(!ui.body.classList.contains('surprised'))
+  ui.send('fish:state', { state: 'watch', badge: true })
+  assert.equal(src(), 'assets/sprites-v2/phone.png', 'reading survives polls')
+  ui.callbacks.ChatReply({ fish: '好' })
+  ui.time.advance(room.WALK_MS)
+  assert.equal(src(), 'assets/sprites-v2/watch.png')
+  assert.deepEqual(ui.created.map(el => el.src), sprites.spriteSources(), 'all eight sprites are preloaded once')
+})
+
+test('ready waits for the sprite to decode and reports hasFish from naturalWidth', async () => {
+  const ui = renderer({ readyState: 'complete' })
+  await new Promise(setImmediate)
+  const plain = (list) => list.map((info) => ({ ...info })) // objects come from the vm realm
+  assert.deepEqual(plain(ui.readyInfo), [{ hasRoom: true, hasFish: true }])
+  assert.equal(ui.sprite.src, 'assets/sprites-v2/idle.png')
+  const broken = renderer({ readyState: 'complete', naturalWidth: 0 })
+  broken.sprite.complete = false
+  assert.equal(broken.readyInfo.length, 0, 'not ready before load/error/timeout')
+  broken.sprite.listeners.error()
+  await new Promise(setImmediate)
+  assert.deepEqual(plain(broken.readyInfo), [{ hasRoom: true, hasFish: false }])
+  const slow = renderer({ readyState: 'complete', naturalWidth: 0 })
+  slow.sprite.complete = false
+  slow.time.advance(3000)
+  await new Promise(setImmediate)
+  assert.equal(slow.readyInfo.length, 1, 'a 3 second cap keeps smoke inside its 10 second timeout')
+})
+
+test('index.html uses one sprite image and a static room desk instead of inline character SVG', () => {
+  const html = read('index.html')
+  assert.match(html, /<img id="sprite" src="assets\/sprites-v2\/idle\.png"/)
+  assert.doesNotMatch(html, /class="(head|rest-arms|standing-legs|sitting-legs|handoff-arm|reading-arm)"/)
+  assert.match(html, /<g id="room-desk"[^>]*>\s*<path class="desk-leg"/)
+  assert.doesNotMatch(read('renderer.js'), /cloneNode|querySelector\('#whale/)
+  assert.doesNotMatch(read('fish.css'), /\.(head|rest-arms|sitting-legs|standing-legs|eyes-open|tail-clip)\b/)
 })
