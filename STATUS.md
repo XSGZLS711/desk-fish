@@ -6,7 +6,8 @@
 鱼缸（Windows DSH）和桌子（Mac）已打通；挂件、PDF 翻译、桥插件、claude-task 四个部件全部合并并在 Mac 验证；正在做"房间模式"和"真机 Windows 部署"，形象已用 AI 生成了符合用户要求的 Q 版鲸鱼娘 sprite，待接进挂件。
 
 ## 新对话第一件事
-1. `cd ~/Projects/Large_Projects/desk-fish && git status`：Codex 可能留下了 apps/widget 的未提交改动（房间模式，见下）。`gh pr list` 看有没有 feat/bridge-chat 的 PR。
+0. **尽量多用云对话（start_session target: cloud，仓库 XSGZLS711/desk-fish）干活**：用户的云对话额度几个小时后过期，先把能在云端做的都派到云端（写代码、写测试、写文档、CI 上验证的部分）；只有必须在 Mac 真机跑的（Electron 截图、BabelDOC、空白 DSH 自测、launchd）才在本地做。云端会话之前开过一次（PR #1）工作正常；云端不受本地 5 小时用量限制。
+1. `cd ~/Projects/Large_Projects/desk-fish && git status`：Codex 可能留下了 apps/widget 的未提交改动（房间模式，见下）。
 2. 让用户去 Windows 的 Claude 会话"Tailscale 端口转发 DSH 网页服务"放行跨会话消息——桥插件和 claude-task 在 Windows 的安装一直卡在这一步。
 3. 把 `apps/widget/assets/sprites-v2/*.png`（大头 Q 版，用户要的）接进挂件，替换现在内嵌 SVG 画的人物；sprites/（第一版头小一点）留作备选。
 
