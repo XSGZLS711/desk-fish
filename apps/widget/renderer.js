@@ -1,3 +1,4 @@
+import { ANCHORS, WALK_MS, READING_MS, REPLY_MS, selectIdleAction, idleDelay, anchorFor, facingDirection, truncateBubble } from './lib/room.mjs'
 /*
  * 挂件渲染层：只管画和交互。所有对外动作（打开 DSH、翻译、拖窗口、菜单）都经 window.fish（preload.cjs）交给主进程。
  * 直接用浏览器打开 index.html 也能看样子：没有 window.fish 时用空实现，?state=sleep&badge=1 预览状态。
@@ -17,6 +18,7 @@
     setState: noop,
     pathForFile: () => '',
     ready: noop,
+    say: async () => ({ ok: false, error: '预览模式不能发送留言' }),
     showMenu: noop,
     dragStart: noop,
     dragMove: noop,
@@ -29,6 +31,122 @@
   const bubbleText = bubbleEl.querySelector('.text')
   let handoffTimer = null
   let sheetTimer = null
+  let mode = 'room'
+  let currentAnchor = 'front'
+  let walkTimer, idleTimer, actionTimer, readingTimer
+  let reading = false
+  let lastAction = null
+  const phone = document.getElementById('phone')
+  const form = document.getElementById('chat-form')
+  const input = document.getElementById('chat-input')
+  // Reuse the previous desk, paper, pen and book geometry in the permanent room.
+  const roomDesk = document.getElementById('room-desk')
+  const desk = document.querySelector('#whale .desk')?.cloneNode(true)
+  if (desk && roomDesk) {
+    desk.querySelectorAll('.sleeve, .skin, .writing-hand').forEach((el) => el.remove())
+    desk.removeAttribute('class')
+    roomDesk.append(desk)
+    roomDesk.insertAdjacentHTML('beforeend', '<path d="M65 210 L65 174 L94 174 L98 210Z" fill="#426887"/><path d="M69 179 H90 L93 203 H69Z" fill="#bfeaf8"/><path class="pen" d="M164 198 L178 209"/><path class="pen-tip" d="M178 209 L181 211"/>')
+  }
+  function moveTo(anchor, instant = false) {
+    const previous = ANCHORS[currentAnchor]
+    const target = ANCHORS[anchor]
+    const changed = anchor !== currentAnchor
+    currentAnchor = anchor
+    fishEl.style.setProperty('--x', `${target.x}px`)
+    fishEl.style.setProperty('--y', `${target.y}px`)
+    fishEl.style.setProperty('--facing', String(changed ? facingDirection(previous, target) : 1))
+    clearTimeout(walkTimer)
+    body.classList.toggle('walking', mode === 'room' && changed && !instant)
+    if (changed && !instant) walkTimer = setTimeout(() => {
+      body.classList.remove('walking')
+      fishEl.style.setProperty('--facing', '1')
+    }, WALK_MS)
+  }
+  function stopIdle() {
+    clearTimeout(idleTimer)
+    clearTimeout(actionTimer)
+    idleTimer = null
+    actionTimer = null
+    delete body.dataset.action
+  }
+  function scheduleIdle() {
+    clearTimeout(idleTimer)
+    if (mode !== 'room' || body.dataset.state !== 'idle' || reading || body.classList.contains('handoff')) return
+    idleTimer = setTimeout(() => {
+      const action = selectIdleAction(lastAction)
+      lastAction = action
+      performAction(action)
+      actionTimer = setTimeout(() => {
+        delete body.dataset.action
+        moveTo('front')
+        scheduleIdle()
+      }, 6500 + WALK_MS)
+    }, idleDelay())
+  }
+  function performAction(action) {
+    stopIdle()
+    body.dataset.action = action
+    moveTo(anchorFor('idle', action))
+  }
+  function applyMode(next) {
+    mode = next === 'compact' ? 'compact' : 'room'
+    body.dataset.mode = mode
+    body.classList.toggle('room', mode === 'room')
+    body.classList.toggle('compact', mode === 'compact')
+    stopIdle()
+    moveTo(anchorFor(body.dataset.state, reading ? 'reading' : null), true)
+    scheduleIdle()
+  }
+  function stopReading() {
+    clearTimeout(readingTimer)
+    reading = false
+    body.classList.remove('reading')
+    moveTo(anchorFor(body.dataset.state))
+    scheduleIdle()
+  }
+  function incoming() {
+    hideBubble()
+    stopIdle()
+    clearTimeout(handoffTimer)
+    body.classList.remove('handoff')
+    reading = true
+    body.classList.add('reading')
+    moveTo('phone')
+    clearTimeout(readingTimer)
+    readingTimer = setTimeout(stopReading, READING_MS)
+  }
+  function reply(exchange) {
+    stopReading()
+    showBubble(truncateBubble(exchange?.fish), REPLY_MS)
+  }
+  function openChat() {
+    form.hidden = false
+    input.focus()
+  }
+  function closeChat() { form.hidden = true }
+  phone.addEventListener('click', openChat)
+  document.getElementById('chat-close').addEventListener('click', closeChat)
+  form.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { event.preventDefault(); closeChat() }
+    if (event.key === 'Enter' && event.isComposing) event.preventDefault()
+  })
+  let sending = false
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const text = input.value.trim()
+    if (!text || sending) return
+    sending = true
+    form.querySelector('[type="submit"]').disabled = true
+    try {
+      const result = await api.say(text)
+      if (!result?.ok) throw new Error(result?.error || '发送失败')
+      input.value = ''
+      closeChat()
+      // The main process emits fish:chat-incoming immediately after a successful POST.
+    } catch (error) { showBubble(error?.message || '发送失败', REPLY_MS) }
+    finally { sending = false; form.querySelector('[type="submit"]').disabled = false }
+  })
 
   // ───────── 状态 ─────────
   function applyState(view) {
@@ -40,6 +158,7 @@
     body.classList.add(state)
     body.classList.toggle('wait', badge)
     body.dataset.state = state
+    if (previousState !== state) stopIdle()
     if (state !== 'happy') {
       clearTimeout(handoffTimer)
       body.classList.remove('handoff')
@@ -48,6 +167,9 @@
       clearTimeout(sheetTimer)
       body.classList.remove('new-sheet')
     }
+    if (typeof view?.night === 'boolean') body.classList.toggle('night', view.night)
+    if ((previousState !== state || !body.dataset.action) && anchorFor(state, reading ? 'reading' : null) !== currentAnchor) moveTo(anchorFor(state, reading ? 'reading' : null))
+    if (!idleTimer || previousState !== state) scheduleIdle()
   }
 
   // ───────── 气泡 ─────────
@@ -78,8 +200,11 @@
   }
 
   function translateDone() {
+    if (reading) stopReading()
     applyState({ state: 'happy', badge: body.classList.contains('wait') })
+    stopIdle()
     body.classList.add('handoff')
+    moveTo('front')
     clearTimeout(handoffTimer)
     handoffTimer = setTimeout(() => {
       body.classList.remove('handoff')
@@ -162,23 +287,32 @@
   })
 
   // ───────── 接主进程 ─────────
+  api.onMode?.(applyMode)
+  api.onChatIncoming?.(incoming)
+  api.onChatReply?.(reply)
+  api.onOpenChat?.(openChat)
   api.onState(applyState)
   api.onWritingPhase(writingPhase)
   api.onTranslateDone(translateDone)
   api.onBubble((b) => showBubble(b?.text, b?.ms))
 
   // 调试口子：开发者工具里可以直接 showBubble('…') / hideBubble() / setFishState('sleep')
+  window.roomDemo = { incoming, reply, action: performAction, mode: applyMode, openChat }
   window.showBubble = showBubble
   window.hideBubble = hideBubble
   window.setFishState = (s) => api.setState(s)
 
-  document.addEventListener('DOMContentLoaded', () => {
+  function ready() {
     if (!window.fish) {
       const q = new URLSearchParams(location.search)
+      applyMode(q.get('mode'))
       applyState({ state: q.get('state') || 'idle', badge: q.get('badge') === '1' })
       if (q.get('bubble')) showBubble(q.get('bubble'), 60_000)
       if (q.get('done') === '1') translateDone()
     }
-    api.ready({ hasFish: Boolean(document.querySelector('#whale .face') && document.querySelector('#whale .body')) })
-  })
+    body.classList.toggle('night', new Date().getHours() < 7 || new Date().getHours() >= 19)
+    api.ready({ hasRoom: Boolean(document.getElementById('room-desk')?.children.length), hasFish: Boolean(document.querySelector('#whale .face') && document.querySelector('#whale .body')) })
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready)
+  else ready()
 })()

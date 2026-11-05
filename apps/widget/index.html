@@ -5,9 +5,52 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
   <title>啾啾</title>
   <link rel="stylesheet" href="fish.css">
-  <script src="renderer.js" defer></script>
+  <script src="renderer.js" type="module"></script>
 </head>
-<body class="offline">
+<body class="room offline" data-mode="room">
+
+  <svg id="room" viewBox="0 0 420 320" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="啾啾的蓝白小屋，有窗、床、书架、书桌和电话">
+    <defs>
+      <linearGradient id="wall" x2="0" y2="1"><stop stop-color="#f5fbff"/><stop offset="1" stop-color="#dbeaf3"/></linearGradient>
+      <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#9cdaef"/><stop offset="1" stop-color="#e4f7ff"/></linearGradient>
+      <pattern id="wallpaper" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r="1" fill="#93b9d3" opacity=".2"/></pattern>
+    </defs>
+    <rect class="room-shell" x="10" y="39" width="400" height="272" rx="20" fill="url(#wall)"/>
+    <path d="M11 190 H409 V291 Q409 310 390 310 H30 Q11 310 11 291Z" fill="#d6e7ed"/>
+    <path d="M11 190 H409 M11 196 H409" stroke="#a7c4d6"/>
+    <path d="M35 224 H390 M16 264 H405 M68 197 L35 308 M170 197 L160 308 M271 197 L291 308 M360 197 L398 308" stroke="#bed5df"/>
+    <rect x="12" y="41" width="396" height="148" rx="18" fill="url(#wallpaper)"/>
+    <ellipse cx="215" cy="276" rx="79" ry="24" fill="#f3faff" stroke="#abcbdc" stroke-dasharray="3 3"/>
+    <!-- A framed window, curtains and day/night sky. -->
+    <rect x="36" y="59" width="110" height="98" rx="8" fill="#fff" stroke="#9bbdd2" stroke-width="3"/>
+    <rect class="window-sky" x="43" y="66" width="96" height="83" rx="3" fill="url(#sky)"/>
+    <g class="day-sky"><circle cx="116" cy="85" r="11" fill="#fff2b7"/><path d="M48 113 Q57 102 66 110 Q79 99 87 114Z M100 135 Q110 122 120 130 H137 V137Z" fill="#fff" opacity=".8"/></g>
+    <g class="night-sky" fill="#e2f0ff"><path d="M113 77 Q102 95 123 97 Q103 106 100 90 Q99 80 113 77Z"/><circle cx="62" cy="83" r="1.5"/><circle cx="79" cy="113" r="1.3"/><circle cx="125" cy="127" r="1.3"/></g>
+    <path d="M91 64 V151 M40 108 H142" stroke="#fff" stroke-width="4"/>
+    <path d="M28 57 H153 M34 61 Q39 113 28 147 L47 147 Q53 96 48 61 M135 61 Q130 107 138 147 H157 Q144 108 150 61" fill="#c0dfed" stroke="#8fb7cf" stroke-width="2"/>
+    <rect x="33" y="151" width="116" height="7" rx="3" fill="#fafdff" stroke="#a2bfd0"/>
+    <!-- Bookshelf. -->
+    <rect x="323" y="71" width="65" height="111" rx="5" fill="#eaf4f9" stroke="#8eafc5" stroke-width="2"/>
+    <path d="M328 107 H383 M328 145 H383 M332 181 V192 M378 181 V192" stroke="#9cbcd0" stroke-width="3"/>
+    <g stroke="#7197b3" stroke-width="1.5"><path d="M333 105 V83 H341 V105" fill="#96c6da"/><path d="M344 105 V80 H353 V105" fill="#f9fdff"/><path d="M359 104 L355 84 L363 82 L367 103" fill="#aacbdc"/><path d="M369 105 V87 H377 V105" fill="#b7dce7"/><path d="M333 143 V118 H343 V143 M347 143 V123 H356 V143 M360 143 L365 118 L373 120 L368 143" fill="#aacfe1"/></g>
+    <rect x="340" y="158" width="31" height="17" rx="3" fill="#cee4ed" stroke="#a1bdce"/><path d="M352 165 H360" stroke="#8dafc4"/>
+    <!-- Bed frame, mattress and pillow; blanket is a foreground layer. -->
+    <g class="room-bed" stroke="#95b4ca" stroke-width="2"><rect x="25" y="171" width="17" height="83" rx="7" fill="#c7dfed"/><path d="M33 220 H145 V253 H136 V239 H41 V253 H33Z" fill="#bed8e8"/><rect x="36" y="199" width="110" height="25" rx="8" fill="#fcfeff"/><rect x="40" y="189" width="33" height="19" rx="8" fill="#fff"/><path d="M79 201 H145 V226 H79Z" fill="#b2d6e7"/></g>
+    <!-- Small shelf above the desk and a warm lamp. -->
+    <path d="M191 102 H284" stroke="#9cbcd0" stroke-width="5" stroke-linecap="round"/>
+    <rect x="209" y="71" width="33" height="29" rx="3" fill="#fff" stroke="#a4c4d6"/><path d="M215 92 L224 80 L235 92Z" fill="#b9dceb"/>
+    <path d="M263 101 V89 M253 88 Q263 67 273 88Z" fill="#c6e4ed" stroke="#8cabc1" stroke-width="2"/>
+    <ellipse class="lamp-light" cx="263" cy="102" rx="17" ry="5" fill="#fff2bd" opacity=".7"/>
+    <g id="room-desk" transform="translate(197 110) scale(.55)"></g>
+    <!-- A side table with a clickable phone above it. -->
+    <path d="M354 233 V267 M393 233 V267" stroke="#91b2c8" stroke-width="4"/>
+    <rect x="348" y="229" width="51" height="9" rx="4" fill="#eff8fc" stroke="#92b3ca" stroke-width="2"/>
+    <rect x="357" y="242" width="34" height="14" rx="3" fill="#d3e7ef" stroke="#a4c3d4"/><circle cx="374" cy="248" r="2" fill="#8cabc1"/>
+    <text x="25" y="293" fill="#88aabd" font-size="9" letter-spacing="2">JIUJIU / 小小日常</text>
+  </svg>
+  <svg id="blanket" viewBox="0 0 420 320" aria-hidden="true"><path d="M78 184 Q111 180 146 187 V226 H76Z" fill="#afcfe3" stroke="#8caec7" stroke-width="2"/><path d="M86 190 V221 M99 189 V223 M112 189 V223 M125 190 V224 M138 191 V224" stroke="#dbeef8" stroke-width="2"/></svg>
+  <button id="phone" aria-label="跟她说话" title="跟她说话…"><svg viewBox="0 0 30 30" aria-hidden="true"><rect x="7" y="3" width="16" height="25" rx="4" fill="#406381" stroke="#fff" stroke-width="1.5"/><rect class="phone-screen" x="9" y="6" width="12" height="17" rx="2" fill="#88aabd"/><circle cx="15" cy="25" r="1" fill="#e1f3ff"/></svg></button>
+  <form id="chat-form" hidden><label class="sr-only" for="chat-input">给啾啾留言</label><input id="chat-input" maxlength="2000" placeholder="跟啾啾说句话…" autocomplete="off"><button type="submit">发送</button><button id="chat-close" type="button" aria-label="关闭输入框">×</button></form>
   <div id="bubble" role="status" aria-live="polite"><span class="text"></span></div>
   <div id="fish" title="点我打开 DSH · 拖我挪位置 · 把 PDF 交给我翻译">
     <div id="whale-wrap">
@@ -83,6 +126,8 @@
               <path class="play" d="M116 182 L116 196 L128 189 Z"/>
               <path class="skin" d="M86 177 Q78 182 86 194 L94 198 L98 192 L92 187 L94 180 Z M154 177 Q162 182 154 194 L146 198 L142 192 L148 187 L146 180 Z"/>
             </g>
+            <g class="reading-arm"><path class="sleeve" d="M139 151 Q157 146 160 166 L149 175 L138 166Z"/><path class="skin" d="M150 167 Q164 175 154 191 L139 193 L136 184 L148 181 L145 172Z"/><rect class="screen-frame" x="122" y="164" width="23" height="34" rx="4"/><rect class="screen-glow" x="125" y="168" width="17" height="24" rx="2"/><path class="skin" d="M140 183 Q147 182 148 187 L145 195 L138 195Z"/></g>
+            <g class="reading-book"><path class="paper" d="M95 179 L120 184 L144 179 V205 L120 210 L95 205Z"/><path class="paper-line" d="M120 185 V207 M100 188 L114 191 M126 191 L139 188 M100 195 L114 198 M126 198 L139 195"/></g>
             <g class="cheer-arm">
               <path class="sleeve" d="M139 151 Q155 143 160 160 L149 170 L138 165 Z"/>
               <path class="skin" d="M153 164 Q172 162 169 148 L166 138 Q164 132 160 135 L160 141 Q156 137 154 141 L158 153 L148 155 Z"/>
