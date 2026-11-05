@@ -1,114 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import test from 'node:test'
-import { resolveTranslatorUrl } from '../lib/translator-path.mjs'
 import * as room from '../lib/room.mjs'
 import * as sprites from '../lib/sprites.mjs'
-
-const here = fileURLToPath(new URL('..', import.meta.url))
-const read = (name) => readFileSync(path.join(here, name), 'utf8')
-
-function clock() {
-  let now = 0
-  let nextId = 0
-  const timers = new Map()
-  return {
-    setTimeout(fn, delay) { const id = ++nextId; timers.set(id, { at: now + delay, fn }); return id },
-    clearTimeout(id) { timers.delete(id) },
-    advance(ms) {
-      const end = now + ms
-      for (;;) {
-        const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0]
-        if (!due) break
-        now = due[1].at
-        timers.delete(due[0])
-        due[1].fn()
-      }
-      now = end
-    },
-  }
-}
-
-function element() {
-  const classes = new Set()
-  const listeners = {}
-  const properties = {}
-  return {
-    listeners, properties, hidden: true, value: '', focus() { this.focused = true },
-    style: { setProperty(name, value) { properties[name] = value } }, dataset: {}, textContent: '', title: '', offsetWidth: 240,
-    src: '', complete: true, naturalWidth: 328, children: [],
-    classList: {
-      add: (...names) => names.forEach((s) => classes.add(s)),
-      remove: (...names) => names.forEach((s) => classes.delete(s)),
-      contains: (s) => classes.has(s),
-      toggle: (s, enabled) => enabled ? classes.add(s) : classes.delete(s),
-    },
-    addEventListener(name, fn) { listeners[name] = fn },
-  }
-}
-
-function renderer({ readyState = 'loading', naturalWidth = 328 } = {}) {
-  const time = clock()
-  const body = element(), fish = element(), bubble = element(), text = element()
-  const readyInfo = []
-  const callbacks = {}
-  bubble.querySelector = () => text
-  const api = {
-    onState: (cb) => { callbacks['fish:state'] = cb },
-    onBubble: (cb) => { callbacks['fish:bubble'] = cb },
-    onWritingPhase: (cb) => { callbacks['fish:writing-phase'] = cb },
-    onTranslateDone: (cb) => { callbacks['fish:translate-done'] = cb },
-    ...Object.fromEntries(['Mode', 'ChatIncoming', 'ChatReply', 'OpenChat'].map(name => ['on'+name, cb => { callbacks[name] = cb; callbacks['fish:' + name.replace(/[A-Z]/g, (s, i) => (i ? '-' : '') + s.toLowerCase())] = cb }])),
-    say: async () => ({ ok: true }),
-    ready: (info) => readyInfo.push(info),
-    onProgress: () => { throw new Error('Renderer must not subscribe to fish:progress') },
-  }
-  // The character is one <img id="sprite">; the room desk is static SVG with children.
-  const extra = Object.fromEntries(['phone', 'chat-form', 'chat-input', 'chat-close', 'sprite', 'room-desk'].map(id => [id, element()]))
-  const submit = element()
-  extra['chat-form'].querySelector = () => submit
-  extra.sprite.naturalWidth = naturalWidth
-  extra['room-desk'].children = [element()]
-  const created = []
-  const context = vm.createContext({
-    ...room, ...sprites, idleDelay: () => 20_000, Date,
-    window: { fish: api }, console, ...time,
-    document: { body, readyState, getElementById: (id) => ({ fish, bubble, ...extra })[id], createElement: () => { const el = element(); created.push(el); return el }, addEventListener() {} },
-  })
-  vm.runInContext(read('renderer.js').replace(/^import .*$/gm, ''), context)
-  return { time, body, text, bubble, fish, api, extra, submit, callbacks, readyInfo, created, sprite: extra.sprite, send: (channel, payload) => callbacks[channel]?.(payload) }
-}
-
-function main(ui, argv = ['electron', '.']) {
-  const logs = []
-  const handlers = {}
-  const context = vm.createContext({
-    ...room, Date, AbortSignal, ...ui.time, console: { log: (...s) => logs.push(s.join(' ')), warn() {}, error: (...s) => logs.push(s.join(' ')) },
-    URL, path, fileURLToPath, resolveTranslatorUrl, os: { homedir: () => '/tmp' }, fs: { existsSync: () => true },
-    process: { argv, env: {} },
-    app: { requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then() {} }) },
-    ipcMain: { on(ch, fn) { handlers[ch] = fn }, handle(ch, fn) { handlers[ch] = fn } }, shell: { showItemInFolder() {} },
-    STATES: ['idle', 'sleep', 'watch', 'translate', 'wait', 'happy', 'offline'],
-    dispatch: ui.send,
-  })
-  // Execute the actual main-process flow with Electron and the translator replaced by doubles.
-  const source = read('main.mjs').replace(/^import .*$/gm, '').replaceAll('import.meta.url', JSON.stringify(new URL('../main.mjs', import.meta.url).href))
-  vm.runInContext(source, context)
-  vm.runInContext(`
-    rendererReady = true
-    win = { isDestroyed: () => false, webContents: { send: dispatch } }
-    let resolveTranslation, rejectTranslation
-    loadTranslator = async () => ({ fake: false, translatePdf: async (_file, options) => {
-      options.onProgress({ stage: 'Translate Paragraphs', percent: 10, message: 'hidden' })
-      options.onProgress({ stage: 'Translate Paragraphs', percent: 80, message: 'hidden' })
-      return new Promise((resolve, reject) => { resolveTranslation = resolve; rejectTranslation = reject })
-    } })
-  `, context)
-  return { logs, handlers, run: (code) => vm.runInContext(code, context) }
-}
+import { read, renderer, main } from './harness.mjs'
 
 test('seven states and wait overlay remain independent of writing phases', () => {
   const ui = renderer()
@@ -412,14 +307,14 @@ test('ready waits for the sprite to decode and reports hasFish from naturalWidth
   const ui = renderer({ readyState: 'complete' })
   await new Promise(setImmediate)
   const plain = (list) => list.map((info) => ({ ...info })) // objects come from the vm realm
-  assert.deepEqual(plain(ui.readyInfo), [{ hasRoom: true, hasFish: true }])
+  assert.deepEqual(plain(ui.readyInfo), [{ hasRoom: true, hasFish: true, hasAnchors: false }], '旧 preload 没有 wallpaperConfig 时 hasAnchors 为 false')
   assert.equal(ui.sprite.src, 'assets/sprites-v2/idle.png')
   const broken = renderer({ readyState: 'complete', naturalWidth: 0 })
   broken.sprite.complete = false
   assert.equal(broken.readyInfo.length, 0, 'not ready before load/error/timeout')
   broken.sprite.listeners.error()
   await new Promise(setImmediate)
-  assert.deepEqual(plain(broken.readyInfo), [{ hasRoom: true, hasFish: false }])
+  assert.deepEqual(plain(broken.readyInfo), [{ hasRoom: true, hasFish: false, hasAnchors: false }])
   const slow = renderer({ readyState: 'complete', naturalWidth: 0 })
   slow.sprite.complete = false
   slow.time.advance(3000)

@@ -1,6 +1,6 @@
 # 桌面挂件（apps/widget）
 
-啾啾默认住在一个 420×320 的蓝白小屋里。窗口透明、无边框、置顶，可以拖动；托盘可切换回原来的 250×310 紧凑模式。位置和模式保存在 `~/.desk-fish/widget.json`，旧的 `{ x, y }` 文件仍能读取，未指定模式时默认房间。
+啾啾默认住在一个 420×320 的蓝白小屋里。窗口透明、无边框、置顶，可以拖动；托盘可切换回原来的 250×310 紧凑模式，或者切到「壁纸房间」——把桌面壁纸换成夜景房间图，她小小地坐在壁纸的床上（见下文「壁纸房间模式」）。位置和模式保存在 `~/.desk-fish/widget.json`（`mode` 是 `room` / `compact` / `wallpaper`），旧的 `{ x, y }` 文件仍能读取，未指定模式时默认房间。
 
 人物是 AI 生成的 8 张 PNG sprite（`apps/widget/assets/sprites-v2/`，透明底，约 330×410），按状态换图；房间、气泡、zzz、角标、断线插头这些叠加层仍是 Inline SVG（内联矢量图）和 CSS animation（样式动画）。
 房间、家具、气泡、zzz、角标、断线插头这些仍是 Inline SVG（内联矢量图）与 CSS animation（样式动画），没有远程图片或新增依赖。
@@ -20,13 +20,17 @@ npx electron . --state=sleep
 npx electron . --chat-demo
 npx electron . --capture=/tmp/room-shots
 npx electron . --translate=/path/a.pdf --skip-translation
+npx electron . --mode=wallpaper                      # 壁纸房间模式启动（不改 widget.json 里记住的模式，但之后切模式会存）
+npm run smoke -- --mode=wallpaper
+npx electron . --capture=/tmp/shots --mode=wallpaper # 只截壁纸那组
 ```
 
 - `--smoke` 等待角色和房间初始化后打印 `smoke ok`，10 秒未收到就失败退出。
 - `--state=<state>` 锁定 idle / sleep / watch / translate / wait / happy / offline；在托盘的调试菜单中恢复自动。
 - `--translate=<pdf>` 启动后直接翻译。`--skip-translation`、`DESK_FISH_SKIP_TRANSLATION=1` 和托盘里的离线翻译开关仍有效。
 - `--chat-demo` 在启动 1.2 秒后模拟消息，3 秒后模拟回复，分别记录 `[chat-incoming]` 与 `[chat-reply]`。演示锁定 idle，不发送网络留言，也不覆盖保存的窗口偏好；正常状态轮询仍可运行。
-- `--capture=<目录>` 强制房间模式，通过真正的 `capturePage`（页面截图）生成各状态 PNG 后退出，不需要系统屏幕录制权限。它保留原七种状态、`idle-bubble`、`translate-writing`、`translate-done`、`sleep-wait`，增加 `idle-browse`、`idle-window`、`idle-bed`、`idle-stretch`、`phone-reading`、`chat-reply`、`chat-input`、`night` 和 `compact`。文件名为 `widget-<名称>.png`，截图不会覆盖保存的位置和模式。
+- `--capture=<目录>` 强制房间模式，通过真正的 `capturePage`（页面截图）生成各状态 PNG 后退出，不需要系统屏幕录制权限。它保留原七种状态、`idle-bubble`、`translate-writing`、`translate-done`、`sleep-wait`，增加 `idle-browse`、`idle-window`、`idle-bed`、`idle-stretch`、`phone-reading`、`chat-reply`、`chat-input`、`night` 和 `compact`，最后切到壁纸模式再截 `wallpaper-idle`、`wallpaper-sleep`、`wallpaper-desk`、`wallpaper-phone`、`wallpaper-reply` 五张（窗口铺满主屏，壁纸图画在 `html` 背景上，只有截图时才这样）。加 `--mode=wallpaper` 只截壁纸这五张。文件名为 `widget-<名称>.png`，截图不会覆盖保存的位置和模式。
+- `--mode=room|compact|wallpaper` 指定启动模式，盖过 `widget.json` 里记住的；smoke 和 capture 也认。
 
 正常启动仍只允许一个实例；再次启动会提示已有啾啾。smoke、capture、chat-demo 独立运行。
 
@@ -58,7 +62,7 @@ npx electron . --translate=/path/a.pdf --skip-translation
 - **换图**：直接覆盖 `assets/sprites-v2/<名字>.png`（保持透明底、人物贴底、比例接近 4:5）就行；改映射只动 `lib/sprites.mjs`，`test/sprites.test.mjs` 会检查每个状态都落到存在的文件。
   `assets/sprites/` 是头小一点的第一版，留作备选，没有接线。
 - **去掉的动画**：眨眼、发饰摆动、手臂挥动、笔迹逐行出现这些只对 SVG 子元素有效的动画都没了；呼吸、走路起伏、递文件位移、看手机位移改成作用于整张图的 `transform`。
-- **smoke**：`fish:ready` 要等 `idle.png` 解码完（或 3 秒超时）再发，`hasFish` 是 `naturalWidth > 0`，`hasRoom` 是 `#room-desk` 里有东西；`--smoke` 两者都要为真。
+- **smoke**：`fish:ready` 要等 `idle.png` 解码完（或 3 秒超时）和 `anchors.json` 读完再发，`hasFish` 是 `naturalWidth > 0`，`hasRoom` 是 `#room-desk` 里有东西，`hasAnchors` 是锚点文件读到了；`--smoke` 前两者都要为真，`--smoke --mode=wallpaper` 还要第三个。
 
 ## 小屋里的日常
 
@@ -70,9 +74,76 @@ npx electron . --translate=/path/a.pdf --skip-translation
 - wait 是独立头顶角标，可以叠加在睡眠、写字、阅读电话等动作上。
 - 启用 Reduced motion（减少动态效果）时保留静态姿势并关闭行走和循环动画。
 
+## 壁纸房间模式
+
+参考视频里的效果：桌面壁纸就是一张夜晚蓝调的手绘房间（床、书桌、台灯、雨夜窗户），她小小地坐在壁纸的床上玩手机；给她发消息她就走过去拿起手机看，回复到了头顶冒气泡；也会走去书桌、窗边、书架。托盘「壁纸房间」切进去，「房间模式」/「紧凑模式」切回来（窗口恢复原来的尺寸和位置）。
+
+### 原理
+
+- **壁纸**：`assets/room/wallpaper-night.png`（AI 生成，1536×1024）就是桌面壁纸本身，挂件不画房间。托盘「把房间设成壁纸」先把它复制到 `~/.desk-fish/wallpaper-night.png`（.app 升级后路径不会失效），再 `osascript -e 'tell application "System Events" to set picture of every desktop to "<绝对路径>"'`。只在你点菜单时设，不会自动改壁纸。
+- **透明穿透窗**：壁纸模式下窗口铺满主显示器的整个 `screen.getPrimaryDisplay().bounds`（不是 workArea，壁纸是铺满全屏的），透明、无边框、置顶、所有桌面可见、不可拖。默认 `win.setIgnoreMouseEvents(true, { forward: true })`——鼠标事件穿透到下面的窗口和桌面，但 mousemove 仍转发给页面；渲染层在 `mousemove` 时判断指针是否落在人物 `#fish`、手机热区、输入框或正在显示的气泡上，是就 `fish:set-ignore-mouse(false)` 接住鼠标，离开就恢复穿透。所以点她能打开 DSH、右键她有菜单、点热区弹输入框，其它地方照常点桌面图标。
+- **锚点**：`assets/room/anchors.json` 记录人物在壁纸里各位置的归一化坐标。macOS 壁纸「填充屏幕」= 等比缩放到刚好盖住屏幕、居中、裁掉多的（CSS `background-size: cover`），`lib/wallpaper.mjs` 的 `mapAnchor(anchor, image, screen)` 按同样的算法把 0–1 坐标换算成屏幕逻辑像素的脚底中点和人物像素高度（Retina 的 2x 由系统处理，渲染层用 `window.innerWidth/innerHeight` 就是逻辑尺寸），`mapHotspot` 同理算热区矩形。渲染层把 `#fish` 的 `left/top` 用脚底中点和高度算出来，sprite `object-fit: contain; object-position: 50% 100%` 贴底居中。`display-metrics-changed`（换显示器、改分辨率）时主进程重新铺满并发 `fish:screen`，渲染层重算。
+
+### anchors.json 字段
+
+```json
+{
+  "image": "wallpaper-night.png", "width": 1536, "height": 1024,
+  "anchors": { "bed": { "x": 0.21, "y": 0.8, "height": 0.26, "sprite": "sit-bed", "flip": false } },
+  "hotspots": { "phone": { "x": 0.9, "y": 0.43, "w": 0.05, "h": 0.04 } },
+  "style": { "comment": "压暗调色的建议值" }
+}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `width` / `height` | 壁纸图片的像素尺寸，映射用 |
+| `anchors.<名>.x` / `y` | 人物**脚底中点**在图片里的位置，0–1 相对图片宽高 |
+| `anchors.<名>.height` | 人物高度占图片高度的比例（近大远小：床 0.26、窗边 0.18） |
+| `anchors.<名>.sprite` | 站在这里用哪张图（不带 `.png`），按 `assets/sprites-v2/` → `assets/sprites-room/` → `assets/sprites-room2/` 的顺序找，找不到就退回该状态的图、再退 `idle` |
+| `anchors.<名>.flip` | `true` 时水平翻转（面朝左） |
+| `hotspots.phone` | 书桌上的手机：左上角 `x`/`y` 和宽高 `w`/`h`（0–1），映射成透明按钮，最小 24×24 |
+
+挂件用到的锚点名：`bed`（待机位，坐床玩手机）、`front`、`window`、`bookshelf`（idle 时偶尔去，约 6.5 秒后回床）、`sleep`（sleep 状态躺床）、`desk`（watch / translate，背影）、`phone`（收到消息走过去拿手机）。缺哪个就用 `bed` 代替。`lib/wallpaper.mjs` 的 `parseAnchorsConfig` 校验字段，不对会在主进程日志里报中文错误、smoke 失败。
+
+### 行为
+
+| 情况 | 位置 | 图 |
+|---|---|---|
+| idle / wait / offline | `bed`；每 20–60 秒随机去 `front` / `window` / `bookshelf` 之一，停 6.5 秒回床 | 锚点的 `sprite`（offline 变灰） |
+| sleep | `sleep` | 锚点的 `sprite`（`sleep-bed`，躺着的图，不再靠旋转） |
+| watch / translate | `desk` | 锚点的 `sprite`（`back`，背对屏幕坐书桌前） |
+| 收到消息 | 走到 `phone` | 第一秒 `surprised`，之后 `phone` |
+| 回复到了 | 放下手机回当前状态的位置 | 气泡在头顶（`max-width` 260、`z-index` 最高），走路时跟着滑过去 |
+| happy / 递文件 | 原地不动 | `happy` / `done` |
+| 走路 | — | `walk`（`assets/sprites-room/walk.png`，没有就 `idle`）；时长按距离算，每 100 逻辑像素约 300 ms、最长 2 秒；向左走水平翻转 |
+
+优先级和 `spriteFor` 一致：递文件 > 刚收到消息 > 看手机 > 走路 > happy > 锚点的 sprite > 状态图（`lib/wallpaper.mjs` 的 `wallpaperSpriteFor`）。
+人物压暗调色：`#sprite` 加 `filter: brightness(var(--tint-brightness)) saturate(var(--tint-saturate))`，再叠一层 `--tint-color` 的 `mix-blend-mode: soft-light`（用同一张图做遮罩，只盖人物）。四个变量在 `fish.css` 的 `:root`（默认 `.82` / `.9` / `#1b3a6b` / `1`），本地看图调。
+
+### 怎么调锚点
+
+1. 改 `assets/room/anchors.json`（坐标、高度、换图）。
+2. `cd apps/widget && npx electron . --capture=/tmp/shots --mode=wallpaper`，看 `/tmp/shots/widget-wallpaper-*.png`：壁纸画在背景上，她在哪一眼看得出。
+3. 满意了 `npm run smoke -- --mode=wallpaper` 再 `npm test`（`test/wallpaper.test.mjs` 会检查每个锚点的图在仓库里、都落在屏幕内）。
+
+无家具版姿势图（`assets/sprites-room2/`）生成后，把对应锚点的 `sprite` 改成新图名即可，代码里没有写死图名。
+
+### 怎么换壁纸
+
+把新图放到 `assets/room/`，改 `anchors.json` 的 `image`、`width`、`height`，重新标锚点；`lib/wallpaper.mjs` 的 `WALLPAPER_FILE` 指向托盘「把房间设成壁纸」用的那张。壁纸图只认「填充屏幕」这种铺法，系统偏好里别选「拉伸」或「居中」。
+
+### 已知限制
+
+- 只铺主显示器；多屏时她只在主屏。
+- 拖 PDF 到她身上在穿透状态下不一定能接到（拖拽开始时窗口还在穿透）：用托盘「翻译 PDF…」。
+- `#fish` 的点击区域是一个正方形盒子（宽 = 人物高度），人物两侧有一点透明区也算在她身上。
+- 气泡和输入框会往屏幕里收，不会出屏，但她贴着屏幕上沿时气泡可能压到头。
+- 壁纸和锚点只在 Mac 真机验证过效果；云端只有 node:test 和 `node --check`。
+
 ## 跟她说话
 
-点击右侧边桌的电话，或选择托盘的「跟她说话…」，会打开窗口底部输入框。输入框属于 No-drag region（不可拖动区域），可以正常输入、选字和点击。Enter 发送，中文输入法组合输入期间不提交；Esc 或 × 收起输入框。发送期间防止重复提交，失败时保留草稿并在气泡显示错误。
+点击右侧边桌的电话（壁纸模式是书桌上的手机热区），或选择托盘的「跟她说话…」，会打开窗口底部输入框（壁纸模式贴在她脚边）。输入框属于 No-drag region（不可拖动区域），可以正常输入、选字和点击。Enter 发送，中文输入法组合输入期间不提交；Esc 或 × 收起输入框。发送期间防止重复提交，失败时保留草稿并在气泡显示错误。
 
 发送路径：`renderer.js` → `window.fish.say(text)` → `ipcMain.handle('fish:say')` → `POST /desk-fish/say`，请求体为 `{ text }`。主进程验证文本类型、空白和 2000 字符上限，携带钥匙；HTTP 错误、`ok: false`、无效响应、超时或网络错误都返回错误提示。
 
@@ -118,12 +189,12 @@ npx electron . --translate=/path/a.pdf --skip-translation
 
 新增的 IPC（进程间通信）接口为：
 
-- 主 → 渲染：`fish:mode` / `onMode(cb)`、`fish:chat-incoming` / `onChatIncoming(cb)`、`fish:chat-reply` / `onChatReply(cb)`、`fish:open-chat` / `onOpenChat(cb)`。订阅均可取消。
-- 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`。
+- 主 → 渲染：`fish:mode` / `onMode(cb)`、`fish:screen` / `onScreen(cb)`（壁纸模式的显示器逻辑尺寸）、`fish:chat-incoming` / `onChatIncoming(cb)`、`fish:chat-reply` / `onChatReply(cb)`、`fish:open-chat` / `onOpenChat(cb)`。订阅均可取消。
+- 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:wallpaper-config` / `wallpaperConfig()` 返回校验过的 `anchors.json` 和各 sprite 目录里有的图；`fish:set-ignore-mouse` / `setIgnoreMouse(bool)` 壁纸模式的点击穿透开关（其它模式主进程不理）。
 
 原有的 `fish:state`、`fish:bubble`、`fish:progress`、`fish:writing-phase`、`fish:translate-done`、打开 DSH、放 PDF、菜单、调试和拖动接口保留。状态仍由调试锁定 > 本地翻译临时状态 > 桥轮询结果决定。
 
-`lib/room.mjs` 不依赖 Electron，负责锚点选择、待机随机动作和间隔、朝向、消息时间戳判断及气泡截断。`test/room.test.mjs` 测试这些边界；`test/animation.test.mjs` 使用 Test double（测试替身）和可控时钟执行实际主进程与渲染层代码，覆盖翻译、消息生命周期、发送错误、模式持久化、尺寸和演示。`lib/tray-icon.mjs` 保留原有托盘模板图标。
+`lib/room.mjs` 不依赖 Electron，负责锚点选择、待机随机动作和间隔、朝向、消息时间戳判断及气泡截断；`lib/wallpaper.mjs` 负责壁纸模式的坐标映射、锚点→sprite、走路时长、模式名校验和设壁纸的 AppleScript。`test/room.test.mjs`、`test/wallpaper.test.mjs` 测试这些边界；`test/animation.test.mjs` 使用 Test double（测试替身，在 `test/harness.mjs` 里）和可控时钟执行实际主进程与渲染层代码，覆盖翻译、消息生命周期、发送错误、模式持久化、尺寸和演示。`lib/tray-icon.mjs` 保留原有托盘模板图标。
 
 开发者工具里可调用 `showBubble('…')`、`hideBubble()`、`setFishState('sleep')`、`roomDemo.incoming()`、`roomDemo.reply({ fish: '收到啦' })`、`roomDemo.action('browse')`。
 
@@ -156,12 +227,12 @@ npx electron . --translate=/path/a.pdf --skip-translation
 
 ## 已知限制
 
-- 透明窗口仍会拦截整个 420×320 矩形的点击，没有点击穿透（`setIgnoreMouseEvents`）。
+- 房间/紧凑模式的透明窗口仍会拦截整个矩形的点击，点击穿透只在壁纸模式有。
 - PDF 最稳妥的放置点是角色身上；家具区域是原生拖动区域，不保证能接到文件。
 - 一次只翻一份，翻译不能取消。
 - 打出来的 .app 没有签名、没有自定义图标：见「打包与登录自启」的已知问题。
 - 只在 macOS 上试过；托盘图标是模板图。
-- 房间里的随机小动作还没有专门的 sprite，先共用待机图；大头版房间姿势图已生成（见「形象」），待接入。
+- 房间里的随机小动作还没有专门的 sprite，先共用待机图；大头版房间姿势图已切好（`assets/sprites-room/`），壁纸模式按 `anchors.json` 用上了，房间模式还没接。
 
 ## 打包与登录自启
 
@@ -189,7 +260,7 @@ open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼
 | 包内路径 | 内容 |
 |---|---|
 | `啾啾.app/Contents/MacOS/啾啾` | 可执行文件（launchd 指向这里） |
-| `啾啾.app/Contents/Resources/app/` | `main.mjs`、`preload.cjs`、`index.html`、`fish.css`、`renderer.js`、`lib/`、`assets/` |
+| `啾啾.app/Contents/Resources/app/` | `main.mjs`、`preload.cjs`、`index.html`、`fish.css`、`renderer.js`、`lib/`、`assets/`（含壁纸图和 `anchors.json`） |
 | `啾啾.app/Contents/Resources/app/vendor/pdf-translate/` | 翻译模块副本 |
 
 **BabelDOC 不进包**：翻译模块仍然是到本机 `~/Projects/Large_Projects/BabelDOC` 仓库里 `uv run babeldoc`（见 [pdf-translate.md](pdf-translate.md)），
