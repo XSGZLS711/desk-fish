@@ -5,6 +5,8 @@
 
 ## 前提
 
+> 想让 Mac 上的 Claude 直接 ssh 过来做这一页的所有事（不用在 Windows 上开会话、不用点确认）：先按 [windows-ssh.md](windows-ssh.md) 做一次性设置。
+
 - 这台机器上 DeepSeek Harness 桌面版已经在跑，鱼（dsh-bili-whale）已经配好：`%USERPROFILE%\.bili-ai\persona.md` 存在。
 - 有 node（22 以上；系统装的或 DSH 自带的 `resources\runtime\cli\bin` 里那份都行）、git、Claude Code（`claude --version` 能输出版本）。
 - 仓库已经 clone 到本机：`git clone https://github.com/XSGZLS711/desk-fish.git`。

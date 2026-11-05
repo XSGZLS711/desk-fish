@@ -160,6 +160,7 @@ Mac（桌子）：
 |---|---|
 | 整体 | 这份；阶段计划 [PLAN.md](../PLAN.md)；进度 [STATUS.md](../STATUS.md) |
 | Windows 侧安装 | [windows-install.md](windows-install.md)：`node windows\install.mjs` 一条命令装桥插件、claude-task、persona；bridge.key 带到 Mac |
+| Mac 直接操作 Windows | [windows-ssh.md](windows-ssh.md)：`windows/enable-ssh.ps1` 一次性开 OpenSSH（只认密钥、只放行 Tailscale 网段），之后编排会话 `ssh lushan-laptop` 自己装 |
 | `tools/claude-task.mjs` | 安装见上；手动步骤 [windows-install-claude-task.md](windows-install-claude-task.md)；鱼的 persona 片段 [persona-claude-task.md](persona-claude-task.md)；测试 `tests/claude-task.test.mjs` |
 | `windows/dsh-remote-url` | 源码头部注释 `windows/dsh-remote-url/lib/index.js`；装法见 `cordis.patch.yml` |
 | `mac/dsh-tunnel.py` + `mac/launchd/` | 脚本头部注释；本文第 3 节 |
