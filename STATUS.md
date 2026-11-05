@@ -6,7 +6,7 @@
 四个部件全部合并并在 Mac 验证；房间模式（PR #7）、sprite 形象（#10）、Windows 一键安装（#8）、打包 .app 与登录自启（#9）今天全部合并；挂件现在以 `~/Applications/啾啾.app` 由 launchd 常驻。正在做"壁纸房间模式"（用户给了参考视频：房间是桌面壁纸，她坐在壁纸的床上玩手机），壁纸和姿势 sprite 已入库，云会话在改挂件。
 
 ## 新对话第一件事
-1. `gh pr list`：看 `feat/wallpaper-room` 的 PR 到哪了（云会话开的，它结束不会通知）。验收：`cd apps/widget && npm run smoke -- --mode=wallpaper`、`npx electron . --capture=/tmp/shots --mode=wallpaper` 看她是不是坐在壁纸的床上；托盘「把房间设成壁纸」；点击穿透是否生效。合并后 `bash mac/install-widget.sh` 重装。
+1. `gh pr list`：看两个安全加固 PR（`fix/claude-task-perms`、`fix/bridge-inbox`，云会话卡片由用户点开）到哪了；合并后经 ssh 在 Windows 重装桥插件 + 装 claude-task + 追加 persona（`node windows\install.mjs`），只重启 DSH 一次。
 2. Windows 侧改走 ssh（docs/windows-ssh.md）：用户在 Mac 生成密钥、在 Windows 以管理员跑一次 `windows/enable-ssh.ps1`（已用 Taildrop 发到 Windows 的下载目录）、Mac 加 `~/.ssh/config`。通了之后编排会话自己 `ssh lushan-laptop` 跑 `node windows\install.mjs`、重启 DSH、把 bridge.key 拷回 `~/.desk-fish/bridge.key`，不再需要 Windows 上的 Claude 会话。
 3. 壁纸模式合并后要本地微调 `apps/widget/assets/room/anchors.json`（位置、高度、调色），改完 `--capture` 看图。
 
@@ -18,7 +18,16 @@
 | #9 chore/package-app | `npm run dist` 打 `啾啾.app`（翻译模块 vendor 进包）；`mac/install-widget.sh` 装到 `~/Applications` + launchd `com.lucian.desk-fish.widget.app`；旧的仓库模式 plist 改名 `.disabled` | 本机打包、安装、服务在跑 |
 | #10 feat/sprites | 人物换成 `assets/sprites-v2` 大头 Q 版 PNG，`lib/sprites.mjs` 状态→图映射 | smoke、截图 docs/img/widget-room.png、104 个测试 |
 
-## 壁纸房间模式（阶段 5，进行中）
+## Windows 侧现状（2026-11-05 16:00，Windows 会话回报）
+- 桥插件已从 ec9bb8b 原样装到 `%USERPROFILE%\.dsh\plugins\dsh-desk-fish-bridge`，DSH 已重启，本机带 key 请求 status 返回 200（fish.state=awake、night.window 13:30–17:00、chat.latest 是 11-04 的私信）。Mac 经隧道请求回 401 = 桥在跑、Mac 没 key。
+- `bridge.key`（43 字符）在 Windows `%USERPROFILE%\.desk-fish\bridge.key`，**还没到 Mac**：Windows 会话拒绝读出凭据（正确）。拿法：ssh 通了之后编排会话自己拷；或用户 Taildrop `tailscale file cp $env:USERPROFILE\.desk-fish\bridge.key lushanmacbook-air:`。
+- claude-task 和两段 persona **没装**：审查发现 research 同时放行 Read + Bash(curl:*) 而输入是不可信字幕，有外泄风险。已提议云会话 `fix/claude-task-perms` 收紧后再装。
+- 审查意见：桥的 Host 回环校验可伪造、真正防线是 key，/say 要限速；persona 的"括号前缀=老大说的"可被 B 站陌生人冒充。已提议云会话 `fix/bridge-inbox`（inbox 随机 id + 限速），合并后重装插件一次。
+- **DSH 在 Windows 上正常退不掉，只能 `taskkill /T /F`，每次重启 bili-whale 都没正常收尾——尽量少重启**，把要改的攒一起。
+
+## 壁纸房间模式（阶段 5，已合并 PR #11）
+- 已在 Mac 验证：坐床沿待机、侧躺睡、书桌背影、趴床举手机看消息（lie-phone）、回复气泡在头顶；`~/.desk-fish/widget.json` 的 mode 已设 wallpaper，`啾啾.app` 重装后以壁纸模式运行。
+- 调锚点：改 `apps/widget/assets/room/anchors.json` → `cd apps/widget && npx electron . --capture=/tmp/shots --mode=wallpaper` 看图。
 - 参考视频：夜晚蓝调插画房间当壁纸，她小小地趴在床上玩手机，发消息就举起手机看、回复；也去书桌。
 - 已入库（main）：`apps/widget/assets/room/wallpaper-night.png`（AI 生成 1536×1024）、`anchors.json`（床/睡/手机/书桌/窗/书架/地毯 7 个锚点，归一化坐标 + 高度 + 用哪张图 + 手机热区 + 调色建议）、`assets/sprites-room2/`（无家具坐/躺姿势 8 张：sit-edge、lie-sleep、sit-back、sit-phone、sit-read、stand-back-up、hug-knees、lie-phone）、`assets/sprites-room/`（带家具的房间姿势 8 张，备用）、预览 `docs/img/wallpaper-anchors-preview.png`。
 - 云会话 `feat/wallpaper-room`（15:30 派出）：第三种模式——全屏透明点击穿透窗口，按 anchors.json 把她放到壁纸里的家具上走动；托盘「把房间设成壁纸」（osascript）；`--capture`/`--smoke` 支持 `--mode=wallpaper`；文档 + PLAN 阶段 5。
