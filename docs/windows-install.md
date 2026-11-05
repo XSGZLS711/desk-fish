@@ -126,7 +126,7 @@ persona.md 里的两段：把 `<!-- desk-fish:… start -->` 到 `<!-- desk-fish
 5. 鱼跑 `apply --go` 或 `apply --only 2 --go`，把结果私信给主人。
 6. 主人没回、或回「不装」：鱼跑 `drop <id>`。
 
-安全边界：`research` 给 Claude Code 的工具只有搜索、读网页、`gh repo view`、`git ls-remote`，没有写文件和安装权限；`apply` 只会 `git clone` GitHub 仓库到 `~/.claude/skills/`，其它类型只打印命令；没有主人的「装」，鱼不能跑 `apply --go`（写在 persona 里）。
+安全边界：字幕是不可信输入，`research` 把它放进 prompt 的 `<untrusted_subtitles>` 区块（最多 60 KB），给 Claude Code 的工具只有 `WebSearch`、`WebFetch`、`Bash(gh repo view:*)`，不给 Read 也不给 curl 之类的 Bash，所以读不了本机文件、发不出去；`apply` 只会 `git clone` `https://github.com/<owner>/<name>` 形式的仓库到 `~/.claude/skills/`，其它类型只打印命令；没有主人的「装」，鱼不能跑 `apply --go`（写在 persona 里）。详见 [windows-install-claude-task.md](windows-install-claude-task.md) 的「安全边界」。
 
 ## 测试安装脚本本身
 
