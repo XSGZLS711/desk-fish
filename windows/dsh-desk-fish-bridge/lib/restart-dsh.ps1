@@ -15,7 +15,8 @@ param(
   [string]$Log = "",
   [int]$GraceSec = 60,
   [int]$DelaySec = 2,
-  [switch]$DryRun
+  [switch]$DryRun,
+  [switch]$Detach
 )
 $ErrorActionPreference = 'Continue'
 
@@ -23,6 +24,26 @@ function Say([string]$msg) {
   $line = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $msg
   if ($Log) { try { Add-Content -LiteralPath $Log -Value $line -Encoding UTF8 } catch {} }
   Write-Output $line
+}
+
+# -Detach: start a hidden copy of this script as a separate process and return at once.
+# The bridge cannot start us "detached" (DETACHED_PROCESS = no console, and Windows PowerShell 5 then
+# exits 0 without running the script). A plain child of the Desktop Host sits in its job object and dies
+# with it, but a process started by that child is not in the job, so it survives DSH quitting.
+if ($Detach) {
+  $quote = { param($s) '"' + $s + '"' }
+  $argList = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+    '-File', (& $quote $PSCommandPath), '-MainPid', $MainPid, '-Exe', (& $quote $Exe), '-GraceSec', $GraceSec, '-DelaySec', $DelaySec)
+  if ($Log) { $argList += @('-Log', (& $quote $Log)) }
+  if ($DryRun) { $argList += '-DryRun' }
+  try {
+    $p = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argList -WindowStyle Hidden -PassThru
+    Say "helper started, pid $($p.Id)"
+    exit 0
+  } catch {
+    Say "could not start the helper: $($_.Exception.Message)"
+    exit 1
+  }
 }
 
 Add-Type -TypeDefinition @"

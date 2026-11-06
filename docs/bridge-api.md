@@ -279,9 +279,12 @@ node mac/dsh-restart.mjs
 1. **等 DSH 空下来。** 判断和 DSH 自己退出前问的一样（`dsh-desktop-host` 的 `hasDesktopActiveTasks`）：所有会话（不只鱼的）的 agent 都不在 `running`、没有排队的回合/步骤、没有 `running`/`stopping` 的 job。
    拿不到 `agents`/`jobs` 服务时退回 dsh-bili-whale 的办法：鱼的会话文件 `$DSH_HOME/sessions/<编码>/<sessionId>/session.v4.jsonl.zstd` 3 分钟没写过。
    另外 `inbox/` 里有 15 分钟内没回的挂件来信也等。每 15 秒查一次，**连续两次都空**才动手（回合之间有几秒空档）。默认最多等 30 分钟，等不到就 `gave-up`。
-2. **起小脚本。** `powershell.exe -WindowStyle Hidden -File lib\restart-dsh.ps1 -MainPid <DSH 主进程> -Exe <DeepSeek Harness.exe> -Log %USERPROFILE%\.desk-fish\restart.log`。
-   主进程 = Desktop Host 的父进程（`process.ppid`），exe = Desktop Host 的 `process.execPath`。`detached` 起，DSH 退出时它不会被一起杀；
+2. **起小脚本。** `powershell.exe -WindowStyle Hidden -File lib\restart-dsh.ps1 -Detach -MainPid <DSH 主进程> -Exe <DeepSeek Harness.exe> -Log %USERPROFILE%\.desk-fish\restart.log`。
+   主进程 = Desktop Host 的父进程（`process.ppid`），exe = Desktop Host 的 `process.execPath`。
    环境里去掉 `ELECTRON_RUN_AS_NODE`、`NODE_OPTIONS` 和 IPC 变量（带着 `ELECTRON_RUN_AS_NODE` 启动 exe 只会当 node 跑，不开窗口）。
+   **为什么要 `-Detach`**：node 的 `detached` 起法是 `DETACHED_PROCESS`（没有控制台），Windows PowerShell 5 那样起来会一行不跑、退出码 0（2026-11-06 实测，第一版就栽在这）。
+   普通子进程在 Desktop Host 的 job 里（libuv 给子进程设了 `KILL_ON_JOB_CLOSE`），DSH 一退就被杀；但 job 带 `SILENT_BREAKAWAY_OK`，子进程再起的进程不在 job 里。
+   所以 `-Detach` 用 `Start-Process -WindowStyle Hidden` 把自己的副本起起来就退出，真正干活的是那个副本，日志第一行是 `helper started, pid …`。
 3. **正常退出。** 小脚本给 DSH 的窗口（`Chrome_WidgetWin_*`、有标题的）发 `WM_QUERYENDSESSION` + `WM_ENDSESSION`（原因 `ENDSESSION_CLOSEAPP`，和 Restart Manager 要求程序退出时一样），再发 `WM_CLOSE`。
    DSH 收到 `session-end` 后关窗口不再缩到托盘，退出不弹"有任务在跑"的确认框，走正常收尾（等 Desktop Host 关完）。60 秒还没退才硬杀主进程和它的子进程。
 4. **重新打开。** 等所有 DeepSeek Harness 进程都没了（单实例锁），`Start-Process` 打开 exe。小脚本在用户会话里，窗口出现在桌面上。
@@ -289,6 +292,7 @@ node mac/dsh-restart.mjs
 `restart.log` 每次一段，正常的样子：
 
 ```
+2026-11-06 17:01:14 helper started, pid 12752
 2026-11-06 17:01:14 restart requested: main pid 27060, exe C:\...\DeepSeek Harness.exe, grace 60s
 2026-11-06 17:01:16 windows: 1
 2026-11-06 17:01:16   Chrome_WidgetWin_1 'DeepSeek Harness'
