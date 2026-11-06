@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>啾啾的房间</title>
   <link rel="stylesheet" href="room.css">
@@ -14,6 +14,8 @@
     v2 层次：壳子 #bg（shell.png）→ 物件（#things 里每件家具一个 .thing，加上人物 #actor；按底边 y 排 z-index，地毯这种 flat 的垫底；
     每件家具两张 <img> 交替做 0.4 秒交叉淡入淡出，她坐进家具时整块换成“家具 + 她”的合成图、人物隐藏）→ 环境层（窗外的雨在家具后面，
     台灯光晕在上面）→ 睡觉时的暗蓝层 → 气泡。
+    过渡片 #clip（v2）：铺满舞台的整间房视频，z 在所有家具和人物之上、台灯/暗蓝层/气泡之下；平时透明，
+    scene2.json 的 transitions 登记了 A → B 的片时淡入播放，播完底下已经换成 B 的静态画面，再淡出。
     v1 层次：背景图 → 人物 → 遮挡块（#occluders，背景按多边形裁出来盖在人物上）→ 环境效果 → 暗蓝层 → 气泡。
     家具、遮挡块、雨丝、光晕、热气都由 room.js 按场景文件生成；页面上不显示调试文字。
   -->
@@ -25,6 +27,7 @@
       <img class="pose" id="pose-b" alt="" draggable="false">
     </div>
     <div id="occluders"></div>
+    <video id="clip" preload="auto" muted playsinline disablepictureinpicture disableremoteplayback aria-hidden="true"></video>
     <div id="ambient">
       <div id="rain" hidden></div>
       <div id="lamp" hidden></div>

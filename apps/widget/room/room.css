@@ -3,12 +3,14 @@
  * 用 transform: scale(var(--scale)) 整体缩放到窗口里，letterbox 用深色底。
  * 人物位置：--x/--y 是脚底中点（舞台坐标）、--h 是高度、--facing 1/-1；v2 里 --z 是按脚底 y 算的 z-index。
  * 家具组件（v2，#stage.v2）：.thing 的 --x/--y 是底边中点、--z 是 z-index，里面的 .layer 用 --s 缩放。
+ * 过渡片（v2）：#clip 铺满舞台，.show 时可见，.fade 时淡入淡出（--clip-fade-ms）；播片期间 #stage.clip-cut 关掉家具和人物的过渡，底下一步换好。
  */
 :root {
   --stage-w: 1536px;
   --stage-h: 1024px;
   --scale: 1;
   --fade-ms: 400ms;
+  --clip-fade-ms: 150ms;
   --night-color: rgba(10, 24, 64, 0.25);
   --lamp-color: rgba(255, 214, 140, 0.55);
 }
@@ -92,6 +94,25 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 #stage.v2 #night { z-index: 2002; }
 #stage.v2 #bubble { z-index: 2003; }
 #stage.v2 #occluders { display: none; }
+
+/* ───── 过渡片（v2）：整间房的视频盖在所有物件上（家具/人物的 z 最多 10 + 1024），台灯、暗蓝层、气泡还在它上面 ───── */
+#clip {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  z-index: 1900;
+  opacity: 0;
+  pointer-events: none;
+  background: transparent;
+}
+#clip.fade { transition: opacity var(--clip-fade-ms) linear; }
+#clip.show { opacity: 1; }
+#stage:not(.v2) #clip { display: none; }
+/* 播片期间：底下换图不淡入淡出（片子盖着），窗外的雨提到片子上面继续下 */
+#stage.clip-cut .thing .layer, #stage.v2.clip-cut #actor, #stage.clip-cut #actor .pose { transition: none; }
+#stage.v2.clip-cut #rain { z-index: 1950; }
 
 /* ───── 遮挡块（v1）：背景同一张图，按多边形裁一块画在人物上面 ───── */
 #occluders { left: 0; top: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }

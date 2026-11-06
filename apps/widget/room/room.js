@@ -1,5 +1,6 @@
 import {
-  WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS,
+  WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS,
+  transitionFor, clipSrc,
   sceneFileFor, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkPosition,
   standPoint, zIndexFor, componentImages, nextSeatAction, standingSprite, roamTargets,
   visibleOccluders, clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
@@ -15,6 +16,8 @@ import {
  * - v1：背景画 → 人物 → 按多边形裁出来的遮挡块 → 环境效果。
  * - 走动：planPath 规划（沿走廊，不穿家具），requestAnimationFrame 匀速走，高度随脚底 y 实时变，播 walk 四帧；
  *   普通坐姿锚点到达先播 sit 过渡、离开倒放。状态变化不打断正在走的路，只改目的地（从当前位置重新规划）。
+ * - 过渡片（v2）：scene2.json 的 transitions 登记了 A → B 的整间房视频时，nextSeatAction 返回 'clip'：#clip 淡入（150ms）播放，
+ *   ended 时底下切成 B 的静态画面，再淡出；播放期间不接新动作，播完按最新目的地继续。减少动态效果、settle()、视频出错或 2 秒没 canplay 时走原流程。
  * - 行为：behaviorStep 状态机，这里只负责定时 tick、把目的地变成走动、把姿势画出来。
  * - 页面上不显示任何调试文字；开发者工具里可用 window.roomDemo。
  */
@@ -38,6 +41,7 @@ import {
   const lampEl = $('lamp')
   const steamEl = $('steam')
   const bubbleEl = $('bubble')
+  const clipEl = $('clip') // 过渡片 <video>；没有就不播片
   const bubbleText = bubbleEl.querySelector('.text')
 
   const now = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
@@ -61,6 +65,8 @@ import {
   let handoffTimer = null
   let bubbleTimer = null
   let reduced = false
+  let playing = null // 正在播的过渡片：{ transition, target, phase: 'loading'|'playing'|'ending', switched, timer }
+  const failedClips = new Set() // 加载/播放失败过的 clip，这次会话里不再试
 
   // ───────── 舞台缩放 ─────────
   function layout() {
@@ -74,6 +80,7 @@ import {
     root.style.setProperty('--stage-h', `${h}px`)
     root.style.setProperty('--scale', String(scale))
     root.style.setProperty('--fade-ms', `${FADE_MS}ms`)
+    root.style.setProperty('--clip-fade-ms', `${CLIP_FADE_MS}ms`)
   }
 
   // ───────── 场景加载 ─────────
@@ -315,7 +322,7 @@ import {
   function holding() { return handoff || view.state === 'happy' }
   /** 站定时按状态/锚点换图（走路和过渡期间不动）。 */
   function refreshPose() {
-    if (!scene || walk || transition || seated) return // 坐在合成图里时人物是隐藏的
+    if (!scene || walk || transition || playing || seated) return // 坐在合成图里时人物是隐藏的；播片时由片子收尾
     showSprite(standingPose())
   }
   /** 直接落在锚点上（进场、settle）。 */
@@ -405,7 +412,7 @@ import {
     if (!scene) return
     const target = behavior.destination in scene.anchors ? behavior.destination : HOME
     if (walk) { if (walk.target !== target) beginWalk(target); return }
-    if (transition) return // 过渡播完会再调一次
+    if (transition || playing) return // 过渡/过渡片播完会再调一次
     if (scene.version === 2) { advanceComposite(target); return }
     if (place.anchor === target) { refreshPose(); return }
     leaveAndWalk(target)
@@ -426,9 +433,11 @@ import {
   }
   /** v2：按 nextSeatAction 一步步来，每步做完再调 applyDestination。 */
   function advanceComposite(target) {
-    const action = nextSeatAction(scene, { anchor: place.anchor, seated }, target, { hold: holding() })
+    const action = nextSeatAction(scene, { anchor: place.anchor, seated }, target, { hold: holding(), clips: clipsEnabled(), skip: failedClips })
     const fade = !instant && !reduced
-    if (action === 'unseat') {
+    if (action === 'clip') {
+      startClip(transitionFor(scene, place.anchor, target, failedClips), target)
+    } else if (action === 'unseat') {
       // 合成图淡出换回空家具，同时在站位淡入站姿（或 happy/done）
       showSprite(standingPose(), { fade: false })
       setAway(false)
@@ -457,6 +466,7 @@ import {
     cancelTransition()
     instant = true
     try {
+      if (playing) finishClip() // 正在播的过渡片一步到位（直接是目标的静态画面）
       if (walk) arrive(walk.target)
       else if (scene?.version === 2) applyDestination()
       else {
@@ -465,6 +475,134 @@ import {
         else refreshPose()
       }
     } finally { instant = false }
+  }
+
+  // ───────── 过渡片（v2） ─────────
+  /** 能不能播过渡片：有 <video>、不是减少动态效果、不是 settle()/进场的一步到位。 */
+  function clipsEnabled() { return Boolean(clipEl) && scene?.version === 2 && !reduced && !instant }
+  /** 舞台上的 clip-cut：家具、人物的淡入淡出全部关掉（片子盖着的时候底下要一步换好）。 */
+  function cut(on) { stage.classList.toggle('clip-cut', on) }
+  /** 片子盖着时把底下换成 target 的静态画面：站到 target、坐进合成图（或站着显示锚点的图），家具不淡入淡出。 */
+  function switchUnderClip() {
+    if (!playing || playing.switched) return
+    playing.switched = true
+    const target = playing.target
+    placeAt(target)
+    const anchor = scene.anchors[target]
+    if (anchor?.composite) setAway(true)
+    else { setAway(false); showSprite(standingPose(), { fade: false }) }
+    renderThings(false)
+  }
+  /** 底下刚换的图解码完再淡出视频（最多等 300ms），不然淡出时可能露出半张空图。 */
+  function whenDecoded(done) {
+    const imgs = [...Object.values(things).map((t) => t.layers[t.active]), poses[activePose]]
+    const jobs = imgs.map((img) => (typeof img?.decode === 'function' ? img.decode().catch(() => {}) : null)).filter(Boolean)
+    if (!jobs.length) { done(); return }
+    let called = false
+    const once = () => { if (!called) { called = true; done() } }
+    Promise.all(jobs).then(once)
+    setTimeout(once, 300)
+  }
+  function clearClipTimer() { if (playing?.timer != null) { clearTimeout(playing.timer); playing.timer = null } }
+  /**
+   * 播一段过渡片：底下保持 from 的画面 → 等 canplay（最多 CLIP_LOAD_TIMEOUT_MS）→ 视频淡入并播放 → ended 时底下换成 target → 视频淡出 → 按最新目的地继续。
+   * 返回是否开始了（没 <video>、片子失败过就 false，调用方走原流程）。
+   */
+  function startClip(t, target) {
+    if (!t || !clipEl || failedClips.has(t.clip)) return false
+    cancelTransition()
+    cut(true)
+    renderThings(false) // 所有家具显示 from 的画面（本来就是；保险起见不淡入淡出地对齐一次）
+    playing = { transition: t, target, phase: 'loading', switched: false, timer: null }
+    stage.dataset.clip = t.clip
+    clipEl.classList.remove('show')
+    clipEl.muted = true
+    clipEl.src = clipSrc(t.clip)
+    clipEl.load?.()
+    playing.timer = setTimeout(() => clipFailed('2 秒内没 canplay'), CLIP_LOAD_TIMEOUT_MS)
+    return true
+  }
+  function onClipCanPlay() {
+    if (!playing || playing.phase !== 'loading') return
+    clearClipTimer()
+    playing.phase = 'playing'
+    const current = playing
+    clipEl.classList.add('fade', 'show') // 150ms 淡入（首帧和底下一致，看不出来）
+    let started
+    try { started = clipEl.play() } catch (err) { started = Promise.reject(err) }
+    Promise.resolve(started).catch((err) => { if (playing === current) clipFailed(`play() 失败：${err?.message || err}`) })
+    // holdFrom: false：淡入完底下就换成 target（片子中途出问题直接露出 target）
+    if (!current.transition.holdFrom) setTimeout(() => { if (playing === current && !current.switched) switchUnderClip() }, CLIP_FADE_MS)
+    // 片长 + 余量还没 ended 就当播完（卡住的片不能把她困住）
+    current.timer = setTimeout(() => { if (playing === current) finishClip() }, current.transition.ms + CLIP_STALL_MS)
+  }
+  function onClipEnded() { if (playing && playing.phase === 'playing') finishClip() }
+  function onClipError() {
+    if (!playing) return
+    if (playing.phase === 'loading') clipFailed('视频加载失败')
+    else if (playing.phase === 'playing') { failedClips.add(playing.transition.clip); finishClip() } // 播到一半坏了：直接到目标画面
+  }
+  /** 加载失败：记下这段片、收起视频，走原流程（起身 → 走路 → 坐下）。 */
+  function clipFailed(reason) {
+    if (!playing) return
+    console.warn(`[room] 过渡片 ${playing.transition.clip} 用不了（${reason}），改走原流程`)
+    failedClips.add(playing.transition.clip)
+    clearClipTimer()
+    playing = null
+    delete stage.dataset.clip
+    clipEl.classList.remove('fade', 'show')
+    try { clipEl.pause?.() } catch { /* 无所谓 */ }
+    cut(false)
+    applyDestination()
+  }
+  /** 播完（或 settle()）：底下换成 target，视频淡出，再按最新目的地继续。instant 时一步到位。 */
+  function finishClip() {
+    if (!playing || playing.phase === 'ending') return
+    clearClipTimer()
+    const current = playing
+    current.phase = 'ending'
+    switchUnderClip()
+    const done = () => {
+      if (playing !== current) return
+      playing = null
+      delete stage.dataset.clip
+      try { clipEl.pause?.() } catch { /* 无所谓 */ }
+      cut(false)
+      applyDestination()
+    }
+    if (instant) { clipEl.classList.remove('fade', 'show'); done(); return }
+    whenDecoded(() => {
+      if (playing !== current) return
+      clipEl.classList.add('fade')
+      clipEl.classList.remove('show') // 尾帧和底下一致，150ms 淡出
+      current.timer = setTimeout(done, CLIP_FADE_MS)
+    })
+  }
+  /** 调试：把她直接放到 from 的静态画面，再播 from → to 的片；播完留在 to（idle 时按“出去逛”待 10 分钟）。 */
+  function demoClip(from, to) {
+    if (!scene?.anchors?.[from] || !scene.anchors[to]) { console.warn(`[room] 没有这个锚点：${from} / ${to}`); return false }
+    const t = transitionFor(scene, from, to)
+    if (!t) { console.warn(`[room] 没登记 ${from} → ${to} 的过渡片（scene2.json 的 transitions）`); return false }
+    if (!clipEl) { console.warn('[room] 页面上没有 #clip'); return false }
+    if (playing || walk || transition) settle()
+    instant = true
+    try {
+      stopWalk()
+      placeAt(from)
+      const anchor = scene.anchors[from]
+      setAway(Boolean(anchor.composite))
+      if (!anchor.composite) showSprite(standingPose(), { fade: false })
+      renderThings(false)
+    } finally { instant = false }
+    failedClips.delete(t.clip) // 手动试的时候再给一次机会
+    const started = startClip(t, to)
+    step({ type: 'roam', target: to, stayMs: 600_000 }) // 播片期间 applyDestination 不动；播完留在 to
+    return started
+  }
+  if (clipEl) {
+    clipEl.addEventListener('canplay', onClipCanPlay)
+    clipEl.addEventListener('ended', onClipEnded)
+    clipEl.addEventListener('error', onClipError)
   }
 
   // ───────── 行为 ─────────
@@ -555,6 +693,8 @@ import {
     settle, bubble: showBubble, hideBubble,
     behavior: () => behavior, place: () => ({ ...place }), walking: () => Boolean(walk), sprite: () => actor.dataset.sprite, scene: () => scene,
     seated: () => seated, things: () => Object.fromEntries(Object.entries(things).map(([name, t]) => [name, t.image])),
+    clip: demoClip, clipping: () => (playing ? { from: playing.transition.from, to: playing.transition.to, clip: playing.transition.clip, target: playing.target, phase: playing.phase } : null),
+    failedClips: () => [...failedClips],
   }
   window.showBubble = showBubble
   window.hideBubble = hideBubble

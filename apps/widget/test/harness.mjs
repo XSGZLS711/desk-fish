@@ -63,6 +63,26 @@ export function element() {
 }
 
 /**
+ * HTMLVideoElement 的最小替身（房间页的过渡片 #clip）：play() 返回 resolved promise（playRejects 时 rejected），
+ * fire('canplay' | 'ended' | 'error') 手动触发事件；记下 src 变化、play/load/pause 次数。
+ */
+export function video() {
+  const el = element()
+  el.hidden = false
+  el.tag = 'video'
+  let src = ''
+  Object.assign(el, {
+    paused: true, muted: false, currentTime: 0, readyState: 0, plays: 0, loads: 0, pauses: 0, sources: [], playRejects: false,
+    play() { this.plays++; if (this.playRejects) return Promise.reject(new Error('NotAllowedError')); this.paused = false; return Promise.resolve() },
+    pause() { this.pauses++; this.paused = true },
+    load() { this.loads++; this.readyState = 0; this.currentTime = 0 },
+    fire(name) { this.listeners[name]?.({ type: name, target: this }) },
+  })
+  Object.defineProperty(el, 'src', { get: () => src, set: (value) => { src = String(value); el.sources.push(src) }, enumerable: true })
+  return el
+}
+
+/**
  * 在 vm 里跑 renderer.js。
  * @param {{ readyState?: string, naturalWidth?: number, wallpaperConfig?: object|null, screen?: { width: number, height: number } }} options
  *   wallpaperConfig：api.wallpaperConfig() 的返回值（主进程 fish:wallpaper-config 的格式）；不给就不暴露这个方法（像旧 preload）。
@@ -193,14 +213,16 @@ export function main(ui, argv = ['electron', '.']) {
 
 /**
  * 在 vm 里跑 room/room.js（独立房间场景页）。
- * @param {{ sceneJson?: object|null, fetchOk?: boolean, search?: string, fish?: object|null, screen?: { width: number, height: number }, reduced?: boolean }} options
- *   sceneJson：fetch 返回的 scene.json 内容（null = fetch 失败）；fish：window.fish 替身（null = 浏览器直接打开）；search：location.search。
+ * @param {{ sceneJson?: object|null, fetchOk?: boolean, search?: string, fish?: object|null, screen?: { width: number, height: number }, reduced?: boolean, withClip?: boolean }} options
+ *   sceneJson：fetch 返回的 scene.json 内容（null = fetch 失败）；fish：window.fish 替身（null = 浏览器直接打开）；search：location.search；
+ *   withClip：页面上有没有过渡片 <video id="clip">（video() 替身，ui.clip）。
  */
-export function roomRenderer({ search = '', sceneJson = JSON.parse(read(scene.sceneFileFor(new URLSearchParams(search).get('scene')))), fetchOk = true, fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true } = {}) {
+export function roomRenderer({ search = '', sceneJson = JSON.parse(read(scene.sceneFileFor(new URLSearchParams(search).get('scene')))), fetchOk = true, fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true, withClip = true } = {}) {
   const time = clock()
   const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'occluders', 'rain', 'lamp', 'steam', 'bubble']
   const els = Object.fromEntries(ids.map((id) => [id, element()]))
   for (const el of Object.values(els)) el.hidden = false
+  if (withClip) els.clip = video()
   els['pose-a'].classList.add('active')
   const text = element()
   els.bubble.querySelector = () => text
@@ -234,7 +256,7 @@ export function roomRenderer({ search = '', sceneJson = JSON.parse(read(scene.sc
   const roomDemo = () => vm.runInContext('window.roomDemo', context)
   return {
     time, els, text, api, callbacks, readyInfo, created, documentElement, windowListeners, fetched,
-    stage: els.stage, actor: els.actor, poses: [els['pose-a'], els['pose-b']], bubble: els.bubble, occluders: els.occluders, rain: els.rain, lamp: els.lamp, steam: els.steam,
+    clip: els.clip ?? null, stage: els.stage, actor: els.actor, poses: [els['pose-a'], els['pose-b']], bubble: els.bubble, occluders: els.occluders, rain: els.rain, lamp: els.lamp, steam: els.steam,
     send: (name, payload) => callbacks[name]?.(payload),
     demo: roomDemo,
     /** 当前显示的那张图的 src */
