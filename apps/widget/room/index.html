@@ -10,14 +10,13 @@
 </head>
 <body>
   <!--
-    舞台固定 1536×1024，按窗口等比缩放。默认是 v2 组件化场景（../assets/room2/scene2.json），?scene=v1 切回旧版（写实夜景画 + 遮挡多边形）。
-    v2 层次：壳子 #bg（shell.png）→ 物件（#things 里每件家具一个 .thing，加上人物 #actor；按底边 y 排 z-index，地毯这种 flat 的垫底；
+    舞台固定 1536×1024，按窗口等比缩放。组件化场景，布局在 ../assets/room2/scene2.json。
+    层次：壳子 #bg（shell.png）→ 物件（#things 里每件家具一个 .thing，加上人物 #actor；按底边 y 排 z-index，地毯这种 flat 的垫底；
     每件家具两张 <img> 交替做 0.4 秒交叉淡入淡出，她坐进家具时整块换成“家具 + 她”的合成图、人物隐藏）→ 环境层（窗外的雨在家具后面，
     台灯光晕在上面）→ 睡觉时的暗蓝层 → 气泡。
     过渡片 #clip（v2）：铺满舞台的整间房视频，z 在所有家具和人物之上、台灯/暗蓝层/气泡之下；平时透明，
     scene2.json 的 transitions 登记了 A → B 的片时淡入播放，播完底下已经换成 B 的静态画面，再淡出。
-    v1 层次：背景图 → 人物 → 遮挡块（#occluders，背景按多边形裁出来盖在人物上）→ 环境效果 → 暗蓝层 → 气泡。
-    家具、遮挡块、雨丝、光晕、热气都由 room.js 按场景文件生成；页面上不显示调试文字。
+    家具、雨丝、光晕、热气都由 room.js 按场景文件生成；页面上不显示调试文字。
   -->
   <div id="stage" data-state="idle" aria-label="啾啾的房间">
     <img id="bg" src="../assets/room2/shell.png" alt="" draggable="false">
@@ -26,7 +25,6 @@
       <img class="pose active" id="pose-a" alt="" draggable="false">
       <img class="pose" id="pose-b" alt="" draggable="false">
     </div>
-    <div id="occluders"></div>
     <video id="clip" preload="auto" muted playsinline disablepictureinpicture disableremoteplayback aria-hidden="true"></video>
     <div id="ambient">
       <div id="rain" hidden></div>

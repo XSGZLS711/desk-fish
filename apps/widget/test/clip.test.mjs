@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import {
-  SCENE_FILE, SCENE_FILE_V1, SCENE_DIR, FADE_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS, ANY,
-  parseScene, transitionFor, sceneClips, clipSrc, missingClips, restingAt, nextSeatAction, standPoint,
+  SCENE_FILE, SCENE_DIR, FADE_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS, ANY,
+  parseScene, transitionFor, sceneClips, clipSrc, missingClips, restingAt, nextSeatAction, standPoint, sampleLife,
 } from '../room/lib/scene.mjs'
 import { here, read, roomRenderer, video } from './harness.mjs'
 
@@ -17,13 +17,12 @@ const scene2 = parseScene(withTransitions(BED_TO_DESK, { from: ANY, to: 'sleep',
 
 // ───────── 场景格式 ─────────
 
-test('clips: committed scene2.json has a transitions array, every clip it names exists, clips/ is in the repo; v1 ignores transitions', () => {
+test('clips: committed scene2.json has a transitions array, every clip it names exists, clips/ is in the repo', () => {
   const committed = parseScene(raw2())
   assert.ok(Array.isArray(raw2().transitions), 'scene2.json 有 transitions 字段')
   assert.ok(Array.isArray(committed.transitions))
   assert.deepEqual(missingClips(committed, exists), [], '登记的过渡片都在 assets/room2/ 下')
   assert.ok(exists(`${SCENE_DIR}/clips/.gitkeep`), 'assets/room2/clips/ 目录进了仓库')
-  assert.deepEqual(parseScene(JSON.parse(read(SCENE_FILE_V1))).transitions, [], 'v1 没有过渡片')
   const noField = raw2()
   delete noField.transitions
   assert.deepEqual(parseScene(noField).transitions, [], '省略 = 没有过渡片')
@@ -341,6 +340,55 @@ test('room page clips: roomDemo.clip(from, to) puts her at from and plays the re
   assert.equal(ui.things().bed.shown, '../assets/room2/bed-sit.png')
 })
 
+test('room page clips: no clips while the lamp is off (sleep/offline/asleep by life) — the dimmed desk would not match the clip frames', async () => {
+  const toSleep = { from: 'bed', to: 'sleep', clip: 'clips/bed-to-sleep.webm', ms: 4000 }
+  const ui = await page({ sceneJson: withTransitions(BED_TO_DESK, toSleep) })
+  ui.send('State', { state: 'sleep' })
+  assert.ok(ui.stage.classList.contains('lamp-off'))
+  assert.equal(ui.demo().clipping(), null, '熄灯：不播 bed → sleep')
+  assert.equal(ui.things().bed.shown, '../assets/room2/bed-sleep.png', '照旧交叉淡入淡出')
+  assert.equal(ui.demo().clip('bed', 'desk'), false, '调试钩子也不播')
+  assert.equal(ui.demo().clipping(), null)
+  ui.send('State', { state: 'offline' })
+  ui.time.advance(FADE_MS * 2)
+  ui.demo().roam('desk', 60_000)
+  assert.equal(ui.demo().clipping(), null, 'offline 也熄灯')
+  assert.deepEqual(ui.clip.sources, [])
+  // 开灯后照常播
+  ui.send('State', { state: 'idle' })
+  ui.demo().settle()
+  assert.ok(!ui.stage.classList.contains('lamp-off'))
+  ui.send('State', { state: 'watch' })
+  assert.equal(ui.demo().clipping()?.clip, 'clips/bed-to-desk.webm')
+})
+
+test('room page clips: coexists with life — a life-driven move to a registered destination plays the clip, others walk as before', async () => {
+  let lifeCb = null
+  const ui = roomRenderer({ sceneJson: withTransitions(BED_TO_DESK), fish: { onLife: (cb) => { lifeCb = cb } } })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  // 白天在发动态 → 书桌：登记了 bed → desk，播片
+  lifeCb(sampleLife(Date.now(), { phase: 'day', kind: 'post' }))
+  assert.equal(ui.demo().behavior().destination, 'desk')
+  assert.equal(ui.demo().clipping()?.clip, 'clips/bed-to-desk.webm')
+  assert.ok(!ui.demo().walking())
+  // 播片期间 life 又变（发呆 → 地毯）：不打断，播完按最新目的地走原流程
+  lifeCb(sampleLife(Date.now(), { phase: 'day', kind: 'idle' }))
+  assert.equal(ui.demo().behavior().destination, 'rug')
+  assert.equal(ui.demo().clipping()?.clip, 'clips/bed-to-desk.webm', '不打断')
+  ui.clip.fire('canplay')
+  ui.clip.fire('ended')
+  assert.equal(ui.things().desk.shown, '../assets/room2/desk-sit.png')
+  ui.time.advance(CLIP_FADE_MS)
+  assert.equal(ui.demo().clipping(), null)
+  assert.equal(ui.things().desk.shown, '../assets/room2/desk-empty.png', '没登记 desk → rug：起身')
+  ui.time.advance(FADE_MS + 20)
+  assert.ok(ui.demo().walking())
+  walkUntilStopped(ui)
+  ui.time.advance(FADE_MS + 600)
+  assert.equal(ui.things().rug.shown, '../assets/room2/rug-read.png')
+  assert.equal(ui.clip.plays, 1)
+})
+
 test('room page clips: index.html has a full-stage muted <video id="clip"> above the furniture and under the bubble; CSS fades it', () => {
   const html = read('room/index.html')
   const tag = html.match(/<video id="clip"[^>]*>/)?.[0]
@@ -350,7 +398,7 @@ test('room page clips: index.html has a full-stage muted <video id="clip"> above
   assert.ok(order.every((p, i) => p >= 0 && (i === 0 || p > order[i - 1])))
   assert.match(html, /media-src 'self'/)
   const css = read('room/room.css')
-  for (const token of ['#clip {', 'object-fit: fill', 'z-index: 1900', '#clip.show { opacity: 1; }', 'transition: opacity var(--clip-fade-ms)', '#stage.clip-cut .thing .layer', '#stage.v2.clip-cut #rain']) assert.ok(css.includes(token), `room.css 缺 ${token}`)
+  for (const token of ['#clip {', 'object-fit: fill', 'z-index: 1900', '#clip.show { opacity: 1; }', 'transition: opacity var(--clip-fade-ms)', '#stage.clip-cut .thing .layer', '#stage.v2.clip-cut #sky', '#stage.v2.clip-cut #rain']) assert.ok(css.includes(token), `room.css 缺 ${token}`)
   assert.equal(CLIP_FADE_MS, 150)
   assert.equal(CLIP_LOAD_TIMEOUT_MS, 2000)
   // 视频在所有物件（z 最多 10 + 1024）之上、台灯/暗蓝层/气泡（2001+）之下

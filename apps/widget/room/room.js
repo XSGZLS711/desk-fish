@@ -1,32 +1,34 @@
 import {
   WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS,
   transitionFor, clipSrc,
-  sceneFileFor, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkPosition,
+  SCENE_FILE, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkPosition,
   standPoint, zIndexFor, componentImages, nextSeatAction, standingSprite, roamTargets,
-  visibleOccluders, clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
+  clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
+  normalizeLife, lifeTarget, lifeWakeAt, lifeAmbience, destinationWithLife, sampleLife, MORNING_SIT_MS, IDLE_ROTATE_MS,
 } from './lib/scene.mjs'
 /*
  * 独立房间场景的页面逻辑。纯网页：Electron 的房间窗口（有 window.fish，preload.cjs）和浏览器（没有 window.fish，?state=sleep&demo=1 驱动）都能开。
  *
- * 默认读 ../assets/room2/scene2.json（v2 组件化）；?scene=v1 读旧版 ../assets/room/scene.json。fetch 不行时退到 window.fish.sceneConfig(版本)。
- * 按解析结果的 version 走哪套渲染：
- * - v2：壳子 <img> → 一组“物件”（每件家具一个 .thing，里面两张 <img> 交替做 0.4 秒交叉淡入淡出；她是 #actor），按底边 y 排 z-index，
+ * 读 ../assets/room2/scene2.json（组件化场景）；fetch 不行时退到 window.fish.sceneConfig()。
+ * - 层次：壳子 <img> → 一组“物件”（每件家具一个 .thing，里面两张 <img> 交替做 0.4 秒交叉淡入淡出；她是 #actor），按底边 y 排 z-index，
  *   flat 的地毯垫底 → 环境层（窗外雨在家具后面，台灯光晕在上面）→ 气泡。她到了带 composite 的锚点：走到站位 → 播 sit-1..4 → 淡入合成图、隐藏人物；
  *   离开时先淡出合成图换回空家具、在站位淡入站姿，再走（lib/scene.mjs 的 nextSeatAction 决定下一步）。
- * - v1：背景画 → 人物 → 按多边形裁出来的遮挡块 → 环境效果。
  * - 走动：planPath 规划（沿走廊，不穿家具），requestAnimationFrame 匀速走，高度随脚底 y 实时变，播 walk 四帧；
  *   普通坐姿锚点到达先播 sit 过渡、离开倒放。状态变化不打断正在走的路，只改目的地（从当前位置重新规划）。
  * - 过渡片（v2）：scene2.json 的 transitions 登记了 A → B 的整间房视频时，nextSeatAction 返回 'clip'：#clip 淡入（150ms）播放，
  *   ended 时底下切成 B 的静态画面，再淡出；播放期间不接新动作，播完按最新目的地继续。减少动态效果、settle()、视频出错或 2 秒没 canplay 时走原流程。
  * - 行为：behaviorStep 状态机，这里只负责定时 tick、把目的地变成走动、把姿势画出来。
+ * - 她的生活（fish:life，主进程每 60 秒推一次桥插件 /desk-fish/life）：每走一步状态机后用 destinationWithLife 改目的地
+ *   （作息睡觉 → 床上睡、早上先坐床沿再去书桌、发动态/回评论/写日记 → 书桌、看视频 → 趴床玩手机、发呆 → 地毯/窗边轮换），
+ *   灯和窗外跟 lifeAmbience 走（睡了熄灯、下雨才有雨丝、晴天窗外提亮）。watch/translate/看手机/happy/offline 短期覆盖它。
+ *   没收到 life（旧桥插件）时一切照旧。
  * - 页面上不显示任何调试文字；开发者工具里可用 window.roomDemo。
  */
 ;(() => {
   const api = window.fish ?? null
   const query = new URLSearchParams(typeof location !== 'undefined' ? location.search : '')
   const DEMO = query.get('demo') === '1'
-  const VERSION = query.get('scene') === 'v1' ? 'v1' : 'v2'
-  const SCENE_URL = `../${sceneFileFor(VERSION)}`
+  const SCENE_URL = `../${SCENE_FILE}`
   const RAIN_DROPS = 48
   const PRELOAD_TIMEOUT_MS = 3000
 
@@ -36,7 +38,6 @@ import {
   const thingsEl = $('things')
   const actor = $('actor')
   const poses = [$('pose-a'), $('pose-b')]
-  const occludersEl = $('occluders')
   const rainEl = $('rain')
   const lampEl = $('lamp')
   const steamEl = $('steam')
@@ -67,6 +68,10 @@ import {
   let reduced = false
   let playing = null // 正在播的过渡片：{ transition, target, phase: 'loading'|'playing'|'ending', switched, timer }
   const failedClips = new Set() // 加载/播放失败过的 clip，这次会话里不再试
+  let life = null // 桥插件 /desk-fish/life（normalizeLife 之后）；null = 照旧只跟状态走
+  let lifeSync = null // { at, perf }：墙上时间 = life.at + 收到以后经过的时间（Mac 睡醒后靠下一次推送校准）
+  let lifeTimer = null
+  let skyEl = null
 
   // ───────── 舞台缩放 ─────────
   function layout() {
@@ -94,7 +99,7 @@ import {
     } catch (err) { error = err }
     if (typeof api?.sceneConfig === 'function') {
       try {
-        const data = await api.sceneConfig(VERSION)
+        const data = await api.sceneConfig()
         if (data?.scene) return { json: data.scene, error: null }
         if (data?.error) error = new Error(data.error)
       } catch (err) { error = err }
@@ -105,7 +110,7 @@ import {
   async function loadSpriteIndex() {
     if (typeof api?.sceneConfig !== 'function') return
     try {
-      const data = await api.sceneConfig(VERSION)
+      const data = await api.sceneConfig()
       for (const [name, rel] of Object.entries(data?.sprites ?? {})) if (typeof rel === 'string') sprites[name] = `../${rel}`
     } catch { /* 没有就逐目录试 */ }
   }
@@ -118,7 +123,6 @@ import {
     if (bg) bg.src = backdropSrc(scene)
     behavior = createBehavior(now(), random, roamTargets(scene))
     buildThings()
-    buildOccluders()
     buildAmbient()
     return scene
   }
@@ -161,7 +165,7 @@ import {
   function buildThings() {
     if (thingsEl) thingsEl.textContent = ''
     for (const key of Object.keys(things)) delete things[key]
-    if (scene.version !== 2 || !thingsEl) return
+    if (!thingsEl) return
     for (const c of scene.components) {
       const el = document.createElement('div')
       el.className = 'thing'
@@ -204,7 +208,7 @@ import {
     }
   }
   function renderThings(fade) {
-    if (scene?.version !== 2) return
+    if (!scene) return
     const images = componentImages(scene, seated ? place.anchor : null)
     for (const [name, view] of Object.entries(images)) setThing(name, view, fade)
   }
@@ -219,24 +223,7 @@ import {
     }
   }
 
-  // ───────── 遮挡块 / 环境 ─────────
-  function buildOccluders() {
-    occludersEl.textContent = ''
-    for (const oc of scene.occluders) {
-      const el = document.createElement('div')
-      el.className = 'occluder'
-      el.dataset.name = oc.name
-      el.style.setProperty('clip-path', clipPolygon(oc.polygon, scene.width, scene.height))
-      el.hidden = true
-      occludersEl.appendChild(el)
-    }
-    updateOccluders()
-  }
-  function updateOccluders() {
-    if (!scene) return
-    const visible = new Set(visibleOccluders(scene, walk ? null : place.anchor))
-    for (const el of Array.from(occludersEl.children)) el.hidden = !visible.has(el.dataset.name)
-  }
+  // ───────── 环境 ─────────
   function buildAmbient() {
     const { window: win, lamp, mug } = scene.ambient
     rainEl.textContent = ''
@@ -267,16 +254,53 @@ import {
     } else steamEl.hidden = true
     updateMood()
   }
-  /** 灯、暗蓝层、灰度跟状态走：sleep 熄灯 + 暗蓝，offline 熄灯 + 灰度。 */
+  /** 灯、暗蓝层、灰度跟状态走：sleep 熄灯 + 暗蓝，offline 熄灯 + 灰度。有 life 时睡不睡看作息，窗外看天气（lifeAmbience）。 */
   function updateMood() {
     const state = view.state
-    stage.dataset.state = state
-    stage.classList.toggle('sleep', state === 'sleep')
+    const mood = life ? lifeAmbience(life, lifeState(), lifeOptions()) : { asleep: state === 'sleep', rain: null, sky: null }
+    stage.dataset.state = state === 'sleep' && !mood.asleep ? 'idle' : state
+    stage.classList.toggle('sleep', mood.asleep)
     stage.classList.toggle('offline', state === 'offline')
     stage.classList.toggle('reduced', reduced)
-    const off = state === 'sleep' || state === 'offline'
+    const off = mood.asleep || state === 'offline'
     lampEl.classList.toggle('off', off)
     stage.classList.toggle('lamp-off', off) // v2：台灯熄了，书桌组件压暗一点
+    updateWeather(mood)
+  }
+
+  // ───────── 她的生活 ─────────
+  function wallNow() { return lifeSync ? lifeSync.at + (now() - lifeSync.perf) : Date.now() }
+  /** lifeTarget 要的短期状态：看手机等回复算 chat。 */
+  function lifeState() { return behavior.reading ? 'chat' : view.state }
+  function lifeOptions() { return { now: wallNow(), anchors: scene ? Object.keys(scene.anchors) : null } }
+  /** 主进程推来的 life（null = 没有）。 */
+  function applyLife(next) {
+    life = next && typeof next === 'object' ? normalizeLife({ ...next, ok: true }) : null
+    const at = life ? Date.parse(life.at) : NaN
+    lifeSync = life ? { at: Number.isFinite(at) ? at : Date.now(), perf: now() } : null
+    step({ type: 'tick' })
+  }
+  /** 早上坐够了、发呆该换地方时再走一步（作息、在做什么的变化靠每分钟的推送）。 */
+  function scheduleLife() {
+    clearTimeout(lifeTimer)
+    lifeTimer = null
+    const at = life ? lifeWakeAt(life, lifeState(), lifeOptions()) : null
+    if (at != null && Number.isFinite(at)) lifeTimer = setTimeout(() => step({ type: 'tick' }), Math.max(0, at - wallNow()) + 50)
+  }
+  /** 窗外：rain=false 关掉雨丝；sky 'day'/'night' 用一张提亮的壳子图按窗户多边形裁出来盖上（只在要用时建）。 */
+  function updateWeather(mood) {
+    stage.classList.toggle('no-rain', mood.rain === false)
+    if (mood.sky && !skyEl) buildSky()
+    stage.dataset.sky = mood.sky ?? ''
+  }
+  function buildSky() {
+    const win = scene?.ambient?.sky ?? scene?.ambient?.window // 窗玻璃（不含窗帘）；旧场景没有就用雨的范围
+    if (!win) return
+    skyEl = document.createElement('div')
+    skyEl.id = 'sky'
+    skyEl.style.setProperty('clip-path', clipPolygon(win.polygon, scene.width, scene.height))
+    skyEl.style.setProperty('background-image', `url("${backdropSrc(scene)}")`)
+    stage.appendChild(skyEl)
   }
 
   // ───────── 人物 ─────────
@@ -287,7 +311,7 @@ import {
     actor.style.setProperty('--facing', String(facing))
     bubbleEl.style.setProperty('--bx', `${x}px`)
     bubbleEl.style.setProperty('--by', `${y - height - 14}px`)
-    if (scene?.version === 2) actor.style.setProperty('--z', String(zIndexFor({ y })))
+    actor.style.setProperty('--z', String(zIndexFor({ y })))
   }
   /** v2：人物显示/隐藏（坐进合成图时隐藏；#actor 的 opacity 过渡和组件的交叉淡入淡出同时进行）。 */
   function setAway(away) {
@@ -315,8 +339,7 @@ import {
   function currentAnchor() { return scene?.anchors?.[place.anchor] ?? null }
   function standingPose() {
     const anchor = currentAnchor()
-    if (scene?.version === 2) return poseFor({ state: view.state, handoff, anchor: anchor?.sprite ? anchor : { sprite: standingSprite(scene) } })
-    return poseFor({ state: view.state, handoff, anchor })
+    return poseFor({ state: view.state, handoff, anchor: anchor?.sprite ? anchor : { sprite: standingSprite(scene) } })
   }
   /** happy / 递文件期间她要单独画出来（原地换表情），不坐进合成图。 */
   function holding() { return handoff || view.state === 'happy' }
@@ -337,7 +360,6 @@ import {
     place = { anchor: resolved, x: at.x, y: at.y, height, facing: anchor.flip ? -1 : 1 }
     setPlace(place.x, place.y, place.height, place.facing)
     if (seated) placeBubble()
-    updateOccluders()
   }
   function cancelTransition() {
     if (transition) { clearTimeout(transition.timer); transition = null }
@@ -372,7 +394,7 @@ import {
     stopWalk()
     placeAt(target)
     const anchor = currentAnchor()
-    if (scene.version === 2 && anchor?.composite) { applyDestination(); return } // 坐下、淡入合成图由 nextSeatAction 安排
+    if (anchor?.composite) { applyDestination(); return } // 坐下、淡入合成图由 nextSeatAction 安排
     const pose = standingPose()
     const sit = sitFrames()
     if (!instant && anchor && isSeated(anchor.sprite) && pose === anchor.sprite && sit) {
@@ -404,7 +426,6 @@ import {
     if (path.length <= 0 || instant) { arrive(target); return } // settle()：直接落位
     walk = { path, target, startedAt: now(), facing: initialFacing, x: path.points[0].x, y: path.points[0].y, raf: null }
     actor.classList.add('walking')
-    updateOccluders()
     frame()
   }
   /** 目的地变了就动身：已经在走就从当前位置改道（不打断），坐着就先起身（倒放 sit）。 */
@@ -413,9 +434,7 @@ import {
     const target = behavior.destination in scene.anchors ? behavior.destination : HOME
     if (walk) { if (walk.target !== target) beginWalk(target); return }
     if (transition || playing) return // 过渡/过渡片播完会再调一次
-    if (scene.version === 2) { advanceComposite(target); return }
-    if (place.anchor === target) { refreshPose(); return }
-    leaveAndWalk(target)
+    advanceComposite(target)
   }
   /** 从普通坐姿锚点起身（倒放 sit）再走；站着就直接走。 */
   function leaveAndWalk(target) {
@@ -468,18 +487,15 @@ import {
     try {
       if (playing) finishClip() // 正在播的过渡片一步到位（直接是目标的静态画面）
       if (walk) arrive(walk.target)
-      else if (scene?.version === 2) applyDestination()
-      else {
-        const target = behavior.destination in (scene?.anchors ?? {}) ? behavior.destination : HOME
-        if (scene && place.anchor !== target) { placeAt(target); showSprite(standingPose(), { fade: false }) }
-        else refreshPose()
-      }
+      else applyDestination()
     } finally { instant = false }
   }
 
   // ───────── 过渡片（v2） ─────────
-  /** 能不能播过渡片：有 <video>、不是减少动态效果、不是 settle()/进场的一步到位。 */
-  function clipsEnabled() { return Boolean(clipEl) && scene?.version === 2 && !reduced && !instant }
+  /** 熄灯时（sleep/offline/作息睡觉）书桌组件被 CSS 压暗，片子的首尾帧是亮着灯画的，对不上：不播片。 */
+  function lampOff() { return stage.classList.contains('lamp-off') }
+  /** 能不能播过渡片：有 <video>、不是减少动态效果、不是 settle()/进场的一步到位、没熄灯。 */
+  function clipsEnabled() { return Boolean(clipEl) && scene?.version === 2 && !reduced && !instant && !lampOff() }
   /** 舞台上的 clip-cut：家具、人物的淡入淡出全部关掉（片子盖着的时候底下要一步换好）。 */
   function cut(on) { stage.classList.toggle('clip-cut', on) }
   /** 片子盖着时把底下换成 target 的静态画面：站到 target、坐进合成图（或站着显示锚点的图），家具不淡入淡出。 */
@@ -584,6 +600,7 @@ import {
     const t = transitionFor(scene, from, to)
     if (!t) { console.warn(`[room] 没登记 ${from} → ${to} 的过渡片（scene2.json 的 transitions）`); return false }
     if (!clipEl) { console.warn('[room] 页面上没有 #clip'); return false }
+    if (lampOff()) { console.warn('[room] 熄灯时不播过渡片（书桌被压暗，首尾帧对不上）；先 roomDemo.life(null) / roomDemo.state(\'idle\') 开灯'); return false }
     if (playing || walk || transition) settle()
     instant = true
     try {
@@ -608,9 +625,12 @@ import {
   // ───────── 行为 ─────────
   function step(event) {
     behavior = behaviorStep(behavior, event, now(), random)
+    behavior = destinationWithLife(behavior, life, lifeOptions()) // 没有 life 时原样
     clearTimeout(wakeTimer)
     const at = nextWakeAt(behavior)
     if (at != null) wakeTimer = setTimeout(() => step({ type: 'tick' }), Math.max(0, at - now()))
+    scheduleLife()
+    updateMood()
     applyDestination()
   }
   function applyState(next) {
@@ -663,13 +683,33 @@ import {
       [48000, () => step({ type: 'roam', target: 'bookshelf', stayMs: 8000 })],
       [62000, () => applyState({ state: 'watch' })],
       [74000, () => applyState({ state: 'idle' })],
-      [80000, () => step({ type: 'roam', target: scene?.anchors?.rug ? 'rug' : 'front', stayMs: 8000 })],
+      [80000, () => step({ type: 'roam', target: 'rug', stayMs: 8000 })],
     ]
+    script.push(...dayDemo(98000))
     const loop = () => {
       for (const [at, fn] of script) setTimeout(fn, at)
-      setTimeout(loop, 98000)
+      setTimeout(loop, 98000 + DAY_DEMO_MS)
     }
     loop()
+  }
+  /**
+   * 演示「按一天作息走一遍」（接在上面那段后面）：夜里下雨在床上睡、熄灯 → 起床坐床沿、窗外亮，坐一会去书桌 →
+   * 趴床看视频 → 地毯发呆 → 下雨了去窗边 → 晚上回评论 → 睡觉；最后把 life 交回（null），回到只跟状态走。
+   * 用 sampleLife 造数据，走的是和真实推送一样的路（applyLife → lifeTarget）。
+   */
+  const DAY_DEMO_MS = 98000
+  function dayDemo(offset) {
+    const live = (options, say) => () => { applyLife(sampleLife(Date.now(), options)); if (say) showBubble(say, 3000) }
+    return [
+      [0, () => { applyState({ state: 'idle' }); live({ phase: 'sleep', weather: 'rain' })() }],
+      [12000, live({ phase: 'morning', weather: 'clear', wakeAgoMs: MORNING_SIT_MS - 8000 }, '早呀～天晴了')], // 坐 8 秒就去书桌
+      [34000, live({ phase: 'day', kind: 'watch', weather: 'clear' })],
+      [48000, live({ phase: 'day', kind: 'idle', weather: 'cloudy' })],
+      [60000, live({ phase: 'day', kind: 'idle', weather: 'rain', sinceAgoMs: IDLE_ROTATE_MS }, '下雨啦')],
+      [74000, live({ phase: 'evening', kind: 'reply', weather: 'rain' })],
+      [86000, live({ phase: 'sleep', weather: 'rain' }, '晚安')],
+      [DAY_DEMO_MS - 500, () => applyLife(null)],
+    ].map(([at, fn]) => [offset + at, fn])
   }
 
   // ───────── 接主进程 / 启动 ─────────
@@ -679,6 +719,7 @@ import {
     api.onChatIncoming?.(incoming)
     api.onChatReply?.(reply)
     api.onTranslateDone?.(translateDone)
+    api.onLife?.(applyLife)
   }
   window.addEventListener?.('resize', layout)
   try {
@@ -695,6 +736,8 @@ import {
     seated: () => seated, things: () => Object.fromEntries(Object.entries(things).map(([name, t]) => [name, t.image])),
     clip: demoClip, clipping: () => (playing ? { from: playing.transition.from, to: playing.transition.to, clip: playing.transition.clip, target: playing.target, phase: playing.phase } : null),
     failedClips: () => [...failedClips],
+    life: (next) => applyLife(next ?? null), sampleLife: (options) => applyLife(sampleLife(Date.now(), options)),
+    lifeTarget: () => (life ? lifeTarget(life, lifeState(), lifeOptions()) : null), currentLife: () => life, wallNow,
   }
   window.showBubble = showBubble
   window.hideBubble = hideBubble
@@ -706,7 +749,7 @@ import {
     if (scene) {
       placeAt(HOME)
       showSprite(standingPose(), { fade: false })
-      instant = true // 进场直接坐在床上（v2 是合成图），不播过渡
+      instant = true // 进场直接坐在床上（合成图），不播过渡
       try { step({ type: 'tick' }) } finally { instant = false }
     }
     const initialState = query.get('state')
