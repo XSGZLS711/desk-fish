@@ -12,3 +12,4 @@ if (file) {
     keep: process.env.DESK_FISH_RESTART_KEEP ?? null,
   }))
 }
+if (process.env.DESK_FISH_RESTART_EXIT) process.exitCode = Number(process.env.DESK_FISH_RESTART_EXIT)

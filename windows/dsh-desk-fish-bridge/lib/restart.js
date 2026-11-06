@@ -4,8 +4,8 @@
  * 为什么要桥来做：ssh 进 Windows 的进程在另一个会话（session 0）里，
  *   ① 从那里启动的 DSH 不会出现在用户桌面上；
  *   ② 也给不了 DSH 的窗口发消息，只能 taskkill /F 硬杀，鱼正在干的活就断了。
- * 桥插件跑在 DSH 的 Desktop Host 进程里，和用户桌面同一个会话。它等 DSH 空下来，再起一个脱离的
- * PowerShell 小脚本 restart-dsh.ps1：给 DSH 窗口发"会话结束"消息让它正常退出（不弹确认框、Desktop Host
+ * 桥插件跑在 DSH 的 Desktop Host 进程里，和用户桌面同一个会话。它等 DSH 空下来，再起
+ * PowerShell 小脚本 restart-dsh.ps1（-Detach：先用 Start-Process 把自己的隐藏副本起成独立进程再退出，见 ps1 开头）：给 DSH 窗口发"会话结束"消息让它正常退出（不弹确认框、Desktop Host
  * 正常收尾），等主进程退出，再把 DeepSeek Harness.exe 重新打开（窗口出现在桌面上）。
  *
  * "空下来"用 DSH 自己退出前的判断（dsh-desktop-host 的 hasDesktopActiveTasks）：所有会话的 agent 都不在
@@ -116,7 +116,9 @@ export function powershellPath(env = process.env) {
 /**
  * 起小脚本的命令。
  * - 设了 DESK_FISH_RESTART_HELPER（测试用）：用当前 node 跑那个脚本，参数同下。
- * - Windows：powershell.exe -File restart-dsh.ps1 -MainPid <主进程> -Exe <DeepSeek Harness.exe> -Log <restart.log>
+ * - Windows：powershell.exe -File restart-dsh.ps1 -Detach -MainPid <主进程> -Exe <DeepSeek Harness.exe> -Log <restart.log>
+ *   不能用 node 的 detached 起：那是 DETACHED_PROCESS（没有控制台），Windows PowerShell 5 会一行不跑就退出码 0（2026-11-06 实测）。
+ *   普通子进程在 Desktop Host 的 job 里、DSH 退出时会被杀，所以 -Detach 让它再起一个不在 job 里的副本，自己马上退出。
  * - 其它平台：null（不支持）。
  */
 export function restartCommand({ platform = process.platform, env = process.env, script, mainPid, exe, log, graceSec = 60, nodePath = process.execPath } = {}) {
@@ -125,7 +127,7 @@ export function restartCommand({ platform = process.platform, env = process.env,
   if (platform !== 'win32') return null
   return {
     file: powershellPath(env),
-    args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script, ...args],
+    args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', script, '-Detach', ...args],
   }
 }
 
@@ -223,6 +225,12 @@ export function makeRestarter({
       if (st.phase !== 'waiting') return false
       stopTimer()
       st = { ...st, phase: 'idle', cancelledAt: new Date(now()).toISOString(), waitingFor: null }
+      return true
+    },
+    /** 小脚本起了但报错退出（启动器退出码不是 0、spawn 的 error 事件）：launched → failed。 */
+    fail(error) {
+      if (st.phase !== 'launched') return false
+      st = { ...st, phase: 'failed', error: String(error), endedAt: new Date(now()).toISOString() }
       return true
     },
     snapshot() { return { ...st } },

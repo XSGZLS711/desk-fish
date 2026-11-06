@@ -107,7 +107,7 @@ test('restartCommand：Windows 用 powershell -File restart-dsh.ps1；别的平�
   const base = { script: 'C:\\x\\restart-dsh.ps1', mainPid: 27060, exe: 'C:\\Programs\\DeepSeek Harness\\DeepSeek Harness.exe', log: 'C:\\Users\\z\\.desk-fish\\restart.log' }
   const win = R.restartCommand({ ...base, platform: 'win32', env: { SystemRoot: 'C:\\Windows' } })
   assert.equal(win.file, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
-  assert.deepEqual(win.args, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', base.script,
+  assert.deepEqual(win.args, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', base.script, '-Detach',
     '-MainPid', '27060', '-Exe', base.exe, '-Log', base.log, '-GraceSec', '60'])
   assert.equal(R.restartCommand({ ...base, platform: 'darwin', env: {} }), null)
   assert.equal(R.restartCommand({ ...base, platform: 'linux', env: {} }), null)
@@ -257,6 +257,15 @@ test('状态机：一直忙 → 到 maxWait 放弃；取消；检查抛错当忙
     assert.equal(launches.length, 1)
   }
   {
+    const { restarter } = rig()
+    assert.equal(restarter.fail('x'), false, '没起小脚本时 fail 不算数')
+    restarter.request({ force: true })
+    assert.equal(restarter.fail('小脚本启动器退出码 1'), true)
+    assert.equal(restarter.snapshot().phase, 'failed')
+    assert.equal(restarter.snapshot().error, '小脚本启动器退出码 1')
+    assert.equal(restarter.request({ force: true }).accepted, true, 'failed 之后马上能再来，不用等 3 分钟')
+  }
+  {
     const { restarter } = rig({ launchError: new Error('spawn EPERM') })
     const r = restarter.request({ force: true })
     assert.equal(r.state.phase, 'failed')
@@ -353,6 +362,22 @@ test('/restart POST force：马上起小脚本，参数是 DSH 主进程 pid、e
   const again = await call(routes, { method: 'POST', key: H.key, body: '{}' })
   assert.equal(again.status, 409)
   assert.equal(again.body.restart.phase, 'launched')
+})
+
+test('/restart POST force：小脚本启动器退出码不是 0 → failed，带上原因', async (t) => {
+  const { routes, H } = mount(t)
+  setEnv(t, { DESK_FISH_RESTART_EXIT: '3' })
+  const r = await call(routes, { method: 'POST', key: H.key, body: JSON.stringify({ force: true }) })
+  assert.equal(r.status, 202)
+  await waitForFile(H.record)
+  let s
+  for (let i = 0; i < 100; i++) {
+    s = (await call(routes, { key: H.key })).body.restart
+    if (s.phase === 'failed') break
+    await new Promise((res) => setTimeout(res, 20))
+  }
+  assert.equal(s.phase, 'failed')
+  assert.match(s.error, /退出码 3/)
 })
 
 test('/restart POST：DSH 有任务在跑就等着（waitingText 说明在等什么），DELETE 取消', async (t) => {

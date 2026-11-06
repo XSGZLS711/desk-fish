@@ -197,9 +197,14 @@ export default {
         const cmd = restartCmd()
         if (!cmd) throw new Error('只有 Windows 上的 DSH 能这样重启')
         fs.mkdirSync(path.dirname(H.restartLog), { recursive: true })
-        // detached：不进 Desktop Host 的 job，DSH 退出时它不会跟着被杀；环境去掉 ELECTRON_RUN_AS_NODE 这些
-        const child = spawn(cmd.file, cmd.args, { detached: true, stdio: 'ignore', windowsHide: true, env: cleanEnv(process.env) })
-        child.on('error', (e) => console.warn(`${TAG} 重启小脚本没起来：${e?.message ?? e}`))
+        // 不用 detached（PowerShell 5 没控制台就不跑脚本）；ps1 的 -Detach 自己再起一个不在 job 里的副本。环境去掉 ELECTRON_RUN_AS_NODE 这些
+        const child = spawn(cmd.file, cmd.args, { stdio: 'ignore', windowsHide: true, env: cleanEnv(process.env) })
+        child.on('error', (e) => {
+          console.warn(`${TAG} 重启小脚本没起来：${e?.message ?? e}`)
+          restarter.fail(`小脚本没起来：${e?.message ?? e}`)
+        })
+        // 启动器（-Detach）只负责把真正的小脚本起起来，马上退出；退出码不是 0 就是没起成
+        child.on('exit', (code) => { if (code !== 0) restarter.fail(`小脚本启动器退出码 ${code}，见 ${H.restartLog}`) })
         child.unref()
         console.log(`${TAG} 已起重启小脚本（日志 ${H.restartLog}），DSH 马上会退出再打开`)
       },
