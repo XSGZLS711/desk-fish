@@ -1,11 +1,11 @@
 # 桥插件 API（dsh-desk-fish-bridge）
 
-DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注册五条路由（status / say / plans / chat / life），给 Mac 桌面挂件用，不开新端口。
+DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注册六条路由（status / say / plans / chat / life / restart），给 Mac 桌面挂件用、让 Mac 远程重启 DSH，不开新端口。
 地址就是 DSH 网页的地址：Windows 桌面版默认 `http://127.0.0.1:57544`，Mac 经隧道访问同一个端口。
 
 安装见 [bridge-install.md](bridge-install.md)。
 
-## 访问控制（五条路由都一样，按顺序检查）
+## 访问控制（六条路由都一样，按顺序检查）
 
 | 检查 | 不通过 |
 |---|---|
@@ -259,6 +259,71 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 桥插件只在 DSH 启动时加载。Windows 上更新插件（`node windows\install.mjs --only bridge`）以后要**重启一次 DSH**，在那之前 `/desk-fish/life` 是 404，挂件照常用（房间只跟状态走）。
 
+## 远程重启：`/desk-fish/restart`
+
+桥插件只在 DSH 启动时加载，每次更新插件都要重启 DSH。以前只能 ssh 里 `taskkill /F` 硬杀、再请人在 Windows 上双击：
+ssh 进来的进程在另一个 Windows 会话（session 0）里，从那里启动的 DSH 不会出现在桌面上，也给不了 DSH 的窗口发消息。
+桥插件跑在 DSH 的 Desktop Host 进程里，和用户桌面是同一个会话，所以由它来做。
+
+Mac 上一条命令：
+
+```bash
+node mac/dsh-restart.mjs
+```
+
+它发 `POST`、每 5 秒看一次进度，DSH 关掉再回来（`bootAt` 变了）就打印 Windows 那边 `restart.log` 的最后几行，退出码 0。
+`--force` 不等、马上重启；`--max-wait 90` 最多等 90 分钟；`--status` 只看进度；`--cancel` 取消还在等的那次。退出码：0 好了，1 出错（连不上、桥是旧版本），2 放弃了。
+
+### 流程
+
+1. **等 DSH 空下来。** 判断和 DSH 自己退出前问的一样（`dsh-desktop-host` 的 `hasDesktopActiveTasks`）：所有会话（不只鱼的）的 agent 都不在 `running`、没有排队的回合/步骤、没有 `running`/`stopping` 的 job。
+   拿不到 `agents`/`jobs` 服务时退回 dsh-bili-whale 的办法：鱼的会话文件 `$DSH_HOME/sessions/<编码>/<sessionId>/session.v4.jsonl.zstd` 3 分钟没写过。
+   另外 `inbox/` 里有 15 分钟内没回的挂件来信也等。每 15 秒查一次，**连续两次都空**才动手（回合之间有几秒空档）。默认最多等 30 分钟，等不到就 `gave-up`。
+2. **起小脚本。** `powershell.exe -WindowStyle Hidden -File lib\restart-dsh.ps1 -MainPid <DSH 主进程> -Exe <DeepSeek Harness.exe> -Log %USERPROFILE%\.desk-fish\restart.log`。
+   主进程 = Desktop Host 的父进程（`process.ppid`），exe = Desktop Host 的 `process.execPath`。`detached` 起，DSH 退出时它不会被一起杀；
+   环境里去掉 `ELECTRON_RUN_AS_NODE`、`NODE_OPTIONS` 和 IPC 变量（带着 `ELECTRON_RUN_AS_NODE` 启动 exe 只会当 node 跑，不开窗口）。
+3. **正常退出。** 小脚本给 DSH 的窗口（`Chrome_WidgetWin_*`、有标题的）发 `WM_QUERYENDSESSION` + `WM_ENDSESSION`（原因 `ENDSESSION_CLOSEAPP`，和 Restart Manager 要求程序退出时一样），再发 `WM_CLOSE`。
+   DSH 收到 `session-end` 后关窗口不再缩到托盘，退出不弹"有任务在跑"的确认框，走正常收尾（等 Desktop Host 关完）。60 秒还没退才硬杀主进程和它的子进程。
+4. **重新打开。** 等所有 DeepSeek Harness 进程都没了（单实例锁），`Start-Process` 打开 exe。小脚本在用户会话里，窗口出现在桌面上。
+
+`restart.log` 每次一段，正常的样子：
+
+```
+2026-11-06 17:01:14 restart requested: main pid 27060, exe C:\...\DeepSeek Harness.exe, grace 60s
+2026-11-06 17:01:16 windows: 1
+2026-11-06 17:01:16   Chrome_WidgetWin_1 'DeepSeek Harness'
+2026-11-06 17:01:22 exited cleanly in 6s
+2026-11-06 17:01:24 started DeepSeek Harness, pid 31337
+```
+
+看到 `still running after 60s: force kill` 就是正常退出没成、退回了硬杀（效果和以前 taskkill 一样）。
+
+### 接口
+
+- `GET /desk-fish/restart` → `{ ok, at, restart, lastLog }`。`lastLog` 是 `restart.log` 最后 12 行（新起的 DSH 用它告诉 Mac 上一次怎么退的）。
+- `POST /desk-fish/restart` `{ "force"?: true, "maxWaitMin"?: 90 }` → `202 { ok:true, restart }`；已经在进行 → `409 { ok:false, error:"已经在重启了", restart }`；不是 Windows → `501`。
+- `DELETE /desk-fish/restart` → `{ ok:true, cancelled, restart }`，只能取消还在 `waiting` 的。
+
+`restart` 的字段：
+
+| 字段 | 说明 |
+|---|---|
+| `phase` | `idle`（没在重启）/ `waiting`（等空下来）/ `launched`（小脚本已起，DSH 马上会退）/ `gave-up`（等太久）/ `failed`（小脚本没起来，`error` 是原因） |
+| `bootAt` | 这次桥插件载入的时间。重启成功后会变，Mac 用它判断"已经是新的 DSH 了" |
+| `requestedAt` / `checkedAt` / `launchedAt` / `endedAt` / `cancelledAt` | 各步的时间（ISO） |
+| `force`、`maxWaitMs` | 这次请求的参数 |
+| `waitingFor` / `waitingText` | 在等什么：`tasks`（DSH 里有任务在跑）、`session`（鱼的会话 3 分钟内还在写）、`inbox`（有挂件来信还没回）、`settling`（刚空下来，再确认一次） |
+
+- `launched` 之后 3 分钟内不接新请求（DSH 应该已经在退了）；3 分钟后还是这个 DSH，说明小脚本没成，可以再来（`mac/dsh-restart.mjs` 会报"没重启成"，退出码 2）。
+- 状态在内存里，DSH 重启就回到 `idle`（`bootAt` 是新的）。
+- 测试里用 `DESK_FISH_RESTART_HELPER=<脚本>` 让插件用 node 跑一个假脚本代替 PowerShell（`tests/fixtures/fake-restart-helper.mjs`）；平时不要设。
+
+### 上线（最后一次手动重开）
+
+这条路由本身也要 DSH 重启一次才有。更新插件后（`node windows\install.mjs --only bridge`），最后一次手动：ssh 里 `taskkill /IM "DeepSeek Harness.exe" /T /F`，再请人在 Windows 上双击打开。
+桥是旧版本时 `mac/dsh-restart.mjs` 会直接说"桥还是旧版本"（DSH 对没注册的路径 GET 回 404、POST 回 405）。
+DSH 完全没在跑时这条路由帮不上（没有 Desktop Host），还是要人去双击。
+
 ## 错误码总表
 
 | 码 | 含义 |
@@ -267,8 +332,10 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | 401 | key 不对 / 没带 / key 文件不存在 |
 | 403 | Host 不是回环 |
 | 405 | 方法不对 |
+| 409 | `/restart` 已经在进行 |
 | 429 | `/say` 说太快了（每 60 秒最多 6 次） |
 | 500 | 插件内部异常、来信写不进 inbox 或投递失败（`error` 里是原因） |
+| 501 | `/restart` 不在 Windows 上（只有 Windows 的 DSH 能这样重启） |
 | 503 | 鱼的会话还没建立（`/say`） |
 
 所有响应都是 `application/json; charset=utf-8`、`Cache-Control: no-store`。

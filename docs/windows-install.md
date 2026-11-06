@@ -55,12 +55,16 @@ node windows\install.mjs
 
 ## 重启 DSH
 
-完全退出 DeepSeek Harness（托盘图标里也退出），再重新打开。插件只在启动时加载。
+插件只在启动时加载。
+
+- **桥已经有 `/desk-fish/restart`（2026-11-06 之后的版本）**：在 Mac 上跑 `node mac/dsh-restart.mjs`。它等 DSH 里没有任务在跑，再让 DSH 正常退出、在 Windows 桌面上重新打开，不用人去点。细节见 [bridge-api.md「远程重启」](bridge-api.md#远程重启desk-fishrestart)。
+- **第一次装、或桥还是旧版本**：完全退出 DeepSeek Harness（托盘图标里也退出），再重新打开。从 ssh 只能 `taskkill /IM "DeepSeek Harness.exe" /T /F` 硬杀，重新打开要人在 Windows 上双击（从 ssh 启动的窗口不会出现在桌面上）。
+
 重开后 DSH 日志里能看到：
 
 ```
 [desk-fish-bridge] 已生成 key 文件：C:\Users\<用户名>\.desk-fish\bridge.key
-[desk-fish-bridge] 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat
+[desk-fish-bridge] 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat /desk-fish/life /desk-fish/restart
 ```
 
 ## 把 bridge.key 带到 Mac

@@ -205,7 +205,8 @@ function stepPersona() {
 function nextSteps() {
   console.log(`
 下一步：
-1. 完全退出 DeepSeek Harness（托盘图标也退出），再重新打开。插件只在启动时加载。
+1. 重启 DSH（插件只在启动时加载）。桥已经有 /desk-fish/restart 的话，在 Mac 上跑 node mac/dsh-restart.mjs；
+   第一次装或桥还是旧版本：完全退出 DeepSeek Harness（托盘图标也退出），再重新打开。
 2. 重开后会生成 ${P.key}${fs.existsSync(P.key) ? '（现在已经存在，内容不在这里显示）' : ''}。
    把它的内容带到 Mac 的 ~/.desk-fish/bridge.key（U 盘、Tailscale 文件传输、或手抄；不要经聊天软件），
    在 Mac 上：mkdir -p ~/.desk-fish && chmod 700 ~/.desk-fish，写入后 chmod 600 ~/.desk-fish/bridge.key
