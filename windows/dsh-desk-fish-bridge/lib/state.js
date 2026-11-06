@@ -163,9 +163,9 @@ export function readLastLogLine(file, { maxBytes = LOG_TAIL_BYTES } = {}) {
 
 /**
  * 读文件末尾 maxBytes 并按行切开；从文件中间截的就丢掉不完整的第一行。
- * 文件不存在/读不了 → null；空文件 → []。
+ * 文件不存在/读不了 → null；空文件 → []。lib/life.js 也用。
  */
-function readTailLines(file, maxBytes) {
+export function readTailLines(file, maxBytes) {
   let fd
   try {
     fd = fs.openSync(file, 'r')

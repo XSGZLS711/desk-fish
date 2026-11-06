@@ -11,7 +11,9 @@
  * - 独立房间场景：点她 openRoom() 开一个普通的、可缩放的窗口加载 room/index.html（组件化场景，布局在 assets/room2/scene2.json），
  *   大小位置记在 widget.json 的 room 字段，关闭只是隐藏。
  *   send() 把状态/气泡/消息同时推给两个窗口。
- *   `--room-demo` 启动直接开房间并自动演示；`--capture` 多截 room-* 七张；`--smoke` 还要房间页报 room:ready（hasScene）。
+ *   `--room-demo` 启动直接开房间并自动演示（最后一段按一天作息走一遍）；`--capture` 多截 room-* 九张；`--smoke` 还要房间页报 room:ready（hasScene）。
+ * - 她的生活：每 60 秒 GET /desk-fish/life（作息、在做什么、天气），normalizeLife 后推给两个窗口 fish:life（房间页用）；
+ *   拿不到（旧桥插件没有这条路由、离线）就推 null，房间照旧只跟状态走。托盘第二行显示一句摘要。
  */
 import { app, BrowserWindow, Tray, Menu, nativeImage, shell, ipcMain, screen, dialog, powerMonitor } from 'electron'
 import fs from 'node:fs'
@@ -23,6 +25,7 @@ import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, tr
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 import { resolveTranslatorUrl } from './lib/translator-path.mjs'
 import { SCENE_FILE, SCENE_SPRITE_DIRS, parseScene } from './room/lib/scene.mjs'
+import { normalizeLife, sampleLife, IDLE_ROTATE_MS } from './room/lib/scene.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 // 正常只用回环转发的 57544；DESK_FISH_DSH_URL 只给本机测试桥插件用（例如 http://127.0.0.1:3998/）
@@ -250,6 +253,67 @@ function startPolling() {
   if (pollTimer || SMOKE || CAPTURE_DIR || ROOM_DEMO) return
   poll()
   pollTimer = setInterval(poll, POLL_MS)
+  startLifePolling() // life 和状态一起轮询（60 秒一次）
+}
+
+// ───────────────────────── 她的生活（/desk-fish/life） ─────────────────────────
+// 每 60 秒拉一次，推给房间页（fish:life）。拉不到（旧桥插件没这条路由、断网）就推 null，房间照旧只跟状态走。
+// 桥插件只在 DSH 启动时加载：Windows 上没重启 DSH 之前这里一直是 404，挂件照常用。
+
+const LIFE_URL = `${DSH_URL}desk-fish/life`
+const LIFE_POLL_MS = 60_000
+const PHASE_LABELS = { sleep: '睡觉时间', morning: '早上', day: '白天', evening: '晚上' }
+const ACTIVITY_LABELS = { post: '发动态', reply: '回评论', watch: '看视频', diary: '写日记', idle: '发呆' }
+const WEATHER_LABELS = { rain: '下雨', clear: '晴', cloudy: '多云' }
+let life = null // normalizeLife 之后的；null = 没有
+let lifeError = null
+let lifeTimer = null
+let lifePolling = false
+
+/** @returns {Promise<{ life: object|null, error: string|null }>} */
+async function fetchLife() {
+  const headers = { Accept: 'application/json' }
+  const key = readBridgeKey()
+  if (key) headers['X-Desk-Fish-Key'] = key
+  try {
+    const res = await fetch(LIFE_URL, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+    if (!res.ok) return { life: null, error: `HTTP ${res.status}${res.status === 404 ? '（桥插件还是旧版？Windows 上重启 DSH 才会加载 /desk-fish/life）' : ''}` }
+    const value = normalizeLife(await res.json().catch(() => null))
+    return value ? { life: value, error: null } : { life: null, error: '响应不是 life 格式（桥插件还是旧版？）' }
+  } catch (err) {
+    return { life: null, error: describeFetchError(err) }
+  }
+}
+
+function pushLife() { send('fish:life', life) }
+
+async function pollLife() {
+  if (lifePolling) return
+  lifePolling = true
+  try {
+    const result = await fetchLife()
+    life = result.life
+    if (result.error && result.error !== lifeError) console.log(`[life] 拿不到：${result.error}（房间照旧只跟状态走）`)
+    lifeError = result.error
+    if (life) console.log(`[life] ${life.clock?.phase ?? '?'} · ${life.activity.kind} · ${life.weather.kind}`)
+    pushLife()
+    refreshTray()
+  } finally {
+    lifePolling = false
+  }
+}
+
+function startLifePolling() {
+  if (lifeTimer || SMOKE || CAPTURE_DIR || ROOM_DEMO) return
+  pollLife()
+  lifeTimer = setInterval(pollLife, LIFE_POLL_MS)
+}
+
+/** 托盘里的一句：「白天 · 在看视频 · 晴」；没有 life → null */
+function lifeText() {
+  if (!life) return null
+  const parts = [PHASE_LABELS[life.clock?.phase], `在${ACTIVITY_LABELS[life.activity.kind] ?? '发呆'}`, WEATHER_LABELS[life.weather.kind]].filter(Boolean)
+  return parts.join(' · ')
 }
 
 // ───────────────────────── 翻译 ─────────────────────────
@@ -546,6 +610,7 @@ function buildMenu() {
   const { state } = currentView()
   const lines = [{ label: statusText(), enabled: false }]
   if (state === 'sleep' && fish.night?.nextWakeText) lines.push({ label: `下次醒来：${fish.night.nextWakeText}`, enabled: false })
+  if (lifeText()) lines.push({ label: lifeText(), enabled: false })
   return Menu.buildFromTemplate([
     ...lines,
     { type: 'separator' },
@@ -628,6 +693,7 @@ ipcMain.on('room:ready', (_event, info) => {
   roomReadyInfo = info ?? {}
   console.log(`[room] 房间页就绪：scene=${info?.hasScene ? `有（${info?.scene ?? 'v2'}）` : '没读到场景文件'}，sprite=${info?.hasSprites ? '有' : '无'}`)
   pushState() // 让新开的房间窗口拿到当前状态
+  pushLife()
   for (const resolve of roomReadyWaiters.splice(0)) resolve(roomReadyInfo)
 })
 /** 等房间页报 room:ready（已经报过就立刻返回）。 */
@@ -699,7 +765,8 @@ async function captureAllStates(dir) {
 }
 
 /**
- * 独立房间场景的截图：坐床沿待机、坐桌前、睡被窝、趴床看手机、回复气泡、走到一半、坐地毯看书。
+ * 独立房间场景的截图：坐床沿待机、坐桌前、睡被窝、趴床看手机、回复气泡、走到一半、坐地毯看书；
+ * 再推两份造出来的 life（sampleLife）：早上刚起床坐床沿、晴天窗外亮（room-morning），白天多云在窗边发呆、没有雨（room-rain-off）。
  * settle() 跳过走路和过渡直接落位，走路那张不 settle。
  */
 const ROOM_SHOTS = [
@@ -710,6 +777,8 @@ const ROOM_SHOTS = [
   { name: 'room-reply', state: 'idle', reply: true },
   { name: 'room-walking', state: 'watch', walking: true },
   { name: 'room-rug', state: 'idle', roam: 'rug' },
+  { name: 'room-morning', state: 'idle', life: { phase: 'morning', kind: 'idle', weather: 'clear', wakeAgoMs: 60_000 } },
+  { name: 'room-rain-off', state: 'idle', life: { phase: 'day', kind: 'idle', weather: 'cloudy', sinceAgoMs: IDLE_ROTATE_MS + 60_000 } },
 ]
 
 async function captureRoom(dir) {
@@ -722,6 +791,7 @@ async function captureRoom(dir) {
     fish.activity = null
     fish.polled = { state: shot.state, badge: false, bubble: null }
     pushState()
+    if (shot.life) { life = sampleLife(Date.now(), shot.life); pushLife() }
     if (shot.incoming) chatIncoming({ demo: true })
     if (shot.reply) chatReply({ fish: '收到啦！我就在房间里陪你，今天也一起慢慢来吧。' })
     if (shot.roam) await page.executeJavaScript(`window.roomDemo.roam(${JSON.stringify(shot.roam)}, 600000)`)
@@ -803,5 +873,6 @@ if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !ROOM_DEMO && !app.requestSingleInst
     createTray()
     if (ROOM_DEMO) { fish.debugState = 'idle'; openRoom({ demo: true }) }
     powerMonitor.on('resume', () => poll())
+    powerMonitor.on('resume', () => pollLife())
   })
 }
