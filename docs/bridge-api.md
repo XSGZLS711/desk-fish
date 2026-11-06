@@ -1,11 +1,11 @@
 # 桥插件 API（dsh-desk-fish-bridge）
 
-DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注册四条路由，给 Mac 桌面挂件用，不开新端口。
+DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注册五条路由（status / say / plans / chat / life），给 Mac 桌面挂件用，不开新端口。
 地址就是 DSH 网页的地址：Windows 桌面版默认 `http://127.0.0.1:57544`，Mac 经隧道访问同一个端口。
 
 安装见 [bridge-install.md](bridge-install.md)。
 
-## 访问控制（四条路由都一样，按顺序检查）
+## 访问控制（五条路由都一样，按顺序检查）
 
 | 检查 | 不通过 |
 |---|---|
@@ -39,9 +39,9 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 | 变量 | 默认 | 用途 |
 |---|---|---|
-| `DSH_HOME` | `~/.dsh` | 鱼的状态文件：`whale-log.jsonl`、`whale-night.json`、`whale-session.json`、`bili-whale.config.json` |
-| `DESK_FISH_HOME` | `~/.desk-fish` | `bridge.key`、`plans/*.json`（claude-task 的方案）、`inbox/<id>.json`（挂件来信，`/say` 写、鱼读完删） |
-| `BILI_AI_HOME` | `~/.bili-ai` | 鱼的小本本：`dm-await-state.json`、`notebooks/聊天原文.md`（只读） |
+| `DSH_HOME` | `~/.dsh` | 鱼的状态文件：`whale-log.jsonl`、`whale-night.json`、`whale-session.json`、`bili-whale.config.json`（`/life` 的作息）、`whale-diary.md`、`whale-diary-private.md`、`whale-work/`（只读） |
+| `DESK_FISH_HOME` | `~/.desk-fish` | `bridge.key`、`plans/*.json`（claude-task 的方案）、`inbox/<id>.json`（挂件来信，`/say` 写、鱼读完删）、`weather.json`（`/life` 的天气配置，可选） |
+| `BILI_AI_HOME` | `~/.bili-ai` | 鱼的小本本：`dm-await-state.json`、`notebooks/聊天原文.md`、`dynamic-log.json`（只读） |
 
 ## `GET /desk-fish/status`
 
@@ -182,6 +182,82 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 - 跳过不抛错：标题解析不了（这块一直跳到下一个 `### `）、日期不存在（如 `02-30`）、`老大原话` 和 `人家原话` 都没有。
 - "最新"按文件顺序算：文件是按时间往下追加的，取最后 `limit` 块再倒过来，**不按 `at` 重排**
   （评论块的第一个时间是老大发评论的时间，她可能隔很久才看到、才追加；按 `at` 排，刚写进去的那块可能排不到最前）。
+
+## `GET /desk-fish/life`
+
+她的生活：现在是作息里的哪一段、在做什么、外面什么天气。挂件每 60 秒拉一次，房间按它决定她在哪、开不开灯、窗外下不下雨（见 [widget.md](widget.md)「跟着她的生活走」）。
+代码在 `lib/life.js`（纯函数 + 读文件，测试 `tests/bridge-life.test.mjs`）。所有来源缺失/损坏都降级，**永远 200**。
+
+```json
+{
+  "ok": true,
+  "at": "2026-11-05T23:55:00.000Z",
+  "clock": { "phase": "morning", "wakeAt": "2026-11-05T21:00:00.000Z", "bedAt": "2026-11-06T12:00:00.000Z", "wakeText": "8:00", "bedText": "23:00", "source": "config" },
+  "activity": { "kind": "watch", "since": "2026-11-05T23:50:35.274Z", "detail": "搜智能家居，看张超人 4000 全屋智能（9:58）；没叼，留备查", "source": "log" },
+  "weather": { "kind": "clear", "updatedAt": "2026-11-05T23:40:00.000Z", "city": "上海" }
+}
+```
+
+### `clock`：作息（`lifeClock`）
+
+- 来源：`$DSH_HOME/bili-whale.config.json` 的 `night.windows`，也就是生物钟叫醒她的窗口（2026-11 Windows 上是 `8:00–12:00`、`13:30–17:00`、`18:00–20:00`、`21:00–23:00`）。文件带 BOM 也认；`end ≤ start` 的窗口（跨午夜）跳过。
+- 读不到或一个合法窗口都没有：用固定作息 `DEFAULT_WINDOWS`（和上面那份一样，8:00 起、23:00 睡），`source` 是 `"default"`。
+- 切段（Windows 本机时区，含起点不含终点）：
+
+| `phase` | 范围 |
+|---|---|
+| `sleep` | 最早窗口开始之前、最晚窗口结束之后（0:00–8:00、23:00–24:00） |
+| `morning` | 起床 → 第一个窗口结束（最晚 12:00） |
+| `day` | 早上结束 → 18:00（两个窗口之间也算醒着，只是不刷 B 站） |
+| `evening` | 18:00 → 睡觉 |
+
+- `wakeAt` / `bedAt`：这一段醒着时间的起床、睡觉时刻；已经过了睡觉时间就给明天的。`wakeText` / `bedText` 是 `H:MM`。
+
+### `activity`：在做什么（`readActivityEvents` + `latestActivity`）
+
+每个来源出若干"事件"（`{ kind, at, detail, source }`），取**最新的一条**；它超过 20 分钟就是 `idle`（两次醒来之间她在发呆），`since` 记着最后那件事的时间、`detail` 是「上一件：看视频」。什么都没有 → `{ "kind": "idle", "since": null, "detail": null, "source": null }`。比现在晚 5 分钟以上的事件当成解析错了丢掉。
+
+| `kind` | 含义 | 房间里 |
+|---|---|---|
+| `post` | 发动态（公开日记） | 书桌 |
+| `reply` | 回评论 / 私信 / 挂件，或把视频分享到评论区、自评 | 书桌 |
+| `watch` | 看视频 | 趴床玩手机 |
+| `diary` | 写日记 | 书桌 |
+| `idle` | 发呆（掷到不看、只能歇、或 20 分钟没动静） | 地毯看书 / 窗边轮换 |
+
+| `source` | 文件 | 时间 | kind |
+|---|---|---|---|
+| `log` | `$DSH_HOME/whale-log.jsonl` 最后一条合法记录（每次醒来收工时写的摘要） | `at` | `kind` 带 `skip` / `blocked` → `idle`；否则按 `note` 原文 `classifyText`，看不出来 → `idle` |
+| `chat` | `$BILI_AI_HOME/notebooks/聊天原文.md` 末尾 64KB | 标题的**第二个**时间（她回的时刻），没有就第一个；只算有「人家原话」的块 | `reply`；`detail` 只有渠道（回私信 / 回评论 / 回挂件），不带原话 |
+| `diary` / `diary-private` | `$DSH_HOME/whale-diary.md`、`whale-diary-private.md` 末尾 64KB | 日期取最近的 `## …YYYY-MM-DD…` 标题，时间取标题里的（HH:MM）或段落开头的 HH:MM | 按段落原文 `classifyText`，看不出来 → `diary` |
+| `diary-file` | `whale-diary.md` 的修改时间 | mtime | `diary`（她刚在写日记；收工的日志一般晚几十秒写，所以写完日志后是日志的摘要） |
+| `dynamic` | `$BILI_AI_HOME/dynamic-log.json` 的 `entries[]` | `at` | `post`，`detail` 是 `preview` |
+| `whale-work` | 鱼工作目录（`bili-whale.config.json` 的 `home`，否则 `$DSH_HOME/whale-work`）里 debrief 落下的 `deep-` / `screen-` / `frames-` / `watch-BV….txt` | 最新那个文件的 mtime | `watch`，`detail` 是「看 BV…」 |
+
+`classifyText`（纯函数，表在测试里）：先看原文里「只写日记」→ `diary`、「掷到不看 / 不看不发 / 只能歇 / 发呆」→ `idle`；再把"没做"的说法抹掉（不看、没分享、没叼、不硬看……），按 `post`（公开日记已发、发了动态）> `reply`（分享、自评、叼给、回了私信、私信给你、来信已回；「分享仍在审核 / 还卡着」不算）> `watch`（看、逛、刷、搜、翻）> `diary`（日记、本子）> `idle`（歇、休息、睡）找第一个命中的。`detail` 去掉开头的时间，截到 40 字。
+
+### `weather`：天气（`makeWeather`）
+
+- 配置：`$DESK_FISH_HOME/weather.json`（Windows 上是 `%USERPROFILE%\.desk-fish\weather.json`），二选一：
+
+```json
+{ "city": "Shanghai" }
+```
+
+```json
+{ "city": "上海", "latitude": 31.23, "longitude": 121.47, "refreshMinutes": 30 }
+```
+
+  `city` 走 Open-Meteo 的地名查询（英文名最稳，查不到会在 `reason` 里说「找不到城市」）；填了经纬度就不查地名，`city` 只是显示用。`refreshMinutes` 默认 30，最少 10。
+- 接口：[Open-Meteo](https://open-meteo.com/)（免费、不要 key）的 `current=weather_code`。2026-11-06 从 Windows 那台机器实测能连上。
+- WMO 代码 → `kind`：0–1 `clear`；2–3、雾（45/48）`cloudy`；毛毛雨、雨、雪、阵雨、雷暴都算 `rain`（窗外有东西往下掉）；其它 `unknown`。
+- 不阻塞请求：插件启动时（配了的话）在后台拉一次，之后 `/life` 只给缓存，到点了顺手在后台再拉；失败 5 分钟后重试。拉不到时上一次的结果 3 小时内照用，再久就 `unknown`。
+- `weather.json` 每次都重读：**改城市、新建这个文件都不用重启 DSH**。
+- 没配置：`{ "kind": "unknown", "updatedAt": null, "city": null, "reason": "没配置城市（weather.json）" }`；拉不到：`kind` 是 `unknown`，`reason` 是原因。
+
+### 上线
+
+桥插件只在 DSH 启动时加载。Windows 上更新插件（`node windows\install.mjs --only bridge`）以后要**重启一次 DSH**，在那之前 `/desk-fish/life` 是 404，挂件照常用（房间只跟状态走）。
 
 ## 错误码总表
 

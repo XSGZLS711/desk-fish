@@ -3,6 +3,7 @@ import {
   sceneFileFor, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkPosition,
   standPoint, zIndexFor, componentImages, nextSeatAction, standingSprite, roamTargets,
   visibleOccluders, clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
+  normalizeLife, lifeTarget, lifeWakeAt, lifeAmbience, destinationWithLife, sampleLife, MORNING_SIT_MS, IDLE_ROTATE_MS,
 } from './lib/scene.mjs'
 /*
  * 独立房间场景的页面逻辑。纯网页：Electron 的房间窗口（有 window.fish，preload.cjs）和浏览器（没有 window.fish，?state=sleep&demo=1 驱动）都能开。
@@ -16,6 +17,10 @@ import {
  * - 走动：planPath 规划（沿走廊，不穿家具），requestAnimationFrame 匀速走，高度随脚底 y 实时变，播 walk 四帧；
  *   普通坐姿锚点到达先播 sit 过渡、离开倒放。状态变化不打断正在走的路，只改目的地（从当前位置重新规划）。
  * - 行为：behaviorStep 状态机，这里只负责定时 tick、把目的地变成走动、把姿势画出来。
+ * - 她的生活（fish:life，主进程每 60 秒推一次桥插件 /desk-fish/life）：每走一步状态机后用 destinationWithLife 改目的地
+ *   （作息睡觉 → 床上睡、早上先坐床沿再去书桌、发动态/回评论/写日记 → 书桌、看视频 → 趴床玩手机、发呆 → 地毯/窗边轮换），
+ *   灯和窗外跟 lifeAmbience 走（睡了熄灯、下雨才有雨丝、晴天窗外提亮）。watch/translate/看手机/happy/offline 短期覆盖它。
+ *   没收到 life（旧桥插件）时一切照旧。
  * - 页面上不显示任何调试文字；开发者工具里可用 window.roomDemo。
  */
 ;(() => {
@@ -61,6 +66,10 @@ import {
   let handoffTimer = null
   let bubbleTimer = null
   let reduced = false
+  let life = null // 桥插件 /desk-fish/life（normalizeLife 之后）；null = 照旧只跟状态走
+  let lifeSync = null // { at, perf }：墙上时间 = life.at + 收到以后经过的时间（Mac 睡醒后靠下一次推送校准）
+  let lifeTimer = null
+  let skyEl = null
 
   // ───────── 舞台缩放 ─────────
   function layout() {
@@ -260,16 +269,53 @@ import {
     } else steamEl.hidden = true
     updateMood()
   }
-  /** 灯、暗蓝层、灰度跟状态走：sleep 熄灯 + 暗蓝，offline 熄灯 + 灰度。 */
+  /** 灯、暗蓝层、灰度跟状态走：sleep 熄灯 + 暗蓝，offline 熄灯 + 灰度。有 life 时睡不睡看作息，窗外看天气（lifeAmbience）。 */
   function updateMood() {
     const state = view.state
-    stage.dataset.state = state
-    stage.classList.toggle('sleep', state === 'sleep')
+    const mood = life ? lifeAmbience(life, lifeState(), lifeOptions()) : { asleep: state === 'sleep', rain: null, sky: null }
+    stage.dataset.state = state === 'sleep' && !mood.asleep ? 'idle' : state
+    stage.classList.toggle('sleep', mood.asleep)
     stage.classList.toggle('offline', state === 'offline')
     stage.classList.toggle('reduced', reduced)
-    const off = state === 'sleep' || state === 'offline'
+    const off = mood.asleep || state === 'offline'
     lampEl.classList.toggle('off', off)
     stage.classList.toggle('lamp-off', off) // v2：台灯熄了，书桌组件压暗一点
+    updateWeather(mood)
+  }
+
+  // ───────── 她的生活 ─────────
+  function wallNow() { return lifeSync ? lifeSync.at + (now() - lifeSync.perf) : Date.now() }
+  /** lifeTarget 要的短期状态：看手机等回复算 chat。 */
+  function lifeState() { return behavior.reading ? 'chat' : view.state }
+  function lifeOptions() { return { now: wallNow(), anchors: scene ? Object.keys(scene.anchors) : null } }
+  /** 主进程推来的 life（null = 没有）。 */
+  function applyLife(next) {
+    life = next && typeof next === 'object' ? normalizeLife({ ...next, ok: true }) : null
+    const at = life ? Date.parse(life.at) : NaN
+    lifeSync = life ? { at: Number.isFinite(at) ? at : Date.now(), perf: now() } : null
+    step({ type: 'tick' })
+  }
+  /** 早上坐够了、发呆该换地方时再走一步（作息、在做什么的变化靠每分钟的推送）。 */
+  function scheduleLife() {
+    clearTimeout(lifeTimer)
+    lifeTimer = null
+    const at = life ? lifeWakeAt(life, lifeState(), lifeOptions()) : null
+    if (at != null && Number.isFinite(at)) lifeTimer = setTimeout(() => step({ type: 'tick' }), Math.max(0, at - wallNow()) + 50)
+  }
+  /** 窗外：rain=false 关掉雨丝；sky 'day'/'night' 用一张提亮的壳子图按窗户多边形裁出来盖上（只在要用时建）。 */
+  function updateWeather(mood) {
+    stage.classList.toggle('no-rain', mood.rain === false)
+    if (mood.sky && !skyEl) buildSky()
+    stage.dataset.sky = mood.sky ?? ''
+  }
+  function buildSky() {
+    const win = scene?.ambient?.sky ?? scene?.ambient?.window // 窗玻璃（不含窗帘）；旧场景没有就用雨的范围
+    if (!win) return
+    skyEl = document.createElement('div')
+    skyEl.id = 'sky'
+    skyEl.style.setProperty('clip-path', clipPolygon(win.polygon, scene.width, scene.height))
+    skyEl.style.setProperty('background-image', `url("${backdropSrc(scene)}")`)
+    stage.appendChild(skyEl)
   }
 
   // ───────── 人物 ─────────
@@ -470,9 +516,12 @@ import {
   // ───────── 行为 ─────────
   function step(event) {
     behavior = behaviorStep(behavior, event, now(), random)
+    behavior = destinationWithLife(behavior, life, lifeOptions()) // 没有 life 时原样
     clearTimeout(wakeTimer)
     const at = nextWakeAt(behavior)
     if (at != null) wakeTimer = setTimeout(() => step({ type: 'tick' }), Math.max(0, at - now()))
+    scheduleLife()
+    updateMood()
     applyDestination()
   }
   function applyState(next) {
@@ -527,11 +576,31 @@ import {
       [74000, () => applyState({ state: 'idle' })],
       [80000, () => step({ type: 'roam', target: scene?.anchors?.rug ? 'rug' : 'front', stayMs: 8000 })],
     ]
+    script.push(...dayDemo(98000))
     const loop = () => {
       for (const [at, fn] of script) setTimeout(fn, at)
-      setTimeout(loop, 98000)
+      setTimeout(loop, 98000 + DAY_DEMO_MS)
     }
     loop()
+  }
+  /**
+   * 演示「按一天作息走一遍」（接在上面那段后面）：夜里下雨在床上睡、熄灯 → 起床坐床沿、窗外亮，坐一会去书桌 →
+   * 趴床看视频 → 地毯发呆 → 下雨了去窗边 → 晚上回评论 → 睡觉；最后把 life 交回（null），回到只跟状态走。
+   * 用 sampleLife 造数据，走的是和真实推送一样的路（applyLife → lifeTarget）。
+   */
+  const DAY_DEMO_MS = 98000
+  function dayDemo(offset) {
+    const live = (options, say) => () => { applyLife(sampleLife(Date.now(), options)); if (say) showBubble(say, 3000) }
+    return [
+      [0, () => { applyState({ state: 'idle' }); live({ phase: 'sleep', weather: 'rain' })() }],
+      [12000, live({ phase: 'morning', weather: 'clear', wakeAgoMs: MORNING_SIT_MS - 8000 }, '早呀～天晴了')], // 坐 8 秒就去书桌
+      [34000, live({ phase: 'day', kind: 'watch', weather: 'clear' })],
+      [48000, live({ phase: 'day', kind: 'idle', weather: 'cloudy' })],
+      [60000, live({ phase: 'day', kind: 'idle', weather: 'rain', sinceAgoMs: IDLE_ROTATE_MS }, '下雨啦')],
+      [74000, live({ phase: 'evening', kind: 'reply', weather: 'rain' })],
+      [86000, live({ phase: 'sleep', weather: 'rain' }, '晚安')],
+      [DAY_DEMO_MS - 500, () => applyLife(null)],
+    ].map(([at, fn]) => [offset + at, fn])
   }
 
   // ───────── 接主进程 / 启动 ─────────
@@ -541,6 +610,7 @@ import {
     api.onChatIncoming?.(incoming)
     api.onChatReply?.(reply)
     api.onTranslateDone?.(translateDone)
+    api.onLife?.(applyLife)
   }
   window.addEventListener?.('resize', layout)
   try {
@@ -555,6 +625,8 @@ import {
     settle, bubble: showBubble, hideBubble,
     behavior: () => behavior, place: () => ({ ...place }), walking: () => Boolean(walk), sprite: () => actor.dataset.sprite, scene: () => scene,
     seated: () => seated, things: () => Object.fromEntries(Object.entries(things).map(([name, t]) => [name, t.image])),
+    life: (next) => applyLife(next ?? null), sampleLife: (options) => applyLife(sampleLife(Date.now(), options)),
+    lifeTarget: () => (life ? lifeTarget(life, lifeState(), lifeOptions()) : null), currentLife: () => life, wallNow,
   }
   window.showBubble = showBubble
   window.hideBubble = hideBubble

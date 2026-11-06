@@ -8,6 +8,8 @@
  *                            每 60 秒最多 6 次，超了 429。
  *   GET  /desk-fish/plans    claude-task 方案列表（不含 dropped）
  *   GET  /desk-fish/chat     最近几次来回（聊天原文.md）+ 主人最近一条私信的到达时间
+ *   GET  /desk-fish/life     她的生活：作息（生物钟配置算出的 sleep/morning/day/evening）、在做什么（日志/日记/聊天原文/
+ *                            动态/debrief 文件里最新一条）、天气（$DESK_FISH_HOME/weather.json 配城市，Open-Meteo），见 lib/life.js
  * 每个请求：请求头 X-Desk-Fish-Key 必须等于 $DESK_FISH_HOME/bridge.key 的内容（否则 401），这是真正的防线；
  * Host 必须是回环（否则 403）只是辅助栅栏，Host 头可伪造。key 文件启动时不存在就生成。
  * 启动时顺手删掉 inbox/ 里超过 24 小时的来信。
@@ -24,6 +26,7 @@ import {
   defaultBiliHome, clampChatLimit, readChat, readLastIncoming,
   sayMessage, writeInbox, countInbox, cleanInbox, makeRateLimiter, isLoopbackHost,
 } from './state.js'
+import { readLife, makeWeather } from './life.js'
 
 const TAG = '[desk-fish-bridge]'
 const SAY_MAX = 500
@@ -40,6 +43,7 @@ function homes() {
     keyFile: path.join(fishHome, 'bridge.key'),
     plansDir: path.join(fishHome, 'plans'),
     inboxDir: path.join(fishHome, 'inbox'),
+    weatherFile: path.join(fishHome, 'weather.json'),
     logFile: path.join(dshHome, 'whale-log.jsonl'),
     nightFile: path.join(dshHome, 'whale-night.json'),
     sessionFile: path.join(dshHome, 'whale-session.json'),
@@ -164,6 +168,9 @@ export default {
       console.warn(`${TAG} 清理来信失败：${H.inboxDir}：${e?.message ?? e}`)
     }
     const sayLimiter = makeRateLimiter()
+    // 天气：配了 weather.json 就在后台先拉一次；之后 /life 每次只拿缓存，到点了顺手再拉（不阻塞请求）
+    const weather = makeWeather({ configFile: H.weatherFile, log: (msg) => console.log(`${TAG} ${msg}`) })
+    weather.current()
 
     const disposers = []
     function route(pathname, handler) {
@@ -230,6 +237,16 @@ export default {
       })
     })
 
+    route('/desk-fish/life', async (req, res) => {
+      if (!onlyGet(req, res)) return
+      const now = Date.now()
+      json(res, 200, {
+        ok: true,
+        at: new Date(now).toISOString(),
+        ...readLife({ dshHome: H.dshHome, biliHome: H.biliHome, workDir: fishWorkDir(H.dshHome), weather: weather.current(now), now }),
+      })
+    })
+
     route('/desk-fish/plans', async (req, res) => {
       if (!onlyGet(req, res)) return
       json(res, 200, { ok: true, plans: listPlans(H.plansDir) })
@@ -293,6 +310,6 @@ export default {
       })
     }
 
-    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat`)
+    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat /desk-fish/life`)
   },
 }

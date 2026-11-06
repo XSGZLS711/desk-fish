@@ -151,24 +151,46 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 
 优先级：看手机 > sleep > desk > happy 原地 > 出去逛 > 床。
 
+### 跟着她的生活走（`fish:life`）
+
+主进程每 60 秒拉一次桥插件的 `GET /desk-fish/life`（作息、在做什么、天气，格式见 [bridge-api.md](bridge-api.md)），`normalizeLife` 后推给房间页 `fish:life`；拿不到（Windows 上还没重启 DSH 时是 404、离线）就推 `null`，房间照上表只跟状态走。托盘第二行显示一句摘要（「白天 · 在看视频 · 晴」）。
+
+房间页每走一步状态机，就用 `scene.mjs` 的 `lifeTarget(life, state)`（纯函数，`test/life.test.mjs` 里是表）改目的地：
+
+| 情况 | 目的地 | v2 的样子 |
+|---|---|---|
+| 短期状态 watch / translate | `desk` | 照旧，**盖过 life** |
+| 看手机等回复（收到消息到回复/60 秒） | `phone` | 照旧，盖过 life（半夜来消息也会起来看，开灯） |
+| happy / 递文件、offline | 不管 | 照旧（happy 原地就是 life 定的那个地方） |
+| 作息 `sleep` | `sleep` | 睡被窝、熄灯、暗蓝 |
+| 在发动态 / 回评论 / 写日记 | `desk` | 坐书桌 |
+| 在看视频 | `phone` | 趴床玩手机 |
+| 作息 `morning`，没在干别的 | 起床后 15 分钟内 `bed`，之后 `desk` | 坐床沿，坐够了自己去书桌 |
+| 其它（发呆） | `rug` ↔ `window`，从 `activity.since` 起每 10 分钟换一次（v1 没有地毯就只有窗边） | 地毯看书 / 站窗边看外面 |
+
+- 状态里的 `sleep`（桥插件的意思是"不在醒来窗口里"）和 `wait`（角标）**不覆盖** life：有 life 时睡不睡看作息。
+- 随机出门被 life 盖过；"坐够了"和"该换地方了"由 `lifeWakeAt` 定时，不用等下一次推送。
+- 墙上时间按 `life.at` + 收到以后经过的时间算，每次推送校准（Mac 睡醒后主进程马上重拉）。
+- 灯和窗外（`lifeAmbience`）：她要去床上睡才熄灯；`weather.kind` 是 `rain` 才有雨丝，`clear` / `cloudy` 关雨，`unknown` 照旧下雨；晴天早上/白天窗外提亮（`#sky`：壳子图按 `scene2.json` 的 `ambient.sky` 窗玻璃多边形裁出来、`brightness(1.75)`），晴天晚上亮一点点，睡着不提亮。壳子底图本身画了雨，关掉的只是动画雨丝。
+
 ### 浏览器直接打开（演示）
 
-没有 `window.fish` 时由查询串驱动：`?state=sleep`、`?bubble=你好`、`?demo=1`（自动循环：去窗边 → 回床 → 收到消息 → 回复 → 睡觉 → 书架 → 书桌 → 地毯）、`?scene=v1`（旧版）。Chrome 不允许 `file://` 页面加载 ES module 和 fetch，所以起个静态服务：
+没有 `window.fish` 时由查询串驱动：`?state=sleep`、`?bubble=你好`、`?demo=1`（自动循环：去窗边 → 回床 → 收到消息 → 回复 → 睡觉 → 书架 → 书桌 → 地毯；然后按一天作息走一遍：下雨夜里睡觉 → 起床坐床沿、窗外亮 → 书桌 → 趴床看视频 → 地毯发呆 → 下雨了去窗边 → 晚上回评论 → 睡觉，每段约 12 秒，用 `sampleLife` 造的 life 走真实的推送路径）、`?scene=v1`（旧版）。Chrome 不允许 `file://` 页面加载 ES module 和 fetch，所以起个静态服务：
 
 ```bash
 cd apps/widget && python3 -m http.server 8765
 open 'http://localhost:8765/room/index.html?demo=1'
 ```
 
-Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面自己演示）。开发者工具里可用 `roomDemo.state('watch')`、`roomDemo.incoming()`、`roomDemo.reply('…')`、`roomDemo.roam('rug', 5000)`、`roomDemo.settle()`（立刻走完、过渡一步到位）、`roomDemo.behavior()`、`roomDemo.seated()`、`roomDemo.things()`（每件家具当前显示哪张图）。
+Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面自己演示）。开发者工具里可用 `roomDemo.state('watch')`、`roomDemo.incoming()`、`roomDemo.reply('…')`、`roomDemo.roam('rug', 5000)`、`roomDemo.settle()`（立刻走完、过渡一步到位）、`roomDemo.behavior()`、`roomDemo.seated()`、`roomDemo.things()`（每件家具当前显示哪张图）、`roomDemo.sampleLife({ phase: 'morning', weather: 'clear', wakeAgoMs: 60000 })`、`roomDemo.life(null)`、`roomDemo.lifeTarget()`、`roomDemo.currentLife()`。
 
 ### Electron 侧
 
 - `openRoom()`：`BrowserWindow`（普通窗口，`minWidth` 320）加载 `room/index.html`，同一份 `preload.cjs`；关闭 `preventDefault` + `hide()`，退出时才真关；`resize` / `moved` 存进 `widget.json` 的 `room`。
-- `send()` 同时推给挂件窗口和房间窗口（各自报过 ready 之后）：`fish:state`、`fish:bubble`、`fish:chat-incoming`、`fish:chat-reply`、`fish:writing-phase`、`fish:translate-done`。房间页报 `room:ready`（`{ hasScene, hasSprites, demo, scene: 'v2' }`）后主进程立刻再推一次状态。
+- `send()` 同时推给挂件窗口和房间窗口（各自报过 ready 之后）：`fish:state`、`fish:bubble`、`fish:chat-incoming`、`fish:chat-reply`、`fish:writing-phase`、`fish:translate-done`、`fish:life`。房间页报 `room:ready`（`{ hasScene, hasSprites, demo, scene: 'v2' }`）后主进程立刻再推一次状态和 life。
 - 点挂件里的她 → `fish:open-room` → `openRoom()`；托盘「打开房间」；「打开 DSH」留在托盘。
 - 页面先 `fetch('../assets/room2/scene2.json')`（`?scene=v1` 时是 `../assets/room/scene.json`），不行再 `window.fish.sceneConfig(版本)` 让主进程读；主进程还顺便给各 sprite 目录的清单，页面预加载就不用逐个目录试。
-- `--smoke` 要房间页报 `hasScene` 且 `scene` 是 `v2`；`--capture` 截七张 `widget-room-{bed,desk,sleep,phone,reply,walking,rug}.png`。
+- `--smoke` 要房间页报 `hasScene` 且 `scene` 是 `v2`；`--capture` 截九张 `widget-room-{bed,desk,sleep,phone,reply,walking,rug,morning,rain-off}.png`（后两张推 `sampleLife`：早上刚起床坐床沿、晴天窗外亮；白天多云在窗边发呆、没有雨丝）。
 
 ### 已知限制
 

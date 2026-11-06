@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('fish', {
   onMode: (cb) => on('fish:mode', cb),
   onChatIncoming: (cb) => on('fish:chat-incoming', cb),
   onChatReply: (cb) => on('fish:chat-reply', cb),
+  /** 她的生活（桥插件 /desk-fish/life，主进程每 60 秒推一次）：{ at, clock, activity, weather } 或 null（拿不到） */
+  onLife: (cb) => on('fish:life', cb),
   onOpenChat: (cb) => on('fish:open-chat', cb),
   say: (text) => ipcRenderer.invoke('fish:say', text),
   /** 壁纸模式：读 assets/room/anchors.json 和各 sprite 目录里有哪些图 → { config, sprites } */

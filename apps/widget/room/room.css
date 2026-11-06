@@ -164,6 +164,25 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   100% { transform: translate(calc(-50% + var(--sx, 0px)), -70px) scale(1.4); opacity: 0; }
 }
 
+/* ───── 她的生活：天气（room.js 的 updateWeather） ─────
+ * no-rain：晴/多云不下雨。#sky 是壳子图按窗户多边形裁出来、提亮后盖在原窗户上：data-sky="day"（早上/白天晴）亮一些，"night"（晚上晴）亮一点点。 */
+#stage.no-rain #rain { display: none; }
+#sky {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  background: 0 0 / 100% 100% no-repeat;
+  opacity: 0;
+  filter: brightness(1.75) saturate(1.2);
+  transition: opacity 1.2s ease, filter 1.2s ease;
+}
+#stage.v2 #sky { z-index: 4; } /* v2：壳子之上、雨丝（5）和家具之下 */
+#stage[data-sky="day"] #sky { opacity: 1; }
+#stage[data-sky="night"] #sky { opacity: 1; filter: brightness(1.25) saturate(1.05); }
+
 /* 睡觉：整体叠 25% 暗蓝 */
 #night { left: 0; top: 0; width: 100%; height: 100%; z-index: 5; background: var(--night-color); opacity: 0; transition: opacity 900ms ease; pointer-events: none; }
 #stage.sleep #night { opacity: 1; }
