@@ -18,7 +18,7 @@ const INSTALL = path.join(REPO, 'windows', 'install.mjs')
 const FAKE_DSH = path.join(HERE, 'fixtures', 'fake-dsh.mjs')
 const FAKE_CLAUDE = path.join(HERE, 'fixtures', 'fake-claude.mjs')
 const PLUGIN = 'dsh-desk-fish-bridge'
-const SNIPPETS = ['persona-claude-task', 'persona-chat-widget']
+const SNIPPETS = ['persona-claude-task', 'persona-chat-widget', 'persona-draw']
 const ORIG_PERSONA = '# 啾啾\n\n原来的 persona。\n'
 
 function sandbox(t, { persona = ORIG_PERSONA, extraEnv = {} } = {}) {
@@ -88,6 +88,8 @@ test('完整跑一遍：插件复制 + dsh add、claude-task 复制 + doctor、p
 
   // task
   assert.equal(fs.readFileSync(sb.task, 'utf8'), fs.readFileSync(path.join(REPO, 'tools', 'claude-task.mjs'), 'utf8'))
+  assert.equal(fs.readFileSync(path.join(sb.home, '.desk-fish', 'tools', 'draw.mjs'), 'utf8'), fs.readFileSync(path.join(REPO, 'tools', 'draw.mjs'), 'utf8'), 'draw.mjs 也要复制过去')
+  assert.deepEqual(fs.readFileSync(path.join(sb.home, '.desk-fish', 'tools', 'draw-ref.png')), fs.readFileSync(path.join(REPO, 'apps', 'widget', 'assets', 'sprites-v2', 'idle.png')), '形象参考图也要复制过去')
   assert.match(r.stdout, /doctor：/)
   assert.match(r.stdout, /claude：fake-claude 0\.0\.0/, 'doctor 的输出要原样打印')
   assert.ok(r.stdout.includes(`方案目录：${path.join(sb.home, '.desk-fish', 'plans')}`), 'doctor 应指向 --home 下的 .desk-fish')
