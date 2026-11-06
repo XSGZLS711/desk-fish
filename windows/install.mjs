@@ -30,7 +30,7 @@ const WIN = process.platform === 'win32'
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const STEPS = ['bridge', 'task', 'persona']
 const PLUGIN = 'dsh-desk-fish-bridge'
-const PERSONA_SNIPPETS = ['persona-claude-task', 'persona-chat-widget']
+const PERSONA_SNIPPETS = ['persona-claude-task', 'persona-chat-widget', 'persona-draw']
 
 // ---------- 参数 ----------
 const argv = process.argv.slice(2)
@@ -60,6 +60,10 @@ const P = {
   bridgeDst: path.join(HOME, '.dsh', 'plugins', PLUGIN),
   taskSrc: path.join(REPO, 'tools', 'claude-task.mjs'),
   taskDst: path.join(HOME, '.desk-fish', 'tools', 'claude-task.mjs'),
+  drawSrc: path.join(REPO, 'tools', 'draw.mjs'),
+  drawDst: path.join(HOME, '.desk-fish', 'tools', 'draw.mjs'),
+  drawRefSrc: path.join(REPO, 'apps', 'widget', 'assets', 'sprites-v2', 'idle.png'),   // 她的形象参考图（给 Gemini 看）
+  drawRefDst: path.join(HOME, '.desk-fish', 'tools', 'draw-ref.png'),
   persona: path.join(HOME, '.bili-ai', 'persona.md'),
   key: path.join(HOME, '.desk-fish', 'bridge.key'),
   fishHome: path.join(HOME, '.desk-fish'),
@@ -144,13 +148,19 @@ function stepBridge() {
 }
 
 function stepTask() {
-  console.log(`\n[2/3] claude-task`)
+  console.log(`\n[2/3] 鱼的手：claude-task + draw`)
   if (!fs.existsSync(P.taskSrc)) die(`仓库里找不到 ${P.taskSrc}`)
+  if (!fs.existsSync(P.drawSrc)) die(`仓库里找不到 ${P.drawSrc}`)
   say(`复制 ${P.taskSrc} → ${P.taskDst}`)
+  say(`复制 ${P.drawSrc} → ${P.drawDst}`)
+  say(`复制 ${P.drawRefSrc} → ${P.drawRefDst}`)
   if (DRY) { say(`会跑：node ${quote(P.taskDst)} doctor`); return }
   fs.mkdirSync(path.dirname(P.taskDst), { recursive: true })
   fs.copyFileSync(P.taskSrc, P.taskDst)
-  console.log(`✓ 已复制。doctor：`)
+  fs.copyFileSync(P.drawSrc, P.drawDst)
+  if (fs.existsSync(P.drawRefSrc)) fs.copyFileSync(P.drawRefSrc, P.drawRefDst)
+  else console.log(`  （没有 ${P.drawRefSrc}，画图时没有形象参考图，只靠文字描述）`)
+  console.log(`✓ 已复制（draw.mjs 要有 ${path.join(P.fishHome, 'image-api.env')} 的 GEMINI_API_KEY 或 ${path.join(P.fishHome, 'draw.json')} 才能画，见 docs/draw.md）。doctor：`)
   const r = spawnSync(process.execPath, [P.taskDst, 'doctor'], { encoding: 'utf8', windowsHide: true, env: childEnv() })
   const out = ((r.stdout || '') + (r.stderr || '')).replace(/\s+$/, '')
   console.log(out.replace(/^/gm, '    ') || '    （doctor 没有输出）')

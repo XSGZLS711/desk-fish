@@ -1,12 +1,20 @@
 # 进度报告 / 交接
 
-更新时间：2026-11-05 21:10（编排会话，全自动模式）
+更新时间：2026-11-06 12:00（编排会话，全自动模式）
+
+## 2026-11-06 用户三条反馈 → 做了什么（未提交；Windows 侧已落地，12:10）
+**落地记录（12:00–12:10）**：sshd 服务整个丢了，用户按 docs/windows-ssh.md 新加的常见问题重装回来（MSI 没生效，最后靠 System32 那份 `New-Service` 注册的，具体以用户那边为准）。ssh 通后：① Windows 的 persona 打了同一份三处补丁（备份 `persona.md.bak-20261106`），`persona-draw` 片段追加到末尾（备份 `…-120629`）；scheduler 每次醒来都重读 persona.md，**不用重启 DSH**。② `draw.mjs` + `draw-ref.png` 装到 `%USERPROFILE%\.desk-fish\tools\`，`image-api.env` 已 scp 过去；doctor 全绿；真调一次：Windows 能连 Google，返回 402 额度用完——**用户去 ai.studio 充值后她就能画了**，不用再动代码。顺手修了 Windows 上 fetch 后 `process.exit` 触发的 libuv 断言崩溃（改成设 exitCode）。③ 她之前自己画的椭圆鲸鱼在 `%USERPROFILE%\.dsh\whale-work\draw\{first-whale,whale-2}.py/png`。分享改不改走私信，用户还没定。
+用户 11-06 上午说：① 她"画"的图是代码拼的椭圆鲸鱼，别人的大肥鱼生成图很好看；② 帖子和「爱的分享」老发不出去（审核）；③ 回复太长太具体，老报"几分几秒"。
+- **ssh 断了**：11-06 起 `lushan-laptop:22` connection refused（sshd 没在跑；Tailscale 通、DSH 57544 通、桥 `/desk-fish/status` 正常）。要用户在 Windows 管理员 PowerShell 跑 `Start-Service sshd; Set-Service sshd -StartupType Automatic`。试过在 DSH 网页（内置浏览器已登录）开临时会话跑命令：「工作区内修改」模式下 DSH 给工作区 `G:\Documents\deepseek-harness\default-workspace` 申请写权限失败（Win32 5），任何命令都跑不了；而且 DSH 本身非管理员，Start-Service 也起不来。临时会话已归档。
+- **③ 回复太长**：根因在 persona：「说话」只限私信 1–3 句，但「日记怎么写 → 给老大的信」要求"要有细节（时间点、台词、画面）"，而生物钟第 8 步推送的就是"给他的信"里的一段原文，所以推送满是 00:52/07:00 这种时间点；「我自己的评论」也写着"几分几秒"。改法已做成补丁（三处精确替换：说话加"80 字以内 + 推送同算"和"不报时间点"；给老大的信改成"三五句、一个细节、不列时间点"；自评去掉"几分几秒"），**已在 Mac 副本 `~/.bili-ai/persona.md` 上验证**（备份 `persona.md.bak-20261106`），Windows 的 `%USERPROFILE%\.bili-ai\persona.md` 等 ssh 回来再打同样的补丁。注意 Windows 那份比 Mac 副本多两节「配图」「公开日记（发动态）」和 `~/.bili-ai/tools/{stickers,comment-pic,dynamic-post}.mjs`（不是本仓库的东西，谁加的没查到），别拿 Mac 副本整个覆盖过去。
+- **② 审核**：她的分享走 `share.via=comment`（评论区 @ 老大），从 11-02 起每条都 `state=17`（仅自己可见/审核中），11-06 09:44 那条 rpid=319321759825 也一样；带图评论和动态（公开日记）更容易被吞。账号 `lucian的小跟班` 只有 **Lv2**、3 粉，这种号发 @ + 分享类评论基本都被 B 站压审核，不是她的内容问题。两条路：改 `share.via=dm`（互关已成立、dm 能发，私信不过审核，但别人看不到）；或者把号养到 Lv3+（答题转正、实名、日常点赞投币）再回评论区。待用户选。
+- **① 画图**：新增 `tools/draw.mjs` + `docs/draw.md` + persona 片段 `docs/persona-draw.md`；`windows/install.mjs` 的 task 步一并复制（含形象参考图 sprites-v2/idle.png → `~/.desk-fish/tools/draw-ref.png`）、persona 步追加第三段。两种后端：**gemini**（默认；Nano Banana `generateContent`，参考图 + 文字，key 复用 `~/.desk-fish/image-api.env` 的 GEMINI_API_KEY——Mac 上已有，另一会话的 `tools/gemini-edit.py` 在用）和 **openai 兼容** `/images/generations`（火山/智谱/SiliconFlow/OpenAI，纯文字）。写到 `~/.dsh/whale-work/draw/`，一天上限 6，日志 `~/.desk-fish/draw.log`。`tests/draw.test.mjs` 15 项（假接口在本进程里，子进程必须异步 spawn，spawnSync 会死锁）。Mac 上拿真 key 试画一张：请求到了 Google 但回 **HTTP 402「prepayment credits are depleted」**——用户的 Gemini 预付额度用完了，要去 ai.studio 充值；脚本正确退出码 5 并把原因打出来。**落地还差**：Gemini 充值（或换国内 openai 兼容后端填 draw.json）；Windows 能不能连 Google；`scp ~/.desk-fish/image-api.env lushan-laptop:.desk-fish/`；`node windows\install.mjs`；重启 DSH。
 
 ## 一句话
 **端到端全部打通**：鱼缸（Windows DSH + 桥插件 + claude-task + persona）和桌子（Mac 挂件 .app，壁纸房间模式）已经连上；17:00 从 Mac 挂件接口发的第一句话，鱼读了 inbox 文件、在 `聊天原文.md` 写了「挂件」块回复，挂件收到回复冒了气泡。Mac 经 ssh 全权操作 Windows，不再需要 Windows 上的 Claude 会话。
 
 ## 新对话第一件事
-1. 看 `gh pr list` 有没有新 PR；`npm test`（173 项）。
+1. 看 `gh pr list` 有没有新 PR；`npm test`（200 项）。
 2. Windows 侧一律 `ssh lushan-laptop '<PowerShell>'`（docs/windows-ssh.md）。那边仓库副本在 `C:\Users\zhanshen\desk-fish`（git archive 解压；更新：Mac 上 `git archive --format=tar -o /tmp/df.tar origin/main && scp /tmp/df.tar lushan-laptop:df.tar && ssh lushan-laptop 'tar -xf df.tar -C desk-fish; rm df.tar'`）。装/更新：`ssh lushan-laptop '$env:CLAUDE_BIN="<claude.exe>"; cd desk-fish; node windows\install.mjs'`。
 3. **DSH 重启**：插件只在启动时加载。ssh 能 `taskkill /IM "DeepSeek Harness.exe" /T /F` 杀掉（正常退不掉，只能这样），但从 ssh 启动的 GUI 不会出现在用户桌面（计划任务注册被权限拦了），所以**重开要用户双击**。每次重启鱼都没正常收尾，攒着改。
 4. 下一步可做：房间 v2 的两处手感（见「房间 v2」末尾）；要不要删掉 SVG 小屋、壁纸、房间 v1 三种旧模式；`/say` 的并发（桥带 `mode:'queue'`，观察即可）。
@@ -29,10 +37,18 @@
 - 切图脚本 `tools/slice-sprite-sheet.py <表> <目录> <名字,...> [行数]`：洋红 chroma key，按内容找列边界，贴在一起的格会按最稀疏列切开。
 - **代码（PR #15，77dd16e）**：`apps/widget/room/` 默认读 scene2.json。舞台 1536×1024 等比缩放；每件家具一个 `.thing`（两张 img 交叉淡入淡出 0.4s），人物按底边中点定位、z = 10 + 底边 y，地毯 `flat` 垫底，雨在家具后面。`scene.mjs` 的 `nextSeatAction` 状态机：到带 `composite` 的锚点先走到支路末端站位 → 播 sit-1..4 → 家具换合成图、人物淡出；离开反过来；床上 sit/sleep/phone 同站位直接互换；happy/递文件换回空家具站在旁边。`?scene=v1` 还能切回旧版，v1 用例全保留。`--capture` 房间图七张（多了 room-rug），`--smoke` 要求 `scene === 'v2'`。
 - 验收（本地，21:05）：`npm test` 173 全过，`npm run smoke` 过，七张截图和 `room2-preview.png` 一致（拼图 `docs/img/room2-scene.png`）。已 `bash mac/install-widget.sh` 重装，挂件默认紧凑，点她开房间。
-- 两处可微调（PR 里提的，没改）：① 合成图里坐着的她比坐下帧（sit-4，`baseHeight` 280 × depth）略大，淡入时能看出变大一点，可调大 `baseHeight` 或调小各锚点 `compositeScale`；② desk 站位 (505,615) 在椅子正前，站着时盖住椅子，想站侧面改 `walk.spurs.desk` 末点。
+- **11-06 返工（37c4166）**：用户指出床/毯子/桌子的空家具图和底图不是同一件家具（当时是脱离底图单独生成再四角对齐的，等于又贴了一张床）。改为**拿底图改图**：在 ChatGPT（GPT Image，用户的 Plus；Figma 文生图不接参考图，Weave 免费只给 2 次，Gemini 预付额度为 0）上传底图 + 她的参考图，提示词"只加她、其余不动"，五张改图源在 `docs/img/room2-edits/`。`tools/cut-composite.py` 把改图和底图局部对齐、差分出她和被她压到的家具（整块床/桌/毯连她一起）、羽化裁切；`--union` 把同件家具的几张垫成同尺寸并生成**全透明的空图**（底图自己就是空家具）；`tools/apply-composites.py` 把包围盒写回 scene2.json。她的大小按用户要求取"上一版的 2/3"，`baseHeight` 280→440 让站立 sprite 同比例；window 站位 y 改 640。188 项测试、smoke、七张截图（`docs/img/room2-scene.png`）通过，挂件已重装。
+- 以后再改姿势：桌面 `~/Desktop/desk-fish-改图/` 有底图、参考图和五段提示词，用 ChatGPT 出图 → `python3 tools/cut-composite.py <改图> <名字> --region <家具范围>` → `--union` → `python3 tools/apply-composites.py` → `python3 tools/compose-room2.py --each docs/img/room2-preview.png`。ChatGPT 桌面版可由 Mac 会话用 computer-use 全屏控制操作（粘贴图片要先 osascript 设剪贴板，再 cmd+v；下载走图片的分享按钮 → 下载）。
+- 11-06 收尾：desk 站位挪到椅子右侧 (660,628)。坐床时星星抱枕"消失"查过了：GPT 画的她头正好挡在星星前面，是正常遮挡，不是丢了（试过在合成图上挖洞露底图，星星会盖到她脸上，已撤销）。坐下帧淡入时整块家具轻微变化是 GPT 重画那一块的固有现象，可接受。
+
+## 11-06 下午：三条线并行合并（#17 → #18 → #16）
+- **#17 清理旧模式**（3096c18）：删了 SVG 小屋、壁纸模式、房间 v1，挂件只剩紧凑窗口 + 房间 v2；`widget.json` 的旧 `mode` 当 compact。
+- **#18 作息联动**（a3e972b）：桥插件 `GET /desk-fish/life`（clock 从 `%USERPROFILE%\.dsh\bili-whale.config.json` 的 `night.windows` 算；activity 用纯函数 `classifyText` 解析她的日志；weather 走 Open-Meteo，配置 `%USERPROFILE%\.desk-fish\weather.json`，已写 `{ "city": "Melbourne" }`，改了不用重启）。挂件每 60s 拉一次推 `fish:life`，房间按 `lifeTarget(life, state)` 决定位置/灯/雨/窗外亮度；六种粗状态优先级更高。**Windows 桥已重装（`node windows\install.mjs --only bridge`），要用户重开 DSH 一次才生效**；验证：`K=$(cat ~/.desk-fish/bridge.key); curl -s -H "X-Desk-Fish-Key: $K" http://127.0.0.1:57544/desk-fish/life`。
+- **#16 视频过渡层**（f45dd48）：`scene2.json` 新增 `transitions[]`（from/to/clip/ms），房间页 `<video id="clip">` 在家具之上、气泡之下；到登记了过渡片的目的地先播整间房的片、播完切 B 的静态图；加载失败/reduced-motion/熄灯时跳过走原流程；`roomDemo.clip('bed','desk')` 可试。**片子还没有一条**（`assets/room2/clips/` 空）——下一步由编排会话用 AI 图生视频做：首帧 = 当前静态图、尾帧 = 目标静态图，WebM VP9 1536×1024 无音轨，命名 `clips/<from>-to-<to>.webm`；用户还没选模型（Sora 免费/Kling/Veo），用户想要的第一段是"收到消息 → 手机亮 → 拿起看 → 决定去电脑还是直接回 → 放下手机"。
+- 合并后主干 200 项测试、smoke 通过，挂件已重装。
 
 ## 今天合并的 PR
-#7 房间模式、#8 Windows 一键安装、#9 打包 .app、#10 sprite 形象、#11 壁纸房间模式、#12 claude-task 权限收紧、#13 桥 inbox 防冒充 + 限速、#14 独立房间场景 v1、#15 组件化房间 v2。CI 173 项全绿。
+#7 房间模式、#8 Windows 一键安装、#9 打包 .app、#10 sprite 形象、#11 壁纸房间模式、#12 claude-task 权限收紧、#13 桥 inbox 防冒充 + 限速、#14 独立房间场景 v1、#15 组件化房间 v2、#16 视频过渡层、#17 清理旧模式、#18 作息联动。CI 200 项全绿。
 
 ## 已完成并验证
 | 部件 | 位置 | 状态 |
@@ -60,7 +76,7 @@
 2026-10 月出现的开源项目"QQ宠物单机复刻版(AI)"（github 上多个 fork，如 bianlius/qqpet），基于原客户端逆向、Ruffle 跑 Flash、GPL-3.0，可选 OpenAI 兼容的 AI 对话。可借鉴：饥饿/清洁/心情/健康四维养成和"打工、上学、旅游"这类有去有回的小事件（鱼的作息已有，可以把"今天看了几条视频、分享了几次"映射成这类状态）；"房间 + 家具"的空间感；死亡/重生机制不要。它的 Flash 资源有版权，只学玩法不拿素材。
 
 ## 还没做 / 可选
-- 房间 v2 的两处手感微调（见上）；SVG 小屋、壁纸、房间 v1 三种旧模式是否删掉。
+- 房间 v2 剩的小问题（见上）；SVG 小屋、壁纸、房间 v1 三种旧模式是否删掉。
 - 房间姿势 sprite 接进 SVG 房间模式（壁纸模式已经在用 sprites-room2）。
 - 一个可从 ssh 启动 DSH 到用户桌面的办法（计划任务注册被权限拦；可让用户自己在 Windows 建一个 `desk-fish-start-dsh` 计划任务，之后 `Start-ScheduledTask` 就能远程重开）。
 

@@ -12,7 +12,8 @@
 | `mac/dsh-tunnel.py` + `mac/launchd/` | Mac，launchd 常驻 | 把 Mac 的 `127.0.0.1:57544` 转到 Windows 的 DSH（经 Tailscale） | [ARCHITECTURE.md 第 3 节](docs/ARCHITECTURE.md#3-为什么必须回环转发) |
 | `windows/install.mjs` | Windows，仓库根目录跑一次 | 一条命令装好桥插件、claude-task、persona 片段 | [windows-install.md](docs/windows-install.md) |
 | `tools/claude-task.mjs` | Windows（鱼的手） | 主人在 B 站私信"帮我装 X 项目"，鱼调 Claude Code 调研出方案，主人回"装"再执行 | [windows-install.md](docs/windows-install.md) |
-| `docs/persona-claude-task.md` | 追加到 `~/.bili-ai/persona.md` | 教鱼什么时候、怎么用 claude-task | [persona-claude-task.md](docs/persona-claude-task.md) |
+| `tools/draw.mjs` | Windows（鱼的手） | 鱼要配图时调生图模型画她自己（Gemini 参考图模式，或任何 OpenAI 兼容接口），不再用代码拼椭圆；key 在 `~/.desk-fish/image-api.env` 或 `draw.json` | [draw.md](docs/draw.md) |
+| `docs/persona-claude-task.md` 等 | 追加到 `~/.bili-ai/persona.md` | 教鱼什么时候、怎么用 claude-task / 挂件 / draw | [persona-claude-task.md](docs/persona-claude-task.md)、[persona-draw.md](docs/persona-draw.md) |
 | `tests/` | 云端 CI 和本机 | `claude-task.mjs` 的 node:test 用例，带一个假的 claude | 本文"测试"一节 |
 
 鱼只在 Windows 上跑。Mac 上的 `~/.dsh`、`~/.bili-ai` 是旧副本，不要让 Mac 的鱼醒来。
@@ -53,7 +54,8 @@ CI（`.github/workflows/ci.yml`）在每个 PR 和 main 的 push 上跑：`node 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：鱼缸 / 桌子分工、回环转发的理由、调用关系、磁盘上的文件、安全边界
 - [docs/windows-install.md](docs/windows-install.md)：Windows 侧一条命令装好桥插件、claude-task、persona；重启 DSH、bridge.key 带到 Mac、验证、更新/卸载
 - [docs/windows-install-claude-task.md](docs/windows-install-claude-task.md)：claude-task 的手动安装步骤（已并入上面那份）
-- [docs/persona-claude-task.md](docs/persona-claude-task.md)：追加进鱼 persona 的片段
+- [docs/persona-claude-task.md](docs/persona-claude-task.md)、[docs/persona-chat-widget.md](docs/persona-chat-widget.md)、[docs/persona-draw.md](docs/persona-draw.md)：追加进鱼 persona 的片段
+- [docs/draw.md](docs/draw.md)：画图工具 `tools/draw.mjs` 的配置（接口、key、形象描述）和用法
 - [PLAN.md](PLAN.md)：架构决定、阶段与验收、约定
 - [STATUS.md](STATUS.md)：进度报告
 - 随各自 PR 到来：`docs/bridge-api.md`（桥插件）、`docs/widget.md`（挂件）、`docs/pdf-translate.md`（翻译模块）

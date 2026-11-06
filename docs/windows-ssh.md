@@ -66,6 +66,16 @@ ssh lushan-laptop 'Get-Content $env:USERPROFILE\.desk-fish\bridge.key' > ~/.desk
 
 ## 常见问题
 
+- **`Start-Service sshd` 说找不到服务**（2026-11-06 遇到过）：sshd 整个没了，不是停了。这台机器的 OpenSSH 是用 GitHub 的 Win32-OpenSSH MSI 装的（微软更新通道太慢），重装 MSI 就会把 `sshd` 服务注册回来，再跑一遍脚本恢复防火墙、公钥和默认 shell（脚本看到 sshd 服务已存在就不会去 Windows Update 下载）。管理员 PowerShell：
+  ```powershell
+  $msi = "$env:TEMP\OpenSSH-Win64.msi"
+  Invoke-WebRequest https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-Win64-v10.4.0.0.msi -OutFile $msi
+  Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn" -Wait
+  Get-Service sshd
+  Set-ExecutionPolicy -Scope Process Bypass -Force
+  & "$env:USERPROFILE\desk-fish\windows\enable-ssh.ps1" -PubKey "<Mac 的公钥那一行>"
+  ```
+
 - **密钥登录被拒（还是要密码 / Permission denied）**：十有八九是 `administrators_authorized_keys` 的 ACL 不对，重跑脚本会修；或者当前账户不在 Administrators 组，脚本会改用 `~\.ssh\authorized_keys`。
 - **连不上 22**：Windows 上 `Get-Service sshd` 看是否在跑；`Get-NetFirewallRule -Name desk-fish-sshd-tailscale`；Mac 上 `tailscale status` 看 `lushan-laptop` 是否 active。
 - **ssh 进去是 cmd 不是 PowerShell**：脚本第 3 步没生效，重跑；或者手动 `New-ItemProperty -Path HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -Value C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -PropertyType String -Force`。

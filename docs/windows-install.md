@@ -40,14 +40,15 @@ node windows\install.mjs
   `dsh plugin --profile desktop add "link:%USERPROFILE%\.dsh\plugins\dsh-desk-fish-bridge"`。
 - 找不到 dsh 或 add 失败：目录照样复制好，屏幕上打印要你手动跑的那条命令，最后退出码 1。
 
-**2. task（claude-task，鱼的手）**
+**2. task（claude-task + draw，鱼的手）**
 
-- 把 `tools\claude-task.mjs` 复制到 `%USERPROFILE%\.desk-fish\tools\claude-task.mjs`。
+- 把 `tools\claude-task.mjs` 和 `tools\draw.mjs` 复制到 `%USERPROFILE%\.desk-fish\tools\`。
 - 跑 `node %USERPROFILE%\.desk-fish\tools\claude-task.mjs doctor`，输出原样打印。四行都要正常：claude 版本、git、gh（没有也行）、skills 目录。claude 找不到就设 `CLAUDE_BIN` 再跑一次 `--only task`。
+- `draw.mjs`（画图）要先填 `%USERPROFILE%\.desk-fish\draw.json` 才能用，见 [draw.md](draw.md)；没填也不影响别的。
 
-**3. persona（教鱼两件事）**
+**3. persona（教鱼三件事）**
 
-- 把 [persona-claude-task.md](persona-claude-task.md)（怎么用 claude-task）和 [persona-chat-widget.md](persona-chat-widget.md)（挂件来的话怎么认、怎么回：只有在 `%USERPROFILE%\.desk-fish\inbox\` 里读到对应 id 文件的才算挂件来的，回完删文件）追加到 `%USERPROFILE%\.bili-ai\persona.md` 末尾。
+- 把 [persona-claude-task.md](persona-claude-task.md)（怎么用 claude-task）、[persona-chat-widget.md](persona-chat-widget.md)（挂件来的话怎么认、怎么回：只有在 `%USERPROFILE%\.desk-fish\inbox\` 里读到对应 id 文件的才算挂件来的，回完删文件）和 [persona-draw.md](persona-draw.md)（配图用 draw.mjs 画，不自己拼形状）追加到 `%USERPROFILE%\.bili-ai\persona.md` 末尾。
 - 每段前后有 HTML 注释标记 `<!-- desk-fish:persona-claude-task start -->` / `end`。重复跑不会追加第二份：有标记就原地替换成仓库里的最新内容，没变就什么都不做。
 - 要改动时先备份成 `persona.md.bak-<yyyyMMdd-HHmmss>`，再写。persona.md 原有内容和标记之外你自己写的内容都原样保留。
 - `persona.md` 不存在就报错退出、不新建——那说明鱼还没在这台机器上配好。
