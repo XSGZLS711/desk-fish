@@ -10,31 +10,31 @@
     "far": 0.7,
     "near": 1.0
   },
-  "baseHeight": 280,
+  "baseHeight": 440,
   "components": [
     {
       "name": "rug",
       "image": "rug-empty",
-      "x": 725,
-      "y": 940,
-      "scale": 0.86,
+      "x": 741,
+      "y": 843,
+      "scale": 1,
       "flat": true,
       "comment": "盖住底图地毯（bbox 415–1035 × 560–940）"
     },
     {
       "name": "desk",
       "image": "desk-empty",
-      "x": 505,
-      "y": 590,
-      "scale": 0.57,
+      "x": 455,
+      "y": 630,
+      "scale": 1,
       "comment": "盖住底图书桌 + 椅子（bbox 330–680 × 240–590）"
     },
     {
       "name": "bed",
       "image": "bed-empty",
-      "x": 1247,
-      "y": 759,
-      "scale": 1.0,
+      "x": 1229,
+      "y": 824,
+      "scale": 1,
       "comment": "已变形到位，bbox (1003, 214, 1491, 759)"
     }
   ],
@@ -42,46 +42,46 @@
     "bed": {
       "component": "bed",
       "composite": "bed-sit",
-      "compositeScale": 1.0,
-      "x": 1247,
-      "y": 759,
+      "compositeScale": 1,
+      "x": 1229,
+      "y": 824,
       "comment": "坐床沿朝向房间（默认待机）"
     },
     "sleep": {
       "component": "bed",
       "composite": "bed-sleep",
-      "compositeScale": 1.0,
-      "x": 1247,
-      "y": 759
+      "compositeScale": 1,
+      "x": 1229,
+      "y": 824
     },
     "phone": {
       "component": "bed",
       "composite": "bed-phone",
-      "compositeScale": 1.0,
-      "x": 1247,
-      "y": 759,
+      "compositeScale": 1,
+      "x": 1229,
+      "y": 824,
       "comment": "趴床上举手机"
     },
     "desk": {
       "component": "desk",
       "composite": "desk-sit",
-      "compositeScale": 0.57,
-      "x": 505,
-      "y": 590,
+      "compositeScale": 1,
+      "x": 455,
+      "y": 630,
       "comment": "坐椅子面向笔记本，从后上方看她"
     },
     "rug": {
       "component": "rug",
       "composite": "rug-read",
-      "compositeScale": 0.86,
-      "x": 725,
-      "y": 940,
+      "compositeScale": 1,
+      "x": 741,
+      "y": 843,
       "flat": true,
       "comment": "盘坐地毯看书"
     },
     "window": {
       "x": 800,
-      "y": 600,
+      "y": 640,
       "sprite": "stand-back-up",
       "comment": "站在床头柜旁抬头看窗外的雨"
     },
@@ -145,7 +145,7 @@
         ],
         [
           800,
-          610
+          640
         ]
       ],
       "rug": [
