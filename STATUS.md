@@ -1,16 +1,22 @@
 # 进度报告 / 交接
 
-更新时间：2026-11-06 17:00（编排会话，全自动模式）
+更新时间：2026-11-06 17:35（编排会话，全自动模式）
 
-## 2026-11-06 傍晚：远程重启 DSH（分支 feat/dsh-restart，叠在 PR #19 feat/draw 上）
-- **画图 PR #19**（feat/draw，上午的 draw.mjs + persona 片段 + Windows 安装）已开、CI 绿，**等用户合并**（自动模式不让编排会话自己合）。
-- **问题**：每次更新桥都要重启 DSH，而 ssh 只能 `taskkill /F` 硬杀、要用户双击重开；`/desk-fish/life` 至今 404 就是因为 DSH 从 11-06 04:31 起没重启过。
-- **查到的原因**（拆了 Mac 上 DSH 0.2.1-rc.3 的 app.asar）：关窗口 = 缩到托盘；退出会弹"有任务在跑"确认框；只有 Windows 发 `session-end`（WM_ENDSESSION）时才不弹框、走完整收尾。ssh 在 session 0，给不了 session 1 的窗口发消息，从那启动的 GUI 也不在桌面上（dry run 里从 ssh 枚举 DSH 窗口是 0 个，印证了）。
-- **做法**：桥插件跑在 Desktop Host 里（用户会话）。新路由 `GET|POST|DELETE /desk-fish/restart`：等 DSH 空下来（和 DSH 自己退出前的 `hasDesktopActiveTasks` 一样：agents 没在 running、没排队、jobs 没在跑；拿不到服务就看鱼会话文件 3 分钟没写；inbox 有 15 分钟内没回的来信也等；连续两次空才动手），起脱离的 `lib/restart-dsh.ps1`：发 WM_QUERYENDSESSION/WM_ENDSESSION(ENDSESSION_CLOSEAPP)+WM_CLOSE → 等主进程正常退出（60 秒后才硬杀）→ `Start-Process` 重开。Mac 上 `node mac/dsh-restart.mjs`（`--force` / `--max-wait` / `--status` / `--cancel`）。文档 `docs/bridge-api.md`「远程重启」。
-- **验证**：`npm test` 222 项全过（`tests/bridge-restart.test.mjs` 18 项、`tests/dsh-restart-cli.test.mjs` 4 项）；ps1 在 Windows PowerShell 5 上 `-DryRun` 过了（编译、认出主进程 27060、pid 不对时拒绝）。**真重启还没验**——要等新桥载入。
-- **另一条没走通**：想让 ssh 注册一个"交互运行"的计划任务 `desk-fish-start-dsh`（这样 DSH 完全没开时也能远程打开），被自动模式拦了（在 Windows 上留常驻配置要用户同意），没做。
-- **落地还差**：① 用户合 #19 和本分支的 PR；② Windows 上 `node windows\install.mjs --only bridge`；③ 最后一次手动重开 DSH（之后 `/life`、`/restart` 都有了）；④ `node mac/dsh-restart.mjs` 真跑一次，看 restart.log 是 `exited cleanly` 还是退回了硬杀。
-
+## 2026-11-06 傍晚：远程重启 DSH——已上线（#19 #20 #21 合并，17:28 真重启成功）
+- **以后重启 DSH**：Mac 上 `node mac/dsh-restart.mjs`（`--force` 不等、`--status`、`--cancel`），不用再请用户双击。17:28 第一次真跑：等了一次确认 → 小脚本起 → DSH 正常退出 → 重新打开，**停了约 5 秒**，新进程在 session 1（用户桌面），status/life/restart 都 200，鱼的作息（下次 18:11 醒）没丢。Windows 上的 `%USERPROFILE%\.desk-fish\restart.log`：
+  ```
+  17:28:23 helper started, pid 25652
+  17:28:24 restart requested: main pid 27988, exe ...\DeepSeek Harness.exe, grace 60s
+  17:28:26 windows: 1
+  17:28:26   Chrome_WidgetWin_1 '［身份］你是「啾啾」… — DeepSeek Harness'
+  17:28:26 exited cleanly in 0s
+  17:28:26 started DeepSeek Harness, pid 7932
+  ```
+  `exited cleanly` 表示 WM_ENDSESSION + WM_CLOSE 之后主进程自己退了（没走 60 秒后的硬杀）；DSH 空闲时收尾不到 1 秒，所以是 0s。没有新的 crash 报告。Desktop Host 那边有没有完整收尾，DSH 没留日志可查，按 DSH 源码这条路走的是 `finishQuit` → `backend.close()`。
+- **为什么要这样**（拆了 Mac 上 DSH 的 app.asar）：关窗口 = 缩到托盘；退出会弹"有任务在跑"确认框；只有 Windows 发 `session-end` 时才不弹框、走完整收尾。ssh 在 session 0，给不了用户桌面的窗口发消息，从那启动的 GUI 也不在桌面上。桥插件在 Desktop Host 里（用户会话），由它来做：等 DSH 空下来（和 DSH 自己的 `hasDesktopActiveTasks` 同一套判断；拿不到服务就看鱼会话文件；有没回的挂件来信也等；连续两次空才动手），起 `lib/restart-dsh.ps1`。
+- **#21 的坑**：第一版用 node 的 `detached` 起 PowerShell，那是 DETACHED_PROCESS（没控制台），Windows PowerShell 5 一行不跑、退出码 0，#20 上线后第一次重启（17:11）就没动静。改成普通子进程起 `-Detach`，它再 `Start-Process -WindowStyle Hidden` 起自己的副本（libuv 的 job 带 SILENT_BREAKAWAY_OK，孙子进程不在 job 里，DSH 退出时不被杀）。
+- **还管不了**：DSH 完全没开（没有 Desktop Host）时远程打不开，还要人双击；要做得用户同意在 Windows 上注册一个交互运行的计划任务（11-06 编排会话想注册被自动模式拦了）。
+- 自动模式下编排会话**不能自己合 PR**（Merge Without Review），要用户在对话里说"合并"。
 
 ## 2026-11-06 用户三条反馈 → 做了什么（未提交；Windows 侧已落地，12:10）
 **落地记录（12:00–12:10）**：sshd 服务整个丢了，用户按 docs/windows-ssh.md 新加的常见问题重装回来（MSI 没生效，最后靠 System32 那份 `New-Service` 注册的，具体以用户那边为准）。ssh 通后：① Windows 的 persona 打了同一份三处补丁（备份 `persona.md.bak-20261106`），`persona-draw` 片段追加到末尾（备份 `…-120629`）；scheduler 每次醒来都重读 persona.md，**不用重启 DSH**。② `draw.mjs` + `draw-ref.png` 装到 `%USERPROFILE%\.desk-fish\tools\`，`image-api.env` 已 scp 过去；doctor 全绿；真调一次：Windows 能连 Google，返回 402 额度用完——**用户去 ai.studio 充值后她就能画了**，不用再动代码。顺手修了 Windows 上 fetch 后 `process.exit` 触发的 libuv 断言崩溃（改成设 exitCode）。③ 她之前自己画的椭圆鲸鱼在 `%USERPROFILE%\.dsh\whale-work\draw\{first-whale,whale-2}.py/png`。分享改不改走私信，用户还没定。
@@ -24,9 +30,9 @@
 **端到端全部打通**：鱼缸（Windows DSH + 桥插件 + claude-task + persona）和桌子（Mac 挂件 .app，壁纸房间模式）已经连上；17:00 从 Mac 挂件接口发的第一句话，鱼读了 inbox 文件、在 `聊天原文.md` 写了「挂件」块回复，挂件收到回复冒了气泡。Mac 经 ssh 全权操作 Windows，不再需要 Windows 上的 Claude 会话。
 
 ## 新对话第一件事
-1. 看 `gh pr list` 有没有新 PR；`npm test`（222 项）。
+1. 看 `gh pr list` 有没有新 PR；`npm test`（223 项）。
 2. Windows 侧一律 `ssh lushan-laptop '<PowerShell>'`（docs/windows-ssh.md）。那边仓库副本在 `C:\Users\zhanshen\desk-fish`（git archive 解压；更新：Mac 上 `git archive --format=tar -o /tmp/df.tar origin/main && scp /tmp/df.tar lushan-laptop:df.tar && ssh lushan-laptop 'tar -xf df.tar -C desk-fish; rm df.tar'`）。装/更新：`ssh lushan-laptop '$env:CLAUDE_BIN="<claude.exe>"; cd desk-fish; node windows\install.mjs'`。
-3. **DSH 重启**：插件只在启动时加载。桥有 `/desk-fish/restart` 之后（feat/dsh-restart）用 `node mac/dsh-restart.mjs`：等空下来、正常退出、在桌面上重开。桥还是旧版本时只能 ssh `taskkill /IM "DeepSeek Harness.exe" /T /F` 硬杀，再要用户双击（从 ssh 启动的 GUI 不会出现在用户桌面）。
+3. **DSH 重启**：插件只在启动时加载。用 `node mac/dsh-restart.mjs`（11-06 起已上线）：等空下来、正常退出、在用户桌面上重开，停 5 秒左右。只有 DSH 完全没开时才要用户双击（ssh 启动的 GUI 不会出现在用户桌面）。
 4. 下一步可做：房间 v2 的两处手感（见「房间 v2」末尾）；要不要删掉 SVG 小屋、壁纸、房间 v1 三种旧模式；`/say` 的并发（桥带 `mode:'queue'`，观察即可）。
 
 ## 今天打通的链路（2026-11-05）
@@ -53,12 +59,12 @@
 
 ## 11-06 下午：三条线并行合并（#17 → #18 → #16）
 - **#17 清理旧模式**（3096c18）：删了 SVG 小屋、壁纸模式、房间 v1，挂件只剩紧凑窗口 + 房间 v2；`widget.json` 的旧 `mode` 当 compact。
-- **#18 作息联动**（a3e972b）：桥插件 `GET /desk-fish/life`（clock 从 `%USERPROFILE%\.dsh\bili-whale.config.json` 的 `night.windows` 算；activity 用纯函数 `classifyText` 解析她的日志；weather 走 Open-Meteo，配置 `%USERPROFILE%\.desk-fish\weather.json`，已写 `{ "city": "Melbourne" }`，改了不用重启）。挂件每 60s 拉一次推 `fish:life`，房间按 `lifeTarget(life, state)` 决定位置/灯/雨/窗外亮度；六种粗状态优先级更高。**Windows 桥已重装（`node windows\install.mjs --only bridge`），要用户重开 DSH 一次才生效**；验证：`K=$(cat ~/.desk-fish/bridge.key); curl -s -H "X-Desk-Fish-Key: $K" http://127.0.0.1:57544/desk-fish/life`。
+- **#18 作息联动**（a3e972b）：桥插件 `GET /desk-fish/life`（clock 从 `%USERPROFILE%\.dsh\bili-whale.config.json` 的 `night.windows` 算；activity 用纯函数 `classifyText` 解析她的日志；weather 走 Open-Meteo，配置 `%USERPROFILE%\.desk-fish\weather.json`，已写 `{ "city": "Melbourne" }`，改了不用重启）。挂件每 60s 拉一次推 `fish:life`，房间按 `lifeTarget(life, state)` 决定位置/灯/雨/窗外亮度；六种粗状态优先级更高。**11-06 17:10 起已生效**（用户重开了 DSH）；验证：`K=$(cat ~/.desk-fish/bridge.key); curl -s -H "X-Desk-Fish-Key: $K" http://127.0.0.1:57544/desk-fish/life`。
 - **#16 视频过渡层**（f45dd48）：`scene2.json` 新增 `transitions[]`（from/to/clip/ms），房间页 `<video id="clip">` 在家具之上、气泡之下；到登记了过渡片的目的地先播整间房的片、播完切 B 的静态图；加载失败/reduced-motion/熄灯时跳过走原流程；`roomDemo.clip('bed','desk')` 可试。**片子还没有一条**（`assets/room2/clips/` 空）——下一步由编排会话用 AI 图生视频做：首帧 = 当前静态图、尾帧 = 目标静态图，WebM VP9 1536×1024 无音轨，命名 `clips/<from>-to-<to>.webm`；用户还没选模型（Sora 免费/Kling/Veo），用户想要的第一段是"收到消息 → 手机亮 → 拿起看 → 决定去电脑还是直接回 → 放下手机"。
 - 合并后主干 200 项测试、smoke 通过，挂件已重装。
 
 ## 今天合并的 PR
-#7 房间模式、#8 Windows 一键安装、#9 打包 .app、#10 sprite 形象、#11 壁纸房间模式、#12 claude-task 权限收紧、#13 桥 inbox 防冒充 + 限速、#14 独立房间场景 v1、#15 组件化房间 v2、#16 视频过渡层、#17 清理旧模式、#18 作息联动。CI 200 项全绿。
+#7 房间模式、#8 Windows 一键安装、#9 打包 .app、#10 sprite 形象、#11 壁纸房间模式、#12 claude-task 权限收紧、#13 桥 inbox 防冒充 + 限速、#14 独立房间场景 v1、#15 组件化房间 v2、#16 视频过渡层、#17 清理旧模式、#18 作息联动、#19 画图（draw.mjs）、#20 远程重启 DSH、#21 远程重启修复。CI 223 项全绿。
 
 ## 已完成并验证
 | 部件 | 位置 | 状态 |

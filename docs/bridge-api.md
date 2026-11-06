@@ -292,13 +292,15 @@ node mac/dsh-restart.mjs
 `restart.log` 每次一段，正常的样子：
 
 ```
-2026-11-06 17:01:14 helper started, pid 12752
-2026-11-06 17:01:14 restart requested: main pid 27060, exe C:\...\DeepSeek Harness.exe, grace 60s
-2026-11-06 17:01:16 windows: 1
-2026-11-06 17:01:16   Chrome_WidgetWin_1 'DeepSeek Harness'
-2026-11-06 17:01:22 exited cleanly in 6s
-2026-11-06 17:01:24 started DeepSeek Harness, pid 31337
+2026-11-06 17:28:23 helper started, pid 25652
+2026-11-06 17:28:24 restart requested: main pid 27988, exe C:\...\DeepSeek Harness.exe, grace 60s
+2026-11-06 17:28:26 windows: 1
+2026-11-06 17:28:26   Chrome_WidgetWin_1 '［身份］你是「啾啾」… — DeepSeek Harness'
+2026-11-06 17:28:26 exited cleanly in 0s
+2026-11-06 17:28:26 started DeepSeek Harness, pid 7932
 ```
+
+（11-06 第一次真重启的日志：窗口标题是当前会话名；DSH 空闲时收尾不到 1 秒，所以是 0s；Mac 上看到停了约 5 秒。）
 
 看到 `still running after 60s: force kill` 就是正常退出没成、退回了硬杀（效果和以前 taskkill 一样）。
 
