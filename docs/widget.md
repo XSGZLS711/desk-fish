@@ -81,6 +81,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 | 底图 | `<img id="bg">` | `assets/room2/shell.png`：摆好家具的完整卧室 |
 | 窗外的雨 | `#rain`（z 5） | `ambient.window.polygon` 里 48 条雨丝循环下落；在所有家具后面 |
 | 物件 | `#things` 里每件家具一个 `.thing`，加上人物 `#actor` | 都用**底边中点** `--x`/`--y` 定位；z-index = 10 + 底边 y（y 越大越靠前），`flat: true` 的（地毯）固定 1 永远垫底。每件家具里两张 `<img class="layer">` 交替做 0.4 秒交叉淡入淡出（空家具 ↔ 合成图），`--s` 是缩放；人物也是两张 `<img>` 交替淡入淡出，高度 `--h` 随脚底 y 近大远小 |
+| 过渡片 | `<video id="clip">`（z 1900） | 铺满舞台的整间房视频，平时透明；登记了 A → B 的过渡片时淡入播放，见下面「过渡片」 |
 | 台灯 | `#lamp`（z 2001） | `ambient.lamp` 的 `radial-gradient` 光晕轻微呼吸；sleep/offline 熄灭，同时 `#stage.lamp-off` 把 `desk` 组件（含坐桌前的合成图）用 CSS filter 压暗 |
 | 氛围 | `#night`、`#stage.offline` | sleep 整体叠 25% 暗蓝；offline 整体 `grayscale(1)` |
 | 气泡 | `#bubble` | 人物头顶，走路时跟着人；坐进合成图时放在合成图顶上 |
@@ -116,6 +117,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 | `walk.corridor` / `walk.spurs.<锚点>` | 地板走廊路点、从走廊到锚点（站位）的支路；支路第一个点必须正好是走廊上的点 |
 | `ambient.window.polygon` / `ambient.lamp` | 下雨范围；台灯光晕中心和半径 |
 | `animations`（可省略） | 走路/坐下帧；省略时用 `walk-1..4`（6 fps）和 `sit-1..4`（8 fps），`sit-1` 也是站姿 |
+| `transitions`（可省略） | 过渡片登记表，见下面「过渡片」；现在是空数组 |
 
 挂件用到的锚点名：`bed`（待机）、`sleep`、`desk`、`phone`，偶尔去的 `front` / `window` / `bookshelf` / `rug` 按场景里有哪些来（`roamTargets(scene)`）。
 
@@ -125,6 +127,60 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 2. `scene2.json` 加一行组件：`{ "name": "sofa", "image": "sofa-empty", "x": …, "y": …, "scale": … }`。
 3. 加一个锚点：`"sofa": { "component": "sofa", "composite": "sofa-sit", "x": …, "y": … }`，再在 `walk.spurs` 里给它一条从走廊到站位的支路。
 4. `python3 tools/compose-room2.py --each` 看效果、`npm test` 校验；想让她闲着时也去，把名字加进 `scene.mjs` 的 `ROAM_TARGETS`。
+
+### 过渡片（视频过渡）
+
+“收到消息 → 手机亮 → 拿起来看 → 起身去电脑”这种连贯动作，用图片交叉淡入淡出拼出来很生硬。做法是：**停留用静态图，过渡用一段整间房的短视频**（AI 图生视频，首尾帧约束）。从锚点 A 去 B 时，如果 `scene2.json` 的 `transitions` 登记了 A → B 的片，就不走“起身 → 走路 → 坐下”，而是：
+
+1. 底下所有家具保持 A 的静态画面，`#clip` 加载片子（等 `canplay`）；
+2. 视频淡入 150ms 并播放（首帧就是 A 的画面，淡入看不出来）；
+3. `ended` 时视频停在最后一帧，底下一步换成 B 的静态画面（坐进合成图、人物隐藏；B 是普通锚点就是她站在锚点上），这一步不做淡入淡出；
+4. 视频淡出 150ms（尾帧就是 B 的画面），再按最新目的地继续。
+
+播片期间状态变了不打断：片子播完再按最新目的地走（可能接着播下一段）。目的地不管是状态、出去逛还是 life（作息）定的都一样：去的地方登记了片就播片，没登记就走原流程。窗外的雨丝和晴天窗玻璃提亮层（`#sky`）在播片期间提到视频上面继续盖着。
+
+**不播片、走原流程的情况**：没登记这对锚点；熄灯时（sleep / offline / 作息睡觉：静态的书桌被 CSS 压暗，片子是亮着灯画的，首尾帧对不上）；她没“定格”在 A 的静态画面上（比如 happy 时站在床边，首帧对不上）；happy / 递文件；`prefers-reduced-motion`；`roomDemo.settle()` / 进场（一步到位）；视频 `error`、2 秒内没 `canplay`、`play()` 被拒（这段片这次会话里不再试，开发者工具里看 `roomDemo.failedClips()`）。播到一半出错或卡住（片长 + 2 秒还没 `ended`）就直接切到 B 的画面。
+
+`transitions` 每项：
+
+```json
+{ "from": "bed", "to": "desk", "clip": "clips/bed-to-desk.webm", "ms": 6000, "holdFrom": true, "via": "phone" }
+```
+
+| 字段 | 含义 |
+|---|---|
+| `from` / `to` | 锚点名；可以写 `"*"` 通配（不能两头都是 `*`、不能相同）。查找顺序：精确匹配 > `from: "*"` > `to: "*"`。同一对锚点只能登记一次 |
+| `clip` | 视频文件，相对 `assets/room2/`，必须是 `.webm`、不能 `..` 跳出去；约定放 `clips/<from>-to-<to>.webm` |
+| `ms` | 片长（毫秒）；播放超过 `ms` + 2 秒还没结束就当播完 |
+| `holdFrom`（默认 `true`） | 播放期间底下保持 A 的画面；`false` 时淡入完底下就换成 B（片子中途出问题直接露出 B） |
+| `via`（可选） | 片子里经过的中间动作（比如 `phone`：拿起手机看了一眼），只做记录 |
+
+`npm test` 会校验字段、锚点引用，并检查登记的每个 `clip` 文件都在（`sceneClips` / `missingClips`，和组件图的检查一样）。
+
+**片子规格**：
+
+- 首帧必须和 A 的静态画面一致、尾帧必须和 B 的静态画面一致（同一张底图 + 同样的家具/合成图、同样的机位和光线，不能有推拉摇移）。静态画面就是 `--capture` 截出来的那几张（去掉气泡），或 `python3 tools/compose-room2.py --each` 拼出来的单张。
+- WebM，VP9，1536×1024（和 `shell.png` 一样，页面用 `object-fit: fill` 铺满舞台），无音轨；建议 4–8 秒、24–30 fps，尾帧最好停一两帧再结束。
+- **必须带色彩标记**：BT.709 矩阵和原色、sRGB 传递函数、limited range（`colorspace=bt709`、`color_primaries=bt709`、`color_trc=iec61966-2-1`、`range=tv`）。不带标记的 VP9 在 Electron 里比 PNG 亮一截（实测整体亮约 10 级灰度），淡入淡出时能看出明暗跳一下；带上之后首尾帧和静态图对得上（只剩压缩噪声）。用 `ffprobe -show_entries stream=color_space,color_transfer,color_primaries,color_range` 检查，四项都不能是 `unknown`。
+- 截图里的雨、台灯光晕、睡觉的暗蓝层是 CSS 叠上去的，片子里不要画。
+
+**怎么试**：把片子放进 `assets/room2/clips/`，在 `scene2.json` 的 `transitions` 登记，然后
+
+```bash
+cd apps/widget && npx electron . --room-demo --remote-debugging-port=9222
+```
+
+挂件没有 Dock 图标和菜单栏，开房间页的开发者工具最稳的办法是远程调试：Chrome 打开 `chrome://inspect`，在房间页下点 inspect。控制台里 `roomDemo.clip('bed', 'desk')`：她先一步到 `bed` 的静态画面，再播 `bed → desk` 的片，播完留在 `desk`（闲着时按“出去逛”待 10 分钟；收到了 life 时按作息去该去的地方，`--room-demo` 的一天演示就是这样）。没登记、或者正熄着灯，会在控制台说一声并返回 `false`。`--room-demo` 一开始演示的是半夜睡觉（熄灯），先 `roomDemo.life(null)`、`roomDemo.state('idle')` 再试；演示脚本 12 秒后会推新的 life，在那之前或之后的白天时段试都行。`roomDemo.clipping()` 看正在播哪段、到了哪一步（`loading` / `playing` / `ending`），`roomDemo.settle()` 让正在播的片一步到位。`--capture` 截图前都会 `settle()`，不会截到视频帧。
+
+没有真片子时可以用 ffmpeg 拿两张静态画面做个交叉淡入的假片试播放层，首尾帧天然对得上。静态画面是底图加合成图，按 `scene2.json` 的位置贴好，1536×1024。这条命令也是真片子转码时色彩标记的写法：
+
+```bash
+ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
+  -filter_complex "[0][1]xfade=transition=fade:duration=2:offset=0.5,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709:range=tv" \
+  -c:v libvpx-vp9 -b:v 4M -r 30 -an assets/room2/clips/bed-to-desk.webm
+```
+
+`-colorspace` / `-color_trc` 这类输出参数在 `-filter_complex` 后面不一定写进流里，用 `setparams` 写在滤镜链里最可靠。
 
 ### 走动
 
@@ -176,7 +232,7 @@ cd apps/widget && python3 -m http.server 8765
 open 'http://localhost:8765/room/index.html?demo=1'
 ```
 
-Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面自己演示）。开发者工具里可用 `roomDemo.state('watch')`、`roomDemo.incoming()`、`roomDemo.reply('…')`、`roomDemo.roam('rug', 5000)`、`roomDemo.settle()`（立刻走完、过渡一步到位）、`roomDemo.behavior()`、`roomDemo.seated()`、`roomDemo.things()`（每件家具当前显示哪张图）、`roomDemo.sampleLife({ phase: 'morning', weather: 'clear', wakeAgoMs: 60000 })`、`roomDemo.life(null)`、`roomDemo.lifeTarget()`、`roomDemo.currentLife()`。
+Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面自己演示）。开发者工具里可用 `roomDemo.state('watch')`、`roomDemo.incoming()`、`roomDemo.reply('…')`、`roomDemo.roam('rug', 5000)`、`roomDemo.settle()`（立刻走完、过渡和过渡片一步到位）、`roomDemo.behavior()`、`roomDemo.seated()`、`roomDemo.things()`（每件家具当前显示哪张图）、`roomDemo.sampleLife({ phase: 'morning', weather: 'clear', wakeAgoMs: 60000 })`、`roomDemo.life(null)`、`roomDemo.lifeTarget()`、`roomDemo.currentLife()`、`roomDemo.clip('bed', 'desk')` / `roomDemo.clipping()` / `roomDemo.failedClips()`（过渡片，见上面）。
 
 ### Electron 侧
 
@@ -189,7 +245,8 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 ### 已知限制
 
 - 单独画的她（走路、站姿、窗边/书架/抱膝）和合成图里的她比例不完全一致：合成图里坐着的她比站位上坐下帧的她略大，淡入合成图时能看出人变大一点；要调就改 `scene2.json` 的 `baseHeight` / `depth` 或合成图的 `compositeScale`。
-- 走路帧、坐下帧只有一组（朝右），向左走是镜像；床上换姿势没有过渡帧，直接交叉淡入淡出。
+- 走路帧、坐下帧只有一组（朝右），向左走是镜像；床上换姿势没有过渡帧，直接交叉淡入淡出（登记了过渡片的除外）。
+- 过渡片是整段播完的：播放中状态变了要等它播完才动；片子不预加载（本地文件，`canplay` 很快），第一次播之前没有缓存。
 - 房间窗口里暂时不能点手机说话、不能拖 PDF：用挂件或托盘。
 
 ## 跟她说话

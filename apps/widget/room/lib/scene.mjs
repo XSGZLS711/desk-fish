@@ -7,6 +7,8 @@
  *
  * 坐标全是舞台坐标（1536×1024 的像素），页面用 transform: scale 整体缩放。
  * 走动：当前位置 → 最近的走廊/支路点 → 沿走廊 → 目标锚点的支路 → 站位，匀速 WALK_SPEED 像素/秒。
+ * 过渡片（v2，scene2.json 的 transitions）：从锚点 A 去 B 时如果登记了一段整间房的视频，就不走“起身 → 走路 → 坐下”，
+ *   而是播这段片（首帧 = A 的静态画面、尾帧 = B 的静态画面），播完切成 B 的静态图；nextSeatAction 返回 'clip'。
  */
 import { selectIdleAction } from '../../lib/room.mjs'
 
@@ -40,6 +42,12 @@ export const DEFAULT_ANIMATIONS = Object.freeze({
 export const Z_FLAT = 1
 export const Z_BASE = 10
 export const Z_TOP = 2000
+/** 过渡片：视频淡入/淡出时长、等 canplay 的上限、片长之外再等多久还没 ended 就当播完。 */
+export const CLIP_FADE_MS = 150
+export const CLIP_LOAD_TIMEOUT_MS = 2000
+export const CLIP_STALL_MS = 2000
+/** transitions 的 from/to 通配符。 */
+export const ANY = '*'
 
 // ───────────────────────── scene.json 校验 ─────────────────────────
 
@@ -124,6 +132,7 @@ export function parseScene(json) {
   if (am.sky) ambient.sky = { polygon: points(am.sky.polygon, 'ambient.sky.polygon', 3) } // 窗玻璃：晴天提亮只盖这块；没有就用 window
   if (am.lamp) ambient.lamp = { x: num(am.lamp.x, 'ambient.lamp.x'), y: num(am.lamp.y, 'ambient.lamp.y'), radius: positive(am.lamp.radius, 'ambient.lamp.radius'), effect: 'glow' }
   if (am.mug) ambient.mug = { x: num(am.mug.x, 'ambient.mug.x'), y: num(am.mug.y, 'ambient.mug.y'), effect: 'steam' }
+  const transitions = parseTransitions(json.transitions, anchors)
   const animations = {}
   for (const [name, anim] of Object.entries(json.animations ?? DEFAULT_ANIMATIONS)) {
     if (name === 'comment') continue
@@ -132,8 +141,74 @@ export function parseScene(json) {
   }
   return {
     version: 2, shell: json.shell, width, height, depth, baseHeight,
-    components, anchors, walk: { corridor, spurs }, ambient, animations,
+    components, anchors, walk: { corridor, spurs }, ambient, animations, transitions,
   }
+}
+
+/**
+ * 校验 scene2.json 的 transitions（可省略 = 没有过渡片）。每项 { from, to, clip, ms, holdFrom?, via? }：
+ * from/to 是锚点名或 '*'（不能都是 '*'、不能相同）；clip 是 assets/room2 下的 .webm 相对路径；ms 是片长；
+ * holdFrom（默认 true）播放期间底下的家具保持 from 的画面，false 时视频淡入后底下就换成 to；via 只做记录（片子里经过的中间动作）。
+ */
+function parseTransitions(value, anchors) {
+  if (value == null) return []
+  if (!Array.isArray(value)) throw new Error(`transitions 要是数组：${JSON.stringify(value)}`)
+  const out = []
+  for (const [i, t] of value.entries()) {
+    if (!t || typeof t !== 'object' || Array.isArray(t)) throw new Error(`过渡 ${i} 不是对象`)
+    const end = (field) => {
+      const ref = t[field]
+      if (typeof ref !== 'string' || !ref) throw new Error(`过渡 ${i} 缺 ${field}（锚点名或 *）`)
+      if (ref !== ANY && !anchors[ref]) throw new Error(`过渡 ${i} 的 ${field} 引用了不存在的锚点 ${JSON.stringify(ref)}`)
+      return ref
+    }
+    const from = end('from')
+    const to = end('to')
+    if (from === ANY && to === ANY) throw new Error(`过渡 ${i} 的 from 和 to 不能都是 *`)
+    if (from === to) throw new Error(`过渡 ${i} 的 from 和 to 相同：${JSON.stringify(from)}`)
+    const clip = t.clip
+    if (typeof clip !== 'string' || !clip) throw new Error(`过渡 ${i}（${from} → ${to}）缺 clip（视频文件，相对 assets/room2/）`)
+    if (!/\.webm$/i.test(clip) || /^[/\\]|^[a-z][a-z0-9+.-]*:|(^|[/\\])\.\.([/\\]|$)/i.test(clip)) {
+      throw new Error(`过渡 ${i}（${from} → ${to}）的 clip 要是 assets/room2 下的 .webm 相对路径：${JSON.stringify(clip)}`)
+    }
+    const ms = positive(t.ms, `过渡 ${i}（${from} → ${to}）的 ms`)
+    if (t.holdFrom != null && typeof t.holdFrom !== 'boolean') throw new Error(`过渡 ${i}（${from} → ${to}）的 holdFrom 要是 true/false：${JSON.stringify(t.holdFrom)}`)
+    if (t.via != null && (typeof t.via !== 'string' || !t.via)) throw new Error(`过渡 ${i}（${from} → ${to}）的 via 要是非空字符串：${JSON.stringify(t.via)}`)
+    if (out.some((o) => o.from === from && o.to === to)) throw new Error(`过渡 ${from} → ${to} 重复登记`)
+    const item = { from, to, clip, ms, holdFrom: t.holdFrom !== false }
+    if (t.via != null) item.via = t.via
+    out.push(item)
+  }
+  return out
+}
+
+/**
+ * 从锚点 from 去 to 有没有登记过渡片：精确匹配 > from 是 * > to 是 *。skip 里的 clip（加载失败过的）不算。
+ * @param {Iterable<string>|null} skip
+ * @returns {{ from: string, to: string, clip: string, ms: number, holdFrom: boolean, via?: string }|null}
+ */
+export function transitionFor(scene, from, to, skip = null) {
+  if (!from || !to || from === to) return null
+  const skipped = skip ? new Set(skip) : null
+  const list = (scene?.transitions ?? []).filter((t) => !skipped?.has(t.clip))
+  return list.find((t) => t.from === from && t.to === to)
+    ?? list.find((t) => t.from === ANY && t.to === to)
+    ?? list.find((t) => t.from === from && t.to === ANY)
+    ?? null
+}
+/** 场景登记的全部过渡片（相对 assets/room2/），预加载和校验用。 */
+export function sceneClips(scene) { return [...new Set((scene?.transitions ?? []).map((t) => t.clip))] }
+/** 过渡片路径（页面在 room/ 下所以 base 是 ../）。 */
+export function clipSrc(clip, base = '../') { return `${base}${SCENE_DIR}/${clip}` }
+/** 查缺的过渡片：返回缺的 clip。 */
+export function missingClips(scene, exists) { return sceneClips(scene).filter((clip) => !exists(clipSrc(clip, ''))) }
+/**
+ * 她是不是正“定格”在锚点的静态画面上（过渡片的首帧要和它一致）：合成图锚点要坐在合成图里，普通锚点要站在锚点上（没坐进家具）。
+ */
+export function restingAt(scene, current) {
+  const a = scene?.anchors?.[current?.anchor]
+  if (!a) return false
+  return a.composite ? Boolean(current.seated) : !current.seated
 }
 
 /** 场景用到的全部图名（锚点姿势 + 动画帧 + 状态底图），预加载和校验用。 */
@@ -381,12 +456,15 @@ const samePoint = (a, b) => Boolean(a && b) && Math.abs(a.x - b.x) < 1e-6 && Mat
  * - 'walk'：沿走廊走到 target 的站位
  * - 'seat'：在站位播坐下帧，再淡入 target 的合成图、隐藏人物
  * - 'swap'：同一个站位的两张合成图直接交叉淡入淡出（坐床沿 → 睡被窝 → 趴着玩手机）
+ * - 'clip'：登记了 current.anchor → target 的过渡片、她正定格在 current.anchor 的静态画面上：播片，播完直接是 target 的静态画面
  * - 'none'：已经就位（普通锚点直接换图、happy/递文件原地换图都在这里）
- * hold：happy/递文件期间不坐进合成图（要单独画她的表情）。
+ * hold：happy/递文件期间不坐进合成图（要单独画她的表情），也不播过渡片。
+ * clips：false 时不考虑过渡片（减少动态效果、settle 一步到位）；skip：加载失败过的 clip，跳过走原流程。
  */
-export function nextSeatAction(scene, current, target, { hold = false } = {}) {
+export function nextSeatAction(scene, current, target, { hold = false, clips = true, skip = null } = {}) {
   const tgt = scene.anchors[target]
   if (!tgt) return 'none'
+  if (clips && !hold && current.anchor !== target && restingAt(scene, current) && transitionFor(scene, current.anchor, target, skip)) return 'clip'
   const here = standPoint(scene, current.anchor)
   const there = standPoint(scene, target)
   if (current.seated) {

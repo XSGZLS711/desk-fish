@@ -233,5 +233,6 @@
       "effect": "glow",
       "comment": "书桌左边的台灯"
     }
-  }
+  },
+  "transitions": []
 }
