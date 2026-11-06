@@ -229,7 +229,7 @@ test('房间页：早上起床先坐床沿、窗外亮，15 分钟后自己去�
   assert.equal(ui.things().bed.shown, '../assets/room2/bed-phone.png')
 })
 
-test('房间页：发呆时地毯和窗边轮换；多云关雨、不提亮；晚上晴提亮一点；v1 没地毯就待在窗边', async () => {
+test('房间页：发呆时地毯和窗边轮换；多云关雨、不提亮；晚上晴提亮一点', async () => {
   const ui = await roomWithLife()
   ui.life(sampleLife(wall(), { phase: 'day', kind: 'idle', weather: 'cloudy' }))
   arrive(ui)
@@ -245,9 +245,6 @@ test('房间页：发呆时地毯和窗边轮换；多云关雨、不提亮；�
   assert.equal(ui.stage.dataset.sky, 'night')
   ui.life(sampleLife(wall(), { phase: 'evening', kind: 'idle', weather: 'unknown', sinceAgoMs: IDLE_ROTATE_MS }))
   assert.ok(!ui.stage.classList.contains('no-rain'), '天气不知道：照旧下雨')
-  const v1 = await roomWithLife({ search: '?scene=v1' })
-  v1.life(sampleLife(wall(), { phase: 'day', kind: 'idle' }))
-  assert.equal(v1.demo().behavior().destination, 'window')
 })
 
 test('房间页演示（?demo=1）：原来那段之后按一天作息走一遍，最后把 life 交回', async () => {

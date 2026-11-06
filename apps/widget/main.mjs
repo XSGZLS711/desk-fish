@@ -1,25 +1,21 @@
 /**
  * desk-fish 桌面挂件主进程。
  *
- * - 透明、无边框、置顶的小窗口画啾啾；托盘菜单：显示/隐藏、打开 DSH、翻译 PDF、调试、退出。
+ * - 挂件只有紧凑模式：透明、无边框、置顶的 250×310 小窗口画啾啾；托盘菜单：显示/隐藏、打开房间、打开 DSH、翻译 PDF、调试、退出。
  * - 每 5 秒 GET http://127.0.0.1:57544/desk-fish/status（桥插件，带 X-Desk-Fish-Key），
  *   用 lib/state.mjs 的 mapStatus 翻成表情推给渲染层。
  * - 拖 PDF 到鱼身上 → packages/pdf-translate 的 translatePdf；模块还没合并时用 3 秒的假实现。
- * - `--smoke`：渲染层报 ready（人物 sprite 解码完、房间书桌在）就打印 smoke ok 退出 0；10 秒没报打印 smoke timeout 退出 1。
+ * - `--smoke`：渲染层报 ready（人物 sprite 解码完）就打印 smoke ok 退出 0；10 秒没报打印 smoke timeout 退出 1。
  * - 其它开关：`--skip-translation`（或 DESK_FISH_SKIP_TRANSLATION=1）离线翻译；`--state=<状态>` 启动即锁定某个状态；
- *   `--translate=<pdf>` 启动后直接翻这个文件（等同拖进来）；`--capture=<目录>` 把每个状态截成 PNG 后退出；
- *   `--mode=room|compact|wallpaper` 启动用这个模式（盖过 widget.json 记住的）。
- * - 壁纸房间模式：窗口铺满主显示器（screen.getPrimaryDisplay().bounds）、透明、置顶、默认鼠标穿透（setIgnoreMouseEvents(true, { forward: true })），
- *   渲染层按指针位置经 fish:set-ignore-mouse 决定什么时候接鼠标；人物位置由 assets/room/anchors.json 决定（fish:wallpaper-config 把它读给渲染层）。
- * - 独立房间场景：挂件默认是紧凑模式（只有她），点她 openRoom() 开一个普通的、可缩放的窗口加载 room/index.html（组件化场景 v2，
- *   布局在 assets/room2/scene2.json；旧版 v1 在 assets/room/scene.json，页面 ?scene=v1），大小位置记在 widget.json 的 room 字段，关闭只是隐藏。
+ *   `--translate=<pdf>` 启动后直接翻这个文件（等同拖进来）；`--capture=<目录>` 把每个状态截成 PNG 后退出。
+ * - 独立房间场景：点她 openRoom() 开一个普通的、可缩放的窗口加载 room/index.html（组件化场景，布局在 assets/room2/scene2.json），
+ *   大小位置记在 widget.json 的 room 字段，关闭只是隐藏。
  *   send() 把状态/气泡/消息同时推给两个窗口。
  *   `--room-demo` 启动直接开房间并自动演示（最后一段按一天作息走一遍）；`--capture` 多截 room-* 九张；`--smoke` 还要房间页报 room:ready（hasScene）。
  * - 她的生活：每 60 秒 GET /desk-fish/life（作息、在做什么、天气），normalizeLife 后推给两个窗口 fish:life（房间页用）；
  *   拿不到（旧桥插件没有这条路由、离线）就推 null，房间照旧只跟状态走。托盘第二行显示一句摘要。
  */
 import { app, BrowserWindow, Tray, Menu, nativeImage, shell, ipcMain, screen, dialog, powerMonitor } from 'electron'
-import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -27,9 +23,8 @@ import { fileURLToPath } from 'node:url'
 import { mapStatus, extractNote, STATES } from './lib/state.mjs'
 import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS } from './lib/room.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
-import { normalizeMode, indexSprites, parseAnchorsConfig, wallpaperScript, ANCHORS_FILE, WALLPAPER_FILE, SPRITE_DIRS } from './lib/wallpaper.mjs'
 import { resolveTranslatorUrl } from './lib/translator-path.mjs'
-import { SCENE_SPRITE_DIRS, parseScene, sceneFileFor } from './room/lib/scene.mjs'
+import { SCENE_FILE, SCENE_SPRITE_DIRS, parseScene } from './room/lib/scene.mjs'
 import { normalizeLife, sampleLife, IDLE_ROTATE_MS } from './room/lib/scene.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -44,8 +39,6 @@ const POLL_MS = 5_000
 const FETCH_TIMEOUT_MS = 5_000
 const SMOKE_TIMEOUT_MS = 10_000
 const HANDOFF_MS = 2_600
-const WIN_W = 420
-const WIN_H = 320
 const COMPACT_W = 250
 const COMPACT_H = 310
 const ROOM_W = 960
@@ -58,7 +51,6 @@ const ROOM_DEMO = argv.includes('--room-demo')
 const startStateArg = (argv.find((a) => a.startsWith('--state=')) ?? '').slice('--state='.length)
 const CAPTURE_DIR = (argv.find((a) => a.startsWith('--capture=')) ?? '').slice('--capture='.length) || null
 const TRANSLATE_ARG = (argv.find((a) => a.startsWith('--translate=')) ?? '').slice('--translate='.length) || null
-const MODE_ARG = normalizeMode((argv.find((a) => a.startsWith('--mode=')) ?? '').slice('--mode='.length), null)
 let skipTranslation = argv.includes('--skip-translation') || process.env.DESK_FISH_SKIP_TRANSLATION === '1'
 
 const LABELS = {
@@ -87,32 +79,17 @@ let translating = false
 let dragOrigin = null
 let saveTimer = null
 let activityTimer = null
-let mode = MODE_ARG ?? 'compact'
-let floating = { x: 0, y: 0 } // 房间/紧凑模式的窗口位置；壁纸模式铺满屏幕时记着它，切回来用
+let floating = { x: 0, y: 0 } // 挂件窗口的位置（widget.json 的 x/y）
 let chatSeeded = false // 第一次拿到 chat 只记下来，不把启动前的旧消息/旧回复演一遍
 let lastIncomingSeen = null
 let lastReplySeen = null // replyKey(chat.latest)
 let localReadingSince = null
 let localReadingTimer = null
 
-/** 房间/紧凑模式的窗口尺寸（壁纸模式切回来时也按这个算，默认房间）。 */
-function floatingSize(which = mode) { return which === 'compact' ? { width: COMPACT_W, height: COMPACT_H } : { width: WIN_W, height: WIN_H } }
-function primaryBounds() { return { ...screen.getPrimaryDisplay().bounds } }
-function windowSize() {
-  if (mode !== 'wallpaper') return floatingSize()
-  const { width, height } = primaryBounds()
-  return { width, height }
-}
-/** 窗口该在哪：壁纸模式 = 主显示器整个 bounds（不是 workArea，壁纸是铺满全屏的）；其它 = 记住的位置 + 该模式的尺寸。 */
-function windowBounds() { return mode === 'wallpaper' ? primaryBounds() : { ...floating, ...floatingSize() } }
-/** 壁纸模式：铺满主显示器、默认鼠标穿透（转发 mousemove 让渲染层知道指针在哪），并把屏幕尺寸告诉渲染层。 */
-function applyWallpaperBounds() {
-  if (!win || win.isDestroyed() || mode !== 'wallpaper') return
-  const bounds = primaryBounds()
-  win.setBounds(bounds)
-  win.setIgnoreMouseEvents(true, { forward: true })
-  send('fish:screen', { width: bounds.width, height: bounds.height })
-}
+/** 挂件窗口的尺寸（只有紧凑模式）。 */
+function floatingSize() { return { width: COMPACT_W, height: COMPACT_H } }
+/** 窗口该在哪：记住的位置 + 紧凑尺寸。 */
+function windowBounds() { return { ...floating, ...floatingSize() } }
 function chatIncoming(payload = {}) {
   console.log('[chat-incoming] reading phone')
   send('fish:chat-incoming', payload)
@@ -166,67 +143,6 @@ function openChat() {
   win?.focus()
   send('fish:open-chat')
 }
-function setMode(next) {
-  const previous = mode
-  mode = normalizeMode(next)
-  if (win && !win.isDestroyed()) {
-    if (mode === 'wallpaper') {
-      if (previous !== 'wallpaper') { const [x, y] = win.getPosition(); floating = { x, y } }
-      applyWallpaperBounds()
-    } else {
-      if (previous === 'wallpaper') win.setIgnoreMouseEvents(false)
-      const { width, height } = windowSize()
-      const bounds = previous === 'wallpaper' ? { ...floating, width, height } : win.getBounds()
-      const area = screen.getDisplayMatching(bounds).workArea
-      win.setBounds({ width, height, x: Math.max(area.x, Math.min(bounds.x, area.x + area.width - width)), y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)) })
-    }
-  }
-  send('fish:mode', mode)
-  refreshTray()
-  savePositionSoon()
-}
-
-/** 渲染层要的壁纸配置：anchors.json 校验后的内容 + 各 sprite 目录里有哪些图（名字 → 相对 index.html 的路径）。 */
-function wallpaperConfig() {
-  try {
-    const config = parseAnchorsConfig(JSON.parse(fs.readFileSync(path.join(HERE, ANCHORS_FILE), 'utf8')))
-    const listing = {}
-    for (const dir of SPRITE_DIRS) {
-      try { listing[dir] = fs.readdirSync(path.join(HERE, dir)).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4)) } catch { listing[dir] = [] }
-    }
-    return { config, sprites: indexSprites(listing) }
-  } catch (err) {
-    const error = `读 ${ANCHORS_FILE} 失败：${err?.message || err}`
-    console.warn(`[wallpaper] ${error}`)
-    return { config: null, sprites: null, error }
-  }
-}
-
-/**
- * 托盘「把房间设成壁纸」：把包里的壁纸图复制到 ~/.desk-fish/（.app 升级后路径不会失效），再用 osascript 设成所有桌面的壁纸。
- * 只在用户点菜单时做，不自动改壁纸。
- */
-function setDesktopWallpaper() {
-  if (process.platform !== 'darwin') return bubble('只有 macOS 能从这里设壁纸', 5000)
-  const src = path.join(app.getAppPath?.() ?? HERE, WALLPAPER_FILE)
-  const dst = path.join(DESK_FISH_HOME, path.basename(WALLPAPER_FILE))
-  try {
-    fs.mkdirSync(DESK_FISH_HOME, { recursive: true })
-    fs.copyFileSync(src, dst)
-  } catch (err) {
-    return bubble(`复制壁纸失败：${err?.message || err}`, 8000)
-  }
-  execFile('osascript', ['-e', wallpaperScript(dst)], { timeout: 15_000 }, (err, _stdout, stderr) => {
-    if (err) {
-      console.error(`[wallpaper] 设壁纸失败：${stderr || err.message}`)
-      bubble(`设壁纸失败：${String(stderr || err.message).trim().split('\n')[0]}`, 8000)
-    } else {
-      console.log(`[wallpaper] 壁纸已设为 ${dst}`)
-      bubble('壁纸换好啦，切到「壁纸房间」我就住进去', 6000)
-    }
-  })
-}
-
 const fish = {
   polled: { state: 'offline', badge: false, bubble: null }, // 最近一次轮询的结果
   lastError: null, // 最近一次拉状态失败的原因（托盘里显示）
@@ -504,11 +420,13 @@ function onSomeDisplay(x, y) {
   return screen.getAllDisplays().some(({ workArea: a }) => x >= a.x && y >= a.y && x + width <= a.x + a.width && y + height <= a.y + a.height)
 }
 
-/** 读 ~/.desk-fish/widget.json：{ x, y, mode, room }。x/y 永远是房间/紧凑模式的位置（壁纸模式铺满屏幕，不存它的位置）；room 是房间窗口的大小位置。 */
+/**
+ * 读 ~/.desk-fish/widget.json：{ x, y, room }。x/y 是挂件窗口的位置，room 是房间窗口的大小位置。
+ * 旧版本还写过 mode 字段（另外两种挂件模式已删掉），现在只有紧凑模式：读到什么值都当紧凑，下次保存时不再写它。
+ */
 function initialPosition() {
   try {
     const saved = JSON.parse(fs.readFileSync(POSITION_FILE, 'utf8'))
-    if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !MODE_ARG) mode = normalizeMode(saved?.mode)
     const r = saved?.room
     if (['x', 'y', 'width', 'height'].every((k) => Number.isFinite(r?.[k])) && r.width >= 320 && r.height >= 240) roomBounds = { x: r.x, y: r.y, width: r.width, height: r.height }
     if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y) && onSomeDisplay(saved.x, saved.y)) return { x: saved.x, y: saved.y }
@@ -524,11 +442,12 @@ function savePositionSoon() {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
     if (!win || win.isDestroyed()) return
-    if (mode !== 'wallpaper') { const [x, y] = win.getPosition(); floating = { x, y } }
+    const [x, y] = win.getPosition()
+    floating = { x, y }
     if (roomWin && !roomWin.isDestroyed()) roomBounds = roomWin.getBounds()
     try {
       fs.mkdirSync(DESK_FISH_HOME, { recursive: true })
-      const saved = { x: floating.x, y: floating.y, mode }
+      const saved = { x: floating.x, y: floating.y }
       if (roomBounds) saved.room = { x: roomBounds.x, y: roomBounds.y, width: roomBounds.width, height: roomBounds.height }
       fs.writeFileSync(POSITION_FILE, `${JSON.stringify(saved)}\n`)
     } catch (err) {
@@ -571,7 +490,6 @@ function createWindow() {
   })
   win.setAlwaysOnTop(true, 'floating')
   win.setVisibleOnAllWorkspaces(true)
-  if (mode === 'wallpaper') win.setIgnoreMouseEvents(true, { forward: true })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault()) // 文件拖到非鱼区域也别把页面换掉
   win.webContents.on('console-message', (_event, level, message, line, sourceId) => {
@@ -592,7 +510,7 @@ function createWindow() {
   win.on('hide', refreshTray)
   win.on('moved', savePositionSoon)
   win.loadFile(path.join(HERE, 'index.html'))
-  console.log(`[widget] 窗口 ${bounds.width}x${bounds.height} @ ${bounds.x},${bounds.y}（${mode === 'wallpaper' ? '壁纸房间' : mode === 'compact' ? '紧凑' : '房间'}模式）`)
+  console.log(`[widget] 窗口 ${bounds.width}x${bounds.height} @ ${bounds.x},${bounds.y}`)
 }
 
 // ───────────────────────── 房间窗口 ─────────────────────────
@@ -658,12 +576,10 @@ function openRoom({ show = true, demo = false } = {}) {
 }
 
 /**
- * 房间页要的配置：场景文件（校验过；页面自己 fetch 不到时的后路）+ 各 sprite 目录里有哪些图（名字 → 相对 apps/widget 的路径，
- * 页面预加载就不用逐个目录试）。version 是 'v1' 读旧版 assets/room/scene.json，其它读 v2 的 assets/room2/scene2.json。
- * 场景文件坏了 scene 为 null，错误写进日志和返回值。
+ * 房间页要的配置：场景文件 assets/room2/scene2.json（校验过；页面自己 fetch 不到时的后路）+ 各 sprite 目录里有哪些图（名字 → 相对 apps/widget 的路径，
+ * 页面预加载就不用逐个目录试）。场景文件坏了 scene 为 null，错误写进日志和返回值。
  */
-function sceneConfig(version = 'v2') {
-  const SCENE_FILE = sceneFileFor(version)
+function sceneConfig() {
   const listing = {}
   for (const dir of SCENE_SPRITE_DIRS) {
     try { listing[dir] = fs.readdirSync(path.join(HERE, dir)).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4)) } catch { listing[dir] = [] }
@@ -677,11 +593,6 @@ function sceneConfig(version = 'v2') {
     console.warn(`[room] ${error}`)
     return { scene: null, sprites, error }
   }
-}
-
-/** 显示器增减或分辨率变了：壁纸模式要重新铺满、渲染层重算锚点。 */
-function onDisplayChanged() {
-  if (mode === 'wallpaper') applyWallpaperBounds()
 }
 
 // ───────────────────────── 托盘 ─────────────────────────
@@ -707,10 +618,6 @@ function buildMenu() {
     { label: '跟她说话…', click: openChat },
     { label: '打开房间', click: () => openRoom() },
     { type: 'separator' },
-    { label: '紧凑模式', type: 'radio', checked: mode === 'compact', click: () => setMode('compact') },
-    { label: '小屋模式（旧 SVG 小屋）', type: 'radio', checked: mode === 'room', click: () => setMode('room') },
-    { label: '壁纸房间（备选）', type: 'radio', checked: mode === 'wallpaper', click: () => setMode('wallpaper') },
-    { label: '把房间设成壁纸', click: setDesktopWallpaper },
     { label: '打开 DSH', click: openDsh },
     { label: '翻译 PDF…', click: pickPdf },
     { label: '立即刷新状态', click: () => poll() },
@@ -764,28 +671,21 @@ function createTray() {
 ipcMain.on('fish:ready', () => {
   const first = !rendererReady
   rendererReady = true
-  if (mode === 'wallpaper') { const { width, height } = windowSize(); send('fish:screen', { width, height }) }
-  send('fish:mode', mode)
   pushState()
   startPolling()
   if (first && CHAT_DEMO && !SMOKE && !CAPTURE_DIR) {
     setDebugState('idle')
     setTimeout(() => {
       chatIncoming({ demo: true })
-      setTimeout(() => chatReply({ at: new Date().toISOString(), channel: '挂件', bv: null, owner: '演示留言', fish: '收到啦！我就在小屋里陪你，今天也一起慢慢来吧。' }), 3000)
+      setTimeout(() => chatReply({ at: new Date().toISOString(), channel: '挂件', bv: null, owner: '演示留言', fish: '收到啦！我就在桌上陪你，今天也一起慢慢来吧。' }), 3000)
     }, 1200)
   }
   if (first && TRANSLATE_ARG && !SMOKE && !CAPTURE_DIR) translate(path.resolve(TRANSLATE_ARG))
 })
 ipcMain.handle('fish:say', (_event, text) => say(text))
-ipcMain.handle('fish:wallpaper-config', () => wallpaperConfig())
-// 壁纸模式的点击穿透：渲染层说指针在人物/热区/输入框上就接鼠标，离开就穿透。其它模式不理。
-ipcMain.on('fish:set-ignore-mouse', (_event, ignore) => {
-  if (win && !win.isDestroyed() && mode === 'wallpaper') win.setIgnoreMouseEvents(Boolean(ignore), { forward: true })
-})
 ipcMain.on('fish:open-dsh', openDsh)
 ipcMain.on('fish:open-room', () => openRoom())
-ipcMain.handle('fish:scene-config', (_event, version) => sceneConfig(version))
+ipcMain.handle('fish:scene-config', () => sceneConfig())
 let roomReadyInfo = null
 const roomReadyWaiters = []
 ipcMain.on('room:ready', (_event, info) => {
@@ -813,9 +713,9 @@ ipcMain.on('fish:drag-start', () => {
   dragOrigin = { x, y, cursor: screen.getCursorScreenPoint() }
 })
 ipcMain.on('fish:drag-move', () => {
-  if (!win || !dragOrigin || mode === 'wallpaper') return
+  if (!win || !dragOrigin) return
   const c = screen.getCursorScreenPoint()
-  win.setBounds({ x: dragOrigin.x + c.x - dragOrigin.cursor.x, y: dragOrigin.y + c.y - dragOrigin.cursor.y, ...windowSize() })
+  win.setBounds({ x: dragOrigin.x + c.x - dragOrigin.cursor.x, y: dragOrigin.y + c.y - dragOrigin.cursor.y, ...floatingSize() })
 })
 ipcMain.on('fish:drag-end', () => {
   dragOrigin = null
@@ -824,40 +724,21 @@ ipcMain.on('fish:drag-end', () => {
 
 // ───────────────────────── 截图（--capture=<目录>） ─────────────────────────
 // 不靠系统截屏权限：用 capturePage 把每个状态的真实渲染结果存成 PNG（垫浅色底方便看），存完退出。
-// 壁纸模式那组把壁纸图画成 html 背景（只在截图时这么做，正常壁纸模式背景透明），本地一眼能看出锚点对不对。
-// `--capture=<目录> --mode=wallpaper` 只截壁纸那组；不带 --mode 时房间、紧凑、壁纸全截。
+// 先截挂件（紧凑模式）的各状态和说话，再打开房间窗口截 room-* 七张。
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** 壁纸模式的截图：坐床待机、躺床睡、书桌背影、走到手机旁看消息、回复气泡。 */
-const WALLPAPER_SHOTS = [
-  { name: 'wallpaper-idle', state: 'idle' },
-  { name: 'wallpaper-sleep', state: 'sleep' },
-  { name: 'wallpaper-desk', state: 'watch' },
-  { name: 'wallpaper-phone', state: 'idle', incoming: true },
-  { name: 'wallpaper-reply', state: 'idle', reply: true },
-]
-
 async function captureAllStates(dir) {
   fs.mkdirSync(dir, { recursive: true })
-  if (MODE_ARG === 'wallpaper') {
-    await captureWallpaper(dir)
-    return
-  }
   await win.webContents.executeJavaScript("document.documentElement.style.background = '#eef3fa'")
-  setMode('room')
   const shots = [
     ...STATES.map((s) => ({ name: s, state: s })),
     { name: 'idle-bubble', state: 'idle', bubble: '翻好了～在 Finder 里给你摆好啦' },
     { name: 'translate-writing', state: 'translate', phase: 'Translate' },
     { name: 'translate-done', state: 'happy', done: true },
     { name: 'sleep-wait', state: 'sleep', badge: true },
-    ...['browse', 'window', 'bed', 'stretch'].map((action) => ({ name: `idle-${action}`, state: 'idle', action })),
-    { name: 'phone-reading', state: 'idle', incoming: true },
     { name: 'chat-reply', state: 'idle', reply: true },
     { name: 'chat-input', state: 'idle', input: true },
-    { name: 'night', state: 'idle', night: true },
-    { name: 'compact', state: 'idle', compact: true },
   ]
   for (const shot of shots) {
     fish.debugState = null
@@ -865,12 +746,8 @@ async function captureAllStates(dir) {
     fish.polled = { state: shot.state, badge: Boolean(shot.badge), bubble: null }
     if (shot.state === 'wait') fish.debugState = 'wait'
     pushState()
-    await win.webContents.executeJavaScript(`document.body.classList.toggle('night', ${Boolean(shot.night)})`)
-    if (shot.action) await win.webContents.executeJavaScript(`window.roomDemo.action(${JSON.stringify(shot.action)})`)
-    if (shot.incoming) chatIncoming({ demo: true })
-    if (shot.reply) chatReply({ fish: '收到啦！我就在小屋里陪你，今天也一起慢慢来吧。' })
+    if (shot.reply) chatReply({ fish: '收到啦！我就在桌上陪你，今天也一起慢慢来吧。' })
     if (shot.input) send('fish:open-chat')
-    if (shot.compact) setMode('compact')
     if (shot.phase) send('fish:writing-phase', { stage: shot.phase })
     if (shot.done) {
       send('fish:translate-done')
@@ -878,27 +755,6 @@ async function captureAllStates(dir) {
     }
     if (shot.bubble) bubble(shot.bubble, 10_000)
     await wait(shot.done ? 1450 : shot.phase ? 2300 : 1150)
-    const image = await win.webContents.capturePage()
-    const file = path.join(dir, `widget-${shot.name}.png`)
-    fs.writeFileSync(file, image.toPNG())
-    console.log(`[capture] ${file}`)
-    await win.webContents.executeJavaScript("window.hideBubble(); document.getElementById('chat-form').hidden = true")
-  }
-  await captureWallpaper(dir)
-}
-
-async function captureWallpaper(dir) {
-  setMode('wallpaper')
-  await win.webContents.executeJavaScript(`document.documentElement.style.background = ${JSON.stringify(`#0b1a33 url(${WALLPAPER_FILE}) center / cover no-repeat`)}`)
-  await wait(400)
-  for (const shot of WALLPAPER_SHOTS) {
-    fish.debugState = null
-    fish.activity = null
-    fish.polled = { state: shot.state, badge: false, bubble: null }
-    pushState()
-    if (shot.incoming) chatIncoming({ demo: true })
-    if (shot.reply) chatReply({ fish: '收到啦！我就在床上陪你，今天也一起慢慢来吧。' })
-    await wait(2400) // 壁纸模式走路最长 2 秒
     const image = await win.webContents.capturePage()
     const file = path.join(dir, `widget-${shot.name}.png`)
     fs.writeFileSync(file, image.toPNG())
@@ -975,25 +831,25 @@ if (SMOKE) {
     app.exit(1)
   }, SMOKE_TIMEOUT_MS)
   ipcMain.once('fish:ready', async (_event, info) => {
-    if (!info?.hasFish || !info?.hasRoom || (mode === 'wallpaper' && !info?.hasAnchors)) {
+    if (!info?.hasFish) {
       clearTimeout(timer)
-      console.log(`smoke fail: 渲染层没画出鱼（sprite=${info?.hasFish ? '有' : '没加载出来'}，房间=${info?.hasRoom ? '有' : '无'}，锚点=${info?.hasAnchors ? '有' : '没读到 anchors.json'}）`)
+      console.log('smoke fail: 渲染层没画出鱼（sprite 没加载出来）')
       app.exit(1)
       return
     }
-    // 房间窗口也要能加载：藏着开一个，等它报 room:ready 且读到了 v2 场景文件（assets/room2/scene2.json）
+    // 房间窗口也要能加载：藏着开一个，等它报 room:ready 且读到了场景文件（assets/room2/scene2.json）
     openRoom({ show: false })
     let room
     try { room = await whenRoomReady() } catch (err) { clearTimeout(timer); console.log(`smoke fail: ${err.message}`); app.exit(1); return }
     if (!room?.hasScene || (room.scene != null && room.scene !== 'v2')) {
       clearTimeout(timer)
-      console.log(room?.hasScene ? `smoke fail: 房间页默认用了 ${room.scene}，应该是 v2（scene2.json）` : `smoke fail: 房间页没读到场景文件 ${sceneFileFor('v2')}`)
+      console.log(room?.hasScene ? `smoke fail: 房间页默认用了 ${room.scene}，应该是 v2（scene2.json）` : `smoke fail: 房间页没读到场景文件 ${SCENE_FILE}`)
       app.exit(1)
       return
     }
     const { fake } = await loadTranslator()
     clearTimeout(timer)
-    console.log(`smoke: 模式=${mode}，托盘=${tray ? '有' : '无'}，房间=有（${sceneFileFor('v2')} 已读），翻译模块=${fake ? '假实现（packages/pdf-translate 还没接上）' : '已接上'}${mode === 'wallpaper' ? `，窗口=${windowSize().width}x${windowSize().height}` : ''}`)
+    console.log(`smoke: 托盘=${tray ? '有' : '无'}，房间=有（${SCENE_FILE} 已读），翻译模块=${fake ? '假实现（packages/pdf-translate 还没接上）' : '已接上'}`)
     console.log('smoke ok')
     app.exit(0)
   })
@@ -1018,6 +874,5 @@ if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !ROOM_DEMO && !app.requestSingleInst
     if (ROOM_DEMO) { fish.debugState = 'idle'; openRoom({ demo: true }) }
     powerMonitor.on('resume', () => poll())
     powerMonitor.on('resume', () => pollLife())
-    for (const event of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(event, onDisplayChanged)
   })
 }
