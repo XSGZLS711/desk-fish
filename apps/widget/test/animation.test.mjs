@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import test from 'node:test'
-import * as room from '../lib/room.mjs'
 import * as sprites from '../lib/sprites.mjs'
 import { read, renderer, main } from './harness.mjs'
 
@@ -72,7 +71,7 @@ test('preload preserves existing progress API and exposes unsubscribable animati
     require: () => ({ contextBridge: { exposeInMainWorld: (_name, value) => { api = value } }, ipcRenderer: ipc }),
   })
   assert.equal(typeof api.onProgress, 'function')
-  for (const [method, channel] of [['onWritingPhase', 'fish:writing-phase'], ['onTranslateDone', 'fish:translate-done'], ['onMode', 'fish:mode'], ['onChatIncoming', 'fish:chat-incoming'], ['onChatReply', 'fish:chat-reply'], ['onOpenChat', 'fish:open-chat']]) {
+  for (const [method, channel] of [['onWritingPhase', 'fish:writing-phase'], ['onTranslateDone', 'fish:translate-done'], ['onChatIncoming', 'fish:chat-incoming'], ['onChatReply', 'fish:chat-reply'], ['onOpenChat', 'fish:open-chat']]) {
     let seen = false
     const off = api[method](() => { seen = true })
     listeners.get(channel)({}, { stage: 'Typesetting' })
@@ -86,20 +85,15 @@ test('preload preserves existing progress API and exposes unsubscribable animati
 
 test('phone interrupts idle, keeps reading across polls, times out, and reply lasts eight seconds', () => {
   const ui = renderer()
-  ui.callbacks.Mode('room') // 小屋模式才在锚点之间走；默认是紧凑模式
   ui.send('fish:state', { state: 'idle' })
   ui.callbacks.ChatIncoming()
-  assert.equal(ui.fish.properties['--x'], String(room.ANCHORS.phone.x) + 'px')
-  assert.ok(ui.body.classList.contains('walking'))
-  ui.time.advance(room.WALK_MS)
-  assert.ok(!ui.body.classList.contains('walking'))
+  assert.ok(ui.body.classList.contains('reading'))
   ui.time.advance(30_000)
   ui.send('fish:state', { state: 'watch', badge: true })
-  assert.ok(ui.body.classList.contains('reading'))
-  assert.equal(ui.fish.properties['--x'], String(room.ANCHORS.phone.x) + 'px')
+  assert.ok(ui.body.classList.contains('reading'), '轮询不打断看手机')
   ui.time.advance(30_000)
-  assert.ok(!ui.body.classList.contains('reading'))
-  assert.equal(ui.fish.properties['--x'], String(room.ANCHORS.desk.x) + 'px')
+  assert.ok(!ui.body.classList.contains('reading'), '一分钟没回复就放下手机')
+  assert.equal(ui.body.dataset.state, 'watch')
   ui.callbacks.ChatIncoming()
   ui.callbacks.ChatReply({ fish: '🐳'.repeat(61) })
   assert.ok(!ui.body.classList.contains('reading'))
@@ -108,23 +102,6 @@ test('phone interrupts idle, keeps reading across polls, times out, and reply la
   assert.ok(ui.bubble.classList.contains('show'))
   ui.time.advance(1)
   assert.ok(!ui.bubble.classList.contains('show'))
-})
-
-test('compact cancels idle roaming and switching back keeps the current phone interaction', () => {
-  const ui = renderer()
-  ui.callbacks.Mode('room')
-  ui.send('fish:state', { state: 'idle' })
-  ui.time.advance(20_001)
-  assert.ok(ui.body.dataset.action)
-  ui.callbacks.Mode('compact')
-  assert.ok(ui.body.classList.contains('compact'))
-  assert.equal(ui.body.dataset.action, undefined)
-  ui.time.advance(120_000)
-  assert.equal(ui.body.dataset.action, undefined)
-  ui.callbacks.ChatIncoming()
-  ui.callbacks.Mode('room')
-  assert.ok(ui.body.classList.contains('reading'))
-  assert.equal(ui.fish.properties['--x'], String(room.ANCHORS.phone.x) + 'px')
 })
 
 test('chat input sends trimmed text, keeps failed drafts and closes with Escape', async () => {
@@ -221,61 +198,50 @@ test('chat-demo drives the main-process incoming/reply logs three seconds apart'
   assert.match(ui.text.textContent, /收到啦/)
 })
 
-test('mode restores from widget.json, resizes on screen, saves mode and uses current size when dragging', () => {
-  const ui = renderer(), app = main(ui)
-  app.run(`
-    let stored = { x: 600, y: 200, mode: 'compact' }
-    fs.readFileSync = () => JSON.stringify(stored)
-    fs.mkdirSync = () => {}
-    fs.writeFileSync = (_file, data) => { stored = JSON.parse(data) }
-    screen = {
-      getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1280, height: 800 } }],
-      getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 800 } }),
-      getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 800 } }),
-      getCursorScreenPoint: () => ({ x: 0, y: 0 }),
-    }
-  `)
-  assert.equal(app.run('initialPosition().x'), 600)
-  assert.equal(app.run('windowSize().width'), 250)
-  app.run(`
-    let bounds = { x: 1000, y: 600, width: 250, height: 310 }
-    win.getBounds = () => bounds
-    win.getPosition = () => [bounds.x, bounds.y]
-    win.setBounds = (value) => { bounds = value }
-    setMode('room')
-  `)
-  assert.equal(app.run('bounds.width'), 420)
-  assert.equal(app.run('bounds.height'), 320)
-  assert.equal(app.run('bounds.x'), 860)
-  assert.equal(app.run('bounds.y'), 480)
-  ui.time.advance(500)
-  assert.equal(app.run('stored.mode'), 'room')
-  app.run("setMode('compact')")
-  app.handlers['fish:drag-start']()
-  app.handlers['fish:drag-move']()
-  assert.equal(app.run('bounds.width'), 250)
-  assert.equal(app.run('bounds.height'), 310)
+test('widget.json: an old saved mode (room / wallpaper) is ignored, the window is always compact, drags keep the size and saves drop mode', () => {
+  const plain = (v) => JSON.parse(JSON.stringify(v)) // vm 那边的对象原型不同，比内容
+  for (const old of ['wallpaper', 'room', 'compact', undefined]) {
+    const ui = renderer(), app = main(ui)
+    app.run(`
+      let stored = { x: 600, y: 200, mode: ${JSON.stringify(old ?? null)}, room: { x: 50, y: 60, width: 1000, height: 700 } }
+      fs.readFileSync = () => JSON.stringify(stored)
+      fs.mkdirSync = () => {}
+      fs.writeFileSync = (_file, data) => { stored = JSON.parse(data) }
+      let cursor = { x: 0, y: 0 }
+      screen = {
+        getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1280, height: 800 } }],
+        getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 800 } }),
+        getCursorScreenPoint: () => cursor,
+      }
+      createWindow()
+    `)
+    const win = app.windows[0]
+    assert.deepEqual(plain(win.bounds), { x: 600, y: 200, width: 250, height: 310 }, `mode=${old} 也是紧凑窗口`)
+    assert.ok(win.loaded.file.endsWith('index.html'))
+    assert.ok(app.logs.includes('[widget] 窗口 250x310 @ 600,200'))
+    app.handlers['fish:drag-start']()
+    app.run('cursor = { x: 20, y: 30 }')
+    app.handlers['fish:drag-move']()
+    assert.deepEqual(plain(win.bounds), { x: 620, y: 230, width: 250, height: 310 })
+    app.handlers['fish:drag-end']()
+    ui.time.advance(500)
+    assert.deepEqual(plain(app.run('stored')), { x: 620, y: 230, room: { x: 50, y: 60, width: 1000, height: 700 } }, '不再写 mode，房间窗口的大小位置照旧')
+  }
+  assert.doesNotMatch(read('main.mjs'), /setMode|--mode=|fish:mode/)
 })
 
-test('sprite src follows state, handoff, incoming message and walking; offline adds the gray marker', () => {
+test('sprite src follows state, handoff and incoming message; offline adds the gray marker', () => {
   const ui = renderer()
-  ui.callbacks.Mode('room')
   const src = () => ui.sprite.src
   ui.send('fish:state', { state: 'idle' })
   assert.equal(src(), 'assets/sprites-v2/idle.png')
   ui.send('fish:state', { state: 'sleep' })
-  assert.equal(src(), 'assets/sprites-v2/idle.png', 'front → bed walks with idle.png')
-  ui.time.advance(room.WALK_MS)
   assert.equal(src(), 'assets/sprites-v2/sleep.png')
   ui.send('fish:state', { state: 'watch' })
-  assert.ok(ui.body.classList.contains('walking'), 'sleep → desk walks')
-  assert.equal(src(), 'assets/sprites-v2/idle.png', 'walking uses idle.png')
-  ui.time.advance(room.WALK_MS)
   assert.equal(src(), 'assets/sprites-v2/watch.png')
   ui.send('fish:state', { state: 'translate' })
-  assert.equal(src(), 'assets/sprites-v2/write.png', 'desk → desk does not walk')
+  assert.equal(src(), 'assets/sprites-v2/write.png')
   ui.send('fish:state', { state: 'wait' })
-  ui.time.advance(room.WALK_MS) // desk → front
   assert.equal(ui.sprite.dataset.sprite, 'idle')
   assert.ok(!ui.sprite.classList.contains('gray'))
   ui.send('fish:state', { state: 'offline' })
@@ -285,23 +251,22 @@ test('sprite src follows state, handoff, incoming message and walking; offline a
   assert.ok(!ui.sprite.classList.contains('gray'))
   assert.equal(src(), 'assets/sprites-v2/happy.png')
   ui.callbacks['fish:translate-done']()
-  assert.equal(src(), 'assets/sprites-v2/done.png', 'handoff beats walking back to front')
-  ui.time.advance(room.WALK_MS)
   assert.equal(src(), 'assets/sprites-v2/done.png')
-  ui.time.advance(2600 - room.WALK_MS)
+  ui.time.advance(2599)
+  assert.equal(src(), 'assets/sprites-v2/done.png')
+  ui.time.advance(1)
   assert.equal(src(), 'assets/sprites-v2/idle.png')
   assert.equal(ui.body.dataset.state, 'idle')
   ui.callbacks.ChatIncoming()
   assert.equal(src(), 'assets/sprites-v2/surprised.png', 'first second after a message')
-  ui.time.advance(room.WALK_MS)
+  ui.time.advance(sprites.SURPRISED_MS - 1)
   assert.equal(src(), 'assets/sprites-v2/surprised.png')
-  ui.time.advance(sprites.SURPRISED_MS - room.WALK_MS)
+  ui.time.advance(1)
   assert.equal(src(), 'assets/sprites-v2/phone.png')
   assert.ok(!ui.body.classList.contains('surprised'))
   ui.send('fish:state', { state: 'watch', badge: true })
   assert.equal(src(), 'assets/sprites-v2/phone.png', 'reading survives polls')
   ui.callbacks.ChatReply({ fish: '好' })
-  ui.time.advance(room.WALK_MS)
   assert.equal(src(), 'assets/sprites-v2/watch.png')
   assert.deepEqual(ui.created.map(el => el.src), sprites.spriteSources(), 'all eight sprites are preloaded once')
 })
@@ -310,14 +275,14 @@ test('ready waits for the sprite to decode and reports hasFish from naturalWidth
   const ui = renderer({ readyState: 'complete' })
   await new Promise(setImmediate)
   const plain = (list) => list.map((info) => ({ ...info })) // objects come from the vm realm
-  assert.deepEqual(plain(ui.readyInfo), [{ hasRoom: true, hasFish: true, hasAnchors: false }], '旧 preload 没有 wallpaperConfig 时 hasAnchors 为 false')
+  assert.deepEqual(plain(ui.readyInfo), [{ hasFish: true }])
   assert.equal(ui.sprite.src, 'assets/sprites-v2/idle.png')
   const broken = renderer({ readyState: 'complete', naturalWidth: 0 })
   broken.sprite.complete = false
   assert.equal(broken.readyInfo.length, 0, 'not ready before load/error/timeout')
   broken.sprite.listeners.error()
   await new Promise(setImmediate)
-  assert.deepEqual(plain(broken.readyInfo), [{ hasRoom: true, hasFish: false, hasAnchors: false }])
+  assert.deepEqual(plain(broken.readyInfo), [{ hasFish: false }])
   const slow = renderer({ readyState: 'complete', naturalWidth: 0 })
   slow.sprite.complete = false
   slow.time.advance(3000)
@@ -325,11 +290,11 @@ test('ready waits for the sprite to decode and reports hasFish from naturalWidth
   assert.equal(slow.readyInfo.length, 1, 'a 3 second cap keeps smoke inside its 10 second timeout')
 })
 
-test('index.html uses one sprite image and a static room desk instead of inline character SVG', () => {
+test('index.html uses one sprite image, no inline character SVG and no cottage scene', () => {
   const html = read('index.html')
   assert.match(html, /<img id="sprite" src="assets\/sprites-v2\/idle\.png"/)
   assert.doesNotMatch(html, /class="(head|rest-arms|standing-legs|sitting-legs|handoff-arm|reading-arm)"/)
-  assert.match(html, /<g id="room-desk"[^>]*>\s*<path class="desk-leg"/)
+  assert.doesNotMatch(html, /id="(room|blanket|room-desk|phone|phone-hotspot)"/, '小屋 SVG、电话按钮、壁纸热区都删了')
   assert.doesNotMatch(read('renderer.js'), /cloneNode|querySelector\('#whale/)
   assert.doesNotMatch(read('fish.css'), /\.(head|rest-arms|sitting-legs|standing-legs|eyes-open|tail-clip)\b/)
 })

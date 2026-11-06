@@ -1,11 +1,6 @@
 :root {
   --ink: #34506d;
   --font: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-  /* 壁纸模式人物的压暗调色（夜景蓝）：本地看图调这几个数就行，见 docs/widget.md「壁纸房间模式」。 */
-  --tint-brightness: .82;
-  --tint-saturate: .9;
-  --tint-color: #1b3a6b;
-  --tint-opacity: 1;
 }
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; user-select: none; -webkit-user-select: none; font-family: var(--font); -webkit-app-region: drag; }
 #bubble { position: absolute; top: 5px; left: 50%; z-index: 3; width: max-content; min-width: 60px; max-width: 230px; box-sizing: border-box; padding: 6px 12px; border: 1.5px solid #92bed5; border-radius: 14px; background: #fff; color: var(--ink); font-size: 12px; line-height: 1.45; text-align: center; box-shadow: 0 2px 5px #34506d16; opacity: 0; transform: translate(-50%, 5px); transition: opacity .25s, transform .25s; pointer-events: none; -webkit-app-region: no-drag; }
@@ -14,7 +9,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 #bubble::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px; background: #fff; border-right: 1.5px solid #92bed5; border-bottom: 1.5px solid #92bed5; transform: rotate(45deg); }
 
 /* ───────── 人物：一张 sprite（assets/sprites-v2/*.png），哪个状态用哪张见 lib/sprites.mjs ───────── */
-/* 紧凑模式：#fish 240×270，人物贴底、高约 250px；房间模式下面把 #fish 缩成 132×148.5，人物高约 150px。 */
+/* 紧凑模式（挂件唯一的模式）：#fish 240×270，人物贴底、高约 250px。 */
 #fish { position: absolute; width: 240px; height: 270px; left: 5px; bottom: 7px; cursor: pointer; -webkit-app-region: no-drag; transition: filter .2s; }
 #fish.dragging { cursor: grabbing; }
 body.drop-hover #fish { filter: drop-shadow(0 0 8px #90d7ff); }
@@ -37,7 +32,7 @@ body.happy .sparkles { display: inline; animation: twinkle 1.4s ease-in-out infi
 body.handoff #sprite { animation: hand-out 2.3s ease-in-out both; }
 body.handoff .sparkles { display: none; }
 /* 看手机：phone.png 从右下拿起来；刚收到消息的第一秒是 surprised.png。 */
-body.reading:not(.walking):not(.surprised) #sprite { animation: pick-phone .4s ease-out both; }
+body.reading:not(.surprised) #sprite { animation: pick-phone .4s ease-out both; }
 body.surprised #sprite { animation: startle .5s ease-out; }
 
 /* ───────── 叠加层（和人物无关的 SVG）：zzz、角标、小星星、断线插头 ───────── */
@@ -71,50 +66,7 @@ body.offline .unplugged { display: inline; }
   body.reading #sprite { animation: none !important; opacity: 1; transform: none; }
 }
 
-/* ───────── 房间：420×320 的小屋；紧凑模式保留原来的 250×310 人物窗 ───────── */
-#room, #blanket { position: absolute; inset: 0; width: 420px; height: 320px; pointer-events: none; }
-#room { transition: filter .7s; }
-#blanket { z-index: 2; display: none; }
-.room-shell { stroke: #9fbed1; stroke-width: 2; }
-.night-sky { display: none; }
-body.night .window-sky, body.sleep .window-sky, body.offline .window-sky { fill: #324c71; }
-body.night .day-sky, body.sleep .day-sky, body.offline .day-sky { display: none; }
-body.night .night-sky, body.sleep .night-sky { display: inline; }
-body.room.sleep #room { filter: brightness(.7) saturate(.8); }
-body.room.offline #room { filter: grayscale(1) brightness(.64); }
-body.offline .lamp-light { display: none; }
-/* 房间书桌（index.html 里的静态 SVG，不再从人物克隆）。 */
-#room-desk { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.desk-top { fill: #d5e6ef; stroke: #6b94ae; }
-.desk-leg { stroke: #7e9fb4; stroke-width: 5; }
-.book { fill: #fff; stroke: #83a5bc; stroke-width: 1.2; }
-.book-cover { fill: #80b9d0; }
-.paper { fill: #fffefa; stroke: #9db3c3; stroke-width: 1.4; }
-.paper-line { stroke: #7da4ba; stroke-width: 1.5; }
-.pen { stroke: #355776; stroke-width: 3.5; }
-.pen-tip { stroke: #647c8b; stroke-width: 1.5; }
-/* write.png 自带桌子：她坐在书桌位写字时把房间书桌藏起来，免得两张桌子叠在一起。 */
-body.room.translate:not(.walking):not(.reading) #room-desk { display: none; }
-body.room #fish { width: 132px; height: 148.5px; left: 0; top: 0; bottom: auto; z-index: 1; transform: translate(var(--x, 147px), var(--y, 155px)); transition: transform .9s ease-in-out; }
-body.room #whale-wrap { transform: scaleX(var(--facing, 1)); }
-/* 走路：idle.png 上下起伏（选图在 renderer，这里只管起伏）。 */
-body.room.walking #whale { animation: walking .25s ease-in-out infinite; }
-body.room.walking #sprite { animation: none; }
-/* 睡觉：sleep.png 是站着闭眼的，躺床靠旋转人物容器；锚点（lib/room.mjs ANCHORS.sleep）不动。 */
-body.room.sleep:not(.reading):not(.walking) #whale-wrap { transform: translate(6px, -3px) rotate(-90deg) scale(.8); }
-body.room.sleep:not(.reading):not(.walking) #blanket { display: block; }
-body.room.sleep:not(.reading):not(.walking) #sprite { filter: none; }
-body.room.sleep .zzz { transform: translate(40px, 50px); }
-body.room #bubble { max-width: 370px; top: 5px; z-index: 5; }
-body.room #bubble .text { -webkit-line-clamp: 5; }
-/* 房间小动作 browse / window / bed / stretch：姿势图还没生成，暂时都是 idle.png，只换位置不换图。 */
-#phone { position: absolute; left: 358px; top: 203px; z-index: 3; width: 30px; height: 30px; padding: 0; border: 0; background: transparent; cursor: pointer; -webkit-app-region: no-drag; }
-#phone:focus-visible { outline: 2px solid #4c91b4; border-radius: 5px; }
-#phone svg { transition: opacity .35s; }
-body.reading #phone .phone-screen { fill: #c7f4ff; filter: drop-shadow(0 0 3px #8ce6ff); }
-body.reading:not(.walking) #phone svg { opacity: .15; }
-body.room.offline #phone { filter: grayscale(1) brightness(.64); }
-body.compact #room, body.compact #blanket, body.compact #phone { display: none; }
+/* ───────── 输入框：窗口底部 ───────── */
 #chat-form { position: absolute; z-index: 8; left: 16px; right: 16px; bottom: 8px; display: flex; gap: 5px; padding: 7px; border: 1px solid #99bbce; border-radius: 12px; background: #f5fbfff5; box-shadow: 0 3px 12px #34506d25; -webkit-app-region: no-drag; }
 #chat-form[hidden] { display: none; }
 #chat-input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--ink); font: 12px var(--font); user-select: text; -webkit-user-select: text; }
@@ -122,54 +74,4 @@ body.compact #room, body.compact #blanket, body.compact #phone { display: none; 
 #chat-form button { border: 0; border-radius: 6px; padding: 4px 7px; background: #d5eaf4; color: var(--ink); font: 12px var(--font); cursor: pointer; }
 #chat-form button:disabled { opacity: .5; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-@keyframes walking { 50% { transform: translateY(-4px) rotate(1.5deg); } }
-/* These rules follow room animations so reduced motion also covers walking. */
-@media (prefers-reduced-motion: reduce) {
-  body.room #fish { transition: none; }
-  body.room.walking #whale { animation: none; }
-}
-
-body.room.offline #phone { filter: grayscale(1) brightness(.64); }
-body.room.offline.reading #whale-wrap { filter: grayscale(1); opacity: .65; }
 body.reading .sparkles { display: none; }
-
-/* ───────── 壁纸房间模式：窗口铺满屏幕、背景透明，人物按 assets/room/anchors.json 的锚点落在桌面壁纸上 ───────── */
-/* 不画小屋、不要拖动区域（整个窗口默认点击穿透，指针在人物/热区/输入框上时主进程才接鼠标）。 */
-body.wallpaper { -webkit-app-region: no-drag; }
-body.wallpaper #room, body.wallpaper #blanket, body.wallpaper #phone { display: none; }
-/* #fish 的位置和大小由 renderer.js 按锚点算成 CSS 变量：--x/--y 是盒子左上角，--fish-w/--fish-h 是盒子尺寸（人物贴底居中）。
-   走路 = transform 过渡，时长 --walk-ms 按距离算（每 100px 约 300ms，最长 2s）；近大远小时宽高同步过渡。 */
-body.wallpaper #fish { left: 0; top: 0; bottom: auto; width: var(--fish-w, 200px); height: var(--fish-h, 200px); z-index: 2; transform: translate(var(--x, 0px), var(--y, 0px)); transition: transform var(--walk-ms, 0ms) ease-in-out, width var(--walk-ms, 0ms) ease-in-out, height var(--walk-ms, 0ms) ease-in-out, filter .2s; }
-body.wallpaper #whale-wrap { transform: scaleX(var(--facing, 1)); }
-/* 压暗调色：sprite 本身加 brightness/saturate，再叠一层 --tint-color 的 soft-light；叠色层用同一张图做遮罩，只盖人物不盖透明区。 */
-body.wallpaper #sprite { filter: brightness(var(--tint-brightness)) saturate(var(--tint-saturate)) drop-shadow(0 4px 4px #06142e66); }
-body.wallpaper #sprite.gray { filter: grayscale(1) brightness(.55) drop-shadow(0 4px 4px #06142e66); opacity: .7; }
-body.wallpaper #whale { transform-origin: 50% 100%; }
-body.wallpaper #whale::after { content: ""; position: absolute; inset: 0; background: var(--tint-color); opacity: var(--tint-opacity); mix-blend-mode: soft-light; pointer-events: none; -webkit-mask: var(--sprite-url) 50% 100% / contain no-repeat; mask: var(--sprite-url) 50% 100% / contain no-repeat; }
-/* 动画挪到 #whale 上（叠色层是它的伪元素，一起动才不会错位）；#sprite 自己的动画关掉。 */
-body.wallpaper #sprite { animation: none !important; }
-body.wallpaper.idle #whale, body.wallpaper.watch #whale { animation: breathe 3.6s ease-in-out infinite; }
-body.wallpaper.sleep #whale { animation: breathe 5s ease-in-out infinite; }
-body.wallpaper.translate.new-sheet #whale { animation: new-sheet .5s ease-out; }
-body.wallpaper.happy:not(.handoff) #whale { animation: joy 1s ease-in-out infinite; }
-body.wallpaper.handoff #whale { animation: hand-out 2.3s ease-in-out both; }
-body.wallpaper.reading:not(.walking):not(.surprised) #whale { animation: pick-phone .4s ease-out both; }
-body.wallpaper.surprised #whale { animation: startle .5s ease-out; }
-body.wallpaper.walking #whale { animation: walking .25s ease-in-out infinite; }
-/* 睡觉用的是躺着的 sleep-bed 图，不旋转；zzz 挪到头那边。 */
-body.wallpaper.sleep .zzz { transform: translate(60px, 60px); }
-/* 气泡跟着人物：中心在 --bubble-x、底边在 --bubble-y（头顶），走路时一起滑过去。 */
-body.wallpaper #bubble { left: var(--bubble-x, 50%); top: var(--bubble-y, 5px); max-width: 260px; z-index: 9; transform: translate(-50%, calc(-100% + 5px)); transition: opacity .25s, transform .25s, left var(--walk-ms, 0ms) ease-in-out, top var(--walk-ms, 0ms) ease-in-out; }
-body.wallpaper #bubble.show { transform: translate(-50%, -100%); }
-body.wallpaper #bubble .text { -webkit-line-clamp: 4; }
-/* 输入框贴在人物脚边。 */
-body.wallpaper #chat-form { left: var(--form-x, 16px); top: var(--form-y, 16px); right: auto; bottom: auto; width: 260px; box-sizing: border-box; }
-/* 手机热区：书桌上的手机，透明按钮，悬停微微发光，看手机时屏幕亮。 */
-#phone-hotspot { display: none; position: absolute; left: var(--hot-x, 0px); top: var(--hot-y, 0px); width: var(--hot-w, 24px); height: var(--hot-h, 24px); z-index: 4; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; -webkit-app-region: no-drag; transition: box-shadow .3s; }
-body.wallpaper #phone-hotspot:not([hidden]) { display: block; }
-#phone-hotspot:hover, #phone-hotspot:focus-visible { outline: 0; box-shadow: 0 0 0 2px #9fd5ff80, 0 0 14px #8ce6ff80; }
-body.wallpaper.reading #phone-hotspot { box-shadow: 0 0 12px #c7f4ffaa; }
-@media (prefers-reduced-motion: reduce) {
-  body.wallpaper #fish, body.wallpaper #bubble { transition: none; }
-  body.wallpaper #whale { animation: none !important; }
-}
