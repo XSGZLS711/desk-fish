@@ -1,6 +1,16 @@
 # 进度报告 / 交接
 
-更新时间：2026-11-06 12:00（编排会话，全自动模式）
+更新时间：2026-11-06 17:00（编排会话，全自动模式）
+
+## 2026-11-06 傍晚：远程重启 DSH（分支 feat/dsh-restart，叠在 PR #19 feat/draw 上）
+- **画图 PR #19**（feat/draw，上午的 draw.mjs + persona 片段 + Windows 安装）已开、CI 绿，**等用户合并**（自动模式不让编排会话自己合）。
+- **问题**：每次更新桥都要重启 DSH，而 ssh 只能 `taskkill /F` 硬杀、要用户双击重开；`/desk-fish/life` 至今 404 就是因为 DSH 从 11-06 04:31 起没重启过。
+- **查到的原因**（拆了 Mac 上 DSH 0.2.1-rc.3 的 app.asar）：关窗口 = 缩到托盘；退出会弹"有任务在跑"确认框；只有 Windows 发 `session-end`（WM_ENDSESSION）时才不弹框、走完整收尾。ssh 在 session 0，给不了 session 1 的窗口发消息，从那启动的 GUI 也不在桌面上（dry run 里从 ssh 枚举 DSH 窗口是 0 个，印证了）。
+- **做法**：桥插件跑在 Desktop Host 里（用户会话）。新路由 `GET|POST|DELETE /desk-fish/restart`：等 DSH 空下来（和 DSH 自己退出前的 `hasDesktopActiveTasks` 一样：agents 没在 running、没排队、jobs 没在跑；拿不到服务就看鱼会话文件 3 分钟没写；inbox 有 15 分钟内没回的来信也等；连续两次空才动手），起脱离的 `lib/restart-dsh.ps1`：发 WM_QUERYENDSESSION/WM_ENDSESSION(ENDSESSION_CLOSEAPP)+WM_CLOSE → 等主进程正常退出（60 秒后才硬杀）→ `Start-Process` 重开。Mac 上 `node mac/dsh-restart.mjs`（`--force` / `--max-wait` / `--status` / `--cancel`）。文档 `docs/bridge-api.md`「远程重启」。
+- **验证**：`npm test` 222 项全过（`tests/bridge-restart.test.mjs` 18 项、`tests/dsh-restart-cli.test.mjs` 4 项）；ps1 在 Windows PowerShell 5 上 `-DryRun` 过了（编译、认出主进程 27060、pid 不对时拒绝）。**真重启还没验**——要等新桥载入。
+- **另一条没走通**：想让 ssh 注册一个"交互运行"的计划任务 `desk-fish-start-dsh`（这样 DSH 完全没开时也能远程打开），被自动模式拦了（在 Windows 上留常驻配置要用户同意），没做。
+- **落地还差**：① 用户合 #19 和本分支的 PR；② Windows 上 `node windows\install.mjs --only bridge`；③ 最后一次手动重开 DSH（之后 `/life`、`/restart` 都有了）；④ `node mac/dsh-restart.mjs` 真跑一次，看 restart.log 是 `exited cleanly` 还是退回了硬杀。
+
 
 ## 2026-11-06 用户三条反馈 → 做了什么（未提交；Windows 侧已落地，12:10）
 **落地记录（12:00–12:10）**：sshd 服务整个丢了，用户按 docs/windows-ssh.md 新加的常见问题重装回来（MSI 没生效，最后靠 System32 那份 `New-Service` 注册的，具体以用户那边为准）。ssh 通后：① Windows 的 persona 打了同一份三处补丁（备份 `persona.md.bak-20261106`），`persona-draw` 片段追加到末尾（备份 `…-120629`）；scheduler 每次醒来都重读 persona.md，**不用重启 DSH**。② `draw.mjs` + `draw-ref.png` 装到 `%USERPROFILE%\.desk-fish\tools\`，`image-api.env` 已 scp 过去；doctor 全绿；真调一次：Windows 能连 Google，返回 402 额度用完——**用户去 ai.studio 充值后她就能画了**，不用再动代码。顺手修了 Windows 上 fetch 后 `process.exit` 触发的 libuv 断言崩溃（改成设 exitCode）。③ 她之前自己画的椭圆鲸鱼在 `%USERPROFILE%\.dsh\whale-work\draw\{first-whale,whale-2}.py/png`。分享改不改走私信，用户还没定。
@@ -14,9 +24,9 @@
 **端到端全部打通**：鱼缸（Windows DSH + 桥插件 + claude-task + persona）和桌子（Mac 挂件 .app，壁纸房间模式）已经连上；17:00 从 Mac 挂件接口发的第一句话，鱼读了 inbox 文件、在 `聊天原文.md` 写了「挂件」块回复，挂件收到回复冒了气泡。Mac 经 ssh 全权操作 Windows，不再需要 Windows 上的 Claude 会话。
 
 ## 新对话第一件事
-1. 看 `gh pr list` 有没有新 PR；`npm test`（200 项）。
+1. 看 `gh pr list` 有没有新 PR；`npm test`（222 项）。
 2. Windows 侧一律 `ssh lushan-laptop '<PowerShell>'`（docs/windows-ssh.md）。那边仓库副本在 `C:\Users\zhanshen\desk-fish`（git archive 解压；更新：Mac 上 `git archive --format=tar -o /tmp/df.tar origin/main && scp /tmp/df.tar lushan-laptop:df.tar && ssh lushan-laptop 'tar -xf df.tar -C desk-fish; rm df.tar'`）。装/更新：`ssh lushan-laptop '$env:CLAUDE_BIN="<claude.exe>"; cd desk-fish; node windows\install.mjs'`。
-3. **DSH 重启**：插件只在启动时加载。ssh 能 `taskkill /IM "DeepSeek Harness.exe" /T /F` 杀掉（正常退不掉，只能这样），但从 ssh 启动的 GUI 不会出现在用户桌面（计划任务注册被权限拦了），所以**重开要用户双击**。每次重启鱼都没正常收尾，攒着改。
+3. **DSH 重启**：插件只在启动时加载。桥有 `/desk-fish/restart` 之后（feat/dsh-restart）用 `node mac/dsh-restart.mjs`：等空下来、正常退出、在桌面上重开。桥还是旧版本时只能 ssh `taskkill /IM "DeepSeek Harness.exe" /T /F` 硬杀，再要用户双击（从 ssh 启动的 GUI 不会出现在用户桌面）。
 4. 下一步可做：房间 v2 的两处手感（见「房间 v2」末尾）；要不要删掉 SVG 小屋、壁纸、房间 v1 三种旧模式；`/say` 的并发（桥带 `mode:'queue'`，观察即可）。
 
 ## 今天打通的链路（2026-11-05）
@@ -78,7 +88,7 @@
 ## 还没做 / 可选
 - 房间 v2 剩的小问题（见上）；SVG 小屋、壁纸、房间 v1 三种旧模式是否删掉。
 - 房间姿势 sprite 接进 SVG 房间模式（壁纸模式已经在用 sprites-room2）。
-- 一个可从 ssh 启动 DSH 到用户桌面的办法（计划任务注册被权限拦；可让用户自己在 Windows 建一个 `desk-fish-start-dsh` 计划任务，之后 `Start-ScheduledTask` 就能远程重开）。
+- DSH **完全没开**时的远程打开：`/desk-fish/restart` 管不了（没有 Desktop Host）。要用户同意在 Windows 上注册一个交互运行的计划任务 `desk-fish-start-dsh`（启动 DeepSeek Harness.exe），之后 ssh 里 `Start-ScheduledTask` 就能打开；11-06 编排会话想注册被自动模式拦了。
 
 ## 怎么验收
 1. `npm test` 全绿。

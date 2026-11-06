@@ -10,6 +10,8 @@
  *   GET  /desk-fish/chat     最近几次来回（聊天原文.md）+ 主人最近一条私信的到达时间
  *   GET  /desk-fish/life     她的生活：作息（生物钟配置算出的 sleep/morning/day/evening）、在做什么（日志/日记/聊天原文/
  *                            动态/debrief 文件里最新一条）、天气（$DESK_FISH_HOME/weather.json 配城市，Open-Meteo），见 lib/life.js
+ *   GET|POST|DELETE /desk-fish/restart  远程重启 DSH：等 DSH 空下来，在用户桌面会话里起 restart-dsh.ps1，正常退出再重新打开；
+ *                            GET 看进度和上一次的 restart.log，DELETE 取消还在等的那次。见 lib/restart.js
  * 每个请求：请求头 X-Desk-Fish-Key 必须等于 $DESK_FISH_HOME/bridge.key 的内容（否则 401），这是真正的防线；
  * Host 必须是回环（否则 403）只是辅助栅栏，Host 头可伪造。key 文件启动时不存在就生成。
  * 启动时顺手删掉 inbox/ 里超过 24 小时的来信。
@@ -27,11 +29,18 @@ import {
   sayMessage, writeInbox, countInbox, cleanInbox, makeRateLimiter, isLoopbackHost,
 } from './state.js'
 import { readLife, makeWeather } from './life.js'
+import {
+  makeRestarter, restartCommand, cleanEnv, desktopBusy, findSessionFile, freshInbox, idleVerdict,
+  clampMaxWait, readRestartLog, WAIT_REASON_TEXT,
+} from './restart.js'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 const TAG = '[desk-fish-bridge]'
 const SAY_MAX = 500
 const BODY_LIMIT = 16 * 1024
 const SAY_ACCEPT_MS = 8000 // prompt 8 秒内没报错就当投进去了，不等鱼把话说完
+const RESTART_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'restart-dsh.ps1')
 
 function homes() {
   const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
@@ -44,6 +53,7 @@ function homes() {
     plansDir: path.join(fishHome, 'plans'),
     inboxDir: path.join(fishHome, 'inbox'),
     weatherFile: path.join(fishHome, 'weather.json'),
+    restartLog: path.join(fishHome, 'restart.log'),
     logFile: path.join(dshHome, 'whale-log.jsonl'),
     nightFile: path.join(dshHome, 'whale-night.json'),
     sessionFile: path.join(dshHome, 'whale-session.json'),
@@ -171,6 +181,33 @@ export default {
     // 天气：配了 weather.json 就在后台先拉一次；之后 /life 每次只拿缓存，到点了顺手再拉（不阻塞请求）
     const weather = makeWeather({ configFile: H.weatherFile, log: (msg) => console.log(`${TAG} ${msg}`) })
     weather.current()
+
+    // 远程重启：Desktop Host 的父进程就是 DSH 主进程，process.execPath 就是 DeepSeek Harness.exe
+    const restartCmd = () => restartCommand({ script: RESTART_SCRIPT, mainPid: process.ppid, exe: process.execPath, log: H.restartLog })
+    const restarter = makeRestarter({
+      check: () => {
+        const now = Date.now()
+        // agents / jobs 没写进 inject（写了而 DSH 没有这两个服务，整个插件就起不来），用到时再取，取不到就退回看会话文件
+        const optional = (name) => { try { return service(ctx, name) } catch { return undefined } }
+        const busy = desktopBusy(optional('agents'), optional('jobs'))
+        const sf = busy === null ? findSessionFile(H.dshHome, parseSession(readTextSafe(H.sessionFile))) : null
+        return idleVerdict({ busy, sessionMtimeMs: sf?.mtimeMs ?? null, inboxFresh: freshInbox(H.inboxDir, { now }), now })
+      },
+      launch: () => {
+        const cmd = restartCmd()
+        if (!cmd) throw new Error('只有 Windows 上的 DSH 能这样重启')
+        fs.mkdirSync(path.dirname(H.restartLog), { recursive: true })
+        // detached：不进 Desktop Host 的 job，DSH 退出时它不会跟着被杀；环境去掉 ELECTRON_RUN_AS_NODE 这些
+        const child = spawn(cmd.file, cmd.args, { detached: true, stdio: 'ignore', windowsHide: true, env: cleanEnv(process.env) })
+        child.on('error', (e) => console.warn(`${TAG} 重启小脚本没起来：${e?.message ?? e}`))
+        child.unref()
+        console.log(`${TAG} 已起重启小脚本（日志 ${H.restartLog}），DSH 马上会退出再打开`)
+      },
+    })
+    const restartView = () => {
+      const r = restarter.snapshot()
+      return { ...r, waitingText: r.waitingFor ? WAIT_REASON_TEXT[r.waitingFor] ?? r.waitingFor : null }
+    }
 
     const disposers = []
     function route(pathname, handler) {
@@ -304,12 +341,34 @@ export default {
       json(res, 200, { ok: true, sessionId, id })
     })
 
+    route('/desk-fish/restart', async (req, res) => {
+      if (req.method === 'GET') {
+        json(res, 200, { ok: true, at: new Date().toISOString(), restart: restartView(), lastLog: readRestartLog(H.restartLog) })
+        return
+      }
+      if (req.method === 'DELETE') {
+        const cancelled = restarter.cancel()
+        json(res, 200, { ok: true, cancelled, restart: restartView() })
+        return
+      }
+      if (req.method !== 'POST') { json(res, 405, { ok: false, error: '只支持 GET / POST / DELETE' }); return }
+      const raw = await readBody(req)
+      if (raw === null) { json(res, 400, { ok: false, error: '请求体太大' }); return }
+      let body
+      try { body = JSON.parse(raw || '{}') } catch { json(res, 400, { ok: false, error: '请求体不是合法 JSON' }); return }
+      if (!restartCmd()) { json(res, 501, { ok: false, error: '只有 Windows 上的 DSH 能这样重启' }); return }
+      const r = restarter.request({ force: body?.force === true, maxWaitMs: clampMaxWait(body?.maxWaitMin) })
+      if (!r.accepted) { json(res, 409, { ok: false, error: '已经在重启了', restart: restartView() }); return }
+      json(res, 202, { ok: true, restart: restartView() })
+    })
+
     if (typeof ctx.effect === 'function') {
       ctx.effect(() => () => {
+        restarter.dispose()
         for (const d of disposers) { try { typeof d === 'function' && d() } catch {} }
       })
     }
 
-    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat /desk-fish/life`)
+    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat /desk-fish/life /desk-fish/restart`)
   },
 }

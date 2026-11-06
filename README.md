@@ -10,6 +10,7 @@
 |---|---|---|---|
 | `windows/dsh-remote-url/` | Windows 的 DSH 插件 | 启动时把带 token 的网页登录地址写到 `~/.dsh/web-url.txt` | 源码头部注释、`cordis.patch.yml` |
 | `mac/dsh-tunnel.py` + `mac/launchd/` | Mac，launchd 常驻 | 把 Mac 的 `127.0.0.1:57544` 转到 Windows 的 DSH（经 Tailscale） | [ARCHITECTURE.md 第 3 节](docs/ARCHITECTURE.md#3-为什么必须回环转发) |
+| `mac/dsh-restart.mjs` | Mac，需要时跑 | 远程重启 Windows 上的 DSH：等她空下来，正常退出再在 Windows 桌面上打开（经桥的 `/desk-fish/restart`） | [bridge-api.md「远程重启」](docs/bridge-api.md#远程重启desk-fishrestart) |
 | `windows/install.mjs` | Windows，仓库根目录跑一次 | 一条命令装好桥插件、claude-task、persona 片段 | [windows-install.md](docs/windows-install.md) |
 | `tools/claude-task.mjs` | Windows（鱼的手） | 主人在 B 站私信"帮我装 X 项目"，鱼调 Claude Code 调研出方案，主人回"装"再执行 | [windows-install.md](docs/windows-install.md) |
 | `tools/draw.mjs` | Windows（鱼的手） | 鱼要配图时调生图模型画她自己（Gemini 参考图模式，或任何 OpenAI 兼容接口），不再用代码拼椭圆；key 在 `~/.desk-fish/image-api.env` 或 `draw.json` | [draw.md](docs/draw.md) |
