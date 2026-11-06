@@ -69,8 +69,8 @@ main.mjs（主进程）──每 5 秒 GET /desk-fish/status──► mapStatus 
   │ send()：fish:state / fish:bubble / fish:chat-incoming / fish:chat-reply / fish:writing-phase / fish:translate-done 同时推给两个窗口
   ├─► 挂件窗口 index.html + renderer.js：紧凑版的她（250×310 透明置顶），状态、气泡、输入框；点她 → fish:open-room
   └─► 房间窗口 room/index.html + room.js：独立的分层动画场景（普通窗口 960×640，关闭只隐藏）
-        背景图 → 人物（沿 scene.json 的走廊走、坐下过渡）→ 遮挡裁块（椅背/被子盖住她）→ 雨/灯/热气 → 气泡
-        几何数据 assets/room/scene.json；纯函数在 room/lib/scene.mjs；浏览器也能直接开（?demo=1）
+        底图 → 家具组件和她（按底边 y 排前后；她坐上某件家具时整块换成“家具 + 她”的合成图）→ 雨/台灯 → 气泡
+        布局 assets/room2/scene2.json；纯函数在 room/lib/scene.mjs；浏览器也能直接开（?demo=1）
 ```
 
 ## 3. 为什么必须回环转发

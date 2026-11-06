@@ -1,18 +1,16 @@
 import {
   WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS,
-  sceneFileFor, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkPosition,
+  SCENE_FILE, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkPosition,
   standPoint, zIndexFor, componentImages, nextSeatAction, standingSprite, roamTargets,
-  visibleOccluders, clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
+  clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
 } from './lib/scene.mjs'
 /*
  * 独立房间场景的页面逻辑。纯网页：Electron 的房间窗口（有 window.fish，preload.cjs）和浏览器（没有 window.fish，?state=sleep&demo=1 驱动）都能开。
  *
- * 默认读 ../assets/room2/scene2.json（v2 组件化）；?scene=v1 读旧版 ../assets/room/scene.json。fetch 不行时退到 window.fish.sceneConfig(版本)。
- * 按解析结果的 version 走哪套渲染：
- * - v2：壳子 <img> → 一组“物件”（每件家具一个 .thing，里面两张 <img> 交替做 0.4 秒交叉淡入淡出；她是 #actor），按底边 y 排 z-index，
+ * 读 ../assets/room2/scene2.json（组件化场景）；fetch 不行时退到 window.fish.sceneConfig()。
+ * - 层次：壳子 <img> → 一组“物件”（每件家具一个 .thing，里面两张 <img> 交替做 0.4 秒交叉淡入淡出；她是 #actor），按底边 y 排 z-index，
  *   flat 的地毯垫底 → 环境层（窗外雨在家具后面，台灯光晕在上面）→ 气泡。她到了带 composite 的锚点：走到站位 → 播 sit-1..4 → 淡入合成图、隐藏人物；
  *   离开时先淡出合成图换回空家具、在站位淡入站姿，再走（lib/scene.mjs 的 nextSeatAction 决定下一步）。
- * - v1：背景画 → 人物 → 按多边形裁出来的遮挡块 → 环境效果。
  * - 走动：planPath 规划（沿走廊，不穿家具），requestAnimationFrame 匀速走，高度随脚底 y 实时变，播 walk 四帧；
  *   普通坐姿锚点到达先播 sit 过渡、离开倒放。状态变化不打断正在走的路，只改目的地（从当前位置重新规划）。
  * - 行为：behaviorStep 状态机，这里只负责定时 tick、把目的地变成走动、把姿势画出来。
@@ -22,8 +20,7 @@ import {
   const api = window.fish ?? null
   const query = new URLSearchParams(typeof location !== 'undefined' ? location.search : '')
   const DEMO = query.get('demo') === '1'
-  const VERSION = query.get('scene') === 'v1' ? 'v1' : 'v2'
-  const SCENE_URL = `../${sceneFileFor(VERSION)}`
+  const SCENE_URL = `../${SCENE_FILE}`
   const RAIN_DROPS = 48
   const PRELOAD_TIMEOUT_MS = 3000
 
@@ -33,7 +30,6 @@ import {
   const thingsEl = $('things')
   const actor = $('actor')
   const poses = [$('pose-a'), $('pose-b')]
-  const occludersEl = $('occluders')
   const rainEl = $('rain')
   const lampEl = $('lamp')
   const steamEl = $('steam')
@@ -87,7 +83,7 @@ import {
     } catch (err) { error = err }
     if (typeof api?.sceneConfig === 'function') {
       try {
-        const data = await api.sceneConfig(VERSION)
+        const data = await api.sceneConfig()
         if (data?.scene) return { json: data.scene, error: null }
         if (data?.error) error = new Error(data.error)
       } catch (err) { error = err }
@@ -98,7 +94,7 @@ import {
   async function loadSpriteIndex() {
     if (typeof api?.sceneConfig !== 'function') return
     try {
-      const data = await api.sceneConfig(VERSION)
+      const data = await api.sceneConfig()
       for (const [name, rel] of Object.entries(data?.sprites ?? {})) if (typeof rel === 'string') sprites[name] = `../${rel}`
     } catch { /* 没有就逐目录试 */ }
   }
@@ -111,7 +107,6 @@ import {
     if (bg) bg.src = backdropSrc(scene)
     behavior = createBehavior(now(), random, roamTargets(scene))
     buildThings()
-    buildOccluders()
     buildAmbient()
     return scene
   }
@@ -154,7 +149,7 @@ import {
   function buildThings() {
     if (thingsEl) thingsEl.textContent = ''
     for (const key of Object.keys(things)) delete things[key]
-    if (scene.version !== 2 || !thingsEl) return
+    if (!thingsEl) return
     for (const c of scene.components) {
       const el = document.createElement('div')
       el.className = 'thing'
@@ -197,7 +192,7 @@ import {
     }
   }
   function renderThings(fade) {
-    if (scene?.version !== 2) return
+    if (!scene) return
     const images = componentImages(scene, seated ? place.anchor : null)
     for (const [name, view] of Object.entries(images)) setThing(name, view, fade)
   }
@@ -212,24 +207,7 @@ import {
     }
   }
 
-  // ───────── 遮挡块 / 环境 ─────────
-  function buildOccluders() {
-    occludersEl.textContent = ''
-    for (const oc of scene.occluders) {
-      const el = document.createElement('div')
-      el.className = 'occluder'
-      el.dataset.name = oc.name
-      el.style.setProperty('clip-path', clipPolygon(oc.polygon, scene.width, scene.height))
-      el.hidden = true
-      occludersEl.appendChild(el)
-    }
-    updateOccluders()
-  }
-  function updateOccluders() {
-    if (!scene) return
-    const visible = new Set(visibleOccluders(scene, walk ? null : place.anchor))
-    for (const el of Array.from(occludersEl.children)) el.hidden = !visible.has(el.dataset.name)
-  }
+  // ───────── 环境 ─────────
   function buildAmbient() {
     const { window: win, lamp, mug } = scene.ambient
     rainEl.textContent = ''
@@ -280,7 +258,7 @@ import {
     actor.style.setProperty('--facing', String(facing))
     bubbleEl.style.setProperty('--bx', `${x}px`)
     bubbleEl.style.setProperty('--by', `${y - height - 14}px`)
-    if (scene?.version === 2) actor.style.setProperty('--z', String(zIndexFor({ y })))
+    actor.style.setProperty('--z', String(zIndexFor({ y })))
   }
   /** v2：人物显示/隐藏（坐进合成图时隐藏；#actor 的 opacity 过渡和组件的交叉淡入淡出同时进行）。 */
   function setAway(away) {
@@ -308,8 +286,7 @@ import {
   function currentAnchor() { return scene?.anchors?.[place.anchor] ?? null }
   function standingPose() {
     const anchor = currentAnchor()
-    if (scene?.version === 2) return poseFor({ state: view.state, handoff, anchor: anchor?.sprite ? anchor : { sprite: standingSprite(scene) } })
-    return poseFor({ state: view.state, handoff, anchor })
+    return poseFor({ state: view.state, handoff, anchor: anchor?.sprite ? anchor : { sprite: standingSprite(scene) } })
   }
   /** happy / 递文件期间她要单独画出来（原地换表情），不坐进合成图。 */
   function holding() { return handoff || view.state === 'happy' }
@@ -330,7 +307,6 @@ import {
     place = { anchor: resolved, x: at.x, y: at.y, height, facing: anchor.flip ? -1 : 1 }
     setPlace(place.x, place.y, place.height, place.facing)
     if (seated) placeBubble()
-    updateOccluders()
   }
   function cancelTransition() {
     if (transition) { clearTimeout(transition.timer); transition = null }
@@ -365,7 +341,7 @@ import {
     stopWalk()
     placeAt(target)
     const anchor = currentAnchor()
-    if (scene.version === 2 && anchor?.composite) { applyDestination(); return } // 坐下、淡入合成图由 nextSeatAction 安排
+    if (anchor?.composite) { applyDestination(); return } // 坐下、淡入合成图由 nextSeatAction 安排
     const pose = standingPose()
     const sit = sitFrames()
     if (!instant && anchor && isSeated(anchor.sprite) && pose === anchor.sprite && sit) {
@@ -397,7 +373,6 @@ import {
     if (path.length <= 0 || instant) { arrive(target); return } // settle()：直接落位
     walk = { path, target, startedAt: now(), facing: initialFacing, x: path.points[0].x, y: path.points[0].y, raf: null }
     actor.classList.add('walking')
-    updateOccluders()
     frame()
   }
   /** 目的地变了就动身：已经在走就从当前位置改道（不打断），坐着就先起身（倒放 sit）。 */
@@ -406,9 +381,7 @@ import {
     const target = behavior.destination in scene.anchors ? behavior.destination : HOME
     if (walk) { if (walk.target !== target) beginWalk(target); return }
     if (transition) return // 过渡播完会再调一次
-    if (scene.version === 2) { advanceComposite(target); return }
-    if (place.anchor === target) { refreshPose(); return }
-    leaveAndWalk(target)
+    advanceComposite(target)
   }
   /** 从普通坐姿锚点起身（倒放 sit）再走；站着就直接走。 */
   function leaveAndWalk(target) {
@@ -458,12 +431,7 @@ import {
     instant = true
     try {
       if (walk) arrive(walk.target)
-      else if (scene?.version === 2) applyDestination()
-      else {
-        const target = behavior.destination in (scene?.anchors ?? {}) ? behavior.destination : HOME
-        if (scene && place.anchor !== target) { placeAt(target); showSprite(standingPose(), { fade: false }) }
-        else refreshPose()
-      }
+      else applyDestination()
     } finally { instant = false }
   }
 
@@ -525,7 +493,7 @@ import {
       [48000, () => step({ type: 'roam', target: 'bookshelf', stayMs: 8000 })],
       [62000, () => applyState({ state: 'watch' })],
       [74000, () => applyState({ state: 'idle' })],
-      [80000, () => step({ type: 'roam', target: scene?.anchors?.rug ? 'rug' : 'front', stayMs: 8000 })],
+      [80000, () => step({ type: 'roam', target: 'rug', stayMs: 8000 })],
     ]
     const loop = () => {
       for (const [at, fn] of script) setTimeout(fn, at)
@@ -566,7 +534,7 @@ import {
     if (scene) {
       placeAt(HOME)
       showSprite(standingPose(), { fade: false })
-      instant = true // 进场直接坐在床上（v2 是合成图），不播过渡
+      instant = true // 进场直接坐在床上（合成图），不播过渡
       try { step({ type: 'tick' }) } finally { instant = false }
     }
     const initialState = query.get('state')

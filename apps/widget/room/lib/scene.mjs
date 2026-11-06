@@ -1,11 +1,9 @@
 /**
- * 独立房间场景的纯函数：场景文件校验、近大远小、沿走廊的路径规划、走动插值、遮挡可见性、组件/合成图替换、行为状态机。
+ * 独立房间场景的纯函数：场景文件校验、近大远小、沿走廊的路径规划、走动插值、组件/合成图替换、行为状态机。
  * 不依赖 DOM 和 Electron；room/room.js、main.mjs 和 test/scene.test.mjs 共用。
  *
- * 两种场景文件（parseScene 按有没有 components 分）：
- * - v2（默认，assets/room2/scene2.json）：同画风的壳子 shell.png + 一件件家具组件（底边中点定位、按底边 y 排前后、flat 垫底）+ 她；
- *   锚点带 composite 时，她到位后把该组件整块换成“家具 + 她”的合成图，人物隐藏。
- * - v1（旧版，assets/room/scene.json，?scene=v1）：一张写实夜景画 + 按多边形裁出来的遮挡块 + 人物贴图。
+ * 场景文件 assets/room2/scene2.json（组件化）：同画风的壳子 shell.png + 一件件家具组件（底边中点定位、按底边 y 排前后、flat 垫底）+ 她；
+ * 锚点带 composite 时，她到位后把该组件整块换成“家具 + 她”的合成图，人物隐藏。
  *
  * 坐标全是舞台坐标（1536×1024 的像素），页面用 transform: scale 整体缩放。
  * 走动：当前位置 → 最近的走廊/支路点 → 沿走廊 → 目标锚点的支路 → 站位，匀速 WALK_SPEED 像素/秒。
@@ -14,7 +12,6 @@ import { selectIdleAction } from '../../lib/room.mjs'
 
 /** 场景文件和各 sprite 目录，都相对 apps/widget/（页面在 room/ 下，前面再加 ../）。 */
 export const SCENE_FILE = 'assets/room2/scene2.json'
-export const SCENE_FILE_V1 = 'assets/room/scene.json'
 /** v2 的壳子、家具组件、合成图都在场景文件旁边。 */
 export const SCENE_DIR = 'assets/room2'
 export const SCENE_SPRITE_DIRS = Object.freeze(['assets/sprites-room2', 'assets/sprites-anim', 'assets/sprites-v2', 'assets/sprites-room'])
@@ -22,7 +19,7 @@ export const SCENE_SPRITE_DIRS = Object.freeze(['assets/sprites-room2', 'assets/
 export const WALK_SPEED = 180
 /** 姿势切换的交叉淡入淡出时长。 */
 export const FADE_MS = 400
-/** 待机位、偶尔去的地方、节奏（比小屋模式慢得多）。 */
+/** 待机位、偶尔去的地方、节奏。 */
 export const HOME = 'bed'
 export const ROAM_TARGETS = Object.freeze(['front', 'window', 'bookshelf', 'rug']) // 场景里没有的锚点会被 roamTargets 去掉
 export const ROAM_DELAY_MS = Object.freeze([120_000, 300_000]) // 每 2–5 分钟出去一次
@@ -43,11 +40,6 @@ export const DEFAULT_ANIMATIONS = Object.freeze({
 export const Z_FLAT = 1
 export const Z_BASE = 10
 export const Z_TOP = 2000
-
-/** ?scene=v1 → 旧版场景文件，其它都是 v2。 */
-export function sceneFileFor(version) { return version === 'v1' ? SCENE_FILE_V1 : SCENE_FILE }
-/** 是不是 v2 组件化场景（有 components 数组）。 */
-export function isComponentScene(json) { return Array.isArray(json?.components) }
 
 // ───────────────────────── scene.json 校验 ─────────────────────────
 
@@ -72,16 +64,13 @@ function points(value, what, min) {
 function same(a, b) { return a[0] === b[0] && a[1] === b[1] }
 
 /**
- * 校验并整理场景文件（去掉 comment），字段不对就抛中文错误。有 components 的按 v2 解析，否则按 v1。
- * @returns {{ version: 1|2, image: string|null, shell: string|null, width: number, height: number, depth: object, baseHeight: number,
- *   components: object[], anchors: object, walk: object, occluders: object[], ambient: object, animations: object }}
+ * 校验并整理 scene2.json（去掉 comment），字段不对就抛中文错误。
+ * @returns {{ version: 2, shell: string, width: number, height: number, depth: object, baseHeight: number,
+ *   components: object[], anchors: object, walk: object, ambient: object, animations: object }}
  */
 export function parseScene(json) {
-  if (!json || typeof json !== 'object') throw new Error('scene.json 不是对象')
-  const v2 = isComponentScene(json)
-  if (v2) {
-    if (typeof json.shell !== 'string' || !json.shell) throw new Error('scene2.json 缺 shell（壳子图文件名）')
-  } else if (typeof json.image !== 'string' || !json.image) throw new Error('scene.json 缺 image（背景图文件名）')
+  if (!json || typeof json !== 'object') throw new Error('scene2.json 不是对象')
+  if (typeof json.shell !== 'string' || !json.shell) throw new Error('scene2.json 缺 shell（壳子图文件名）')
   const width = positive(json.width, 'width')
   const height = positive(json.height, 'height')
   const d = json.depth ?? {}
@@ -89,28 +78,26 @@ export function parseScene(json) {
   if (!(depth.floorFar < depth.floorNear)) throw new Error('depth.floorFar 要小于 depth.floorNear')
   const baseHeight = positive(json.baseHeight, 'baseHeight')
   const components = []
-  if (v2) {
-    if (json.components.length === 0) throw new Error('scene2.json 的 components 是空的')
-    for (const [i, c] of json.components.entries()) {
-      if (!c || typeof c !== 'object') throw new Error(`组件 ${i} 不是对象`)
-      const name = typeof c.name === 'string' && c.name ? c.name : null
-      if (!name) throw new Error(`组件 ${i} 缺 name`)
-      if (components.some((o) => o.name === name)) throw new Error(`组件 ${name} 重名`)
-      if (typeof c.image !== 'string' || !c.image) throw new Error(`组件 ${name} 缺 image`)
-      components.push({ name, image: c.image, x: num(c.x, `组件 ${name} 的 x`), y: num(c.y, `组件 ${name} 的 y`), scale: c.scale == null ? 1 : positive(c.scale, `组件 ${name} 的 scale`), flat: c.flat === true })
-    }
+  if (!Array.isArray(json.components) || json.components.length === 0) throw new Error('scene2.json 的 components 是空的')
+  for (const [i, c] of json.components.entries()) {
+    if (!c || typeof c !== 'object') throw new Error(`组件 ${i} 不是对象`)
+    const name = typeof c.name === 'string' && c.name ? c.name : null
+    if (!name) throw new Error(`组件 ${i} 缺 name`)
+    if (components.some((o) => o.name === name)) throw new Error(`组件 ${name} 重名`)
+    if (typeof c.image !== 'string' || !c.image) throw new Error(`组件 ${name} 缺 image`)
+    components.push({ name, image: c.image, x: num(c.x, `组件 ${name} 的 x`), y: num(c.y, `组件 ${name} 的 y`), scale: c.scale == null ? 1 : positive(c.scale, `组件 ${name} 的 scale`), flat: c.flat === true })
   }
-  if (!json.anchors || typeof json.anchors !== 'object' || Object.keys(json.anchors).length === 0) throw new Error('scene.json 缺 anchors')
+  if (!json.anchors || typeof json.anchors !== 'object' || Object.keys(json.anchors).length === 0) throw new Error('scene2.json 缺 anchors')
   const anchors = {}
   for (const [name, a] of Object.entries(json.anchors)) {
     if (!a || typeof a !== 'object') throw new Error(`锚点 ${name} 不是对象`)
     const anchor = { x: num(a.x, `锚点 ${name} 的 x`), y: num(a.y, `锚点 ${name} 的 y`), flat: a.flat === true }
-    if (v2 && a.component != null) {
+    if (a.component != null) {
       const comp = components.find((c) => c.name === a.component)
       if (!comp) throw new Error(`锚点 ${name} 的 component 引用了不存在的组件 ${JSON.stringify(a.component)}`)
       anchor.component = comp.name
     }
-    if (v2 && a.composite != null) {
+    if (a.composite != null) {
       if (!anchor.component) throw new Error(`锚点 ${name} 有 composite 但缺 component（替换哪件家具）`)
       if (typeof a.composite !== 'string' || !a.composite) throw new Error(`锚点 ${name} 的 composite 要是图名`)
       anchor.composite = a.composite
@@ -131,14 +118,6 @@ export function parseScene(json) {
     if (!corridor.some((c) => same(c, spur[0]))) throw new Error(`walk.spurs.${name} 的第一个点 ${JSON.stringify(spur[0])} 不在走廊上`)
     spurs[name] = spur
   }
-  const occluders = []
-  for (const [i, oc] of (Array.isArray(json.occluders) ? json.occluders : []).entries()) {
-    const name = typeof oc?.name === 'string' && oc.name ? oc.name : `occluder-${i}`
-    const over = Array.isArray(oc?.over) ? oc.over : null
-    if (!over || over.length === 0) throw new Error(`遮挡 ${name} 缺 over（对哪些锚点生效，* 是永远）`)
-    for (const ref of over) if (ref !== '*' && !anchors[ref]) throw new Error(`遮挡 ${name} 的 over 引用了不存在的锚点 ${JSON.stringify(ref)}`)
-    occluders.push({ name, over: [...over], polygon: points(oc.polygon, `遮挡 ${name} 的 polygon`, 3) })
-  }
   const ambient = {}
   const am = json.ambient ?? {}
   if (am.window) ambient.window = { polygon: points(am.window.polygon, 'ambient.window.polygon', 3), effect: 'rain' }
@@ -151,8 +130,8 @@ export function parseScene(json) {
     animations[name] = { frames: [...anim.frames], fps: positive(anim.fps, `animations.${name}.fps`), facing: anim.facing === 'left' ? 'left' : 'right' }
   }
   return {
-    version: v2 ? 2 : 1, image: v2 ? null : json.image, shell: v2 ? json.shell : null, width, height, depth, baseHeight,
-    components, anchors, walk: { corridor, spurs }, occluders, ambient, animations,
+    version: 2, shell: json.shell, width, height, depth, baseHeight,
+    components, anchors, walk: { corridor, spurs }, ambient, animations,
   }
 }
 
@@ -165,7 +144,7 @@ export function sceneSpriteNames(scene) {
   return [...names]
 }
 
-/** v2 用到的全部组件图（空家具 + 合成图），都在 SCENE_DIR 里；v1 没有。 */
+/** 用到的全部组件图（空家具 + 合成图），都在 SCENE_DIR 里。 */
 export function sceneComponentImages(scene) {
   const names = new Set()
   for (const c of scene.components ?? []) names.add(c.image)
@@ -174,10 +153,8 @@ export function sceneComponentImages(scene) {
 }
 /** 组件图路径（页面在 room/ 下所以 base 是 ../）。 */
 export function componentSrc(name, base = '../') { return `${base}${SCENE_DIR}/${name}.png` }
-/** 场景底图路径：v2 是壳子，v1 是夜景画。 */
-export function backdropSrc(scene, base = '../') {
-  return scene.version === 2 ? `${base}${SCENE_DIR}/${scene.shell}` : `${base}assets/room/${scene.image}`
-}
+/** 场景底图（壳子）路径。 */
+export function backdropSrc(scene, base = '../') { return `${base}${SCENE_DIR}/${scene.shell}` }
 
 /** 一张图可能在哪些路径（按 SCENE_SPRITE_DIRS 顺序；页面在 room/ 下所以 base 是 ../）。 */
 export function spriteCandidates(name, base = '../') {
@@ -192,7 +169,7 @@ export function spriteCandidates(name, base = '../') {
 export function missingSprites(scene, exists) {
   return sceneSpriteNames(scene).filter((name) => !spriteCandidates(name, '').some((p) => exists(p)))
 }
-/** 查缺的组件图（v2）：返回缺的图名。 */
+/** 查缺的组件图：返回缺的图名。 */
 export function missingComponentImages(scene, exists) {
   return sceneComponentImages(scene).filter((name) => !exists(componentSrc(name, '')))
 }
@@ -365,16 +342,9 @@ export function walkPosition(scene, path, elapsedMs, speed = WALK_SPEED, initial
   return result(last.x, last.y, true, total)
 }
 
-// ───────────────────────── 遮挡 ─────────────────────────
+// ───────────────────────── 裁剪 ─────────────────────────
 
-/** 这块遮挡对站在 anchor（锚点名；走路时传 null）的她是否生效。 */
-export function occluderVisible(occluder, anchor) {
-  return occluder.over.includes('*') || (typeof anchor === 'string' && occluder.over.includes(anchor))
-}
-export function visibleOccluders(scene, anchor) {
-  return scene.occluders.filter((oc) => occluderVisible(oc, anchor)).map((oc) => oc.name)
-}
-/** 多边形 → CSS clip-path（百分比，元素尺寸怎么变都对）。 */
+/** 多边形 → CSS clip-path（百分比，元素尺寸怎么变都对）；窗外的雨用它限制在窗玻璃里。 */
 export function clipPolygon(polygon, width, height) {
   const pct = (v, total) => `${Math.round((v / total) * 10000) / 100}%`
   return `polygon(${polygon.map(([x, y]) => `${pct(x, width)} ${pct(y, height)}`).join(', ')})`
@@ -462,7 +432,7 @@ export function destinationFor(b) {
   return HOME
 }
 
-/** 场景里实际有的出门目的地（v1 没有 rug）。 */
+/** 场景里实际有的出门目的地。 */
 export function roamTargets(scene) {
   const list = ROAM_TARGETS.filter((name) => scene?.anchors?.[name])
   return list.length ? list : [...ROAM_TARGETS]

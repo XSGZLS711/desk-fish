@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ANCHORS, IDLE_ACTIONS, anchorFor, idleDelay, selectIdleAction, facingDirection, truncateBubble, shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey } from '../lib/room.mjs'
+import { selectIdleAction, truncateBubble, shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey } from '../lib/room.mjs'
 
 const at = (second) => `2026-11-05T04:00:${String(second).padStart(2, '0')}.000Z`
 test('chat timestamps ignore duplicates, stale, missing and malformed bridge data', () => {
@@ -25,27 +25,16 @@ test('chat timestamps ignore duplicates, stale, missing and malformed bridge dat
   assert.equal(replyMatchesIncoming({ lastIncomingAt: '2026-11-05T04:02:00.000Z', latest: { at: '2026-11-05T04:00:00.000Z' } }), false)
 })
 
-test('idle choices stay bounded, avoid immediate repeats and choose usable anchors', () => {
-  assert.equal(idleDelay(() => 0), 20_000)
-  assert.equal(idleDelay(() => 1), 60_000)
-  for (const previous of [null, ...IDLE_ACTIONS]) {
+test('idle choices stay bounded and avoid immediate repeats', () => {
+  const actions = ['front', 'window', 'bookshelf', 'rug'] // 房间页的出门目的地（room/lib/scene.mjs 的 ROAM_TARGETS）
+  for (const previous of [null, ...actions]) {
     for (const random of [0, .25, .5, .75, 1]) {
-      const action = selectIdleAction(previous, () => random)
-      assert.ok(IDLE_ACTIONS.includes(action))
+      const action = selectIdleAction(previous, () => random, actions)
+      assert.ok(actions.includes(action))
       assert.notEqual(action, previous)
-      assert.ok(ANCHORS[anchorFor('idle', action)])
     }
   }
-  assert.equal(anchorFor('translate'), 'desk')
-  assert.equal(anchorFor('watch'), 'desk')
-  assert.equal(anchorFor('sleep'), 'sleep')
-  assert.equal(anchorFor('translate', 'reading'), 'phone')
-  for (const { x, y } of Object.values(ANCHORS)) {
-    assert.ok(x >= 0 && x + 132 <= 420)
-    assert.ok(y >= 0 && y + 148.5 <= 320)
-  }
-  assert.equal(facingDirection(ANCHORS.phone, ANCHORS.desk), -1)
-  assert.equal(facingDirection(ANCHORS.desk, ANCHORS.phone), 1)
+  assert.equal(selectIdleAction(null, () => 0.5), undefined, '没给候选就没有')
 })
 
 test('reply bubbles trim and truncate Unicode characters without breaking emoji', () => {
