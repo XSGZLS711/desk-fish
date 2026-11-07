@@ -10,7 +10,7 @@
  * 过渡片（v2，scene2.json 的 transitions）：从锚点 A 去 B 时如果登记了一段整间房的视频，就不走“起身 → 走路 → 坐下”，
  *   而是播这段片（首帧 = A 的静态画面、尾帧 = B 的静态画面），播完切成 B 的静态图；nextSeatAction 返回 'clip'。
  */
-import { selectIdleAction } from '../../lib/room.mjs'
+import { selectIdleAction, normalizeLive, activeLive, liveExpiresAt } from '../../lib/room.mjs'
 
 /** 场景文件和各 sprite 目录，都相对 apps/widget/（页面在 room/ 下，前面再加 ../）。 */
 export const SCENE_FILE = 'assets/room2/scene2.json'
@@ -580,7 +580,8 @@ export function nextWakeAt(b) {
 
 // ───────────────────────── 她的生活（桥插件 /desk-fish/life） ─────────────────────────
 // 主进程每 60 秒拉一次 life 推给房间页（fish:life）。没有 life（旧桥插件、拉不到）时房间照旧只跟状态走。
-// 优先级：短期状态（watch/translate → 书桌、看手机等回复 → 床上玩手机、happy/offline 照旧）> 作息睡觉 > 在做什么 > 早上 > 发呆。
+// 优先级：短期状态（watch/translate → 书桌、看手机等回复 → 床上玩手机、happy/offline 照旧）> 此刻在干的活（fish.live）> 作息睡觉 > 在做什么 > 早上 > 发呆。
+// fish.live（桥插件 status 里的实时状态）由主进程并进 fish:life 一起推（life.live），见 main.mjs 的 lifePayload。
 
 export const LIFE_PHASES = Object.freeze(['sleep', 'morning', 'day', 'evening'])
 export const LIFE_ACTIVITIES = Object.freeze(['post', 'reply', 'watch', 'diary', 'idle'])
@@ -589,6 +590,9 @@ export const LIFE_WEATHER = Object.freeze(['rain', 'clear', 'cloudy', 'unknown']
 export const LIFE_DESK_KINDS = Object.freeze(['post', 'reply', 'diary'])
 /** 起床后先在床沿坐这么久，再去书桌。 */
 export const MORNING_SIT_MS = 15 * 60_000
+/** 此刻在看视频、画图、调研、发东西：去书桌；回话：去拿手机。 */
+export const LIVE_DESK_PHASES = Object.freeze(['watching', 'drawing', 'researching', 'posting'])
+export const LIVE_PHONE_PHASES = Object.freeze(['replying'])
 /** 发呆时每这么久换一个地方（地毯看书 ↔ 窗边）。 */
 export const IDLE_ROTATE_MS = 10 * 60_000
 export const LIFE_IDLE_SPOTS = Object.freeze(['rug', 'window'])
@@ -600,20 +604,33 @@ const strOrNull = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 /**
  * 桥插件 /desk-fish/life 的响应 → 房间要的 life；不是合法响应（ok 不是 true、旧桥插件返回网页）→ null。
  * 字段缺了就降级：phase 不认识 → clock 为 null；activity 不认识 → idle；weather 不认识 → unknown。
+ * 主进程并进来的 live（fish.live）合法时多一个 live 字段（lib/room.mjs 的 normalizeLive），没有就不带这个键。
  * @returns {{ at: string, clock: { phase: string, wakeAt: string|null, bedAt: string|null }|null,
- *   activity: { kind: string, since: string|null, detail: string|null }, weather: { kind: string, updatedAt: string|null } }|null}
+ *   activity: { kind: string, since: string|null, detail: string|null }, weather: { kind: string, updatedAt: string|null },
+ *   live?: { phase: string, tool: string|null, detail: string|null, since: string, at: string } }|null}
  */
 export function normalizeLife(json) {
   if (!isObj(json) || json.ok !== true) return null
   const c = isObj(json.clock) ? json.clock : null
   const a = isObj(json.activity) ? json.activity : {}
   const w = isObj(json.weather) ? json.weather : {}
+  const live = normalizeLive(json.live)
   return {
     at: isoOrNull(json.at) ?? new Date().toISOString(),
     clock: c && LIFE_PHASES.includes(c.phase) ? { phase: c.phase, wakeAt: isoOrNull(c.wakeAt), bedAt: isoOrNull(c.bedAt) } : null,
     activity: { kind: LIFE_ACTIVITIES.includes(a.kind) ? a.kind : 'idle', since: isoOrNull(a.since), detail: strOrNull(a.detail) },
     weather: { kind: LIFE_WEATHER.includes(w.kind) ? w.kind : 'unknown', updatedAt: isoOrNull(w.updatedAt) },
+    ...(live ? { live } : {}),
   }
+}
+
+/** life 里此刻在干的活决定的锚点：看视频 / 画图 / 调研 / 发东西 → desk，回话 → phone；不新鲜、没有、别的阶段 → null。 */
+function liveTarget(life, now) {
+  const live = activeLive(life?.live, now)
+  if (!live) return null
+  if (LIVE_DESK_PHASES.includes(live.phase)) return 'desk'
+  if (LIVE_PHONE_PHASES.includes(live.phase)) return 'phone'
+  return null
 }
 
 function idleSpots(anchors) {
@@ -633,6 +650,7 @@ function idleBase(life) {
  * @returns {string|null} 锚点名；null = life 不管（没有 life，或 happy/offline 照旧）
  *
  * - watch / translate → desk；chat → phone；happy / offline → null（状态短期覆盖，结束后回到 life 决定的位置）
+ * - 此刻在干的活（life.live，新鲜的）：看视频 / 画图 / 调研 / 发东西 → desk，回话 → phone（她在干活就不按作息睡觉）
  * - 状态里的 sleep、wait 不覆盖：有 life 时睡不睡看作息（sleep 状态只是"不在醒来窗口里"），wait 只是角标
  * - 作息 sleep → sleep（床上睡）
  * - 在做什么：post / reply / diary → desk，watch → phone
@@ -644,6 +662,8 @@ export function lifeTarget(life, state, { now = Date.now(), anchors = null } = {
   if (state === 'chat') return 'phone'
   if (state === 'happy' || state === 'offline') return null
   if (!isObj(life)) return null
+  const live = liveTarget(life, now)
+  if (live) return live
   const phase = life.clock?.phase ?? null
   const kind = life.activity?.kind ?? null
   if (phase === 'sleep') return 'sleep'
@@ -658,9 +678,13 @@ export function lifeTarget(life, state, { now = Date.now(), anchors = null } = {
   return spots[Math.floor(Math.max(0, now - idleBase(life)) / IDLE_ROTATE_MS) % spots.length]
 }
 
-/** 下一次 lifeTarget 可能变的墙上时间（早上坐够了、发呆该换地方了）；没有 → null。作息和在做什么的变化靠主进程每分钟推。 */
+/**
+ * 下一次 lifeTarget 可能变的墙上时间（早上坐够了、发呆该换地方了、此刻的活不新鲜了）；没有 → null。
+ * 作息和在做什么的变化靠主进程每分钟推，live 的变化靠主进程每 5 秒的状态轮询推。
+ */
 export function lifeWakeAt(life, state, { now = Date.now(), anchors = null } = {}) {
   if (!isObj(life) || ['watch', 'translate', 'chat', 'happy', 'offline'].includes(state)) return null
+  if (liveTarget(life, now) !== null) return liveExpiresAt(life.live)
   const target = lifeTarget(life, state, { now, anchors })
   const phase = life.clock?.phase
   if (phase === 'morning' && target === 'bed') return Date.parse(life.clock.wakeAt) + MORNING_SIT_MS

@@ -3,14 +3,23 @@
  * 纯函数，不依赖 Electron，tests/widget-state.test.mjs 直接测。
  *
  * 输入（桥插件响应）：
- *   { ok, fish: { name, state: 'sleep'|'awake'|'watching'|'busy', lastLog: { at, kind, note }|null,
- *                 night: { window, nextWakeText }|null },
+ *   { ok, at, fish: { name, state: 'sleep'|'awake'|'watching'|'busy', lastLog: { at, kind, note }|null,
+ *                     night: { window, nextWakeText }|null, live?: { phase, tool, detail, since, at } },
  *     plans: [ { id, status, brief } ] }
  * 输出：{ state, badge, bubble }
  *   state  — 挂件状态：'offline' | 'sleep' | 'watch' | 'idle'（'translate'/'happy' 由主进程临时叠加，不从这里来）
- *   badge  — 有没有待确认的方案（头顶红色小角标，即 'wait'）
+ *   badge  — 有没有待确认的方案（头顶红色小角标，即 'wait'）；她在等你批准 / 回答时也亮
  *   bubble — 需要弹出的新一句话；没有新话就是 null
+ *
+ * fish.live 新鲜（lib/room.mjs 的 activeLive：thinking / error 2 分钟内有事件，跑工具时 30 分钟内）且不是 idle 时优先用它：
+ *   thinking / working / watching / drawing / researching / posting → watch（在看 / 在忙）
+ *   replying → idle（看手机由主进程的 fish:chat-incoming 接上，房间去拿手机）
+ *   waiting → idle + 角标；error → idle
+ *   她在干活就不显示睡觉（半夜被老大私信叫醒回话也算醒着）；回合结束（idle）或 live 不新鲜，照旧看 fish.state，sleep 照旧。
+ * 气泡：live 的 detail（只在看视频 / 画图 / 调研 / 发东西 / 等你 / 出错时弹，想和琐碎的活不弹），seenLive 里有的不再弹；
+ *   live 用着的时候不弹日志的 note（主进程也先不记它看过，忙完再弹）。
  */
+import { activeLive } from './room.mjs'
 
 /** 渲染层认识的全部状态（调试菜单也用这个列表）。 */
 export const STATES = Object.freeze(['idle', 'sleep', 'watch', 'translate', 'wait', 'happy', 'offline'])
@@ -22,6 +31,22 @@ const FISH_STATE_MAP = Object.freeze({
   busy: 'watch',
   awake: 'idle',
 })
+
+/** live 的阶段 → 挂件状态（只用现有表情）。 */
+export const LIVE_STATE_MAP = Object.freeze({
+  thinking: 'watch',
+  working: 'watch',
+  watching: 'watch',
+  drawing: 'watch',
+  researching: 'watch',
+  posting: 'watch',
+  replying: 'idle',
+  waiting: 'idle',
+  error: 'idle',
+})
+
+/** 这些阶段的 detail 才弹气泡。 */
+export const LIVE_BUBBLE_PHASES = Object.freeze(['watching', 'drawing', 'researching', 'posting', 'waiting', 'error'])
 
 const OFFLINE = Object.freeze({ state: 'offline', badge: false, bubble: null })
 
@@ -38,18 +63,47 @@ export function extractNote(json) {
 }
 
 /**
+ * status 里还算数的 live（她正在干活）；没有 / 过期 / idle → null。
+ * 新鲜度用响应自己的 at 比（live 的时间也是 Windows 的钟），响应没带 at 才用 now。
+ */
+export function statusLive(json, now = Date.now()) {
+  if (!isObject(json) || json.ok !== true || !isObject(json.fish)) return null
+  const at = typeof json.at === 'string' ? Date.parse(json.at) : NaN
+  return activeLive(json.fish.live, Number.isFinite(at) ? at : now)
+}
+
+/** live 要弹的那句话；这个阶段不弹、没有 detail → null。 */
+export function liveBubbleText(live) {
+  if (!live || !LIVE_BUBBLE_PHASES.includes(live.phase)) return null
+  return live.detail ?? null
+}
+
+/**
  * @param {object|null} json      桥插件响应；拿不到（网络错、超时、非 2xx、解析失败）时传 null
  * @param {string|null} prevNote  上一次已经弹过的 note，用来去重
+ * @param {{ seenLive?: string[]|string|null, now?: number }} options seenLive：最近弹过的 live detail（同一句不重复弹）
  * @returns {{ state: string, badge: boolean, bubble: string|null }}
  */
-export function mapStatus(json, prevNote = null) {
+export function mapStatus(json, prevNote = null, { seenLive = null, now = Date.now() } = {}) {
   if (!isObject(json) || json.ok !== true || !isObject(json.fish)) return { ...OFFLINE }
 
-  const state = FISH_STATE_MAP[json.fish.state] ?? 'idle'
   const plans = Array.isArray(json.plans) ? json.plans : []
-  const badge = plans.some((p) => isObject(p) && p.status === 'pending')
+  const pending = plans.some((p) => isObject(p) && p.status === 'pending')
+
+  const live = statusLive(json, now)
+  if (live) {
+    const seen = Array.isArray(seenLive) ? seenLive : typeof seenLive === 'string' ? [seenLive] : []
+    const said = liveBubbleText(live)
+    return {
+      state: LIVE_STATE_MAP[live.phase] ?? 'watch',
+      badge: pending || live.phase === 'waiting',
+      bubble: said !== null && !seen.includes(said) ? said : null,
+    }
+  }
+
+  const state = FISH_STATE_MAP[json.fish.state] ?? 'idle'
   const note = extractNote(json)
   const bubble = note !== null && note !== prevNote ? note : null
 
-  return { state, badge, bubble }
+  return { state, badge: pending, bubble }
 }

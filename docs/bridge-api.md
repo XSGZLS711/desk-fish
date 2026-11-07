@@ -54,7 +54,8 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
     "state": "watching",
     "lastLog": { "at": "2026-11-04T21:36:07.996Z", "kind": "night", "note": "14:30 觉：逛热门，看 MC 建筑 BV1o1xC6DEAa" },
     "night": { "window": "18:00–20:00", "nextWakeText": "2026-11-05 18:55", "wakesToday": 3 },
-    "sessionId": "bili-whale"
+    "sessionId": "bili-whale",
+    "live": { "phase": "watching", "tool": "bili.mjs debrief", "detail": "在看 BV1o1xC6DEAa", "since": "2026-11-04T21:37:50.120Z", "at": "2026-11-04T21:37:50.120Z" }
   },
   "chat": {
     "lastIncomingAt": "2026-11-05T13:29:51.000Z",
@@ -75,7 +76,8 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | `fish.lastLog` | `whale-log.jsonl` 最后一条合法记录的 `{at, kind, note}`。只读文件末尾 64KB；最后一行写到一半就退回上一行。没有/全坏 → `null` |
 | `fish.night` | `whale-night.json`：`window` ← `window`，`nextWakeText` ← `atText`（`fired: true` 时为 `null`），`wakesToday` ← `wakes`。缺失/损坏 → `null` |
 | `fish.sessionId` | `whale-session.json` 的 `id`。缺失/损坏 → `null` |
-| `fish.state` | 见下 |
+| `fish.state` | 见下（看日志猜的） |
+| `fish.live` | 她此刻在干什么，订阅 DSH 会话事件得来，见下「`fish.live`」。**可选**：订阅不上、DSH 启动后还没见过鱼的会话事件时没有这个字段 |
 | `chat.lastIncomingAt` | `$BILI_AI_HOME/dm-await-state.json` 的 `lastIncoming`（秒，误写成毫秒也认）转 ISO = 老大最近一条 B 站私信到达的时间。缺失/损坏/不是正数 → `null` |
 | `chat.latest` | `聊天原文.md` 最后一次来回，结构同 `/desk-fish/chat` 的 `exchanges[0]`；文件缺失或一块都解析不出 → `null` |
 | `plans` | `plans/*.json` 里 **`status` 为 `pending`** 的方案摘要（待老大确认的），按 `created_at` 倒序；全字段用 `/desk-fish/plans` |
@@ -90,7 +92,58 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 2. 否则现在落在 `whale-night.json` 的 `[startsAt, endsAt)`（毫秒时间戳，含起点、不含终点）内 → `awake`。
 3. 否则 → `sleep`。
 
-挂件那边的 `offline` 是"请求失败"，不是这里给的值。
+挂件那边的 `offline` 是"请求失败"，不是这里给的值。这是猜的（日志是她每次醒来收工时才写），挂件在 `fish.live` 新鲜时优先用 live（[widget.md](widget.md)「她此刻在干什么」）；`fish.state` 本身没改。
+
+### `fish.live`：实时状态
+
+代码在 `lib/live.js`（纯函数 + 订阅，测试 `tests/bridge-live.test.mjs`，事件替身 `tests/fixtures/dsh-session-events.mjs`）。
+做法改写自 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)（MIT）的 `src/host/plugin/session-watch.ts`、`src/host/work-status.ts`、`src/host/tool-detail/`。
+
+- **订阅**：插件 `apply` 里 `ctx.on('session/event', (session, event) => …)`，用 `ctx.effect` 收 dispose。DSH 没有 `ctx.on`、订阅抛错时打一行 `订阅不了会话事件，status 不带 live`，其它路由照常，status 就不带 `live`。
+- **只看鱼的会话**：`session.id` 等于 `whale-session.json` 的 `id`（没有这个文件时用 bili-whale 的默认会话 `bili-whale`）；最多每 3 秒重读一次，bili-whale 轮换会话（`sessionRotateDays`）后跟着换、从头记，旧会话和子代理会话的事件不算。
+- **只放内存，不写盘**；DSH 重启后从头记，她第一条事件之前 status 里没有 `live`。
+
+```json
+{ "phase": "drawing", "tool": "draw.mjs", "detail": "在画：趴在书桌上睡着", "since": "2026-11-07T06:00:03.000Z", "at": "2026-11-07T06:00:03.000Z" }
+```
+
+| 字段 | 说明 |
+|---|---|
+| `phase` | 见下表 |
+| `tool` | 在跑的东西：`bili.mjs debrief`、`draw.mjs`、`claude-task.mjs research`、`read`、`edit`、`pwsh`、`ask_user_question`……；没在跑工具为 `null` |
+| `detail` | 一句短中文，最多 40 个字（参数里摘的那段最多 24 个字）。路径只留文件名；命令行里的 token / cookie / key 打码成 `***`（`name=值`、`name: 值`、`--token 值`、`Bearer …`、`sk-…`、`AIza…`、32 位以上的长串）。不带命令原文、不带回话原文 |
+| `since` | 这一个 `phase` + `tool` + `detail` 从什么时候开始（ISO，事件的 `time`） |
+| `at` | 最后一次见到鱼的会话事件的时间。跑工具时 DSH 不发事件，所以调研三分钟 `at` 就停在三分钟前 |
+
+| `phase` | 什么时候 | `detail` 例子 |
+|---|---|---|
+| `thinking` | `turn/start` 之后、两个工具之间（模型在想） | `null` |
+| `watching` | `video_*` 工具；`bili.mjs` 的 `debrief` / `video` / `frames` / `watch-video` / `subtitles` / `comments` / `search` / `feed`；`read_image` 读视频截图 | 在看 BV1o1xC6DEAa、在看 BV1o1xC6DEAa 的字幕、在挑视频看 |
+| `drawing` | 命令里有 `draw.mjs` | 在画：趴在书桌上睡着 |
+| `researching` | 命令里有 `claude-task.mjs` | 在调研：帮我装个 PDF 技能、在按方案装东西 |
+| `replying` | 读 / 删挂件来信（`.desk-fish\inbox\…`）、写 `聊天原文.md`（`write` / `edit`，或命令里 `Add-Content` 这类写法） | 在看老大的挂件留言、在写回复 |
+| `posting` | `bili.mjs` 的 `comment` / `dm` / `dynamic` / `dynamic-image` / `dynamic-edit` / `comment-del` / `reply-draft` / `danmaku send` | 在给 BV1o1xC6DEAa 写评论、在给老大发私信、在发动态 |
+| `waiting` | `approval/asked`（到 `approval/decided` 为止）、`ask_user_question` 工具 | 在等你批准（bili.mjs dm）、在等你回答 |
+| `working` | 别的工具和命令 | 在翻日记、在改 老大.md、在跑 git、在跑 bili.mjs quota |
+| `error` | `turn/end` 的 `reason.kind` 是 `error`（只带错误码）或 `max-tokens` | 这一轮出错了（RATE_LIMIT） |
+| `idle` | `turn/end` 的其它 `reason.kind`（completed、aborted、blocked、interrupted……） | `null` |
+
+- 同时在跑几个工具时显示最后开始的那个；它返回了就显示还在跑的，都返回了回到 `thinking`。`todo_write` 这类工具不改显示。
+- 回合中间才订阅上（第一条就是 `tool/call`）也认得出在干活。
+- **漏了 `turn/end` 的兜底**：DSH 的 `agents` 服务拿得到时，status 每次看一眼鱼的 agent，已经 `idle` 了还显示在干活，就当这一轮结束了（`idle`，`at` 不变）。
+- 依据的事件形状（DSH `dsh-v0.2.1-rc.3`，Windows 上跑的版本）：
+
+| 事件 | `data` | 源码 |
+|---|---|---|
+| `turn/start` | `{ turn }` | `packages/core/session/src/types.ts` 的 `SessionEventMap` |
+| `turn/end` | `{ turn, reason: { kind, error? } }` | 同上，`TurnEndReasonMap` |
+| `tool/call` | `{ turn, step, callId, name, arguments }`，`arguments` 是模型给的原始 JSON 字符串 | 同上 |
+| `tool/result` | `{ turn, step, message, error?, meta? }`，callId 在 `message.source.callId`（还有 `message.toolCallId`） | 同上；`packages/llm/llm/src/message.ts` 的 `ToolResultMessage` |
+| `approval/asked` / `approval/decided` | `{ id, toolName, callId?, reason? }` / `{ id, outcome }` | `packages/interaction/user-approval/src/types.ts` |
+
+  每条事件是 `{ type, seq, time, data }`（`time` 是毫秒），`'session/event'(session, event)` 在事件追加后才发（`packages/core/session/src/index.ts`）；`session.id` 是 `header.id` 的 getter。
+  她的工具：`pwsh`（参数 `{ description, command, … }`）、`read` / `write` / `edit`（参数 `{ file_path, … }`）、`ask_user_question` 都是 DSH 自带的；
+  `bili.mjs` 的子命令按 [Alterssss/dsh-bili-whale](https://github.com/Alterssss/dsh-bili-whale) v0.4.6 的 `tools/bili.mjs`（这一版没有注册 `video_*` 工具，别的插件注册了也认）。
 
 ## `POST /desk-fish/say`
 

@@ -212,6 +212,8 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
 | 短期状态 watch / translate | `desk` | 照旧，**盖过 life** |
 | 看手机等回复（收到消息到回复/60 秒） | `phone` | 照旧，盖过 life（半夜来消息也会起来看，开灯） |
 | happy / 递文件、offline | 不管 | 照旧（happy 原地就是 life 定的那个地方） |
+| 此刻在看视频 / 画图 / 调研 / 发东西（`life.live`，见下） | `desk` | 坐书桌，盖过作息（她在干活就开着灯） |
+| 此刻在回话（`life.live.phase === 'replying'`） | `phone` | 趴床玩手机 |
 | 作息 `sleep` | `sleep` | 睡被窝、熄灯、暗蓝 |
 | 在发动态 / 回评论 / 写日记 | `desk` | 坐书桌 |
 | 在看视频 | `phone` | 趴床玩手机 |
@@ -221,6 +223,9 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
 - 状态里的 `sleep`（桥插件的意思是"不在醒来窗口里"）和 `wait`（角标）**不覆盖** life：有 life 时睡不睡看作息。
 - 随机出门被 life 盖过；"坐够了"和"该换地方了"由 `lifeWakeAt` 定时，不用等下一次推送。
 - 墙上时间按 `life.at` + 收到以后经过的时间算，每次推送校准（Mac 睡醒后主进程马上重拉）。
+- `life.live`：主进程把 status 里还算数的 `fish.live`（见「状态表」下面那节）并进 life 一起推，`at` 换成那次 status 的 `at`；live 换了活、过期了才重推（每 5 秒看一次）。
+  thinking / working / waiting / error 不在这里定目的地（thinking、working 已经是挂件状态 `watch` → 书桌）。live 过期的时刻由 `lifeWakeAt` 定时，不用等推送。
+  没有 life（旧桥插件、拉不到）时不单独推 live，房间只跟挂件状态走。
 - 灯和窗外（`lifeAmbience`）：她要去床上睡才熄灯；`weather.kind` 是 `rain` 才有雨丝，`clear` / `cloudy` 关雨，`unknown` 照旧下雨；晴天早上/白天窗外提亮（`#sky`：壳子图按 `scene2.json` 的 `ambient.sky` 窗玻璃多边形裁出来、`brightness(1.75)`），晴天晚上亮一点点，睡着不提亮。壳子底图本身画了雨，关掉的只是动画雨丝。
 
 ### 浏览器直接打开（演示）
@@ -256,6 +261,8 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 发送路径：`renderer.js` → `window.fish.say(text)` → `ipcMain.handle('fish:say')` → `POST /desk-fish/say`，请求体为 `{ text }`。主进程验证文本类型、空白和 2000 字符上限，携带钥匙；HTTP 错误、`ok: false`、无效响应、超时或网络错误都返回错误提示。
 
 收到 `{ ok: true, sessionId }` 后，主进程立即发 `fish:chat-incoming`。挂件里她先惊讶一秒、再低头看手机，房间里她走去趴在床上玩手机，直到回复到达或满 60 秒。成功发送后的下一次状态轮询不会重复启动同一阅读动作。
+
+桥插件带 `fish.live` 时，她**开始回话**（`phase: 'replying'`：读挂件来信 `inbox/<id>.json`、写 `聊天原文.md`）也会接上这段看手机：没在演看手机就发一次 `fish:chat-incoming`，同一次回话（同一个 `since`）只接一次；正在演（刚发出去、或 B 站私信刚到）就不重复。她的回复照旧从下面的 `chat.latest` 来。
 
 主进程每 5 秒读取 `GET /desk-fish/status`，继续用 `lib/state.mjs` 的 `mapStatus` 映射既有状态，并消费可选的 `chat` 字段：
 
@@ -302,17 +309,21 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 
 原有的 `fish:state`、`fish:bubble`、`fish:progress`、`fish:writing-phase`、`fish:translate-done`、打开 DSH、放 PDF、菜单、调试和拖动接口保留。状态仍由调试锁定 > 本地翻译临时状态 > 桥轮询结果决定。
 
-`lib/room.mjs` 不依赖 Electron，负责消息时间戳判断、气泡截断和不重复的随机挑选（房间页的出门目的地用它）；`room/lib/scene.mjs` 负责房间场景的 `scene2.json` 校验、近大远小、路径规划、走动插值、合成图替换和行为状态机。`test/room.test.mjs`、`test/sprites.test.mjs`、`test/scene.test.mjs` 测试这些边界；`test/animation.test.mjs` 和 `test/scene.test.mjs` 使用 Test double（测试替身，在 `test/harness.mjs` 里：可控时钟、假 DOM、`BrowserWindow` 替身）执行实际主进程、挂件渲染层和房间页代码，覆盖翻译、消息生命周期、发送错误、`widget.json` 兼容、演示、房间窗口和多窗口推送。`lib/tray-icon.mjs` 保留原有托盘模板图标。
+`lib/room.mjs` 不依赖 Electron，负责消息时间戳判断、气泡截断、不重复的随机挑选（房间页的出门目的地用它）和 `fish.live` 的规整、新鲜度（`normalizeLive` / `activeLive`）；`room/lib/scene.mjs` 负责房间场景的 `scene2.json` 校验、近大远小、路径规划、走动插值、合成图替换和行为状态机。`test/room.test.mjs`、`test/sprites.test.mjs`、`test/scene.test.mjs` 测试这些边界；`test/animation.test.mjs` 和 `test/scene.test.mjs` 使用 Test double（测试替身，在 `test/harness.mjs` 里：可控时钟、假 DOM、`BrowserWindow` 替身）执行实际主进程、挂件渲染层和房间页代码，覆盖翻译、消息生命周期、发送错误、`widget.json` 兼容、演示、房间窗口和多窗口推送；`test/live.test.mjs` 覆盖 `fish.live`（轮询、气泡去重、接上看手机、推给房间页、房间往哪走）。`lib/tray-icon.mjs` 保留原有托盘模板图标。
 
 开发者工具里可调用 `showBubble('…')`、`hideBubble()`、`setFishState('sleep')`、`roomDemo.incoming()`、`roomDemo.reply({ fish: '收到啦' })`。
 
 ## 状态表
 
-挂件和房间场景共用这张表。桥插件 `GET /desk-fish/status` 的响应经 `apps/widget/lib/state.mjs` 的 `mapStatus(json, prevNote)` 变成 `{ state, badge, bubble }`：
+挂件和房间场景共用这张表。桥插件 `GET /desk-fish/status` 的响应经 `apps/widget/lib/state.mjs` 的 `mapStatus(json, prevNote, { seenLive })` 变成 `{ state, badge, bubble }`：
 
 | 条件 | 挂件状态 | 样子 |
 |---|---|---|
 | 拿不到（连不上、超时 5 秒、非 2xx、不是 JSON）、`ok !== true`、没有 `fish` 对象 | `offline` | 整体变灰、左上角断线插头 |
+| `fish.live` 还算数、不是 `idle`（下一节）：thinking / working / watching / drawing / researching / posting | `watch` | 抱着平板（**盖过** `fish.state`，`sleep` 也一样） |
+| `fish.live` 是 replying | `idle` | 看手机由 `fish:chat-incoming` 接上（见「跟她说话」） |
+| `fish.live` 是 waiting | `idle` + 角标 | 头顶"!"：在等你批准 / 回答 |
+| `fish.live` 是 error | `idle` | 气泡说一句「这一轮出错了」 |
 | `fish.state === 'sleep'` | `sleep` | 闭眼、慢呼吸、zzz 往上飘 |
 | `fish.state` 是 `watching` 或 `busy` | `watch` | 抱着平板 |
 | `fish.state === 'awake'`（以及不认识的状态） | `idle` | 站着微笑、轻微呼吸 |
@@ -321,6 +332,19 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 | 主进程：翻译中 | `translate` | 坐在小桌前写字，换纸阶段轻轻顿一下 |
 | 调试菜单切到开心 | `happy` | 举手欢呼、小幅跃动、小星星 |
 | 主进程：翻译成功 | `happy` + 临时递文件姿势 | 举着打勾的译稿递出来、气泡"翻好了"；2.6 秒后回到 `idle`，下一次轮询恢复 DSH 状态 |
+
+### 她此刻在干什么（`fish.live`）
+
+新的桥插件订阅 DSH 的会话事件，在 status 里多给一个 `fish.live = { phase, tool, detail, since, at }`（格式见 [bridge-api.md](bridge-api.md#fishlive实时状态)）。
+`fish.state` 是看日志猜的（日志 10 分钟内 → busy / watching），`live` 是她这一刻真在干的活，所以新鲜的时候优先用它：
+
+- **新不新鲜**（`lib/room.mjs` 的 `activeLive`，主进程和房间页共用）：`idle`（回合结束）不算，交给 `fish.state`；thinking / error 要最后一条事件在 2 分钟内；跑工具和等你的阶段（DSH 跑工具时不发事件，调研、看视频、画图都要几分钟）认 30 分钟。主进程拿 status 自己的 `at` 比（两边都是 Windows 的钟），Mac 的钟快慢不影响。
+- **表情**：上表。只用现有的表情和画面。她在干活就不显示睡觉（半夜被老大私信叫醒回话也算醒着）；回合一结束（`idle`）或 live 过期，`sleep` 照旧。
+- **气泡**：`detail`，只在 watching / drawing / researching / posting / waiting / error 时弹（「在看 BV1o1xC6DEAa」「在画：趴在书桌上睡着」「在调研：帮我装个 PDF 技能」），thinking / working 太碎不弹，replying 交给看手机和回复气泡。10 分钟内弹过的同一句不再弹（主进程记最近 8 句）；看手机时不插 live 的气泡（这次压下去的也算弹过了，免得过后补一句旧的）。
+- **日志的 note**：live 用着的时候不弹，主进程也先不记它看过；她忙完（`idle`）再弹收工那句。
+- **托盘**：状态行下面多一句「现在：在看 BV1o1xC6DEAa」（没有 detail 就是「在想事情」这类）。
+- **房间**：live 并进 `fish:life` 推给房间页，看视频 / 画图 / 调研 / 发东西去书桌，回话去拿手机（见「跟着她的生活走」）。
+- 旧桥插件没有 `live`、订阅不上（status 里没有这个字段）时一切照旧。
 
 优先级：调试菜单锁定的状态 > 主进程临时状态（translate / happy / 短暂 idle）> 轮询结果。`offline` 的原因（例如 `HTTP 404（桥插件没装？）`、
 `连不上 127.0.0.1:57544（转发没开？）`）显示在托盘状态行和悬停提示里；睡觉时还会显示 `night.nextWakeText`。
