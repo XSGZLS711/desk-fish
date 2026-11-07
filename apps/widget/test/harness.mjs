@@ -209,7 +209,7 @@ export function main(ui, argv = ['electron', '.']) {
  */
 export function roomRenderer({ search = '', sceneJson = JSON.parse(read(scene.SCENE_FILE)), fetchOk = true, fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true, withClip = true } = {}) {
   const time = clock()
-  const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'rain', 'lamp', 'steam', 'bubble']
+  const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'rain', 'lamp', 'steam', 'bubble', 'growth']
   const els = Object.fromEntries(ids.map((id) => [id, element()]))
   for (const el of Object.values(els)) el.hidden = false
   if (withClip) els.clip = video()
@@ -219,7 +219,7 @@ export function roomRenderer({ search = '', sceneJson = JSON.parse(read(scene.SC
   const callbacks = {}
   const readyInfo = []
   const api = fish === null ? null : {
-    ...Object.fromEntries(['State', 'Bubble', 'ChatIncoming', 'ChatReply', 'TranslateDone'].map((name) => [`on${name}`, (cb) => { callbacks[name] = cb }])),
+    ...Object.fromEntries(['State', 'Bubble', 'ChatIncoming', 'ChatReply', 'TranslateDone', 'Growth'].map((name) => [`on${name}`, (cb) => { callbacks[name] = cb }])),
     roomReady: (info) => readyInfo.push({ ...info }),
     sceneConfig: async () => ({ scene: sceneJson, error: sceneJson ? null : '没有' }),
     ...fish,
@@ -246,7 +246,7 @@ export function roomRenderer({ search = '', sceneJson = JSON.parse(read(scene.SC
   const roomDemo = () => vm.runInContext('window.roomDemo', context)
   return {
     time, els, text, api, callbacks, readyInfo, created, documentElement, windowListeners, fetched,
-    clip: els.clip ?? null, stage: els.stage, actor: els.actor, poses: [els['pose-a'], els['pose-b']], bubble: els.bubble, rain: els.rain, lamp: els.lamp, steam: els.steam,
+    clip: els.clip ?? null, stage: els.stage, actor: els.actor, poses: [els['pose-a'], els['pose-b']], bubble: els.bubble, rain: els.rain, lamp: els.lamp, steam: els.steam, growth: els.growth,
     send: (name, payload) => callbacks[name]?.(payload),
     demo: roomDemo,
     /** 当前显示的那张图的 src */

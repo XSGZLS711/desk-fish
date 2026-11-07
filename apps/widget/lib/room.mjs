@@ -1,6 +1,7 @@
 /**
  * 挂件和房间页共用的纯函数（不依赖 Electron）：消息时间戳判断、回复气泡截断、房间页行为状态机挑下一个出门目的地用的 selectIdleAction，
- * 以及桥插件 fish.live（她此刻在干什么）的规整和新鲜度判断。
+ * 桥插件 fish.live（她此刻在干什么）的规整和新鲜度判断，以及养成（/desk-fish/growth）的规整、状态条文字、
+ * 「同一个里程碑只庆祝一次」的判断（growthNews）和演示用的假数据。
  */
 export const READING_MS = 60_000
 export const REPLY_MS = 8_000
@@ -79,4 +80,129 @@ export function activeLive(raw, now = Date.now()) {
   const live = normalizeLive(raw)
   if (!live || live.phase === 'idle') return null
   return now < liveExpiresAt(live) ? live : null
+}
+
+// ───────────────────────── 养成（桥插件 GET /desk-fish/growth） ─────────────────────────
+// 主进程每 5 分钟拉一次，推给房间页 fish:growth；房间页悬停 / 点她时显示状态条。
+// 新升一级、新得称号时主进程让她开心一下（happy + 气泡），庆祝过的记在 ~/.desk-fish/widget.json 的 growth 字段，同一个只庆祝一次。
+
+export const GROWTH_POLL_MS = 5 * 60_000
+/** 状态条里的计数：[前半句, 量词]，顺序就是显示顺序 */
+export const GROWTH_COUNT_LABELS = Object.freeze({
+  days: ['来了', '天'], videos: ['看了', '条'], shares: ['分享', '次'], diaryDays: ['日记', '天'],
+  replies: ['回了', '句'], draws: ['画了', '张'], skills: ['学会', '个 skill'], tastes: ['改口味', '次'],
+})
+
+const nonNegInt = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0)
+const growthIso = (v) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null)
+const growthStr = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+
+/** /desk-fish/growth 的响应 → 规整过的成长；不是（旧桥 404、ok 不对、没有 level）→ null。再规整一遍不变。 */
+export function normalizeGrowth(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.ok === false) return null
+  const level = Number(raw.level)
+  if (!Number.isInteger(level) || level < 1) return null
+  const counts = {}
+  for (const k of Object.keys(GROWTH_COUNT_LABELS)) counts[k] = nonNegInt(raw.counts?.[k])
+  const xp = nonNegInt(raw.xp)
+  const next = nonNegInt(raw.nextLevelAt)
+  const p = Number(raw.progress)
+  const titles = (Array.isArray(raw.titles) ? raw.titles : [])
+    .map((t) => ({ id: growthStr(t?.id), title: growthStr(t?.title), at: growthIso(t?.at) }))
+    .filter((t) => t.id && t.title)
+  const recent = (Array.isArray(raw.recent) ? raw.recent : [])
+    .map((m) => ({ at: growthIso(m?.at), from: growthStr(m?.from), text: growthStr(m?.text) }))
+    .filter((m) => m.text)
+    .slice(0, 5)
+  const milestones = (Array.isArray(raw.milestones) ? raw.milestones : [])
+    .map((m) => ({ id: growthStr(m?.id), kind: m?.kind === 'level' ? 'level' : 'title', title: growthStr(m?.title), at: growthIso(m?.at), ...(m?.kind === 'level' ? { level: nonNegInt(m.level) } : {}) }))
+    .filter((m) => m.id && m.title)
+  return {
+    level,
+    title: growthStr(raw.title),
+    xp,
+    nextLevelAt: next > xp ? next : null,
+    progress: Number.isFinite(p) ? Math.min(1, Math.max(0, p)) : 0,
+    since: growthIso(raw.since),
+    counts,
+    titles,
+    recent,
+    milestones,
+    at: growthIso(raw.at),
+  }
+}
+
+/** 状态条第二行：「来了 11 天 · 看了 37 条 · …」。不是 0 的按 GROWTH_COUNT_LABELS 的顺序，最多 max 项；全是 0 → '' */
+export function growthCountsText(counts, max = 6) {
+  const parts = []
+  for (const [k, [verb, unit]] of Object.entries(GROWTH_COUNT_LABELS)) {
+    const n = nonNegInt(counts?.[k])
+    if (n > 0) parts.push(`${verb} ${n} ${unit}`)
+  }
+  return parts.slice(0, max).join(' · ')
+}
+
+/** 「还差 121 升级」；拿不到下一级 → '' */
+export function growthNextText(growth) {
+  return growth?.nextLevelAt ? `还差 ${Math.max(0, growth.nextLevelAt - growth.xp)} 升级` : ''
+}
+
+/** widget.json 里记着的「庆祝过什么」：{ level, titles: [id] }；不合法 → null */
+export function normalizeGrowthRecord(raw) {
+  const level = Number(raw?.level)
+  if (!raw || typeof raw !== 'object' || !Number.isInteger(level) || level < 1) return null
+  const titles = [...new Set((Array.isArray(raw.titles) ? raw.titles : []).filter((t) => typeof t === 'string' && t))]
+  return { level, titles }
+}
+
+/**
+ * 这次拿到的成长里有没有没庆祝过的：
+ * - 第一次（没有记录）：把现在的都记下（baseline），不庆祝——不然一装上她会把以前的都庆祝一遍；
+ * - 之后：等级比记着的高 → levelUp；称号 id 不在记录里 → titles。记录只往上合并（等级取大、称号取并集），同一个只庆祝一次。
+ * @returns {{ record: { level, titles }|null, news: { level: number|null, titles: string[] }|null, baseline: boolean }}
+ */
+export function growthNews(growth, recordRaw) {
+  const record = normalizeGrowthRecord(recordRaw)
+  if (!growth) return { record, news: null, baseline: false }
+  const ids = growth.titles.map((t) => t.id)
+  if (!record) return { record: { level: growth.level, titles: ids }, news: null, baseline: true }
+  const level = growth.level > record.level ? growth.level : null
+  const fresh = growth.titles.filter((t) => !record.titles.includes(t.id))
+  const merged = { level: Math.max(record.level, growth.level), titles: [...record.titles, ...fresh.map((t) => t.id)] }
+  if (level === null && !fresh.length) return { record, news: null, baseline: false }
+  return { record: merged, news: { level, titles: fresh.map((t) => t.title) }, baseline: false }
+}
+
+/** 庆祝时气泡里那一句（她的口吻）；没有新东西 → null */
+export function celebrationText(news) {
+  if (!news) return null
+  const titles = (news.titles ?? []).slice(-2).map((t) => `「${t}」`).join('')
+  if (news.level && titles) return `升到 Lv.${news.level} 啦，还拿到${titles}！`
+  if (news.level) return `人家升到 Lv.${news.level} 啦！`
+  if ((news.titles ?? []).length > 1) return `一下子拿到${titles}！`
+  if (titles) return `拿到新称号${titles}啦！`
+  return null
+}
+
+/** 演示 / 截图用的假数据（--room-demo、浏览器 ?demo=1、--capture），走和真的一样的 normalizeGrowth。 */
+export function sampleGrowth(now = Date.now(), { level = 4, extraTitle = null } = {}) {
+  const iso = (agoMs) => new Date(now - agoMs).toISOString()
+  const day = 24 * 3600_000
+  const titles = [
+    { id: 'first-day', title: '搬进老大的电脑', at: iso(11 * day) },
+    { id: 'first-video', title: '看了第一条视频', at: iso(11 * day) },
+    { id: 'first-reply', title: '第一次回老大', at: iso(10 * day) },
+    { id: 'first-share', title: '第一次叼给老大', at: iso(10 * day) },
+    { id: 'week', title: '陪老大一周', at: iso(4 * day) },
+    ...(extraTitle ? [{ id: `demo-${extraTitle}`, title: extraTitle, at: iso(0) }] : []),
+  ]
+  const xp = 50 * level * (level - 1) / 2 + 129
+  return normalizeGrowth({
+    ok: true, at: iso(0), level, xp, nextLevelAt: 50 * (level + 1) * level / 2,
+    progress: 129 / (50 * level), since: iso(11 * day), title: titles[titles.length - 1].title,
+    counts: { days: 11, videos: 37, shares: 7, diaryDays: 8, replies: 27, draws: 3, skills: 0, tastes: 0 },
+    titles,
+    recent: [{ at: iso(40 * 60_000), from: 'diary', text: '老大今天夸人家画得像，偷偷开心了一下午' }],
+    milestones: titles.slice(-2).reverse().map((t) => ({ id: `title:${t.id}`, kind: 'title', title: t.title, at: t.at })),
+  })
 }

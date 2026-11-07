@@ -344,13 +344,14 @@ test('main：life 跟状态一起轮询（60 秒），smoke / capture / 演示�
     intervals = []
     setInterval = (fn, ms) => { intervals.push(ms); return intervals.length }
     pollLife = async () => {}
+    pollGrowth = async () => {}
     poll = async () => {}
     rendererReady = true
     startPolling()
   `)
-  assert.deepEqual(plain(app.run('intervals')), [5000, 60000])
-  app.run('startPolling(); startLifePolling()')
-  assert.equal(app.run('intervals.length'), 2, '只起一次')
+  assert.deepEqual(plain(app.run('intervals')), [5000, 60000, 300000], '状态 5 秒、life 60 秒、养成 5 分钟')
+  app.run('startPolling(); startLifePolling(); startGrowthPolling()')
+  assert.equal(app.run('intervals.length'), 3, '只起一次')
   for (const flag of ['--smoke', '--room-demo', '--capture=/tmp/x']) {
     const { app: other } = mainForRoom(['electron', '.', flag])
     other.run('setInterval = () => 1; lifeTimer = null; startLifePolling()')

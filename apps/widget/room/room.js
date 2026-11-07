@@ -1,3 +1,4 @@
+import { normalizeGrowth, growthCountsText, growthNextText, growthNews, celebrationText, sampleGrowth } from '../lib/room.mjs'
 import {
   WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS,
   transitionFor, clipSrc,
@@ -22,6 +23,9 @@ import {
  *   （作息睡觉 → 床上睡、早上先坐床沿再去书桌、发动态/回评论/写日记 → 书桌、看视频 → 趴床玩手机、发呆 → 地毯/窗边轮换），
  *   灯和窗外跟 lifeAmbience 走（睡了熄灯、下雨才有雨丝、晴天窗外提亮）。watch/translate/看手机/happy/offline 短期覆盖它。
  *   没收到 life（旧桥插件）时一切照旧。
+ * - 养成（fish:growth，主进程每 5 分钟推一次桥插件 /desk-fish/growth）：悬停 / 点她（站着的人物，或她坐进去的那件家具）时舞台底部出一条状态条：
+ *   等级、称号、进度、几项计数、最近一条回忆；推来的带 celebrate（刚升级 / 拿到称号）时亮 6 秒、金边弹两下。开心和气泡由主进程推（fish:state / fish:bubble）。
+ *   没有 window.fish（浏览器直接打开）或 ?demo=1 时用 sampleGrowth 的假数据，演示里还会升一次级。
  * - 页面上不显示任何调试文字；开发者工具里可用 window.roomDemo。
  */
 ;(() => {
@@ -44,6 +48,7 @@ import {
   const bubbleEl = $('bubble')
   const clipEl = $('clip') // 过渡片 <video>；没有就不播片
   const bubbleText = bubbleEl.querySelector('.text')
+  const growthEl = $('growth') // 养成状态条；没有就不显示
 
   const now = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
   const random = () => Math.random() // 不缓存引用，测试可以换
@@ -72,6 +77,12 @@ import {
   let lifeSync = null // { at, perf }：墙上时间 = life.at + 收到以后经过的时间（Mac 睡醒后靠下一次推送校准）
   let lifeTimer = null
   let skyEl = null
+  let growth = null // 桥插件 /desk-fish/growth（normalizeGrowth 之后的）；null = 不显示状态条
+  let growthParts = null // 状态条里的几个元素（第一次有数据时建）
+  let growthHover = false // 指针正停在她 / 状态条上
+  let growthShowUntil = 0 // 不悬停时显示到什么时候（now() 的钟）；Infinity = 一直显示（截图）
+  let growthTimer = null
+  let lastCelebrated = null
 
   // ───────── 舞台缩放 ─────────
   function layout() {
@@ -211,6 +222,12 @@ import {
     if (!scene) return
     const images = componentImages(scene, seated ? place.anchor : null)
     for (const [name, view] of Object.entries(images)) setThing(name, view, fade)
+    markHer()
+  }
+  /** 她坐进哪件家具，那件就是“她”：悬停 / 点它出状态条（.thing.her 的当前那张图开 pointer-events）。 */
+  function markHer() {
+    const herThing = seated ? currentAnchor()?.component ?? null : null
+    for (const [name, thing] of Object.entries(things)) thing.el.classList.toggle('her', name === herThing)
   }
   /** 坐进合成图时气泡放在合成图顶上（她的头在家具图里），否则在人物头顶。 */
   function placeBubble() {
@@ -317,6 +334,7 @@ import {
   function setAway(away) {
     seated = away
     actor.classList.toggle('away', away)
+    markHer()
     if (away) placeBubble()
     else setPlace(place.x, place.y, place.height, place.facing)
   }
@@ -672,10 +690,116 @@ import {
   }
   bubbleEl.addEventListener('click', hideBubble)
 
+  // ───────── 养成状态条 ─────────
+  const GROWTH_LINGER_MS = 1200 // 指针离开她以后再留这么久
+  const GROWTH_CLICK_MS = 8000 // 点她：显示这么久
+  const GROWTH_CELEBRATE_MS = 6000
+  function buildGrowthBar() {
+    if (growthParts || !growthEl) return growthParts
+    const make = (tag, cls, parent) => { const el = document.createElement(tag); el.className = cls; parent.appendChild(el); return el }
+    const head = make('div', 'g-head', growthEl)
+    growthParts = { level: make('span', 'g-level', head), title: make('span', 'g-title', head), next: make('span', 'g-next', head) }
+    const bar = make('div', 'g-bar', growthEl)
+    growthParts.fill = make('i', 'g-fill', bar)
+    growthParts.counts = make('div', 'g-counts', growthEl)
+    growthParts.memory = make('div', 'g-memory', growthEl)
+    return growthParts
+  }
+  /** 把 growth 填进状态条（只用 textContent，桥那边来的字不当 HTML） */
+  function renderGrowth() {
+    if (!growthEl) return
+    growthEl.hidden = !growth
+    if (!growth) return
+    const p = buildGrowthBar()
+    p.level.textContent = `Lv.${growth.level}`
+    p.title.textContent = growth.title ? `「${growth.title}」` : '刚搬进来'
+    p.next.textContent = growthNextText(growth)
+    p.fill.style.setProperty('--p', String(growth.progress))
+    p.counts.textContent = growthCountsText(growth.counts)
+    const memory = growth.recent[0]?.text ?? ''
+    p.memory.textContent = memory ? `最近：${memory}` : ''
+    p.memory.hidden = !memory
+    growthEl.dataset.level = String(growth.level)
+  }
+  /** 显不显示：有数据，并且指针在她身上、或者还没到 growthShowUntil。 */
+  function updateGrowthBar() {
+    clearTimeout(growthTimer)
+    growthTimer = null
+    if (!growthEl) return
+    const t = now()
+    const visible = Boolean(growth) && (growthHover || t < growthShowUntil)
+    growthEl.classList.toggle('show', visible)
+    if (!visible) growthEl.classList.remove('celebrate')
+    if (visible && !growthHover && Number.isFinite(growthShowUntil)) growthTimer = setTimeout(updateGrowthBar, Math.max(0, growthShowUntil - t) + 10)
+  }
+  function showGrowthFor(ms) {
+    growthShowUntil = Math.max(growthShowUntil, now() + ms)
+    updateGrowthBar()
+  }
+  /** 指针下面是不是她（站着的人物、她坐进去的那件家具）或者状态条本身 */
+  function onHer(target) {
+    try { return Boolean(target?.closest?.('#actor:not(.away), .thing.her')) } catch { return false }
+  }
+  function onBar(target) {
+    try { return Boolean(target?.closest?.('#growth')) } catch { return false }
+  }
+  function onPointerOver(event) {
+    if (!onHer(event?.target) && !onBar(event?.target)) return
+    growthHover = true
+    updateGrowthBar()
+  }
+  function onPointerOut(event) {
+    if (!onHer(event?.target) && !onBar(event?.target)) return
+    if (onHer(event?.relatedTarget) || onBar(event?.relatedTarget)) return
+    growthHover = false
+    showGrowthFor(GROWTH_LINGER_MS)
+  }
+  function onStageClick(event) {
+    if (onBar(event?.target)) { growthHover = false; growthShowUntil = 0; updateGrowthBar(); return } // 点状态条收起
+    if (onHer(event?.target)) showGrowthFor(GROWTH_CLICK_MS)
+  }
+  stage.addEventListener?.('pointerover', onPointerOver)
+  stage.addEventListener?.('pointerout', onPointerOut)
+  stage.addEventListener?.('click', onStageClick)
+  /** 主进程推来的成长（null = 没有）；带 celebrate 的（刚庆祝）亮一下，同一句只亮一次。 */
+  function applyGrowth(next) {
+    growth = next && typeof next === 'object' ? normalizeGrowth({ ...next, ok: true }) : null
+    renderGrowth()
+    const text = growth && typeof next?.celebrate?.text === 'string' ? next.celebrate.text : null
+    if (text && text !== lastCelebrated) {
+      lastCelebrated = text
+      growthEl?.classList.add('celebrate')
+      showGrowthFor(GROWTH_CELEBRATE_MS)
+    }
+    updateGrowthBar()
+  }
+
   // ───────── 演示（没有 window.fish 或 ?demo=1） ─────────
+  // 养成的假数据：Lv.4 起，每演示一轮升一级（第一轮还拿到「看满 100 条」）；庆祝用和主进程一样的 growthNews / celebrationText。
+  let demoLevel = 4
+  let demoRecord = null
+  function demoGrowth() {
+    const next = sampleGrowth(Date.now(), { level: demoLevel })
+    demoRecord = growthNews(next, null).record
+    applyGrowth(next)
+  }
+  function demoCelebrate() {
+    demoLevel += 1
+    const next = sampleGrowth(Date.now(), { level: demoLevel, extraTitle: demoLevel === 5 ? '看满 100 条' : null })
+    const { record, news } = growthNews(next, demoRecord)
+    demoRecord = record
+    const text = celebrationText(news)
+    applyGrowth(text ? { ...next, celebrate: { text } } : next)
+    if (!text) return
+    applyState({ state: 'happy', badge: view.badge })
+    showBubble(text, 3000)
+    setTimeout(() => { if (view.state === 'happy') applyState({ state: 'idle' }) }, HANDOFF_MS)
+  }
   function runDemo() {
     const script = [
       [1500, () => step({ type: 'roam', target: 'window', stayMs: 7000 })],
+      [2500, () => showGrowthFor(5000)], // 状态条先亮 5 秒
+      [44600, demoCelebrate], // 睡醒升一级：开心一下 + 气泡 + 状态条金边
       [16000, incoming],
       [23000, () => reply({ fish: '收到啦！我就在房间里陪你，今天也一起慢慢来吧。' })],
       [34000, () => applyState({ state: 'sleep' })],
@@ -720,6 +844,7 @@ import {
     api.onChatReply?.(reply)
     api.onTranslateDone?.(translateDone)
     api.onLife?.(applyLife)
+    api.onGrowth?.(applyGrowth)
   }
   window.addEventListener?.('resize', layout)
   try {
@@ -738,6 +863,11 @@ import {
     failedClips: () => [...failedClips],
     life: (next) => applyLife(next ?? null), sampleLife: (options) => applyLife(sampleLife(Date.now(), options)),
     lifeTarget: () => (life ? lifeTarget(life, lifeState(), lifeOptions()) : null), currentLife: () => life, wallNow,
+    growth: (next) => applyGrowth(next ?? null), currentGrowth: () => growth, celebrate: demoCelebrate,
+    /** 截图用：true 一直显示状态条，false 收起 */
+    growthBar: (on) => { growthHover = false; growthShowUntil = on ? Infinity : 0; updateGrowthBar(); return Boolean(growthEl?.classList.contains('show')) },
+    growthVisible: () => Boolean(growthEl?.classList.contains('show')),
+    hover: (on) => (on ? onPointerOver : onPointerOut)({ target: { closest: (sel) => (sel.includes('#actor') ? actor : null) }, relatedTarget: null }),
   }
   window.showBubble = showBubble
   window.hideBubble = hideBubble
@@ -755,6 +885,7 @@ import {
     const initialState = query.get('state')
     if (initialState && (!api || DEMO)) applyState({ state: initialState, badge: query.get('badge') === '1' })
     if (query.get('bubble')) showBubble(query.get('bubble'), 60_000)
+    if (!api || DEMO) demoGrowth() // 浏览器直接打开 / 演示：假的成长数据
     if (DEMO && scene) runDemo()
     api?.roomReady?.({ hasScene: Boolean(scene), hasSprites: Object.keys(sprites).length > 0, demo: DEMO, scene: scene ? `v${scene.version}` : null })
   }

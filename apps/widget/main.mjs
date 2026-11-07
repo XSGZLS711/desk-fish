@@ -11,12 +11,15 @@
  * - 独立房间场景：点她 openRoom() 开一个普通的、可缩放的窗口加载 room/index.html（组件化场景，布局在 assets/room2/scene2.json），
  *   大小位置记在 widget.json 的 room 字段，关闭只是隐藏。
  *   send() 把状态/气泡/消息同时推给两个窗口。
- *   `--room-demo` 启动直接开房间并自动演示（最后一段按一天作息走一遍）；`--capture` 多截 room-* 九张；`--smoke` 还要房间页报 room:ready（hasScene）。
+ *   `--room-demo` 启动直接开房间并自动演示（最后一段按一天作息走一遍）；`--capture` 多截 room-* 十张；`--smoke` 还要房间页报 room:ready（hasScene）。
  * - 她的生活：每 60 秒 GET /desk-fish/life（作息、在做什么、天气），normalizeLife 后推给两个窗口 fish:life（房间页用）；
  *   拿不到（旧桥插件没有这条路由、离线）就推 null，房间照旧只跟状态走。托盘第二行显示一句摘要。
  * - 她此刻在干什么：status 的 fish.live（桥订阅 DSH 会话事件）新鲜时 mapStatus 优先用它选表情、拿 detail 弹气泡（最近弹过的同一句不再弹）；
  *   刚开始回话（replying）就接上看手机（fish:chat-incoming），她的回复照旧从 chat.latest 来；
  *   live 并进 fish:life 一起推给房间页（life.live，变了才推），房间按它去书桌 / 拿手机。旧桥插件没有 live 时一切照旧。
+ * - 养成：每 5 分钟 GET /desk-fish/growth（等级、称号、进度、计数、最近的回忆），normalizeGrowth 后推给房间页 fish:growth（悬停 / 点她显示状态条）；
+ *   新升一级、新得称号时她开心一下（happy + 气泡，两个窗口都看得到），庆祝过的记在 widget.json 的 growth（{ level, titles }），同一个只庆祝一次；
+ *   第一次拿到只记下来不庆祝。拿不到（旧桥插件 404、离线）就推 null，房间不显示状态条。
  */
 import { app, BrowserWindow, Tray, Menu, nativeImage, shell, ipcMain, screen, dialog, powerMonitor } from 'electron'
 import fs from 'node:fs'
@@ -25,6 +28,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mapStatus, extractNote, statusLive, STATES } from './lib/state.mjs'
 import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS, READING_MS } from './lib/room.mjs'
+import { normalizeGrowth, normalizeGrowthRecord, growthNews, celebrationText, growthNextText, sampleGrowth, GROWTH_POLL_MS } from './lib/room.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 import { resolveTranslatorUrl } from './lib/translator-path.mjs'
 import { SCENE_FILE, SCENE_SPRITE_DIRS, parseScene } from './room/lib/scene.mjs'
@@ -83,6 +87,7 @@ let dragOrigin = null
 let saveTimer = null
 let activityTimer = null
 let floating = { x: 0, y: 0 } // 挂件窗口的位置（widget.json 的 x/y）
+let growthSeen = null // widget.json 的 growth：庆祝过的 { level, titles: [id] }；null = 还没记过（第一次拿到只记不庆祝）
 let chatSeeded = false // 第一次拿到 chat 只记下来，不把启动前的旧消息/旧回复演一遍
 let lastIncomingSeen = null
 let lastReplySeen = null // replyKey(chat.latest)
@@ -306,6 +311,7 @@ function startPolling() {
   poll()
   pollTimer = setInterval(poll, POLL_MS)
   startLifePolling() // life 和状态一起轮询（60 秒一次）
+  startGrowthPolling() // 养成 5 分钟一次
 }
 
 // ───────────────────────── 她的生活（/desk-fish/life） ─────────────────────────
@@ -367,6 +373,89 @@ function startLifePolling() {
   if (lifeTimer || SMOKE || CAPTURE_DIR || ROOM_DEMO) return
   pollLife()
   lifeTimer = setInterval(pollLife, LIFE_POLL_MS)
+}
+
+// ───────────────────────── 养成（/desk-fish/growth） ─────────────────────────
+// 每 5 分钟拉一次推给房间页（fish:growth）。新升一级 / 新得称号：她开心一下（happy + 气泡），记进 widget.json 的 growth，同一个只庆祝一次。
+// 拉不到（旧桥插件 404、离线）就推 null；Windows 上重启 DSH 加载新桥插件之前一直是这样，挂件照常用。
+
+const GROWTH_URL = `${DSH_URL}desk-fish/growth`
+const CELEBRATE_MS = 3_000
+let growth = null // normalizeGrowth 之后的；null = 没有
+let growthError = null
+let growthTimer = null
+let growthPolling = false
+let celebrating = null // 正在庆祝的那句（推给房间页时带上，房间页把状态条亮一下）
+
+/** @returns {Promise<{ growth: object|null, error: string|null }>} */
+async function fetchGrowth() {
+  const headers = { Accept: 'application/json' }
+  const key = readBridgeKey()
+  if (key) headers['X-Desk-Fish-Key'] = key
+  try {
+    const res = await fetch(GROWTH_URL, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+    if (!res.ok) return { growth: null, error: `HTTP ${res.status}${res.status === 404 ? '（桥插件还是旧版？Windows 上重启 DSH 才会加载 /desk-fish/growth）' : ''}` }
+    const value = normalizeGrowth(await res.json().catch(() => null))
+    return value ? { growth: value, error: null } : { growth: null, error: '响应不是 growth 格式（桥插件还是旧版？）' }
+  } catch (err) {
+    return { growth: null, error: describeFetchError(err) }
+  }
+}
+
+function pushGrowth() { send('fish:growth', growth ? { ...growth, celebrate: celebrating ? { text: celebrating } : null } : null) }
+
+/**
+ * 有没庆祝过的等级 / 称号就庆祝一次，并记进 widget.json。第一次（widget.json 里还没有 growth）只记下来。
+ * 正在翻译、调试锁定、已经在开心（翻好了递文件）时先不庆祝也不记，下一次轮询再说。返回庆祝的那句或 null。
+ */
+function maybeCelebrate() {
+  if (!growth) return null
+  const { record, news, baseline } = growthNews(growth, growthSeen)
+  if (baseline) { growthSeen = record; saveWidgetState(); return null }
+  if (!news) return null
+  const text = celebrationText(news)
+  if (!text || translating || fish.debugState || fish.activity === 'happy' || fish.activity === 'translate') return null
+  growthSeen = record
+  saveWidgetState()
+  console.log(`[growth] 庆祝：${text}`)
+  clearTimeout(activityTimer)
+  setActivity('happy')
+  celebrating = text
+  bubble(text, 5000)
+  activityTimer = setTimeout(() => {
+    celebrating = null
+    if (fish.activity === 'happy') setActivity('idle')
+  }, CELEBRATE_MS)
+  return text
+}
+
+async function pollGrowth() {
+  if (growthPolling) return
+  growthPolling = true
+  try {
+    const result = await fetchGrowth()
+    growth = result.growth
+    if (result.error && result.error !== growthError) console.log(`[growth] 拿不到：${result.error}（房间不显示状态条）`)
+    growthError = result.error
+    if (growth) console.log(`[growth] Lv.${growth.level}${growth.title ? ` · ${growth.title}` : ''} · ${growth.xp} 经验`)
+    maybeCelebrate()
+    pushGrowth()
+    refreshTray()
+  } finally {
+    growthPolling = false
+  }
+}
+
+function startGrowthPolling() {
+  if (growthTimer || SMOKE || CAPTURE_DIR || ROOM_DEMO) return
+  pollGrowth()
+  growthTimer = setInterval(pollGrowth, GROWTH_POLL_MS)
+}
+
+/** 托盘里的一句：「Lv.4「陪老大一周」· 还差 71 升级」；没有 growth → null */
+function growthText() {
+  if (!growth) return null
+  return [`Lv.${growth.level}${growth.title ? `「${growth.title}」` : ''}`, growthNextText(growth)].filter(Boolean).join(' · ')
 }
 
 /** 托盘里的一句：「白天 · 在看视频 · 晴」；没有 life → null */
@@ -481,12 +570,14 @@ function onSomeDisplay(x, y) {
 }
 
 /**
- * 读 ~/.desk-fish/widget.json：{ x, y, room }。x/y 是挂件窗口的位置，room 是房间窗口的大小位置。
+ * 读 ~/.desk-fish/widget.json：{ x, y, room, growth }。x/y 是挂件窗口的位置，room 是房间窗口的大小位置，
+ * growth 是庆祝过的等级和称号（{ level, titles: [id] }）。
  * 旧版本还写过 mode 字段（另外两种挂件模式已删掉），现在只有紧凑模式：读到什么值都当紧凑，下次保存时不再写它。
  */
 function initialPosition() {
   try {
     const saved = JSON.parse(fs.readFileSync(POSITION_FILE, 'utf8'))
+    growthSeen = normalizeGrowthRecord(saved?.growth)
     const r = saved?.room
     if (['x', 'y', 'width', 'height'].every((k) => Number.isFinite(r?.[k])) && r.width >= 320 && r.height >= 240) roomBounds = { x: r.x, y: r.y, width: r.width, height: r.height }
     if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y) && onSomeDisplay(saved.x, saved.y)) return { x: saved.x, y: saved.y }
@@ -497,6 +588,20 @@ function initialPosition() {
   return { x: a.x + a.width - floatingSize().width - 24, y: a.y + a.height - floatingSize().height - 24 }
 }
 
+/** 把挂件位置、房间大小位置、庆祝过的成长一起写进 widget.json（演示、截图、smoke 不写）。 */
+function saveWidgetState() {
+  if (SMOKE || CAPTURE_DIR || CHAT_DEMO || ROOM_DEMO) return
+  try {
+    fs.mkdirSync(DESK_FISH_HOME, { recursive: true })
+    const saved = { x: floating.x, y: floating.y }
+    if (roomBounds) saved.room = { x: roomBounds.x, y: roomBounds.y, width: roomBounds.width, height: roomBounds.height }
+    if (growthSeen) saved.growth = { level: growthSeen.level, titles: [...growthSeen.titles] }
+    fs.writeFileSync(POSITION_FILE, `${JSON.stringify(saved)}\n`)
+  } catch (err) {
+    console.warn(`[widget] 写不进 widget.json：${err.message}`)
+  }
+}
+
 function savePositionSoon() {
   if (SMOKE || CAPTURE_DIR || CHAT_DEMO || ROOM_DEMO) return
   clearTimeout(saveTimer)
@@ -505,14 +610,7 @@ function savePositionSoon() {
     const [x, y] = win.getPosition()
     floating = { x, y }
     if (roomWin && !roomWin.isDestroyed()) roomBounds = roomWin.getBounds()
-    try {
-      fs.mkdirSync(DESK_FISH_HOME, { recursive: true })
-      const saved = { x: floating.x, y: floating.y }
-      if (roomBounds) saved.room = { x: roomBounds.x, y: roomBounds.y, width: roomBounds.width, height: roomBounds.height }
-      fs.writeFileSync(POSITION_FILE, `${JSON.stringify(saved)}\n`)
-    } catch (err) {
-      console.warn(`[widget] 记不住窗口位置：${err.message}`)
-    }
+    saveWidgetState()
   }, 500)
 }
 
@@ -672,6 +770,7 @@ function buildMenu() {
   if (state === 'sleep' && fish.night?.nextWakeText) lines.push({ label: `下次醒来：${fish.night.nextWakeText}`, enabled: false })
   if (fish.live) lines.push({ label: `现在：${fish.live.detail ?? LIVE_LABELS[fish.live.phase] ?? fish.live.phase}`, enabled: false })
   if (lifeText()) lines.push({ label: lifeText(), enabled: false })
+  if (growthText()) lines.push({ label: growthText(), enabled: false })
   return Menu.buildFromTemplate([
     ...lines,
     { type: 'separator' },
@@ -754,6 +853,7 @@ ipcMain.on('room:ready', (_event, info) => {
   roomReadyInfo = info ?? {}
   console.log(`[room] 房间页就绪：scene=${info?.hasScene ? `有（${info?.scene ?? 'v2'}）` : '没读到场景文件'}，sprite=${info?.hasSprites ? '有' : '无'}`)
   pushState() // 让新开的房间窗口拿到当前状态
+  pushGrowth()
   pushLife()
   for (const resolve of roomReadyWaiters.splice(0)) resolve(roomReadyInfo)
 })
@@ -828,6 +928,7 @@ async function captureAllStates(dir) {
 /**
  * 独立房间场景的截图：坐床沿待机、坐桌前、睡被窝、趴床看手机、回复气泡、走到一半、坐地毯看书；
  * 再推两份造出来的 life（sampleLife）：早上刚起床坐床沿、晴天窗外亮（room-morning），白天多云在窗边发呆、没有雨（room-rain-off）。
+ * 最后推一份假的成长（sampleGrowth）并把状态条亮出来（room-growth）。
  * settle() 跳过走路和过渡直接落位，走路那张不 settle。
  */
 const ROOM_SHOTS = [
@@ -840,6 +941,7 @@ const ROOM_SHOTS = [
   { name: 'room-rug', state: 'idle', roam: 'rug' },
   { name: 'room-morning', state: 'idle', life: { phase: 'morning', kind: 'idle', weather: 'clear', wakeAgoMs: 60_000 } },
   { name: 'room-rain-off', state: 'idle', life: { phase: 'day', kind: 'idle', weather: 'cloudy', sinceAgoMs: IDLE_ROTATE_MS + 60_000 } },
+  { name: 'room-growth', state: 'idle', growth: true, life: { phase: 'morning', kind: 'idle', weather: 'clear', wakeAgoMs: 60_000 } },
 ]
 
 async function captureRoom(dir) {
@@ -853,6 +955,7 @@ async function captureRoom(dir) {
     fish.polled = { state: shot.state, badge: false, bubble: null }
     pushState()
     if (shot.life) { life = sampleLife(Date.now(), shot.life); pushLife() }
+    if (shot.growth) { growth = sampleGrowth(Date.now()); pushGrowth(); await page.executeJavaScript('window.roomDemo.growthBar(true)') }
     if (shot.incoming) chatIncoming({ demo: true })
     if (shot.reply) chatReply({ fish: '收到啦！我就在房间里陪你，今天也一起慢慢来吧。' })
     if (shot.roam) await page.executeJavaScript(`window.roomDemo.roam(${JSON.stringify(shot.roam)}, 600000)`)
@@ -867,6 +970,7 @@ async function captureRoom(dir) {
     fs.writeFileSync(file, image.toPNG())
     console.log(`[capture] ${file}`)
     await page.executeJavaScript('window.hideBubble()')
+    if (shot.growth) await page.executeJavaScript('window.roomDemo.growthBar(false)')
   }
 }
 
@@ -935,5 +1039,6 @@ if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !ROOM_DEMO && !app.requestSingleInst
     if (ROOM_DEMO) { fish.debugState = 'idle'; openRoom({ demo: true }) }
     powerMonitor.on('resume', () => poll())
     powerMonitor.on('resume', () => pollLife())
+    powerMonitor.on('resume', () => pollGrowth())
   })
 }

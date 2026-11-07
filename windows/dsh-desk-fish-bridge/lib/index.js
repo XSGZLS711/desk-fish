@@ -1,7 +1,7 @@
 /**
  * dsh-desk-fish-bridge
  *
- * 在 DSH 自己的网页服务上挂四条路由，给 Mac 桌面挂件用（不开新端口）：
+ * 在 DSH 自己的网页服务上挂这几条路由，给 Mac 桌面挂件用（不开新端口）：
  *   GET  /desk-fish/status   鱼在干嘛 + 最近一次聊天 + 待确认方案 + DSH 端口；订阅得到 DSH 的 session/event 时
  *                            还带 fish.live（她此刻在想 / 看视频 / 画图 / 调研 / 回话……，见 lib/live.js）
  *   POST /desk-fish/say      { text } 给鱼捎一句话：先写成 $DESK_FISH_HOME/inbox/<id>.json，再往会话里
@@ -11,6 +11,8 @@
  *   GET  /desk-fish/chat     最近几次来回（聊天原文.md）+ 主人最近一条私信的到达时间
  *   GET  /desk-fish/life     她的生活：作息（生物钟配置算出的 sleep/morning/day/evening）、在做什么（日志/日记/聊天原文/
  *                            动态/debrief 文件里最新一条）、天气（$DESK_FISH_HOME/weather.json 配城市，Open-Meteo），见 lib/life.js
+ *   GET  /desk-fish/growth   养成：从她真实做过的事数出来的等级、称号、进度、几项计数、最近的回忆（只增不减，
+ *                            最高水位记在 $DESK_FISH_HOME/growth.json），见 lib/growth.js
  *   GET|POST|DELETE /desk-fish/restart  远程重启 DSH：等 DSH 空下来，在用户桌面会话里起 restart-dsh.ps1，正常退出再重新打开；
  *                            GET 看进度和上一次的 restart.log，DELETE 取消还在等的那次。见 lib/restart.js
  * 每个请求：请求头 X-Desk-Fish-Key 必须等于 $DESK_FISH_HOME/bridge.key 的内容（否则 401），这是真正的防线；
@@ -30,6 +32,7 @@ import {
   sayMessage, writeInbox, countInbox, cleanInbox, makeRateLimiter, isLoopbackHost,
 } from './state.js'
 import { readLife, makeWeather } from './life.js'
+import { makeGrowthReader, emptyGrowth } from './growth.js'
 import { makeLiveWatcher, DEFAULT_FISH_SESSION } from './live.js'
 import {
   makeRestarter, restartCommand, cleanEnv, desktopBusy, findSessionFile, freshInbox, idleVerdict,
@@ -183,6 +186,12 @@ export default {
     // 天气：配了 weather.json 就在后台先拉一次；之后 /life 每次只拿缓存，到点了顺手再拉（不阻塞请求）
     const weather = makeWeather({ configFile: H.weatherFile, log: (msg) => console.log(`${TAG} ${msg}`) })
     weather.current()
+    // 养成：每个文件按 mtime 缓存解析结果，没变就不重读
+    const growth = makeGrowthReader({
+      dshHome: H.dshHome, biliHome: H.biliHome, fishHome: H.fishHome,
+      workDir: () => fishWorkDir(H.dshHome),
+      log: (msg) => console.warn(`${TAG} ${msg}`),
+    })
 
     // 远程重启：Desktop Host 的父进程就是 DSH 主进程，process.execPath 就是 DeepSeek Harness.exe
     const restartCmd = () => restartCommand({ script: RESTART_SCRIPT, mainPid: process.ppid, exe: process.execPath, log: H.restartLog })
@@ -307,6 +316,19 @@ export default {
       })
     })
 
+    route('/desk-fish/growth', async (req, res) => {
+      if (!onlyGet(req, res)) return
+      const now = Date.now()
+      let body
+      try {
+        body = growth.read(now)
+      } catch (e) {
+        // 读不到就降级：照样 200，计数全 0，reason 里说为什么
+        body = emptyGrowth(`算不出来：${e?.message ?? e}`)
+      }
+      json(res, 200, { ok: true, at: new Date(now).toISOString(), ...body })
+    })
+
     route('/desk-fish/plans', async (req, res) => {
       if (!onlyGet(req, res)) return
       json(res, 200, { ok: true, plans: listPlans(H.plansDir) })
@@ -414,6 +436,6 @@ export default {
       })
     }
 
-    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat /desk-fish/life /desk-fish/restart`)
+    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat /desk-fish/life /desk-fish/growth /desk-fish/restart`)
   },
 }

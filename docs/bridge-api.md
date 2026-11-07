@@ -312,6 +312,117 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 桥插件只在 DSH 启动时加载。Windows 上更新插件（`node windows\install.mjs --only bridge`）以后要**重启一次 DSH**，在那之前 `/desk-fish/life` 是 404，挂件照常用（房间只跟状态走）。
 
+## `GET /desk-fish/growth`
+
+她的养成：从她**真实做过的事**数出来的等级、称号、进度、几项计数和最近的回忆。挂件每 5 分钟拉一次，房间里悬停 / 点她时显示，新升一级、新得称号时她开心一下（见 [widget.md](widget.md)「养成状态条」）。
+代码在 `lib/growth.js`（纯函数 + 带缓存的读取器，测试 `tests/bridge-growth.test.mjs`）。门禁和别的路由一样（回环 Host + `X-Desk-Fish-Key`、只支持 GET）；所有来源缺失/损坏都降级，**永远 200**。
+
+思路改写自 [vlln/whale-girl](https://github.com/vlln/whale-girl)（MIT）的成长系统（`docs/growth-system.md`、`lib/src/pet-state.mjs`）：单一经验轴、等级只由经验派生、称号是计数上的门槛（拿到就不会掉）、零负反馈、回忆只留最近几条。
+和它不一样的是不靠事件记账，每次从她自己的记录重新数；**没有**喂食、清洁、生病、死亡，成长只来自她做过的事，**不会倒退**。
+
+```json
+{
+  "ok": true,
+  "at": "2026-11-07T04:00:00.000Z",
+  "level": 4,
+  "title": "陪老大一周",
+  "xp": 379,
+  "nextLevelAt": 500,
+  "progress": 0.395,
+  "since": "2026-10-28T10:59:00.456Z",
+  "counts": { "days": 11, "videos": 37, "shares": 7, "diaryDays": 8, "replies": 27, "draws": 0, "skills": 0, "tastes": 0 },
+  "titles": [
+    { "id": "first-day", "title": "搬进老大的电脑", "at": "2026-10-27T16:00:00.000Z" },
+    { "id": "week", "title": "陪老大一周", "at": "2026-11-02T16:00:00.000Z" }
+  ],
+  "recent": [
+    { "at": "2026-11-04T03:30:00.000Z", "from": "diary", "text": "今天看了三条做饭的，看饿了" },
+    { "at": "2026-11-03T23:51:00.000Z", "from": "chat", "text": "在的在的，刚看完一条" }
+  ],
+  "milestones": [
+    { "id": "title:week", "kind": "title", "title": "陪老大一周", "at": "2026-11-02T16:00:00.000Z" },
+    { "id": "level:4", "kind": "level", "level": 4, "title": "Lv.4", "at": "2026-11-02T16:00:00.000Z" }
+  ]
+}
+```
+
+（数字是 2026-11-07 拿 Mac 上的旧副本试算的；`recent` 的两句是编的。）
+
+| 字段 | 说明 |
+|---|---|
+| `level` | 等级，1 起，只由 `xp` 算（见下面的曲线） |
+| `title` | 最近拿到的那个称号；一个都没有 → `null` |
+| `xp` | 经验 = 每项计数 × 那一项的经验值，加起来 |
+| `nextLevelAt` | 升到下一级要累计多少经验（总数，不是差值；差多少 = `nextLevelAt - xp`） |
+| `progress` | 这一级里走了多少，0–1，三位小数 |
+| `since` | 她来的那天（最早一条日志的时间，ISO）；什么都没有 → `null` |
+| `counts` | 八项计数，见下表 |
+| `titles` | 已得的称号 `{ id, title, at }`，按拿到的先后（同一刻按称号表的顺序） |
+| `recent` | 最近的回忆 `{ at, from, text }`，最新在前，最多 5 条（见下） |
+| `milestones` | 最近得到的等级 / 称号 `{ id, kind: 'level'\|'title', level?, title, at }`，最新在前，最多 5 条；`id` 是 `level:<N>` / `title:<称号 id>` |
+| `reason` | 只在出意外算不出来时有（这时计数全 0、`level` 1），说为什么 |
+
+### 计数从哪来
+
+| `counts` | 来源 | 怎么数 |
+|---|---|---|
+| `days` 来了几天 | `$DSH_HOME/whale-log.jsonl` 最早一条的 `at`（只读开头 64KB 找，全文也看）；没有日志就用所有事里最早的 | 从那天到今天一共几天，含两头，按 Windows 本机日历 |
+| `videos` 看了几条 | 鱼工作目录（找法同 `/life`）里 debrief 落下的 `deep-` / `screen-` / `frames-` / `watch-BV….txt`（只看文件名和修改时间，不读内容）；`whale-log.jsonl` 的 `note` 里提到的 BV；两本日记「看过」表格里的 BV；`quota.json` 里分享过的 BV | 按 BV 去重 |
+| `shares` 给老大分享了几次 | `$BILI_AI_HOME/quota.json`（bili-whale 的发言账本，只追加）的 `log` 里 `share: true` 的（评论区 @ 和私信分享共用这本账） | 条数 |
+| `diaryDays` 写了几天日记 | `whale-diary.md`、`whale-diary-private.md` 的 `## …YYYY-MM-DD…` 标题 | 不同的日期（不存在的日期如 `02-30` 跳过） |
+| `replies` 回了老大几句 | `notebooks/聊天原文.md` + `notebooks/聊天原文-归档/*.md`（bili-whale 只留最近 50 次来回，更早的挪到 `年-月.md`）里「人家原话」不空的块 | 按标题 + 她那句去重（挪到一半两边都有也只算一次） |
+| `draws` 画了几张 | `$DESK_FISH_HOME/draw.log` 里 `kind` 是 `ok` 的行 | 行数 |
+| `skills` 装了几个 skill | `$DESK_FISH_HOME/plans/*.json` 里 `result.go` 且 `result.ok` 的项目（claude-task 真装上的） | 按名字去重 |
+| `tastes` 改过几次口味 | `$DESK_FISH_HOME/taste-log.jsonl` 里 `kind` 是 `change` 的行（`tools/taste.mjs`，还没装就是 0） | 行数；撤回（`revert`）不扣，也不另算 |
+
+每个文件最多读末尾 16MB。时间在未来的事件夹到现在。
+
+### 等级曲线和称号
+
+都在 `lib/growth.js` 顶上的常量 `GROWTH` 里，**要调就改这里**（改完重启 DSH；已经拿到的等级和称号记在账本里，调低门槛不会收回，调高也不会掉）：
+
+- `GROWTH.xp`：来了一天 10、看一条视频 3、分享一次 8、写一天日记 6、回一句 2、画一张 10、装一个 skill 15、改一次口味 5。
+- `GROWTH.levelStep`：升到 L 级要累计 `levelStep·L·(L−1)/2` 经验（50 → L2=50、L3=150、L4=300、L5=500、L10=2250，越往后越慢）；`levelFor` 是它的反函数（闭式解）。
+- `GROWTH.titles`：`{ id, title, count, need }`，`count` 那一项满 `need` 就得到。现在是：
+
+| 计数 | 称号（门槛） |
+|---|---|
+| `days` | 搬进老大的电脑（1）、陪老大一周（7）、陪老大一个月（30）、陪老大一百天（100）、陪老大一整年（365） |
+| `videos` | 看了第一条视频（1）、看满 100 条（100）、看满 500 条（500）、看满 1000 条（1000） |
+| `shares` | 第一次叼给老大（1）、叼回 10 条好视频（10）、老大的私人推荐官（50） |
+| `diaryDays` | 写下第一篇日记（1）、日记写满 30 天（30）、日记写满 100 天（100） |
+| `replies` | 第一次回老大（1）、回了老大 100 句（100）、话痨小鱼（500） |
+| `draws` | 第一次画自己（1）、画满 10 张（10）、小画家（50） |
+| `skills` | 学会第一个新本事（1）、会 5 个新本事啦（5） |
+| `tastes` | 第一次自己改口味（1）、口味是自己的（10） |
+
+拿到的时间：称号是第 `need` 件事的时间（`days` 是第 `need` 天的 0 点）；等级是按时间顺序累加经验、过线那件事的时间；推不出来（比如计数来自账本）就是第一次发现的时刻。
+
+### 不倒退：`$DESK_FISH_HOME/growth.json`
+
+她的文件会变少：聊天原文挪去归档、debrief 文件被清掉、日志轮换。所以桥另记一份最高水位：
+
+```json
+{ "version": 1, "firstAt": "2026-10-28T10:59:00.456Z", "counts": { "days": 11, "videos": 37, "…": 0 }, "earned": { "level:2": "…", "title:week": "…" } }
+```
+
+- 每项计数取「这次数出来的」和「账本里的」较大的那个；`firstAt` 取较早的；`earned` 是每个等级 / 称号第一次拿到的时间，记下就不再改。
+- 有变化才写（tmp + rename）；写不进去打一行日志，这次照算，下次再试。坏了 / 没有当空的（什么都没有时不建这个文件）。
+- 删掉它不影响她的记录，只是从记录重新数（已经清掉的那部分就数不回来了）。
+
+### 回忆 `recent`
+
+- 来源：聊天原文（含归档）里**她回的那句**（`from: "chat"`，时间是她回的时刻）、**给老大看的那本日记**（`whale-diary.md`）里带时间的段落（`from: "diary"`，「看过」表格不算）。不给老大看的那本（`whale-diary-private.md`）**只数日期，不摘原话**。
+- 每句去掉开头的时间，路径（`C:\…`、`\\…`、`%USERPROFILE%\…`、`~/…`、`/Users/…`）和网址换成 `…`，截到 32 个字。
+
+### 缓存
+
+每个来源文件按「修改时间 + 大小」缓存解析结果；所有来源（含 whale-work 里的文件名和修改时间、账本）都没变、日期也没变时直接给上一次的结果，不重读。2026-11-07 拿 Mac 旧副本试：第一次约 5ms，之后约 0.5ms。
+
+### 上线
+
+和 `/life` 一样：Windows 上更新桥插件以后要**重启一次 DSH**，在那之前 `/desk-fish/growth` 是 404，挂件照常用（房间不显示状态条、也不庆祝）。第一次拉到时挂件只把当前的等级和称号记下来，不把以前拿到的都庆祝一遍。
+
 ## 远程重启：`/desk-fish/restart`
 
 桥插件只在 DSH 启动时加载，每次更新插件都要重启 DSH。以前只能 ssh 里 `taskkill /F` 硬杀、再请人在 Windows 上双击：
