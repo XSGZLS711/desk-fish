@@ -2,7 +2,7 @@
 
 挂件分两块：**挂件 = 紧凑版的她**（250×310 透明置顶小窗，只有人物、状态、气泡、说话），**房间 = 独立的分层动画场景**（点她打开一个普通窗口，她在夜景房间里走动、坐下、躺着看手机，见下文「房间场景」）。两边共用主进程推的状态。
 
-挂件只有紧凑模式。挂件窗口的位置和房间窗口的大小位置保存在 `~/.desk-fish/widget.json`（`{ x, y, room: { x, y, width, height } }`）。
+挂件只有紧凑模式。挂件窗口的位置、房间窗口的大小位置、庆祝过的等级和称号保存在 `~/.desk-fish/widget.json`（`{ x, y, room: { x, y, width, height }, growth: { level, titles } }`，`growth` 见下文「养成状态条」）。
 旧版本还在里面写过 `mode` 字段（紧凑、SVG 小屋、壁纸三种模式的名字）：2026-11-06 删掉小屋模式、壁纸模式和房间 v1 之后，读到任何 `mode` 都当紧凑模式，下次保存时不再写这个字段；只有 `{ x, y }` 的更老的文件照样能读。
 
 人物是 AI 生成的 8 张 PNG sprite（`apps/widget/assets/sprites-v2/`，透明底，约 330×410），按状态换图；气泡、zzz、角标、断线插头这些叠加层是 Inline SVG（内联矢量图）和 CSS animation（样式动画），没有远程图片或新增依赖。
@@ -30,7 +30,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 - `--state=<state>` 锁定 idle / sleep / watch / translate / wait / happy / offline；在托盘的调试菜单中恢复自动。
 - `--translate=<pdf>` 启动后直接翻译。`--skip-translation`、`DESK_FISH_SKIP_TRANSLATION=1` 和托盘里的离线翻译开关仍有效。
 - `--chat-demo` 在启动 1.2 秒后模拟消息，3 秒后模拟回复，分别记录 `[chat-incoming]` 与 `[chat-reply]`。演示锁定 idle，不发送网络留言，也不覆盖保存的窗口偏好；正常状态轮询仍可运行。
-- `--capture=<目录>` 通过真正的 `capturePage`（页面截图）生成 PNG 后退出，不需要系统屏幕录制权限。先截挂件：七种状态、`idle-bubble`、`translate-writing`、`translate-done`、`sleep-wait`、`chat-reply`、`chat-input`；再打开房间窗口截 `room-bed`、`room-desk`、`room-sleep`、`room-phone`、`room-reply`、`room-walking`（走到一半）、`room-rug` 七张。文件名为 `widget-<名称>.png`，截图不会覆盖保存的位置。
+- `--capture=<目录>` 通过真正的 `capturePage`（页面截图）生成 PNG 后退出，不需要系统屏幕录制权限。先截挂件：七种状态、`idle-bubble`、`translate-writing`、`translate-done`、`sleep-wait`、`chat-reply`、`chat-input`；再打开房间窗口截 `room-bed`、`room-desk`、`room-sleep`、`room-phone`、`room-reply`、`room-walking`（走到一半）、`room-rug`、`room-morning`、`room-rain-off`，最后 `room-growth`（假的成长数据，状态条亮着）。文件名为 `widget-<名称>.png`，截图不会覆盖保存的位置。
 
 正常启动仍只允许一个实例；再次启动会提示已有啾啾。smoke、capture、chat-demo 独立运行。
 
@@ -228,6 +228,22 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
   没有 life（旧桥插件、拉不到）时不单独推 live，房间只跟挂件状态走。
 - 灯和窗外（`lifeAmbience`）：她要去床上睡才熄灯；`weather.kind` 是 `rain` 才有雨丝，`clear` / `cloudy` 关雨，`unknown` 照旧下雨；晴天早上/白天窗外提亮（`#sky`：壳子图按 `scene2.json` 的 `ambient.sky` 窗玻璃多边形裁出来、`brightness(1.75)`），晴天晚上亮一点点，睡着不提亮。壳子底图本身画了雨，关掉的只是动画雨丝。
 
+### 养成状态条（`fish:growth`）
+
+![房间里的养成状态条（Mac 上 npx electron . --capture 的 widget-room-growth.png，假数据）](img/room-growth.png)
+
+她的成长只来自她真实做过的事：主进程每 5 分钟拉一次桥插件的 `GET /desk-fish/growth`（等级、称号、进度、来了几天 / 看了几条 / 分享几次 / 日记几天 / 回了几句 / 画了几张 / 装了几个 skill / 改过几次口味、最近的回忆，怎么数见 [bridge-api.md](bridge-api.md)「GET /desk-fish/growth」），`lib/room.mjs` 的 `normalizeGrowth` 规整后推给房间页 `fish:growth`。没有喂食、清洁、生病，也不会倒退。拿不到（Windows 上还没重启 DSH 时是 404、离线）就推 `null`，房间不显示状态条。
+
+- **什么时候出来**：指针停在她身上（站着的人物，或者她坐进去的那件家具——合成图那一整块），或者点她（显示 8 秒）。指针离开 1.2 秒后收起；从她移到状态条上不算离开；点状态条收起。她和家具平时都是 `pointer-events: none`，只给当前那张图开（`#actor:not(.away) .pose.active`、`.thing.her .layer.active`），她坐进哪件家具，`room.js` 就给哪件加 `.her`。
+- **内容**（舞台底部居中，只用 `textContent` 填，桥那边来的字不当 HTML）：第一行 `Lv.4` + 「称号」（还没有就是「刚搬进来」）+ 「还差 71 升级」；一条进度条（`progress`）；计数里不是 0 的按固定顺序、最多 6 项（`growthCountsText`：「来了 11 天 · 看了 37 条 · …」）；「最近：」+ 最近一条回忆（日记或聊天里她的话，桥那边已经截短、抹掉路径）。
+- **庆祝**：主进程拿到成长后用 `growthNews(growth, 记录)` 比 `widget.json` 的 `growth`（`{ level, titles: [称号 id] }`）：等级比记着的高、或者有没记过的称号，就让她**开心一下**——`happy` 3 秒 + 气泡一句（`celebrationText`：「人家升到 Lv.5 啦！」「拿到新称号「第一次画自己」啦！」「升到 Lv.6 啦，还拿到「看满 100 条」！」），挂件和房间两个窗口都看得到；推给房间页的那份带 `celebrate: { text }`，状态条亮 6 秒、金边弹两下（同一句只亮一次）。然后把新的等级和称号并进记录写回 `widget.json`：**同一个里程碑只庆祝一次**，重启挂件也不会再来。
+  - 第一次（`widget.json` 里还没有 `growth`）只把现在的记下来，**不庆祝**——不然一装上她会把以前拿到的都庆祝一遍。
+  - 正在翻译、调试菜单锁定了状态、已经在开心（刚递完译稿）时先不庆祝、也不记，下一轮（5 分钟后）再说。
+  - 记录只往上合并（等级取大、称号取并集）。
+- 托盘第三行显示一句「Lv.4「陪老大一周」 · 还差 71 升级」。紧凑挂件这次不加养成显示（只有庆祝时的 happy 和气泡，用的是现有的样子）。
+- `widget.json` 每次保存（挪挂件、改房间大小、记庆祝）都把 `x` / `y` / `room` / `growth` 一起写。
+- 演示：浏览器直接打开（没有 `window.fish`）或 `?demo=1` 时用 `sampleGrowth` 的假数据；`?demo=1` 开头状态条亮 5 秒，睡醒（44.6 秒）时升一级：开心、气泡、状态条金边，每演示一轮升一级。开发者工具里 `roomDemo.growth(sampleGrowth数据)`、`roomDemo.currentGrowth()`、`roomDemo.growthBar(true/false)`（一直显示 / 收起，截图用）、`roomDemo.celebrate()`。
+
 ### 浏览器直接打开（演示）
 
 没有 `window.fish` 时由查询串驱动：`?state=sleep`、`?bubble=你好`、`?demo=1`（自动循环：去窗边 → 回床 → 收到消息 → 回复 → 睡觉 → 书架 → 书桌 → 地毯；然后按一天作息走一遍：下雨夜里睡觉 → 起床坐床沿、窗外亮 → 书桌 → 趴床看视频 → 地毯发呆 → 下雨了去窗边 → 晚上回评论 → 睡觉，每段约 12 秒，用 `sampleLife` 造的 life 走真实的推送路径）。Chrome 不允许 `file://` 页面加载 ES module 和 fetch，所以起个静态服务：
@@ -242,10 +258,10 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 ### Electron 侧
 
 - `openRoom()`：`BrowserWindow`（普通窗口，`minWidth` 320）加载 `room/index.html`，同一份 `preload.cjs`；关闭 `preventDefault` + `hide()`，退出时才真关；`resize` / `moved` 存进 `widget.json` 的 `room`。
-- `send()` 同时推给挂件窗口和房间窗口（各自报过 ready 之后）：`fish:state`、`fish:bubble`、`fish:chat-incoming`、`fish:chat-reply`、`fish:writing-phase`、`fish:translate-done`、`fish:life`。房间页报 `room:ready`（`{ hasScene, hasSprites, demo, scene: 'v2' }`）后主进程立刻再推一次状态和 life。
+- `send()` 同时推给挂件窗口和房间窗口（各自报过 ready 之后）：`fish:state`、`fish:bubble`、`fish:chat-incoming`、`fish:chat-reply`、`fish:writing-phase`、`fish:translate-done`、`fish:life`、`fish:growth`（`preload.cjs` 的 `onGrowth`，只有房间页订阅）。房间页报 `room:ready`（`{ hasScene, hasSprites, demo, scene: 'v2' }`）后主进程立刻再推一次状态、成长和 life。
 - 点挂件里的她 → `fish:open-room` → `openRoom()`；托盘「打开房间」；「打开 DSH」留在托盘。
 - 页面先 `fetch('../assets/room2/scene2.json')`，不行再 `window.fish.sceneConfig()` 让主进程读；主进程还顺便给各 sprite 目录的清单，页面预加载就不用逐个目录试。
-- `--smoke` 要房间页报 `hasScene` 且 `scene` 是 `v2`；`--capture` 截九张 `widget-room-{bed,desk,sleep,phone,reply,walking,rug,morning,rain-off}.png`（后两张推 `sampleLife`：早上刚起床坐床沿、晴天窗外亮；白天多云在窗边发呆、没有雨丝）。
+- `--smoke` 要房间页报 `hasScene` 且 `scene` 是 `v2`；`--capture` 截十张 `widget-room-{bed,desk,sleep,phone,reply,walking,rug,morning,rain-off,growth}.png`（morning、rain-off 推 `sampleLife`：早上刚起床坐床沿、晴天窗外亮；白天多云在窗边发呆、没有雨丝；growth 推 `sampleGrowth` 并让状态条一直亮着）。
 
 ### 已知限制
 
@@ -309,7 +325,7 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 
 原有的 `fish:state`、`fish:bubble`、`fish:progress`、`fish:writing-phase`、`fish:translate-done`、打开 DSH、放 PDF、菜单、调试和拖动接口保留。状态仍由调试锁定 > 本地翻译临时状态 > 桥轮询结果决定。
 
-`lib/room.mjs` 不依赖 Electron，负责消息时间戳判断、气泡截断、不重复的随机挑选（房间页的出门目的地用它）和 `fish.live` 的规整、新鲜度（`normalizeLive` / `activeLive`）；`room/lib/scene.mjs` 负责房间场景的 `scene2.json` 校验、近大远小、路径规划、走动插值、合成图替换和行为状态机。`test/room.test.mjs`、`test/sprites.test.mjs`、`test/scene.test.mjs` 测试这些边界；`test/animation.test.mjs` 和 `test/scene.test.mjs` 使用 Test double（测试替身，在 `test/harness.mjs` 里：可控时钟、假 DOM、`BrowserWindow` 替身）执行实际主进程、挂件渲染层和房间页代码，覆盖翻译、消息生命周期、发送错误、`widget.json` 兼容、演示、房间窗口和多窗口推送；`test/live.test.mjs` 覆盖 `fish.live`（轮询、气泡去重、接上看手机、推给房间页、房间往哪走）。`lib/tray-icon.mjs` 保留原有托盘模板图标。
+`lib/room.mjs` 不依赖 Electron，负责消息时间戳判断、气泡截断、不重复的随机挑选（房间页的出门目的地用它）、`fish.live` 的规整、新鲜度（`normalizeLive` / `activeLive`），以及养成的规整、状态条文字和「同一个里程碑只庆祝一次」（`normalizeGrowth` / `growthNews` / `celebrationText`）；`room/lib/scene.mjs` 负责房间场景的 `scene2.json` 校验、近大远小、路径规划、走动插值、合成图替换和行为状态机。`test/room.test.mjs`、`test/sprites.test.mjs`、`test/scene.test.mjs` 测试这些边界；`test/animation.test.mjs` 和 `test/scene.test.mjs` 使用 Test double（测试替身，在 `test/harness.mjs` 里：可控时钟、假 DOM、`BrowserWindow` 替身）执行实际主进程、挂件渲染层和房间页代码，覆盖翻译、消息生命周期、发送错误、`widget.json` 兼容、演示、房间窗口和多窗口推送；`test/live.test.mjs` 覆盖 `fish.live`（轮询、气泡去重、接上看手机、推给房间页、房间往哪走）。`test/growth.test.mjs` 覆盖养成（轮询、第一次只记不庆祝、同一个只庆祝一次、重启后不重复、状态条的内容和显示收起、演示）。`lib/tray-icon.mjs` 保留原有托盘模板图标。
 
 开发者工具里可调用 `showBubble('…')`、`hideBubble()`、`setFishState('sleep')`、`roomDemo.incoming()`、`roomDemo.reply({ fish: '收到啦' })`。
 

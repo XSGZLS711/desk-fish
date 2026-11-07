@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('fish', {
   onChatReply: (cb) => on('fish:chat-reply', cb),
   /** 她的生活（桥插件 /desk-fish/life，主进程每 60 秒推一次）：{ at, clock, activity, weather } 或 null（拿不到） */
   onLife: (cb) => on('fish:life', cb),
+  /** 养成（桥插件 /desk-fish/growth，主进程每 5 分钟推一次）：normalizeGrowth 之后的，或 null（拿不到）；刚庆祝过时带 celebrate: { text } */
+  onGrowth: (cb) => on('fish:growth', cb),
   onOpenChat: (cb) => on('fish:open-chat', cb),
   say: (text) => ipcRenderer.invoke('fish:say', text),
   openDsh: () => ipcRenderer.send('fish:open-dsh'),

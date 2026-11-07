@@ -228,10 +228,47 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 }
 #bubble.show { opacity: 1; transform: translate(-50%, -100%) scale(1); pointer-events: auto; }
 
+/* ───── 养成状态条：舞台底部居中，悬停 / 点她时出来（room.js 的 updateGrowthBar）─────
+ * 她（站着的 #actor，或坐进去的那件家具 .thing.her）平时 pointer-events: none，这里只给当前那张图开，好认出“指着她”。
+ * .celebrate：刚升级 / 拿到称号，金边、轻轻弹两下。 */
+#stage #actor:not(.away) .pose.active, #stage .thing.her .layer.active { pointer-events: auto; cursor: pointer; }
+#growth {
+  left: 50%;
+  bottom: 30px;
+  z-index: 2004;
+  box-sizing: border-box;
+  width: 760px;
+  padding: 18px 28px 16px;
+  border-radius: 26px;
+  background: rgba(14, 22, 42, 0.84);
+  color: #f3f6ff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), inset 0 0 0 1.5px rgba(255, 255, 255, 0.08);
+  font-size: 22px;
+  line-height: 1.4;
+  opacity: 0;
+  transform: translate(-50%, 14px);
+  pointer-events: none;
+  transition: opacity 220ms ease, transform 220ms ease, box-shadow 400ms ease;
+}
+#growth[hidden] { display: none; }
+#growth.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#growth .g-head { display: flex; align-items: baseline; gap: 12px; white-space: nowrap; }
+#growth .g-level { font-weight: 700; font-size: 28px; color: #ffd98a; }
+#growth .g-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 24px; }
+#growth .g-next { font-size: 18px; opacity: 0.7; }
+#growth .g-bar { position: relative; height: 10px; margin: 10px 0; border-radius: 6px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+#growth .g-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p, 0) * 100%); border-radius: inherit; background: linear-gradient(90deg, #7fd1ff, #ffd98a); transition: width 600ms ease; }
+#growth .g-counts { font-size: 19px; opacity: 0.88; }
+#growth .g-memory { margin-top: 6px; font-size: 19px; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#growth .g-memory[hidden] { display: none; }
+#growth.celebrate { box-shadow: 0 0 0 3px rgba(255, 217, 138, 0.9), 0 10px 30px rgba(0, 0, 0, 0.4); animation: growth-pop 900ms ease 2; }
+@keyframes growth-pop { 50% { transform: translate(-50%, -6px) scale(1.02); } }
+#stage.reduced #growth { transition: none; animation: none; }
+
 /* 减少动态效果：不下雨、灯不呼吸、不呼吸，姿势直接切 */
 @media (prefers-reduced-motion: reduce) {
   #rain { display: none; }
-  #lamp, #steam i, #actor .pose.active { animation: none; }
+  #lamp, #steam i, #actor .pose.active, #growth { animation: none; }
 }
 #stage.reduced #rain { display: none; }
 #stage.reduced #lamp, #stage.reduced #steam i, #stage.reduced #actor .pose.active { animation: none; }
