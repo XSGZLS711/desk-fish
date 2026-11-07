@@ -8,7 +8,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 #bubble .text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 #bubble::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px; background: #fff; border-right: 1.5px solid #92bed5; border-bottom: 1.5px solid #92bed5; transform: rotate(45deg); }
 
-/* ───────── 人物：一张 sprite（assets/sprites-v2/*.png），哪个状态用哪张见 lib/sprites.mjs ───────── */
+/* ───────── 人物：一张 sprite（assets/sprites-v2/*.png）+ 盖在上面的动画（assets/anim/*.webm，有就播），哪个状态用哪张/哪段见 lib/sprites.mjs ───────── */
 /* 紧凑模式（挂件唯一的模式）：#fish 240×270，人物贴底、高约 250px。 */
 #fish { position: absolute; width: 240px; height: 270px; left: 5px; bottom: 7px; cursor: pointer; -webkit-app-region: no-drag; transition: filter .2s; }
 #fish.dragging { cursor: grabbing; }
@@ -17,23 +17,33 @@ body.drop-hover #fish { filter: drop-shadow(0 0 8px #90d7ff); }
 #overlay { pointer-events: none; }
 #whale-wrap { transition: filter .5s, opacity .5s; }
 body.compact #whale { top: 20px; height: auto; }
-#sprite { display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; image-rendering: auto; pointer-events: none; transform-origin: 50% 100%; filter: drop-shadow(0 3px 2px #41647c2e); }
-/* offline：idle.png 加灰度（renderer 按 spriteFor().gray 加 .gray）。 */
-#sprite.gray { filter: grayscale(1) drop-shadow(0 3px 2px #41647c2e); opacity: .65; }
-/* 呼吸：底部为轴的小幅纵向缩放；眨眼、发饰摆动这类 SVG 子元素动画做不到了，去掉。 */
+/* 位移类的一下子动作（换纸、递文件、拿手机、惊讶）作用在 #whale 上，sprite 和动画一起动。 */
+#whale { transform-origin: 50% 100%; }
+#sprite, #anim { position: absolute; left: 0; bottom: 0; display: block; width: 100%; object-fit: contain; object-position: 50% 100%; pointer-events: none; transform-origin: 50% 100%; filter: drop-shadow(0 3px 2px #41647c2e); }
+#sprite { height: 100%; image-rendering: auto; }
+/* 动画画布 480×600 = #whale（240×250）往上多留 50px（举手、跳起来不出画）：高 120%、贴底；平时透明，视频真出画面了才换上来。 */
+#anim { height: 120%; opacity: 0; }
+body.anim #anim { opacity: 1; }
+body.anim #sprite { opacity: 0; }
+/* offline：idle 加灰度（renderer 按 spriteFor().gray 加 .gray）。 */
+#sprite.gray, #anim.gray { filter: grayscale(1) drop-shadow(0 3px 2px #41647c2e); }
+#sprite.gray, body.anim #anim.gray { opacity: .65; }
+body.anim #sprite.gray { opacity: 0; }
+/* 呼吸：底部为轴的小幅纵向缩放，只给静态的 sprite（动画自己会动）。 */
 body.idle #sprite, body.watch #sprite { animation: breathe 3.6s ease-in-out infinite; }
 body.sleep #sprite { animation: breathe 5s ease-in-out infinite; }
 /* watch：watch.png（抱平板）。translate：write.png（坐在自己的小桌前写字）；换纸阶段轻轻顿一下。 */
-body.translate.new-sheet #sprite { animation: new-sheet .5s ease-out; }
+body.translate.new-sheet #whale { animation: new-sheet .5s ease-out; }
 /* happy：happy.png 小幅跃动 + 叠加小星星。 */
 body.happy:not(.handoff) #sprite { animation: joy 1s ease-in-out infinite; }
 body.happy .sparkles { display: inline; animation: twinkle 1.4s ease-in-out infinite; }
-/* 递文件（翻译成功后的临时姿势，不是第八个状态）：done.png 从右侧轻轻滑进来、停住、淡出。 */
-body.handoff #sprite { animation: hand-out 2.3s ease-in-out both; }
+/* 递文件（翻译成功后的临时姿势，不是第八个状态）：done 从右侧轻轻滑进来、停住、淡出。 */
+body.handoff #whale { animation: hand-out 2.3s ease-in-out both; }
 body.handoff .sparkles { display: none; }
-/* 看手机：phone.png 从右下拿起来；刚收到消息的第一秒是 surprised.png。 */
-body.reading:not(.surprised) #sprite { animation: pick-phone .4s ease-out both; }
-body.surprised #sprite { animation: startle .5s ease-out; }
+/* 看手机：phone 从右下拿起来；刚收到消息的第一秒是 surprised。这时 sprite 不呼吸。 */
+body.reading:not(.surprised) #whale { animation: pick-phone .4s ease-out both; }
+body.surprised #whale { animation: startle .5s ease-out; }
+body.reading #sprite, body.surprised #sprite { animation: none; }
 
 /* ───────── 叠加层（和人物无关的 SVG）：zzz、角标、小星星、断线插头 ───────── */
 .zzz text { fill: #6b9fbf; font: 700 14px var(--font); }
@@ -62,8 +72,9 @@ body.offline .unplugged { display: inline; }
 @keyframes startle { 30% { transform: translateY(-5px); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
-  body.handoff #sprite { animation: none !important; opacity: 1; transform: none; }
-  body.reading #sprite { animation: none !important; opacity: 1; transform: none; }
+  body.handoff #whale { animation: none !important; opacity: 1; transform: none; }
+  body.reading #whale { animation: none !important; opacity: 1; transform: none; }
+  #anim { display: none; }
 }
 
 /* ───────── 输入框：窗口底部 ───────── */
