@@ -107,6 +107,39 @@ STATUS.md                      给验收用的进度报告，每个阶段更新
 - 行为照 v1，出门目的地按场景锚点表（v2 多了 `rug`）。
 - 验收：`npm test`、`npm run check` 全绿（v2 用例：scene2.json 校验、z 排序、合成图替换状态机、v1 仍通过）；`npm run smoke` 要房间页报 `scene: 'v2'`；`--capture` 七张 `widget-room-*.png` 对照 `docs/img/room2-preview.png`：坐床沿、睡被窝、趴床玩手机、坐桌前、坐地毯看书、走廊上走（近大远小）；`--room-demo` 换图时没有闪白、家具不跳位。截图拼在 `docs/img/room2-scene.png`。
 
+### 阶段 7：吸纳 DSH 社区项目（2026-11-07 用户追加；当天全部合并装好：J #27、K #24、L #28、M #26、N #25、O #29，外加 #30 安装脚本拒收错参数 + reload-bridge.mjs，结果见 STATUS.md）
+11-07 在 GitHub 上看了 DSH 生态（官方仓库、awesome 列表、大肥鱼相关的几十个仓库），挑出对我们有用的五条，并行做；第六条等第一条合并再做。
+共同规矩：各自分支、各自 PR、带测试和文档；**MIT 的可以改写借用并在文件头注明出处，许可证不明的只学做法不抄代码**；PR 只开不合（用户合）；没合的不往 Windows 上装；PLAN.md / STATUS.md 只由编排会话改；下面每条列的文件归那一条，别的分支不碰。
+
+**J. `feat/live-status` 桥实时状态**（参考 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet) 的 `src/host/plugin/session-watch.ts`，MIT）
+- 现在 `lib/state.js` 的 `deriveState` 是猜的：whale-log.jsonl 最后一行 10 分钟内、note 含"看"就算 watching。改成桥订阅 `ctx.on('session/event')`，只看鱼的会话，把工具调用折叠成 `fish.live`：在想 / 在看视频（video_*、bili debrief）/ 在画图（draw.mjs）/ 在调研（claude-task）/ 在写回复（聊天原文.md）/ 在发评论私信 / 出错，带一句具体的话和开始时间。DSH 没这个事件就静默退回旧逻辑。
+- 挂件 `lib/state.mjs` 优先用新鲜的 `fish.live` 选状态和气泡；房间按它挑目的地（看视频、画图去书桌，回复去拿手机）。只用现有表情，不加新画面（画面归 L）。
+- 文件：`windows/dsh-desk-fish-bridge/lib/{index.js,state.js,live.js}`、`apps/widget/{main.mjs,lib/state.mjs,lib/room.mjs,room/lib/scene.mjs}`、`docs/bridge-api.md`（只动 status 一节，#23 也改这份）、`docs/widget.md`、对应测试。
+- 验收：`npm test` 全绿，含用 DSH 真实事件形状做的 fixture；合并后编排会话装到 Windows、`node mac/dsh-restart.mjs` 重启，挂件在她看视频时说出在看什么。
+
+**K. `feat/draw-seedream` 画图带参考图走国内接口**（参考 [wzc520pyfm/gen-ai-pose-image](https://github.com/wzc520pyfm/gen-ai-pose-image) 的接口做法，许可证不明只学做法）
+- Gemini 预付额度用完（402）后只剩 openai 后端，而它只走 `/images/generations`、纯文字。加：火山方舟 Seedream（`doubao-seedream-*`）带 `draw-ref.png` 参考图；OpenAI 兼容接口优先走 `/images/edits` 带参考图，不支持时退回纯文字并打印说明。
+- 文件：`tools/draw.mjs`、`tests/draw.test.mjs`、`docs/draw.md`。
+- 验收：假接口测到两种请求的形状和退路；`doctor` 显示参考图张数；真画一张要用户给方舟 key。
+
+**L. `feat/clips` 动画素材链**（参考 dsh-pet 的 `prompts/`、`scripts/` 和 MAKE-YOUR-OWN-PET.md，MIT）
+- 房间过渡片：每对 A → B 导出首帧 / 尾帧静态图和一份提示词（第一段是"收到消息 → 手机亮 → 拿起看 → 决定去电脑还是直接回 → 放下手机"）；拿到 AI 视频后一条命令裁切归一、核对首尾帧和静态图对不对得上、编码成 1536×1024 无音轨 VP9 WebM、登记进 `scene2.json` 的 `transitions[]`（播放层 #16 已有）。
+- 紧凑挂件动起来：绿幕 10 秒动作提示词（首尾帧标准站姿、循环段首尾帧相同、睡觉拆入睡 / 循环 / 醒来三段）→ 抠像 → VP9-alpha WebM；渲染层按状态有动画就播、没有就用 sprite，reduced-motion 也用 sprite。
+- 不生成真视频（用户还没选视频模型），用 ffmpeg 合成的假片子测通。
+- 文件：`tools/clips/`、`docs/clips.md`、`apps/widget/{renderer.js,index.html,fish.css,lib/sprites.mjs}`、`apps/widget/scripts/dist.mjs`（新素材目录要打进 .app 的话）、对应测试。不碰 `main.mjs` 和 `room/`。
+
+**M. `feat/fish-tools` 鱼的两个新工具：口味自调 + 翻旧账**
+- 口味自调（借 [nullifyi/dsh-bili-pod](https://github.com/nullifyi/dsh-bili-pod) 的机制，MIT）：`tools/taste.mjs`，她自己改 `bili-whale.config.json` 的 `preferences.like`（前 6 个当搜索词），每天最多 3 处、必须写理由、改前备份、留日志、能撤销。这是"不碰鱼的配置"这条规矩唯一的例外，只许动这一个字段，ARCHITECTURE.md 安全边界里写明。
+- 翻旧账（借 [chenkezhen480/dsh-world](https://github.com/chenkezhen480/dsh-world) 的 memory_find / memory_read 思路，MIT）：`tools/recall.mjs`，在聊天原文、两本日记、notebooks 里按原话找，一次 8 条、每条约 200 字，能翻页、能读上下文。只读。
+- 文件：`tools/{taste,recall}.mjs`、`docs/persona-{taste,recall}.md`、`windows/install.mjs`、`docs/windows-install.md`、`docs/ARCHITECTURE.md`、对应测试。不碰 `docs/persona-chat-widget.md`（#22 在改）。
+
+**N. `docs/dsh-022` 升不升 DSH 0.2.2 的调研**（只读，出一份报告）
+- 0.2.2-rc.1 有插件热更新（失败回滚）和实验性 `subagent_oar`（把任务交给本机 Claude CLI）。查 0.2.1-rc.3 → 0.2.2 对插件接口的改动（Cordis 核心升到 4.0.0-rc.11），逐个判断我们的桥、dsh-remote-url、bili-whale 0.4.6、dsh-video-storyboard 0.6.8 会不会坏；热更新管不管我们这种 `file:` 装法；claude-task 的 research 换 `subagent_oar` 值不值。
+- 文件：`docs/dsh-0.2.2.md`。不动 Windows、不启动 Mac 上的 DSH。
+
+**O. 养成（等 J 合并或叠在 J 的分支上再开）**（参考 [vlln/whale-girl](https://github.com/vlln/whale-girl) 的 `docs/state-machine.md` 和资历等级，MIT）
+- 桥从她的真实生活算成长：来了几天、看了几条、分享几次、写了几篇日记、回了老大几句、画了几张、装了几个 skill → 资历等级、称号、最近的回忆；房间悬停看状态条，升级、得称号时开心冒气泡。和 STATUS 里"QQ 宠物四维养成"那条是同一件事。
+
 ## 约定
 
 - 分支 `feat/<部件>`、`chore/<事>`；PR 到 main；CI 绿了由编排会话合并（squash）。

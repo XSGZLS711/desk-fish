@@ -1,6 +1,24 @@
 # 进度报告 / 交接
 
-更新时间：2026-11-06 17:35（编排会话，全自动模式）
+更新时间：2026-11-07 18:20（编排会话，全自动模式）
+
+## 2026-11-07：阶段 7 吸纳 DSH 社区项目——六条全部合并、装好（#24–#30）
+上午在 GitHub 上看了 DSH 生态（官方仓库、awesome 列表、大肥鱼相关几十个仓库），挑出六条，写进 PLAN.md 阶段 7，派子对话并行做（J/K/M/N 云端，L/O 本地）。用户让编排会话合并 → 测试 → 装。
+| | PR | 做了什么 | 装上之后 |
+|---|---|---|---|
+| J | #27 | 桥订阅 DSH `session/event`，`/desk-fish/status` 多一个 `fish.live`（在想 / 看视频 / 画图 / 调研 / 回话 / 发东西 / 等审批 / 出错），挂件和房间按它选表情、气泡、目的地 | ✓ 热替换上线；经 `/say` 发测试消息，她 10 秒回话，`fish.live` 记到了这一轮。她看视频、画图时的中间状态要等她自己醒来才看得到，**还没亲眼看到** |
+| K | #24 | `draw.mjs` 新增方舟 `seedream`（带参考图），openai 后端有参考图先走 `/images/edits` | ✓ 装了；`doctor` 正常，还走 Gemini（402）。**等用户开方舟 key**：`~/.desk-fish/image-api.env` 加 `ARK_API_KEY=` 行 → scp 到 Windows，没 draw.json 时自动用 seedream。默认 `doubao-seedream-5-0-flash-260915`（4.0–5.0 lite 11-24 下线），方舟默认加水印 |
+| L | #28 | `tools/clips/`：`room.mjs` / `anim.mjs` 的 prep（导出首尾帧 + 提示词）/ import（核对首尾帧、编 VP9、登记）；挂件按姿势找 `assets/anim/*.webm`，有就播、没有用 sprite | ✓ Mac 挂件重装；**还没有一条真片子**，用户要选视频模型（推荐豆包 Seedance，有首尾帧模式；备选可灵），步骤见 `docs/clips.md` |
+| M | #26 | `tools/taste.mjs`（她自己改 `preferences.like`，24 小时 3 处、要理由、能撤销）、`tools/recall.mjs`（按原话翻聊天和日记）+ 两段 persona | ✓ 装了，persona 追加两段（备份 `persona.md.bak-20261107-174116`，9938 字）。真数据上 `taste show` 列对了 6 个搜索词，`recall find` 找得到当天的回话。她还没自己用过 |
+| N | #25 | `docs/dsh-0.2.2.md`：**先不升 0.2.2**（接口没变但 rc 改动太大、schedule 存储升级不可回退）；`subagent_oar` 不替 claude-task；**rc.3 就能热替换插件** | 热替换 11-07 验证两次都成功 |
+| O | #29 | `GET /desk-fish/growth`：从真实记录算等级、称号、最近回忆；房间悬停/点她出状态条，新等级/称号开心冒泡，同一个只庆祝一次（第一次只记基线） | ✓ 真数据 **Lv.5「叼回 10 条好视频」**：11 天、44 条视频、15 次分享、11 天日记、36 句回话、7 个称号；挂件已记基线 |
+| | #30 | `install.mjs` 不认识的参数直接报错（这次把 `--dry-run` 写成 `--dry`，被静默忽略、真装了一遍——好在装的正是要装的）；新增 `windows/reload-bridge.mjs` | ✓ 用它热替换了 O 的桥 |
+
+同时合了 #22（挂件回复改短——Windows 上早就在用这一版）和 #23（远程重启的 STATUS）。main 上 `npm test` 362 项全过、`npm run check`、挂件 smoke 都过。
+- **更新桥不用重启 DSH 了**：`node windows\install.mjs` 覆盖文件后 `node windows\reload-bridge.mjs`（往 `profiles\desktop\cordis.patch.yml` 末尾追加一行带时间的注释，HMR 几秒内换上新桥）。验证看路由响应——DSH 没有常驻主机日志。新代码 import 失败时桥会离线、不会自动回旧版，修好再跑一次；不生效再 `node mac/dsh-restart.mjs`。
+- **Mac 系统更新后 Tailscale 会停**：ssh 超时、挂件 offline 时先 `tailscale status`，停了就 `open -a Tailscale`，会自己连回。
+- **口味搜索词的切法**：feed 不是"按 · 切第一段"，切不开的长词只取两个字（「养大肥鱼」搜「肥鱼」）。她现在的 10 条口味都把想搜的词放在了第一段，不受影响；`taste show` 显示的就是实际搜索词。
+- 小瑕疵：growth 的 `since`（10-28，最早一条 whale-log）和称号「搬进老大的电脑」的时间（10-27，日记日期）差一天，不影响等级。
 
 ## 2026-11-06 傍晚：远程重启 DSH——已上线（#19 #20 #21 合并，17:28 真重启成功）
 - **以后重启 DSH**：Mac 上 `node mac/dsh-restart.mjs`（`--force` 不等、`--status`、`--cancel`），不用再请用户双击。17:28 第一次真跑：等了一次确认 → 小脚本起 → DSH 正常退出 → 重新打开，**停了约 5 秒**，新进程在 session 1（用户桌面），status/life/restart 都 200，鱼的作息（下次 18:11 醒）没丢。Windows 上的 `%USERPROFILE%\.desk-fish\restart.log`：
@@ -30,10 +48,10 @@
 **端到端全部打通**：鱼缸（Windows DSH + 桥插件 + claude-task + persona）和桌子（Mac 挂件 .app，壁纸房间模式）已经连上；17:00 从 Mac 挂件接口发的第一句话，鱼读了 inbox 文件、在 `聊天原文.md` 写了「挂件」块回复，挂件收到回复冒了气泡。Mac 经 ssh 全权操作 Windows，不再需要 Windows 上的 Claude 会话。
 
 ## 新对话第一件事
-1. 看 `gh pr list` 有没有新 PR；`npm test`（223 项）。
+1. 看 `gh pr list` 有没有新 PR；`npm test`（362 项）。ssh / 挂件连不上先看 Mac 的 Tailscale 开没开。
 2. Windows 侧一律 `ssh lushan-laptop '<PowerShell>'`（docs/windows-ssh.md）。那边仓库副本在 `C:\Users\zhanshen\desk-fish`（git archive 解压；更新：Mac 上 `git archive --format=tar -o /tmp/df.tar origin/main && scp /tmp/df.tar lushan-laptop:df.tar && ssh lushan-laptop 'tar -xf df.tar -C desk-fish; rm df.tar'`）。装/更新：`ssh lushan-laptop '$env:CLAUDE_BIN="<claude.exe>"; cd desk-fish; node windows\install.mjs'`。
-3. **DSH 重启**：插件只在启动时加载。用 `node mac/dsh-restart.mjs`（11-06 起已上线）：等空下来、正常退出、在用户桌面上重开，停 5 秒左右。只有 DSH 完全没开时才要用户双击（ssh 启动的 GUI 不会出现在用户桌面）。
-4. 下一步可做：房间 v2 的两处手感（见「房间 v2」末尾）；要不要删掉 SVG 小屋、壁纸、房间 v1 三种旧模式；`/say` 的并发（桥带 `mode:'queue'`，观察即可）。
+3. **更新桥**：先 `node windows\install.mjs --dry-run` 看要做什么，再真装，然后 `node windows\reload-bridge.mjs` 热替换（11-07 起，不用重启）。不生效才重启：`node mac/dsh-restart.mjs`（等空下来、正常退出、在用户桌面上重开，停 5 秒左右）。只有 DSH 完全没开时才要用户双击（ssh 启动的 GUI 不会出现在用户桌面）。
+4. 下一步可做：等她自己醒来时看挂件说不说得出在干什么（fish.live）；用户开了方舟 key 就 scp `image-api.env` 并真画一张；用户选了视频模型就按 `docs/clips.md` 做第一段过渡片；`/say` 的并发（桥带 `mode:'queue'`，观察即可）。
 
 ## 今天打通的链路（2026-11-05）
 | 环节 | 状态 |
