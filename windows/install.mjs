@@ -17,6 +17,9 @@
  *   --skip bridge,task,persona   跳过这几步
  *   --dry-run                    只打印要做什么，不写文件、不跑命令
  *   --home <dir>                 用这个目录当用户目录（测试用；默认 %USERPROFILE%，没有就 os.homedir()）
+ *   别的参数一律报错退出（退出码 2），什么都不做——写错的 --dry 不会被当成"真装"。
+ *
+ * 装完更新桥：node windows\reload-bridge.mjs 让 DSH 热替换（不用重启），见 docs/windows-install.md「让 DSH 载入新的桥」。
  *
  * 环境变量：DSH_BIN（dsh CLI 的路径，不设就自己找）。零依赖，macOS/Linux 上也能跑（给测试用）。
  */
@@ -46,6 +49,23 @@ function list(flag) {
   return items
 }
 function die(msg, code = 1) { console.error('✗ ' + msg); process.exit(code) }
+
+// 不认识的参数直接报错，别静默忽略：2026-11-07 把 --dry-run 写成 --dry，脚本照常真装了一遍。
+// 值 = 1 表示后面要跟一个值。
+// 只在直接执行时检查：被 import（测试）时 process.argv 是测试运行器的参数。
+const KNOWN_ARGS = { '--only': 1, '--skip': 1, '--home': 1, '--dry-run': 0, '--help': 0, '-h': 0 }
+const IS_MAIN = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+for (let i = 0; IS_MAIN && i < argv.length; i++) {
+  const a = argv[i]
+  if (!Object.hasOwn(KNOWN_ARGS, a)) {
+    const hint = /^--?dry/.test(a) ? '（演练是 --dry-run）' : ''
+    die(`不认识的参数「${a}」${hint}，什么都没做。只认：--only、--skip、--dry-run、--home、--help`, 2)
+  }
+  if (KNOWN_ARGS[a]) {
+    if (argv[i + 1] === undefined || argv[i + 1].startsWith('-')) die(`${a} 后面要跟一个值，什么都没做`, 2)
+    i++
+  }
+}
 
 if (has('--help') || has('-h')) {
   console.log(`用法：node windows\\install.mjs [--only bridge,task,persona] [--skip ...] [--dry-run] [--home <dir>]`)
@@ -158,7 +178,7 @@ function stepTask() {
   for (const f of TOOLS) fs.copyFileSync(path.join(P.toolsSrc, f), path.join(P.toolsDst, f))
   if (fs.existsSync(P.drawRefSrc)) fs.copyFileSync(P.drawRefSrc, P.drawRefDst)
   else console.log(`  （没有 ${P.drawRefSrc}，画图时没有形象参考图，只靠文字描述）`)
-  console.log(`✓ 已复制（draw.mjs 要有 ${path.join(P.fishHome, 'image-api.env')} 的 GEMINI_API_KEY 或 ${path.join(P.fishHome, 'draw.json')} 才能画，见 docs/draw.md；taste、recall 不用配置）。doctor：`)
+  console.log(`✓ 已复制（draw.mjs 要有 ${path.join(P.fishHome, 'image-api.env')} 里的 ARK_API_KEY / GEMINI_API_KEY，或 ${path.join(P.fishHome, 'draw.json')} 才能画，见 docs/draw.md；taste、recall 不用配置）。doctor：`)
   const r = spawnSync(process.execPath, [P.taskDst, 'doctor'], { encoding: 'utf8', windowsHide: true, env: childEnv() })
   const out = ((r.stdout || '') + (r.stderr || '')).replace(/\s+$/, '')
   console.log(out.replace(/^/gm, '    ') || '    （doctor 没有输出）')
@@ -203,8 +223,10 @@ function stepPersona() {
 function nextSteps() {
   console.log(`
 下一步：
-1. 重启 DSH（插件只在启动时加载）。桥已经有 /desk-fish/restart 的话，在 Mac 上跑 node mac/dsh-restart.mjs；
-   第一次装或桥还是旧版本：完全退出 DeepSeek Harness（托盘图标也退出），再重新打开。
+1. 让 DSH 载入新的桥：
+   更新（桥已经装过、DSH 开着）：node windows\\reload-bridge.mjs —— 往 profile 补丁末尾追加一行注释，DSH 几秒内热替换，不用重启；
+   热替换不生效就重启：在 Mac 上跑 node mac/dsh-restart.mjs；
+   第一次装：完全退出 DeepSeek Harness（托盘图标也退出），再重新打开。
 2. 重开后会生成 ${P.key}${fs.existsSync(P.key) ? '（现在已经存在，内容不在这里显示）' : ''}。
    把它的内容带到 Mac 的 ~/.desk-fish/bridge.key（U 盘、Tailscale 文件传输、或手抄；不要经聊天软件），
    在 Mac 上：mkdir -p ~/.desk-fish && chmod 700 ~/.desk-fish，写入后 chmod 600 ~/.desk-fish/bridge.key
@@ -217,8 +239,7 @@ function nextSteps() {
 // ---------- 主流程 ----------
 console.log(`desk-fish Windows 安装${DRY ? '（演练，不动手）' : ''}\n用户目录：${HOME}\n步骤：${todo.join(' → ')}`)
 // 只有 `node windows/install.mjs` 直接执行才动手；被 import（测试）时什么都不做
-const RUN_AS_MAIN = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (RUN_AS_MAIN) {
+if (IS_MAIN) {
   if (todo.includes('bridge')) stepBridge()
   if (todo.includes('task')) stepTask()
   if (todo.includes('persona')) stepPersona()

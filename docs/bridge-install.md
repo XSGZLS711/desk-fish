@@ -32,7 +32,7 @@
 6. 把 [persona-chat-widget.md](persona-chat-widget.md) 那段追加到鱼的 `persona.md` 末尾（只追加，不改别的），她才知道：只有在 `inbox/` 里读到对应 id 文件的才是挂件来的话、回复写进 `聊天原文.md` 的「挂件」块、回完删文件。
    旧版片段（凭一行括号前缀认"老大说的"）必须换掉——新版桥投进会话的话里没有原话，只有 id 和路径。
 
-更新插件：覆盖拷贝目录后重启 DSH（`link:` 安装不用重新 add）。卸载：`dsh plugin --profile desktop remove dsh-desk-fish-bridge`，再重启。
+更新插件：覆盖拷贝目录后跑 `node windows\reload-bridge.mjs` 热替换，不用重启（`link:` 安装不用重新 add；不生效再重启，见 [windows-install.md「让 DSH 载入新的桥」](windows-install.md#让-dsh-载入新的桥)）。卸载：`dsh plugin --profile desktop remove dsh-desk-fish-bridge`，再重启。
 
 ## Mac（挂件所在的机器）
 
