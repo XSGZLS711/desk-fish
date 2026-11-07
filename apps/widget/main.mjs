@@ -14,14 +14,17 @@
  *   `--room-demo` 启动直接开房间并自动演示（最后一段按一天作息走一遍）；`--capture` 多截 room-* 九张；`--smoke` 还要房间页报 room:ready（hasScene）。
  * - 她的生活：每 60 秒 GET /desk-fish/life（作息、在做什么、天气），normalizeLife 后推给两个窗口 fish:life（房间页用）；
  *   拿不到（旧桥插件没有这条路由、离线）就推 null，房间照旧只跟状态走。托盘第二行显示一句摘要。
+ * - 她此刻在干什么：status 的 fish.live（桥订阅 DSH 会话事件）新鲜时 mapStatus 优先用它选表情、拿 detail 弹气泡（最近弹过的同一句不再弹）；
+ *   刚开始回话（replying）就接上看手机（fish:chat-incoming），她的回复照旧从 chat.latest 来；
+ *   live 并进 fish:life 一起推给房间页（life.live，变了才推），房间按它去书桌 / 拿手机。旧桥插件没有 live 时一切照旧。
  */
 import { app, BrowserWindow, Tray, Menu, nativeImage, shell, ipcMain, screen, dialog, powerMonitor } from 'electron'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mapStatus, extractNote, STATES } from './lib/state.mjs'
-import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS } from './lib/room.mjs'
+import { mapStatus, extractNote, statusLive, STATES } from './lib/state.mjs'
+import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS, READING_MS } from './lib/room.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 import { resolveTranslatorUrl } from './lib/translator-path.mjs'
 import { SCENE_FILE, SCENE_SPRITE_DIRS, parseScene } from './room/lib/scene.mjs'
@@ -85,6 +88,8 @@ let lastIncomingSeen = null
 let lastReplySeen = null // replyKey(chat.latest)
 let localReadingSince = null
 let localReadingTimer = null
+let phoneReading = false // 挂件 / 房间正在演看手机（fish:chat-incoming 之后、回复或 60 秒之前）
+let phoneReadingTimer = null
 
 /** 挂件窗口的尺寸（只有紧凑模式）。 */
 function floatingSize() { return { width: COMPACT_W, height: COMPACT_H } }
@@ -92,12 +97,17 @@ function floatingSize() { return { width: COMPACT_W, height: COMPACT_H } }
 function windowBounds() { return { ...floating, ...floatingSize() } }
 function chatIncoming(payload = {}) {
   console.log('[chat-incoming] reading phone')
+  phoneReading = true
+  clearTimeout(phoneReadingTimer)
+  phoneReadingTimer = setTimeout(() => { phoneReading = false }, READING_MS)
   send('fish:chat-incoming', payload)
 }
 function chatReply(exchange) {
   console.log('[chat-reply] reply received')
   localReadingSince = null
   clearTimeout(localReadingTimer)
+  phoneReading = false
+  clearTimeout(phoneReadingTimer)
   send('fish:chat-reply', { ...exchange, fish: truncateBubble(exchange.fish) })
 }
 function processChat(chat) {
@@ -151,7 +161,15 @@ const fish = {
   pendingCount: 0,
   activity: null, // 主进程自己的临时状态：'translate' | 'happy' | 'idle' | null
   debugState: STATES.includes(startStateArg) ? startStateArg : null, // 调试菜单锁定的状态
+  live: null, // 最近一次 status 里还算数的 fish.live（statusLive）；null = 没有 / 不新鲜 / 回合结束
+  liveAt: null, // 那次 status 的 at（Windows 的钟），推给房间页当 life.at
+  liveKey: null, // 上一次推给房间页的 live（phase|since|detail），变了才推
+  liveSeen: [], // 最近弹过的 live 气泡：[{ text, at }]，LIVE_SEEN_MS 内同一句不再弹
+  liveReplySince: null, // 已经为哪一次回话（replying 的 since）接过看手机
 }
+const LIVE_SEEN_MS = 10 * 60_000
+const LIVE_SEEN_MAX = 8
+const LIVE_LABELS = { thinking: '在想事情', working: '在忙', watching: '在看视频', drawing: '在画画', researching: '在调研', replying: '在回话', posting: '在发东西', waiting: '在等你', error: '出错了' }
 
 // ───────────────────────── 状态 ─────────────────────────
 
@@ -223,27 +241,61 @@ async function fetchStatus() {
   }
 }
 
+/** LIVE_SEEN_MS 内弹过的 live 气泡（给 mapStatus 去重）。 */
+function liveSeenTexts(now = Date.now()) {
+  fish.liveSeen = fish.liveSeen.filter((s) => now - s.at < LIVE_SEEN_MS)
+  return fish.liveSeen.map((s) => s.text)
+}
+function rememberLiveBubble(text, now = Date.now()) {
+  fish.liveSeen = [...fish.liveSeen.filter((s) => s.text !== text), { text, at: now }].slice(-LIVE_SEEN_MAX)
+}
+
+/** 记下这次 status 的 live；和上次推给房间页的不一样（换了活、过期了）返回 true。 */
+function updateLive(live, at) {
+  fish.live = live
+  fish.liveAt = live && typeof at === 'string' ? at : null
+  const key = live ? [live.phase, live.since, live.detail ?? ''].join('|') : null
+  if (key === fish.liveKey) return false
+  fish.liveKey = key
+  return true
+}
+
+/** 她刚开始回话：没在演看手机就接上（每次回话只接一次）。返回有没有接。 */
+function startLiveReply(live) {
+  if (live?.phase !== 'replying' || live.since === fish.liveReplySince) return false
+  fish.liveReplySince = live.since
+  if (phoneReading || localReadingSince) return false
+  chatIncoming({ live: true })
+  return true
+}
+
 async function poll() {
   if (polling) return
   polling = true
   try {
     const { json, error } = await fetchStatus()
-    const view = mapStatus(json, fish.prevNote)
+    const view = mapStatus(json, fish.prevNote, { seenLive: liveSeenTexts() })
     fish.polled = view
     fish.lastError = view.state === 'offline' ? (error ?? '状态格式不对') : null
+    const live = view.state !== 'offline' ? statusLive(json) : null
     if (view.state !== 'offline') {
       const note = extractNote(json)
-      if (note) fish.prevNote = note
+      if (note && !live) fish.prevNote = note // 她在干活时日志的 note 先不算看过，忙完再弹
       fish.night = json.fish.night ?? null
       fish.pendingCount = Array.isArray(json.plans) ? json.plans.filter((p) => p?.status === 'pending').length : 0
     } else {
       fish.pendingCount = 0
     }
+    if (view.bubble && live) rememberLiveBubble(view.bubble) // 这次被看手机、回复压下去没弹的也算过了，免得过后补一句旧的
+    const liveChanged = updateLive(live, json?.at)
     if (fish.activity === 'idle') fish.activity = null
     pushState()
+    const replyStarted = !CHAT_DEMO && startLiveReply(live)
     const chatChanged = !CHAT_DEMO && view.state !== 'offline' && processChat(json.chat)
-    console.log(`[poll] state=${view.state}${view.badge ? ' badge' : ''}${fish.lastError ? ' error=' + fish.lastError : ''}`)
-    if (view.bubble && fish.activity !== 'happy' && !chatChanged && !localReadingSince) bubble(view.bubble, 6000)
+    if (liveChanged && life) pushLife() // 没有 life（旧桥插件、拉不到）时房间只跟状态走，不单独推 live
+    console.log(`[poll] state=${view.state}${view.badge ? ' badge' : ''}${live ? ' live=' + live.phase : ''}${fish.lastError ? ' error=' + fish.lastError : ''}`)
+    const reading = localReadingSince || (live && phoneReading) // 看手机时不插 live 的气泡，回复气泡会来
+    if (view.bubble && fish.activity !== 'happy' && !chatChanged && !replyStarted && !reading) bubble(view.bubble, 6000)
   } finally {
     polling = false
   }
@@ -285,7 +337,15 @@ async function fetchLife() {
   }
 }
 
-function pushLife() { send('fish:life', life) }
+/**
+ * 推给房间页的 life：有还算数的 live 就并进去（life.live），at 换成那次 status 的 at，
+ * 房间页按它推算墙上时间（每 5 秒重推也不会把时间拨回去）。没有 live 就是原样的 life。
+ */
+function lifePayload() {
+  if (!life) return null
+  return fish.live ? { ...life, at: fish.liveAt ?? life.at, live: fish.live } : life
+}
+function pushLife() { send('fish:life', lifePayload()) }
 
 async function pollLife() {
   if (lifePolling) return
@@ -610,6 +670,7 @@ function buildMenu() {
   const { state } = currentView()
   const lines = [{ label: statusText(), enabled: false }]
   if (state === 'sleep' && fish.night?.nextWakeText) lines.push({ label: `下次醒来：${fish.night.nextWakeText}`, enabled: false })
+  if (fish.live) lines.push({ label: `现在：${fish.live.detail ?? LIVE_LABELS[fish.live.phase] ?? fish.live.phase}`, enabled: false })
   if (lifeText()) lines.push({ label: lifeText(), enabled: false })
   return Menu.buildFromTemplate([
     ...lines,

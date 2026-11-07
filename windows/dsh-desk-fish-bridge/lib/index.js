@@ -2,7 +2,8 @@
  * dsh-desk-fish-bridge
  *
  * 在 DSH 自己的网页服务上挂四条路由，给 Mac 桌面挂件用（不开新端口）：
- *   GET  /desk-fish/status   鱼在干嘛 + 最近一次聊天 + 待确认方案 + DSH 端口
+ *   GET  /desk-fish/status   鱼在干嘛 + 最近一次聊天 + 待确认方案 + DSH 端口；订阅得到 DSH 的 session/event 时
+ *                            还带 fish.live（她此刻在想 / 看视频 / 画图 / 调研 / 回话……，见 lib/live.js）
  *   POST /desk-fish/say      { text } 给鱼捎一句话：先写成 $DESK_FISH_HOME/inbox/<id>.json，再往会话里
  *                            投一行只含 id 和路径的通知，鱼自己读文件、回完删文件（回复写进 聊天原文.md 的「挂件」块）。
  *                            每 60 秒最多 6 次，超了 429。
@@ -29,6 +30,7 @@ import {
   sayMessage, writeInbox, countInbox, cleanInbox, makeRateLimiter, isLoopbackHost,
 } from './state.js'
 import { readLife, makeWeather } from './life.js'
+import { makeLiveWatcher, DEFAULT_FISH_SESSION } from './live.js'
 import {
   makeRestarter, restartCommand, cleanEnv, desktopBusy, findSessionFile, freshInbox, idleVerdict,
   clampMaxWait, readRestartLog, WAIT_REASON_TEXT,
@@ -209,6 +211,18 @@ export default {
         console.log(`${TAG} 已起重启小脚本（日志 ${H.restartLog}），DSH 马上会退出再打开`)
       },
     })
+    // 实时状态：只看鱼的会话（whale-session.json 的 id，bili-whale 换会话时跟着换），只放内存。
+    // agents 服务拿得到时用它兜底：漏了 turn/end、agent 已经 idle 的就当这一轮结束了
+    const live = makeLiveWatcher({
+      sessionId: () => parseSession(readTextSafe(H.sessionFile)) ?? DEFAULT_FISH_SESSION,
+      agentStatus: (id) => {
+        let agents
+        try { agents = service(ctx, 'agents') } catch { return null }
+        const status = typeof agents?.get === 'function' ? agents.get(id)?.status : null
+        return typeof status === 'string' ? status : null
+      },
+      log: (msg) => console.log(`${TAG} ${msg}`),
+    })
     const restartView = () => {
       const r = restarter.snapshot()
       return { ...r, waitingText: r.waitingFor ? WAIT_REASON_TEXT[r.waitingFor] ?? r.waitingFor : null }
@@ -248,6 +262,8 @@ export default {
       const night = parseNight(readTextSafe(H.nightFile))
       const sessionId = parseSession(readTextSafe(H.sessionFile))
       const plans = listPlans(H.plansDir).filter((p) => p.status === 'pending').map(summarizePlan)
+      let liveNow = null
+      try { liveNow = live.snapshot() } catch {}
       json(res, 200, {
         ok: true,
         at: new Date(now).toISOString(),
@@ -257,6 +273,8 @@ export default {
           lastLog,
           night: night ? { window: night.window, nextWakeText: night.nextWakeText, wakesToday: night.wakesToday } : null,
           sessionId,
+          // 没订阅上 / 还没见过鱼的会话事件：不带这个字段，挂件走旧逻辑
+          ...(liveNow ? { live: liveNow } : {}),
         },
         chat: {
           lastIncomingAt: readLastIncoming(H.biliHome),
@@ -366,6 +384,28 @@ export default {
       if (!r.accepted) { json(res, 409, { ok: false, error: '已经在重启了', restart: restartView() }); return }
       json(res, 202, { ok: true, restart: restartView() })
     })
+
+    // 订阅会话事件。DSH 没有 ctx.on、订阅抛错都不影响别的路由：status 就不带 live
+    const subscribe = () => {
+      let off = null
+      try {
+        if (typeof ctx.on !== 'function') throw new Error('ctx.on 不可用')
+        off = ctx.on('session/event', (session, event) => { live.handle(session, event) })
+        console.log(`${TAG} 已订阅会话事件（status 带 fish.live）`)
+      } catch (e) {
+        live.disable()
+        console.warn(`${TAG} 订阅不了会话事件，status 不带 live：${e?.message ?? e}`)
+      }
+      return () => { try { typeof off === 'function' && off() } catch {} }
+    }
+    if (typeof ctx.effect === 'function') {
+      try { ctx.effect(subscribe, 'desk-fish: live status') } catch (e) {
+        live.disable()
+        console.warn(`${TAG} 订阅不了会话事件，status 不带 live：${e?.message ?? e}`)
+      }
+    } else {
+      disposers.push(subscribe())
+    }
 
     if (typeof ctx.effect === 'function') {
       ctx.effect(() => () => {
