@@ -14,6 +14,8 @@
 | `windows/install.mjs` | Windows，仓库根目录跑一次 | 一条命令装好桥插件、claude-task、persona 片段 | [windows-install.md](docs/windows-install.md) |
 | `tools/claude-task.mjs` | Windows（鱼的手） | 主人在 B 站私信"帮我装 X 项目"，鱼调 Claude Code 调研出方案，主人回"装"再执行 | [windows-install.md](docs/windows-install.md) |
 | `tools/draw.mjs` | Windows（鱼的手） | 鱼要配图时调生图模型画她自己（Gemini 参考图模式，或任何 OpenAI 兼容接口），不再用代码拼椭圆；key 在 `~/.desk-fish/image-api.env` 或 `draw.json` | [draw.md](docs/draw.md) |
+| `tools/taste.mjs` | Windows（鱼的手） | 她自己调口味：只改 bili-whale 配置里的 `preferences.like`（本项目唯一会写鱼配置的地方），`show` 标出哪 6 个在当搜索词；24 小时最多改 3 处、必须写理由，有备份、有日志、能撤回 | [persona-taste.md](docs/persona-taste.md)、[ARCHITECTURE.md 第 6 节](docs/ARCHITECTURE.md#6-安全边界) |
+| `tools/recall.mjs` | Windows（鱼的手） | 翻旧账：在聊天原文、两本日记、小本本里按原话找（几个词同时出现、不分全半角），带文件、行号、日期标题，再按行号读前后文；只读 | [persona-recall.md](docs/persona-recall.md) |
 | `docs/persona-claude-task.md` 等 | 追加到 `~/.bili-ai/persona.md` | 教鱼什么时候、怎么用 claude-task / 挂件 / draw | [persona-claude-task.md](docs/persona-claude-task.md)、[persona-draw.md](docs/persona-draw.md) |
 | `tests/` | 云端 CI 和本机 | `claude-task.mjs` 的 node:test 用例，带一个假的 claude | 本文"测试"一节 |
 
