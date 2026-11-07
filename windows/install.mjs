@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * windows/install.mjs —— Windows 侧一键安装：桥插件 + claude-task + persona 片段。
+ * windows/install.mjs —— Windows 侧一键安装：桥插件 + 鱼的手（claude-task、draw、taste、recall）+ persona 片段。
  *
  * 在鱼所在的 Windows 机器上，仓库根目录里跑：
  *   node windows\install.mjs
@@ -8,9 +8,9 @@
  * 三步，每步可单独跳过：
  *   bridge   把 windows/dsh-desk-fish-bridge 拷到 <home>/.dsh/plugins/dsh-desk-fish-bridge，
  *            再 dsh plugin --profile desktop add "link:<目录>"（已装过就跳过）
- *   task     把 tools/claude-task.mjs 拷到 <home>/.desk-fish/tools/，跑一次 doctor
- *   persona  把 docs/persona-claude-task.md、docs/persona-chat-widget.md 追加到 <home>/.bili-ai/persona.md
- *            末尾（HTML 注释做标记，重复跑原地替换；先备份；persona.md 不存在就报错退出）
+ *   task     把 tools/ 下的 claude-task.mjs、draw.mjs、taste.mjs、recall.mjs 拷到 <home>/.desk-fish/tools/，跑一次 doctor
+ *   persona  把 docs/ 下的 persona-claude-task、persona-chat-widget、persona-draw、persona-taste、persona-recall
+ *            追加到 <home>/.bili-ai/persona.md 末尾（HTML 注释做标记，重复跑原地替换；先备份；persona.md 不存在就报错退出）
  *
  * 参数：
  *   --only bridge,task,persona   只做这几步
@@ -30,7 +30,9 @@ const WIN = process.platform === 'win32'
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const STEPS = ['bridge', 'task', 'persona']
 const PLUGIN = 'dsh-desk-fish-bridge'
-const PERSONA_SNIPPETS = ['persona-claude-task', 'persona-chat-widget', 'persona-draw']
+const PERSONA_SNIPPETS = ['persona-claude-task', 'persona-chat-widget', 'persona-draw', 'persona-taste', 'persona-recall']
+/** 鱼的手：都复制到 <home>/.desk-fish/tools/ */
+const TOOLS = ['claude-task.mjs', 'draw.mjs', 'taste.mjs', 'recall.mjs']
 
 // ---------- 参数 ----------
 const argv = process.argv.slice(2)
@@ -58,10 +60,9 @@ if (!todo.length) die('没有要做的步骤（--only / --skip 把三步都排�
 const P = {
   bridgeSrc: path.join(REPO, 'windows', PLUGIN),
   bridgeDst: path.join(HOME, '.dsh', 'plugins', PLUGIN),
-  taskSrc: path.join(REPO, 'tools', 'claude-task.mjs'),
+  toolsSrc: path.join(REPO, 'tools'),
+  toolsDst: path.join(HOME, '.desk-fish', 'tools'),
   taskDst: path.join(HOME, '.desk-fish', 'tools', 'claude-task.mjs'),
-  drawSrc: path.join(REPO, 'tools', 'draw.mjs'),
-  drawDst: path.join(HOME, '.desk-fish', 'tools', 'draw.mjs'),
   drawRefSrc: path.join(REPO, 'apps', 'widget', 'assets', 'sprites-v2', 'idle.png'),   // 她的形象参考图（给 Gemini 看）
   drawRefDst: path.join(HOME, '.desk-fish', 'tools', 'draw-ref.png'),
   persona: path.join(HOME, '.bili-ai', 'persona.md'),
@@ -148,19 +149,16 @@ function stepBridge() {
 }
 
 function stepTask() {
-  console.log(`\n[2/3] 鱼的手：claude-task + draw`)
-  if (!fs.existsSync(P.taskSrc)) die(`仓库里找不到 ${P.taskSrc}`)
-  if (!fs.existsSync(P.drawSrc)) die(`仓库里找不到 ${P.drawSrc}`)
-  say(`复制 ${P.taskSrc} → ${P.taskDst}`)
-  say(`复制 ${P.drawSrc} → ${P.drawDst}`)
+  console.log(`\n[2/3] 鱼的手：${TOOLS.map(f => f.replace(/\.mjs$/, '')).join(' + ')}`)
+  for (const f of TOOLS) if (!fs.existsSync(path.join(P.toolsSrc, f))) die(`仓库里找不到 ${path.join(P.toolsSrc, f)}`)
+  for (const f of TOOLS) say(`复制 ${path.join(P.toolsSrc, f)} → ${path.join(P.toolsDst, f)}`)
   say(`复制 ${P.drawRefSrc} → ${P.drawRefDst}`)
   if (DRY) { say(`会跑：node ${quote(P.taskDst)} doctor`); return }
-  fs.mkdirSync(path.dirname(P.taskDst), { recursive: true })
-  fs.copyFileSync(P.taskSrc, P.taskDst)
-  fs.copyFileSync(P.drawSrc, P.drawDst)
+  fs.mkdirSync(P.toolsDst, { recursive: true })
+  for (const f of TOOLS) fs.copyFileSync(path.join(P.toolsSrc, f), path.join(P.toolsDst, f))
   if (fs.existsSync(P.drawRefSrc)) fs.copyFileSync(P.drawRefSrc, P.drawRefDst)
   else console.log(`  （没有 ${P.drawRefSrc}，画图时没有形象参考图，只靠文字描述）`)
-  console.log(`✓ 已复制（draw.mjs 要有 ${path.join(P.fishHome, 'image-api.env')} 的 GEMINI_API_KEY 或 ${path.join(P.fishHome, 'draw.json')} 才能画，见 docs/draw.md）。doctor：`)
+  console.log(`✓ 已复制（draw.mjs 要有 ${path.join(P.fishHome, 'image-api.env')} 的 GEMINI_API_KEY 或 ${path.join(P.fishHome, 'draw.json')} 才能画，见 docs/draw.md；taste、recall 不用配置）。doctor：`)
   const r = spawnSync(process.execPath, [P.taskDst, 'doctor'], { encoding: 'utf8', windowsHide: true, env: childEnv() })
   const out = ((r.stdout || '') + (r.stderr || '')).replace(/\s+$/, '')
   console.log(out.replace(/^/gm, '    ') || '    （doctor 没有输出）')

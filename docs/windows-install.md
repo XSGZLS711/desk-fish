@@ -1,6 +1,6 @@
 # Windows 侧安装（一条命令）
 
-这一页讲完鱼所在的 Windows 机器上要装的全部东西：桥插件、claude-task、persona 片段，以及怎么把 `bridge.key` 带到 Mac。
+这一页讲完鱼所在的 Windows 机器上要装的全部东西：桥插件、鱼的手（claude-task、draw、taste、recall）、persona 片段，以及怎么把 `bridge.key` 带到 Mac。
 桥插件的接口在 [bridge-api.md](bridge-api.md)；Mac 上用空白 DSH 自测桥插件的办法在 [bridge-install.md](bridge-install.md)；整体分工在 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ## 前提
@@ -40,16 +40,20 @@ node windows\install.mjs
   `dsh plugin --profile desktop add "link:%USERPROFILE%\.dsh\plugins\dsh-desk-fish-bridge"`。
 - 找不到 dsh 或 add 失败：目录照样复制好，屏幕上打印要你手动跑的那条命令，最后退出码 1。
 
-**2. task（claude-task + draw，鱼的手）**
+**2. task（鱼的手：claude-task + draw + taste + recall）**
 
-- 把 `tools\claude-task.mjs` 和 `tools\draw.mjs` 复制到 `%USERPROFILE%\.desk-fish\tools\`。
+- 把 `tools\` 下的 `claude-task.mjs`、`draw.mjs`、`taste.mjs`、`recall.mjs` 复制到 `%USERPROFILE%\.desk-fish\tools\`。
 - 跑 `node %USERPROFILE%\.desk-fish\tools\claude-task.mjs doctor`，输出原样打印。四行都要正常：claude 版本、git、gh（没有也行）、skills 目录。claude 找不到就设 `CLAUDE_BIN` 再跑一次 `--only task`。
 - `draw.mjs`（画图）要先填 `%USERPROFILE%\.desk-fish\draw.json` 才能用，见 [draw.md](draw.md)；没填也不影响别的。
+- `taste.mjs`（她自己调口味）、`recall.mjs`（翻旧账）不用配置，装上就能用：
+  - taste 只改 `%USERPROFILE%\.dsh\bili-whale.config.json` 里的 `preferences.like` 这一栏，别的字节不动；24 小时最多改 3 处、必须写理由；改前备份到 `%USERPROFILE%\.desk-fish\taste-backups\`（留 10 份），改动记在 `taste-log.jsonl`。这是本项目唯一会写鱼配置的地方，见 [ARCHITECTURE.md 第 6 节](ARCHITECTURE.md#6-安全边界)。
+  - 已知限制：bili-whale 设置页点「保存」会整份写配置，老大开着设置页时她改的口味会被盖掉（`taste show` 会提示，她重新改一次就行）。
+  - recall 只读 `%USERPROFILE%\.bili-ai\notebooks\*.md`（含 `聊天原文-归档\`）和 `%USERPROFILE%\.dsh\` 下的两本日记，不改任何文件。
 
-**3. persona（教鱼三件事）**
+**3. persona（教鱼五件事）**
 
-- 把 [persona-claude-task.md](persona-claude-task.md)（怎么用 claude-task）、[persona-chat-widget.md](persona-chat-widget.md)（挂件来的话怎么认、怎么回：只有在 `%USERPROFILE%\.desk-fish\inbox\` 里读到对应 id 文件的才算挂件来的，回完删文件）和 [persona-draw.md](persona-draw.md)（配图用 draw.mjs 画，不自己拼形状）追加到 `%USERPROFILE%\.bili-ai\persona.md` 末尾。
-- 每段前后有 HTML 注释标记 `<!-- desk-fish:persona-claude-task start -->` / `end`。重复跑不会追加第二份：有标记就原地替换成仓库里的最新内容，没变就什么都不做。
+- 把 [persona-claude-task.md](persona-claude-task.md)（怎么用 claude-task）、[persona-chat-widget.md](persona-chat-widget.md)（挂件来的话怎么认、怎么回：只有在 `%USERPROFILE%\.desk-fish\inbox\` 里读到对应 id 文件的才算挂件来的，回完删文件）、[persona-draw.md](persona-draw.md)（配图用 draw.mjs 画，不自己拼形状）、[persona-taste.md](persona-taste.md)（一轮看完发现口味变了就自己改，写理由、记私密日记；老大的反馈只进 `老大.md`）和 [persona-recall.md](persona-recall.md)（说到「上次」「以前」先 recall 再说，别编）追加到 `%USERPROFILE%\.bili-ai\persona.md` 末尾。
+- 每段前后有 HTML 注释标记 `<!-- desk-fish:persona-claude-task start -->` / `end`。重复跑不会追加第二份：有标记就原地替换成仓库里的最新内容，没变就什么都不做；以前装过前三段的，再跑只把新的两段追加到末尾。
 - 要改动时先备份成 `persona.md.bak-<yyyyMMdd-HHmmss>`，再写。persona.md 原有内容和标记之外你自己写的内容都原样保留。
 - `persona.md` 不存在就报错退出、不新建——那说明鱼还没在这台机器上配好。
 
@@ -116,6 +120,16 @@ node $env:USERPROFILE\.desk-fish\tools\claude-task.mjs apply   # 演练，不加
 
 成功的标志：打印一段给主人的摘要，末尾有「方案号 2026xxxx-xxxx」。
 
+taste / recall 冒烟（都不改东西）：
+
+```powershell
+node $env:USERPROFILE\.desk-fish\tools\taste.mjs show
+node $env:USERPROFILE\.desk-fish\tools\recall.mjs files
+node $env:USERPROFILE\.desk-fish\tools\recall.mjs find "老大"
+```
+
+`taste show` 列出她现在的口味，前 6 个后面写着搜哪个词、按热度还是按最新，应该和 bili-whale 设置页里的「爱看」一致；`recall files` 列出聊天原文、小本本、两本日记，`find` 有结果、行号用 `recall.mjs read <简称> --line <行号>` 打开对得上就行。
+
 ## 更新
 
 仓库 `git pull` 之后再跑一遍 `node windows\install.mjs`：插件目录覆盖拷贝（`link:` 安装不用重新 add）、claude-task 覆盖、persona 片段原地替换成新版本。然后重启 DSH。
@@ -129,8 +143,8 @@ Remove-Item -Recurse "$env:USERPROFILE\.dsh\plugins\dsh-desk-fish-bridge"
 Remove-Item -Recurse "$env:USERPROFILE\.desk-fish\tools"
 ```
 
-persona.md 里的两段：把 `<!-- desk-fish:… start -->` 到 `<!-- desk-fish:… end -->` 之间（含标记）删掉，或从 `persona.md.bak-*` 恢复。然后重启 DSH。
-`%USERPROFILE%\.desk-fish\bridge.key`、`plans\`、`claude-task.log` 要不要留随你。
+persona.md 里的几段：把 `<!-- desk-fish:… start -->` 到 `<!-- desk-fish:… end -->` 之间（含标记）删掉，或从 `persona.md.bak-*` 恢复。然后重启 DSH。
+`%USERPROFILE%\.desk-fish\bridge.key`、`plans\`、`claude-task.log`、`taste-log.jsonl`、`taste-backups\`、`recall.log` 要不要留随你。她改过的口味留在 bili-whale 配置里，不会因为卸载回滚；想回到某个时候，从 `taste-backups\` 里挑一份抄回 `preferences.like`。
 
 ## 鱼的工作流（装好之后）
 

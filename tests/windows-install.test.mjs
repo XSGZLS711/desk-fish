@@ -18,7 +18,7 @@ const INSTALL = path.join(REPO, 'windows', 'install.mjs')
 const FAKE_DSH = path.join(HERE, 'fixtures', 'fake-dsh.mjs')
 const FAKE_CLAUDE = path.join(HERE, 'fixtures', 'fake-claude.mjs')
 const PLUGIN = 'dsh-desk-fish-bridge'
-const SNIPPETS = ['persona-claude-task', 'persona-chat-widget', 'persona-draw']
+const SNIPPETS = ['persona-claude-task', 'persona-chat-widget', 'persona-draw', 'persona-taste', 'persona-recall']
 const ORIG_PERSONA = '# 啾啾\n\n原来的 persona。\n'
 
 function sandbox(t, { persona = ORIG_PERSONA, extraEnv = {} } = {}) {
@@ -90,6 +90,10 @@ test('完整跑一遍：插件复制 + dsh add、claude-task 复制 + doctor、p
   assert.equal(fs.readFileSync(sb.task, 'utf8'), fs.readFileSync(path.join(REPO, 'tools', 'claude-task.mjs'), 'utf8'))
   assert.equal(fs.readFileSync(path.join(sb.home, '.desk-fish', 'tools', 'draw.mjs'), 'utf8'), fs.readFileSync(path.join(REPO, 'tools', 'draw.mjs'), 'utf8'), 'draw.mjs 也要复制过去')
   assert.deepEqual(fs.readFileSync(path.join(sb.home, '.desk-fish', 'tools', 'draw-ref.png')), fs.readFileSync(path.join(REPO, 'apps', 'widget', 'assets', 'sprites-v2', 'idle.png')), '形象参考图也要复制过去')
+  for (const f of ['taste.mjs', 'recall.mjs']) {
+    assert.equal(fs.readFileSync(path.join(sb.home, '.desk-fish', 'tools', f), 'utf8'), fs.readFileSync(path.join(REPO, 'tools', f), 'utf8'), f + ' 也要复制过去')
+  }
+  assert.match(r.stdout, /\[2\/3\] 鱼的手：claude-task \+ draw \+ taste \+ recall/)
   assert.match(r.stdout, /doctor：/)
   assert.match(r.stdout, /claude：fake-claude 0\.0\.0/, 'doctor 的输出要原样打印')
   assert.ok(r.stdout.includes(`方案目录：${path.join(sb.home, '.desk-fish', 'plans')}`), 'doctor 应指向 --home 下的 .desk-fish')
@@ -102,7 +106,9 @@ test('完整跑一遍：插件复制 + dsh add、claude-task 复制 + doctor、p
     assert.equal(count(text, `<!-- desk-fish:${name} end -->`), 1)
     assert.equal(section(text, name), snippet(name), name + ' 片段内容要和 docs 里一致')
   }
-  assert.ok(text.indexOf('desk-fish:persona-claude-task start') < text.indexOf('desk-fish:persona-chat-widget start'))
+  for (let i = 1; i < SNIPPETS.length; i++) {
+    assert.ok(text.indexOf(`desk-fish:${SNIPPETS[i - 1]} start`) < text.indexOf(`desk-fish:${SNIPPETS[i]} start`), '片段按顺序追加')
+  }
   const baks = sb.backups()
   assert.equal(baks.length, 1, '应有一份备份')
   assert.equal(fs.readFileSync(path.join(path.dirname(sb.persona), baks[0]), 'utf8'), ORIG_PERSONA, '备份是改之前的内容')
@@ -147,6 +153,23 @@ test('persona 幂等：第二次跑不重复追加、不再备份；改了片段
   assert.ok(baks.some(b => fs.readFileSync(path.join(path.dirname(sb.persona), b), 'utf8') === tampered), '新备份是改动前的内容')
 })
 
+test('旧版装过三段的 persona.md：再跑只追加 taste、recall 两段，旧的三段不重复', t => {
+  const old = ['persona-claude-task', 'persona-chat-widget', 'persona-draw']
+  const persona = ORIG_PERSONA + '\n' + old.map(n => `<!-- desk-fish:${n} start -->\n${snippet(n)}\n<!-- desk-fish:${n} end -->\n`).join('\n')
+  const sb = sandbox(t, { persona })
+  const r = run(sb, ['--only', 'persona'])
+  assert.equal(r.status, 0, r.all)
+  for (const n of old) assert.match(r.stdout, new RegExp(`${n}：已是最新`))
+  assert.match(r.stdout, /persona-taste：追加到末尾/)
+  assert.match(r.stdout, /persona-recall：追加到末尾/)
+  const text = fs.readFileSync(sb.persona, 'utf8')
+  assert.ok(text.startsWith(persona), '原来的内容（含旧的三段）原样在前面')
+  for (const n of SNIPPETS) assert.equal(count(text, `<!-- desk-fish:${n} start -->`), 1, n)
+  assert.equal(section(text, 'persona-taste'), snippet('persona-taste'))
+  assert.equal(section(text, 'persona-recall'), snippet('persona-recall'))
+  assert.equal(run(sb, ['--only', 'persona']).stdout.includes('persona.md 没变'), true, '再跑一次就不动了')
+})
+
 test('persona.md 用 CRLF 时片段也用 CRLF', t => {
   const sb = sandbox(t, { persona: '# 啾啾\r\n\r\n旧的。\r\n' })
   assert.equal(run(sb, ['--only', 'persona']).status, 0)
@@ -175,6 +198,8 @@ test('--dry-run：只打印，不写任何文件、不跑 dsh', t => {
   assert.match(r.stdout, /演练/)
   assert.match(r.stdout, /\[演练\] 复制 .*dsh-desk-fish-bridge/)
   assert.match(r.stdout, /\[演练\] persona-claude-task：追加到末尾/)
+  assert.match(r.stdout, /\[演练\] persona-recall：追加到末尾/)
+  assert.match(r.stdout, /\[演练\] 复制 .*taste\.mjs → /)
   assert.match(r.stdout, /\[演练\] 备份 → /)
   assert.match(r.stdout, /下一步：/)
 })
