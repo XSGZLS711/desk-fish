@@ -57,10 +57,9 @@ node windows\install.mjs
 - 要改动时先备份成 `persona.md.bak-<yyyyMMdd-HHmmss>`，再写。persona.md 原有内容和标记之外你自己写的内容都原样保留。
 - `persona.md` 不存在就报错退出、不新建——那说明鱼还没在这台机器上配好。
 
-## 重启 DSH
+## 让 DSH 载入新的桥
 
-插件只在启动时加载。
-
+- **更新（桥已经装过、DSH 开着）——不用重启**：`node windows\install.mjs` 覆盖完文件后，跑 `node windows\reload-bridge.mjs`。它往 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml` 末尾追加一行 `# desk-fish reload <时间>` 注释，DSH 的 HMR 几秒内把桥换成新代码，别的插件不动。2026-11-07 在 DSH 0.2.1-rc.3 上验证过（装 `fish.live` 就是这样上的），原理见 [dsh-0.2.2.md §2.3](dsh-0.2.2.md)。验证看 `/desk-fish/status` 能不能响应新代码；DSH 没有常驻的主机日志可看。新代码 import 失败时旧桥已经停了、不会自动回旧版，桥会离线——修好文件再跑一次。这些注释行删掉就回到原样。热替换不生效再用下面的重启。
 - **桥已经有 `/desk-fish/restart`（2026-11-06 之后的版本）**：在 Mac 上跑 `node mac/dsh-restart.mjs`。它等 DSH 里没有任务在跑，再让 DSH 正常退出、在 Windows 桌面上重新打开，不用人去点。细节见 [bridge-api.md「远程重启」](bridge-api.md#远程重启desk-fishrestart)。
 - **第一次装、或桥还是旧版本**：完全退出 DeepSeek Harness（托盘图标里也退出），再重新打开。从 ssh 只能 `taskkill /IM "DeepSeek Harness.exe" /T /F` 硬杀，重新打开要人在 Windows 上双击（从 ssh 启动的窗口不会出现在桌面上）。
 
@@ -132,7 +131,7 @@ node $env:USERPROFILE\.desk-fish\tools\recall.mjs find "老大"
 
 ## 更新
 
-仓库 `git pull` 之后再跑一遍 `node windows\install.mjs`：插件目录覆盖拷贝（`link:` 安装不用重新 add）、claude-task 覆盖、persona 片段原地替换成新版本。然后重启 DSH。
+仓库 `git pull` 之后再跑一遍 `node windows\install.mjs`（先 `--dry-run` 看要做什么；参数写错会直接报错退出，什么都不做）：插件目录覆盖拷贝（`link:` 安装不用重新 add）、鱼的工具覆盖、persona 片段原地替换成新版本。然后 `node windows\reload-bridge.mjs` 热替换桥（见上面「让 DSH 载入新的桥」）；persona 和工具每次唤醒都重读，不用重启。
 桥插件和 persona 片段是配套的（桥投进会话的话只有来信 id，片段教她去读文件），两边要一起更新、一起生效，所以不要只跑 `--only bridge` 或 `--only persona`。
 
 ## 卸载
