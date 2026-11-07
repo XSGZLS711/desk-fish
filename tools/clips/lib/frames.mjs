@@ -171,6 +171,16 @@ export function chromaKey(rgb, width, height, options = {}) {
 }
 
 /**
+ * 按这一帧自己边上一圈的绿幕颜色抠。有的模型生成到一半会把绿幕压暗（2026-11-08 即梦 Seedance 2.0 mini：
+ * 首尾帧 rgb(0, 251, 4)、中间 rgb(3, 180, 3)），只用首帧采的颜色算透明度，中间的帧会留一层半透明的暗底。
+ * 边上采不到绿（她把一圈都挡住了）就用 options.bg。
+ */
+export function chromaKeyFrame(rgb, width, height, options = {}, strip = 8) {
+  const bg = sampleBackground(rgb, width, height, strip)
+  return chromaKey(rgb, width, height, bg ? { ...options, bg } : options)
+}
+
+/**
  * rgba 里不透明（alpha > threshold）部分的边界和水平中位数（中位数不怕伸出去的手把中心拉偏，做法同 dsh-pet normalize_step03.py）。
  * @returns {{ x1: number, y1: number, x2: number, y2: number, medianX: number, count: number }|null} x2/y2 是最后一个像素（含）
  */
