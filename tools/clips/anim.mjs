@@ -17,7 +17,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ANIM_CANVAS, ANIM_DIR, SPRITE_DIR, animSpec, animNames } from '../../apps/widget/lib/sprites.mjs'
 import { requireFfmpeg, probe, run, readRaw, writePng, pngSize, compareRaw, edgeFrames, streamFrames, vp9Args } from './lib/media.mjs'
-import { chromaKey, sampleBackground, KEY_DEFAULTS, alphaBox, touchedEdges, overBackground, toGray, searchRect, rectCost, mix, easeWeights, sideBySide, cropPixels, unionBox, frameRanges } from './lib/frames.mjs'
+import { chromaKey, chromaKeyFrame, sampleBackground, KEY_DEFAULTS, alphaBox, touchedEdges, overBackground, toGray, searchRect, rectCost, mix, easeWeights, sideBySide, cropPixels, unionBox, frameRanges } from './lib/frames.mjs'
 import { GREEN, CANVAS_IN_GREEN, canvasCrop, correctCrop, pasteRgba, greenArgs, poseRawArgs, animDecodeFilter } from './lib/anim-canvas.mjs'
 import { animPrompt } from './lib/prompts.mjs'
 import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
@@ -124,7 +124,7 @@ async function cmdImport(args) {
   const base = canvasCrop()
   let crop = base
   const refBox = alphaBox(refStart, CW, CH)
-  const firstKeyed = chromaKey(readRaw(tools, video, { vf: animDecodeFilter(crop, info) }), CW, CH, key)
+  const firstKeyed = chromaKeyFrame(readRaw(tools, video, { vf: animDecodeFilter(crop, info) }), CW, CH, key)
   const videoBox = alphaBox(firstKeyed, CW, CH)
   if (!videoBox) throw new Error('首帧里抠完什么都不剩：画面里没有她？')
   const fix = correctCrop(crop, videoBox, refBox)
@@ -145,7 +145,7 @@ async function cmdImport(args) {
 
   // 核对首尾帧（编码之前）
   const edges = edgeFrames(tools, video, { frameBytes: CW * CH * 3, vf })
-  const keyedFirst = chromaKey(edges.first, CW, CH, key), keyedLast = chromaKey(edges.last, CW, CH, key)
+  const keyedFirst = chromaKeyFrame(edges.first, CW, CH, key), keyedLast = chromaKeyFrame(edges.last, CW, CH, key)
   const checks = [compareRef(tools, '首帧', spec.start, keyedFirst, refStart), compareRef(tools, '尾帧', spec.end, keyedLast, refEnd)]
   for (const c of checks) say(`${c.label} vs ${c.pose}.png：SSIM ${fmt(c.ssim)}、PSNR ${fmt(c.psnr, 1)} dB`)
   if (spec.loop) {
@@ -182,7 +182,7 @@ async function cmdImport(args) {
     frameBytes: CW * CH * 3,
     encodeArgs: vp9Args({ input: '-', width: CW, height: CH, fps, pixFmt: 'rgba', alpha: true, crf: 28, fast: values.fast, out: tmp }),
     transform: (frame, i) => {
-      const keyed = chromaKey(frame, CW, CH, key)
+      const keyed = chromaKeyFrame(frame, CW, CH, key) // 每帧按自己边上的绿抠：有的模型中途会把绿幕压暗
       for (const side of touchedEdges(alphaBox(keyed, CW, CH), CW, CH, 2)) edgesHit.set(side, [...(edgesHit.get(side) ?? []), i])
       held.push({ frame: keyed, i })
       return held.length > easeFrames ? (({ frame: f, i: j }) => blend(f, j))(held.shift()) : null

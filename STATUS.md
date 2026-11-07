@@ -1,6 +1,12 @@
 # 进度报告 / 交接
 
-更新时间：2026-11-07 18:20（编排会话，全自动模式）
+更新时间：2026-11-08 00:45（编排会话，全自动模式）
+
+## 2026-11-08 凌晨：方舟画图上线、第一段真动画 idle
+- **方舟 key 好了**：Mac 和 Windows 的 `~/.desk-fish/image-api.env` 一样，两行 `GEMINI_API_KEY=` + `ARK_API_KEY=`。没 draw.json 时 `draw.mjs` 走方舟 Seedream 5.0 flash（带参考图、2048²、默认水印），Windows 上测试图通过，脸、发饰、女仆装都对。两个坑：用户编辑时把新 key 盖在了旧的 Gemini 行上（从 Windows 那份找回了 Gemini key）；控制台显示「已开通」后几分钟 API 才认，中间一直 `ModelNotOpen`。用 `{"model":"…"}` 空请求探测不花钱，回 `MissingParameter` 就是通了。
+- **第一段真挂件动画 `assets/anim/idle.webm`**（待机循环 5 秒）：方舟视频模型开通要先充 200，改用**即梦网页版的免费限免次数**（Seedance 2.0 mini、首尾帧、720P、5 秒、0 积分）。编排会话通过 Chrome 扩展操作即梦：首尾帧上传框是 `showOpenFilePicker`，在页面里把它换成返回一个已经 `file_upload` 进临时 input 的文件。即梦的水印在左上和右下角，挂件裁切区外。import 首尾帧 SSIM 0.915 / 0.902、接缝 0.968；开发版挂件里确认在循环播（`roomDemo.anim()` playing idle、sprite 隐藏）。
+- **修了抠像**：即梦中途把绿幕压暗（rgb(0, 251, 4) → rgb(3, 180, 3)），只按首帧采的绿算透明度，中间帧剩一层半透明暗底（import 报每帧"碰到画布四边"）。现在每帧按自己边上一圈采绿（`chromaKeyFrame`）。
+- **还没做**：PR 合了以后重打包装 Mac 挂件，它才有 idle 动画（现在装的版本没有）。房间过渡片要整幅画面、无水印、高清，还得用付费模型（方舟充值或可灵会员）。其余挂件动画（sleep 三段、watch、write…）可以照 idle 的路子用即梦做，每段 30 积分，每天登录送积分。
 
 ## 2026-11-07：阶段 7 吸纳 DSH 社区项目——六条全部合并、装好（#24–#30）
 上午在 GitHub 上看了 DSH 生态（官方仓库、awesome 列表、大肥鱼相关几十个仓库），挑出六条，写进 PLAN.md 阶段 7，派子对话并行做（J/K/M/N 云端，L/O 本地）。用户让编排会话合并 → 测试 → 装。

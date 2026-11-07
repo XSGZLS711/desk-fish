@@ -9,7 +9,7 @@ import { parseScene, SCENE_SPRITE_DIRS, anchorHeight } from '../apps/widget/room
 import { ANIM_CANVAS, SPRITE_NAMES, animNames, animSpec } from '../apps/widget/lib/sprites.mjs'
 import { parseSsim, parsePsnr, parseRate, pngSize, vp9Args, findFfmpeg, requireFfmpeg } from '../tools/clips/lib/media.mjs'
 import {
-  toGray, chromaKey, sampleBackground, alphaBox, touchedEdges, overBackground, mix, easeWeights, fitRect, searchRect, rectCost, alignTo, refineRect,
+  toGray, chromaKey, chromaKeyFrame, sampleBackground, alphaBox, touchedEdges, overBackground, mix, easeWeights, fitRect, searchRect, rectCost, alignTo, refineRect,
   cropPixels, unionBox, frameRanges, sideBySide, KEY_DEFAULTS,
 } from '../tools/clips/lib/frames.mjs'
 import { SCENE_PATH, WIDGET_DIR, loadScene, checkAnchor, stillLayers, stillArgs, herBox, pad16x9, clipName, registerTransition, unregisterTransition } from '../tools/clips/lib/room-still.mjs'
@@ -88,6 +88,16 @@ test('clips key: background sampling, alpha box with median x, edges touched, gr
   assert.deepEqual(touchedEdges({ x1: 0, y1: 0, x2: W - 1, y2: H - 1 }, W, H), ['上边', '左边', '右边', '下边'])
   assert.equal(alphaBox(Buffer.alloc(16), 2, 2), null)
   assert.equal(greenRatio(rgba, W, H, 2) > 0.95, true)
+  // 模型中途把绿幕压暗（即梦：首帧 rgb(0, 251, 4)、中间 rgb(3, 180, 3)）：只按首帧的绿算会剩一层半透明暗底，逐帧采就干净
+  const dimmed = Buffer.from(rgb)
+  for (let i = 0; i < W * H; i++) if (dimmed[i * 3 + 1] === 250) dimmed.set([3, 180, 3], i * 3)
+  const stale = chromaKey(dimmed, W, H, { bg: [0, 250, 0] })
+  assert.ok(stale[3] > 20, `只用首帧的绿：背景没抠干净（alpha ${stale[3]}）`)
+  const fresh = chromaKeyFrame(dimmed, W, H, { bg: [0, 250, 0] }, 2)
+  assert.equal(fresh[3], 0, '逐帧采绿：背景全透明')
+  assert.deepEqual(alphaBox(fresh, W, H), box, '她的轮廓和亮绿幕时一样')
+  const hidden = Buffer.alloc(W * H * 3, 90) // 边上一圈没有绿：退回 options.bg
+  assert.deepEqual([...chromaKeyFrame(hidden, W, H, { bg: [0, 250, 0] }, 2).subarray(0, 4)], [90, 90, 90, 255])
   const gray = overBackground(px([[255, 0, 0, 0], [255, 0, 0, 255], [0, 0, 255, 128]]), 3, 1)
   assert.deepEqual([...gray], [128, 128, 128, 255, 0, 0, 64, 64, 192])
   assert.deepEqual([...toGray(px([[255, 255, 255], [0, 0, 0], [255, 0, 0]]), 3, 1)], [255, 0, 76])
@@ -314,7 +324,15 @@ test('clips dist: media files are the .webm in assets/anim and assets/room2/clip
     assert.deepEqual(mediaFiles(tmp), ['assets/anim/idle.webm', 'assets/room2/clips/bed-to-desk.webm'])
     assert.deepEqual(mediaFiles(path.join(tmp, 'nope')), [])
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
-  assert.deepEqual(mediaFiles(), [], '仓库里不提交片子')
+  // 仓库里提交的片子（真片子才提交，假片子别提交）：挂件动画得是认得的名字，房间过渡片得登记在 scene2.json
+  const known = new Set(animNames())
+  const registered = new Set((scene().transitions ?? []).map((t) => t.clip).filter(Boolean).map((f) => path.basename(f)))
+  for (const f of mediaFiles()) {
+    const m = f.match(/^assets\/anim\/([a-z-]+)\.webm$/)
+    if (m) { assert.ok(known.has(m[1]), `${f}：不认得的动画名`); continue }
+    assert.match(f, /^assets\/room2\/clips\/[a-z]+-to-[a-z]+\.webm$/, `${f}：不该在这`)
+    assert.ok(registered.has(path.basename(f)), `${f}：没登记进 scene2.json 的 transitions`)
+  }
 })
 
 // ───────── 命令行 ─────────
