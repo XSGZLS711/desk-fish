@@ -9,6 +9,9 @@
  *    BabelDOC 本身不进包，仍然在本机 ~/Projects/Large_Projects/BabelDOC 里由 `uv run` 调用。
  * 2. 调 @electron/packager 打到 dist/啾啾-darwin-<arch>/啾啾.app；Info.plist 加 LSUIElement=true（没有 Dock 图标）。
  *
+ * 动画素材跟着 assets/ 整个进包：挂件动画 assets/anim/*.webm、房间过渡片 assets/room2/clips/*.webm（tools/clips/ 做出来的，见 docs/clips.md）。
+ * 误放进 assets/ 的源视频（mp4/mov）和没编完的 *.part.webm 不进包；打完核对包里的 .webm 一个不少。
+ *
  * @electron/packager 只在这里按需 import：CI 不装依赖，只对本文件 `node --check`。
  */
 import fs from 'node:fs'
@@ -25,6 +28,8 @@ const ICON = path.join(WIDGET_DIR, 'assets', 'icon.icns') // 仓库里暂时没�
 const APP_NAME = '啾啾'
 const BUNDLE_ID = 'com.lucian.desk-fish.widget'
 const ARCHS = ['arm64', 'x64']
+/** 进包的动画目录（相对 apps/widget）：挂件动画、房间过渡片。 */
+const MEDIA_DIRS = ['assets/anim', 'assets/room2/clips']
 
 function fail(message) {
   console.error(`[dist] ${message}`)
@@ -52,6 +57,17 @@ function copyTranslator() {
   console.log(`[dist] 翻译模块 → vendor/pdf-translate/（${copied.join('、')}）`)
 }
 
+/** 动画目录里要进包的 .webm（没编完的 *.part.webm 不算）。 */
+export function mediaFiles(root = WIDGET_DIR) {
+  const out = []
+  for (const dir of MEDIA_DIRS) {
+    const abs = path.join(root, dir)
+    if (!fs.existsSync(abs)) continue
+    for (const name of fs.readdirSync(abs).sort()) if (/\.webm$/i.test(name) && !/\.part\.webm$/i.test(name)) out.push(`${dir}/${name}`)
+  }
+  return out
+}
+
 async function loadPackager() {
   try {
     const mod = await import('@electron/packager')
@@ -65,6 +81,9 @@ async function main() {
   const arch = parseArch(process.argv.slice(2))
   copyTranslator()
   const packager = await loadPackager()
+  const media = mediaFiles()
+  const count = (dir) => media.filter((f) => f.startsWith(`${dir}/`)).length
+  console.log(`[dist] 动画：挂件 ${count('assets/anim')} 段、房间过渡片 ${count('assets/room2/clips')} 段${media.length ? '' : '（还没有，挂件和房间都用静态图）'}`)
   const icon = fs.existsSync(ICON) ? ICON : undefined
   console.log(`[dist] 图标：${icon ? path.relative(WIDGET_DIR, icon) : '没有 assets/icon.icns，用 Electron 默认图标'}`)
   console.log(`[dist] 开始打包 ${APP_NAME}.app（darwin/${arch}）…`)
@@ -95,6 +114,8 @@ async function main() {
       /(^|\/)__pycache__(\/|$)/,
       /\.pyc$/,
       /(^|\/)\.DS_Store$/,
+      /\.(mp4|mov|m4v|mkv)$/i, // 误放进 assets/ 的 AI 源视频（素材链的输入，只要编好的 .webm）
+      /\.part\.webm$/i, // tools/clips 没编完的临时文件
     ],
     extendInfo: {
       LSUIElement: true, // 菜单栏常驻、没有 Dock 图标（main.mjs 里的 app.dock.hide() 是双保险）
@@ -108,8 +129,10 @@ async function main() {
     console.log(`[dist] 打好了：${path.relative(process.cwd(), app) || app}`)
     const vendored = path.join(app, 'Contents', 'Resources', 'app', 'vendor', 'pdf-translate', 'index.mjs')
     if (!fs.existsSync(vendored)) fail(`包里没找到翻译模块：${vendored}`)
+    const missing = media.filter((f) => !fs.existsSync(path.join(app, 'Contents', 'Resources', 'app', f)))
+    if (missing.length) fail(`包里少了动画：${missing.join('、')}`)
   }
   console.log('[dist] 试跑：open dist/*/啾啾.app；装成登录自启：bash mac/install-widget.sh')
 }
 
-main().catch((err) => fail(`打包失败：${err?.stack || err?.message || err}`))
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((err) => fail(`打包失败：${err?.stack || err?.message || err}`))

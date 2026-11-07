@@ -1,10 +1,11 @@
 import { READING_MS, REPLY_MS, truncateBubble } from './lib/room.mjs'
-import { SURPRISED_MS, spriteFor, spriteSources } from './lib/sprites.mjs'
+import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc, spriteSources, animSpec, animSrc, animPlan, idleActionDelay, pickIdleAction } from './lib/sprites.mjs'
 /*
  * 挂件渲染层：只管画和交互。所有对外动作（打开 DSH、翻译、拖窗口、菜单）都经 window.fish（preload.cjs）交给主进程。
  * 直接用浏览器打开 index.html 也能看样子：没有 window.fish 时用空实现，?state=sleep&badge=1 预览状态。
  * 只有紧凑模式：250×310 的透明小窗里只有她（状态、气泡、说话）；点她打开独立的房间窗口（room/index.html）。
  * 人物是一张 <img id="sprite">：状态、递文件、看手机、刚收到消息 → 哪张图，全在 lib/sprites.mjs 的 spriteFor；这里只负责在这些量变化时调 refreshSprite()。
+ * 上面盖一个 <video id="anim">：这个姿势有 assets/anim/<名>.webm 就播（进场/退场/循环/小动作，见 lib/sprites.mjs 的 animPlan），没有就是 sprite。
  */
 ;(() => {
   const STATES = ['idle', 'sleep', 'watch', 'translate', 'wait', 'happy', 'offline']
@@ -44,8 +45,8 @@ import { SURPRISED_MS, spriteFor, spriteSources } from './lib/sprites.mjs'
 
   // ───────── 人物 sprite ─────────
   // 预加载 8 张图，换状态时不闪白；引用留在数组里，图不会被回收。
-  const preloaded = spriteSources().map((src) => { const img = document.createElement('img'); img.src = src; return img })
-  /** 按当前 body 上的状态、递文件、看手机、刚收到消息选图，变了才换 src。 */
+  const preloaded = spriteSources().map((src) => { const img = document.createElement('img'); img.src = src; img.decode?.().catch(() => {}); return img })
+  /** 按当前 body 上的状态、递文件、看手机、刚收到消息选姿势，交给 goPose（有动画播动画，没有换 sprite）。 */
   function refreshSprite() {
     const view = spriteFor({
       state: body.dataset.state,
@@ -53,13 +54,141 @@ import { SURPRISED_MS, spriteFor, spriteSources } from './lib/sprites.mjs'
       surprised: body.classList.contains('surprised'),
       reading,
     })
-    if (sprite.dataset.src !== view.src) {
-      sprite.dataset.src = view.src
-      sprite.dataset.sprite = view.name
-      sprite.src = view.src
-    }
     sprite.classList.toggle('gray', view.gray)
+    animEl?.classList.toggle('gray', view.gray)
+    goPose(view.name)
+    scheduleIdleAction()
   }
+  function setSprite(name) {
+    const src = spriteSrc(name)
+    if (sprite.dataset.src === src) return
+    sprite.dataset.src = src
+    sprite.dataset.sprite = name
+    sprite.src = src
+  }
+
+  // ───────── 动画（assets/anim/<名>.webm，有就播，没有就用 sprite） ─────────
+  // 每段的首帧就是它开头那个姿势的 PNG：先把 sprite 换成那张（预加载过，不闪），视频真的出画面（playing）了再显示视频、藏 sprite，
+  // 接缝看不出来；一次性段播完停在尾帧，sprite 换成尾帧的姿势再接下一段。没有文件、加载失败的名字这次会话里不再试（不会刷错误）。
+  // 页面上没有 #anim（测试替身）或减少动态效果时只用 sprite。
+  const animEl = document.getElementById('anim')
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null
+  const missingAnims = new Set()
+  let wantPose = null // spriteFor 选出来、要停住的姿势
+  let restPose = null // 画面上现在停着的姿势（sprite 或循环段）；一次性段正在播是 null
+  let queue = [] // 还没播的段
+  let current = null // { spec, phase: 'loading' | 'starting' | 'playing', timer }
+  let idleTimer = null
+  const animEnabled = () => Boolean(animEl) && !reducedMotion?.matches
+
+  /** 换姿势：没动画就直接换图；有动画按 animPlan 排段（一次性段播到一半被打断就直接切）。 */
+  function goPose(name) {
+    if (name === wantPose) return
+    const from = restPose // 一次性段正在播时是 null：不播退场/进场，直接切
+    wantPose = name
+    clearTimeout(idleTimer)
+    idleTimer = null
+    if (!animEnabled()) { stopAnim(); queue = []; setSprite(name); restPose = name; return }
+    queue = animPlan(from, name)
+    nextSegment()
+  }
+  function stopAnim() {
+    if (current) clearTimeout(current.timer)
+    current = null
+    body.classList.remove('anim')
+    if (animEl && !animEl.paused) { try { animEl.pause() } catch { /* 无所谓 */ } }
+  }
+  /** 播队列里下一段；缺文件的一次性段跳过，缺文件的循环段就停在它的姿势图上。 */
+  function nextSegment() {
+    stopAnim()
+    for (let spec = queue.shift(); spec; spec = queue.shift()) {
+      if (!missingAnims.has(spec.name)) { startSegment(spec); return }
+      if (spec.loop) { rest(spec.end); return }
+    }
+  }
+  function rest(pose) {
+    setSprite(pose)
+    restPose = pose
+    scheduleIdleAction()
+  }
+  function startSegment(spec) {
+    setSprite(spec.start) // 首帧那张姿势图先顶上
+    restPose = spec.start
+    current = { spec, phase: 'loading', timer: setTimeout(() => animFailed(spec), ANIM_LOAD_TIMEOUT_MS) }
+    animEl.loop = spec.loop
+    animEl.muted = true
+    animEl.dataset.anim = spec.name
+    animEl.src = animSrc(spec.name)
+    animEl.load?.()
+  }
+  function onAnimCanPlay() {
+    if (current?.phase !== 'loading') return
+    clearTimeout(current.timer)
+    current.phase = 'starting'
+    const spec = current.spec
+    let started
+    try { started = animEl.play() } catch (err) { started = Promise.reject(err) }
+    Promise.resolve(started).catch(() => { if (current?.spec === spec && current.phase === 'starting') animFailed(spec) })
+  }
+  function onAnimPlaying() {
+    if (current?.phase !== 'starting') return
+    current.phase = 'playing'
+    body.classList.add('anim') // 首帧和 sprite 一样，这一下看不出来
+    const spec = current.spec
+    if (spec.loop) { restPose = spec.end; scheduleIdleAction(); return }
+    restPose = null
+    const ms = Number.isFinite(animEl.duration) && animEl.duration > 0 ? animEl.duration * 1000 : 10_000
+    current.timer = setTimeout(() => endSegment(spec), ms + ANIM_STALL_MS) // 卡住了就当播完
+  }
+  /** 一次性段播完：停在尾帧，sprite 换成尾帧的姿势，接下一段。 */
+  function endSegment(spec) {
+    if (current?.spec !== spec || spec.loop) return
+    current.phase = 'ended'
+    setSprite(spec.end)
+    restPose = spec.end
+    nextSegment()
+  }
+  function animFailed(spec) {
+    missingAnims.add(spec.name)
+    if (current?.spec !== spec) return
+    if (current.phase === 'playing') {
+      if (!spec.loop) { endSegment(spec); return } // 播到一半坏了：当播完
+      stopAnim()
+      rest(spec.end)
+      return
+    }
+    stopAnim()
+    if (spec.loop) rest(spec.end)
+    else nextSegment()
+  }
+  /** 闲着（idle 状态、画面停在 idle）时隔 1–3 分钟来一个小动作；都没有文件就不排了。 */
+  function scheduleIdleAction() {
+    if (idleTimer || !animEnabled() || wantPose !== 'idle' || restPose !== 'idle' || body.dataset.state !== 'idle') return
+    if (!pickIdleAction(Math.random, missingAnims)) return
+    idleTimer = setTimeout(() => {
+      idleTimer = null
+      if (wantPose !== 'idle' || restPose !== 'idle' || body.dataset.state !== 'idle') return
+      playIdleAction(pickIdleAction(Math.random, missingAnims)?.name)
+    }, idleActionDelay(Math.random))
+  }
+  /** 马上来一个小动作（开发者工具里 roomDemo.idleAction('stretch') 也走这里）。 */
+  function playIdleAction(name) {
+    if (!name || !animEnabled() || wantPose !== 'idle') return false
+    const spec = animSpec(name.startsWith('idle-') ? name : `idle-${name}`)
+    clearTimeout(idleTimer)
+    idleTimer = null
+    queue = [spec, animSpec('idle')]
+    nextSegment()
+    return true
+  }
+  if (animEl) {
+    animEl.addEventListener('canplay', onAnimCanPlay)
+    animEl.addEventListener('playing', onAnimPlaying)
+    animEl.addEventListener('ended', () => { if (current) endSegment(current.spec) })
+    animEl.addEventListener('error', () => { if (current) animFailed(current.spec) })
+  }
+  // 减少动态效果的开关变了：按当前姿势重来一遍（开了就停动画、只用 sprite）
+  reducedMotion?.addEventListener?.('change', () => { const pose = wantPose; wantPose = null; goPose(pose ?? 'idle') })
   /** 首屏的 idle.png 加载完（或出错、或等了 3 秒）再向主进程报 ready，smoke 的 hasFish 才有意义。 */
   function whenSpriteLoaded() {
     if (sprite.complete && sprite.naturalWidth > 0) return Promise.resolve()
@@ -270,7 +399,10 @@ import { SURPRISED_MS, spriteFor, spriteSources } from './lib/sprites.mjs'
   api.onBubble((b) => showBubble(b?.text, b?.ms))
 
   // 调试口子：开发者工具里可以直接 showBubble('…') / hideBubble() / setFishState('sleep')
-  window.roomDemo = { incoming, reply, openChat, sprite: refreshSprite, preloaded }
+  window.roomDemo = {
+    incoming, reply, openChat, sprite: refreshSprite, preloaded, idleAction: playIdleAction,
+    anim: () => ({ want: wantPose, rest: restPose, playing: current ? { name: current.spec.name, phase: current.phase } : null, queue: queue.map((q) => q.name), missing: [...missingAnims] }),
+  }
   window.showBubble = showBubble
   window.hideBubble = hideBubble
   window.setFishState = (s) => api.setState(s)

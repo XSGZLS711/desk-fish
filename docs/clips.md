@@ -1,0 +1,190 @@
+# 动画素材链（tools/clips/）
+
+两条链，都是“AI 图生视频拍片 → 一条命令处理到位”：
+
+| | 房间过渡片 | 挂件动画 |
+|---|---|---|
+| 是什么 | 整间房的短片：她从锚点 A 到 B（例如“收到消息 → 看手机 → 去电脑”） | 紧凑挂件上她自己的动作：待机呼吸、入睡/睡觉/醒来、伸懒腰… |
+| 给模型的首尾帧 | 整间房静态画面（1536×1024，或补黑边的 16:9） | 16:9 绿幕图，她按挂件上的样子站在中间 |
+| 成品 | `apps/widget/assets/room2/clips/<A>-to-<B>.webm`：VP9、1536×1024、无音轨，登记进 `scene2.json` 的 `transitions` | `apps/widget/assets/anim/<名>.webm`：VP9 带透明通道、480×600、无音轨；有文件就播，不用登记 |
+| 命令 | `node tools/clips/room.mjs` | `node tools/clips/anim.mjs` |
+
+只要 Node 22 和带 libvpx 的 ffmpeg（Mac：`brew install ffmpeg`；不在 PATH 上就设 `FFMPEG=/path/to/ffmpeg`），不要 numpy、Pillow。
+命令都在仓库根目录敲；中间产物（首尾帧图、提示词、对比图）放 `tools/clips/work/`，不进 git。
+
+## 先选视频模型
+
+要的是**图生视频的“首尾帧”模式**：传一张首帧图、一张尾帧图、一段提示词，模型生成从首帧动到尾帧的片子。还要：能出 16:9（或按图的比例出）、720p 以上、4~10 秒；音轨不要也行（会被去掉）。
+
+- **推荐：豆包视频生成 Seedance（火山方舟）**。首尾帧模式是现成的（Seedance 1.0 pro / lite-i2v、1.5 pro 都有，2~12 秒），[dsh-pet](https://github.com/PC2005-cloud/dsh-pet) 的素材就是豆包做的；生图已经在用火山方舟的话，同一个账号同一把 key。
+- **备选：可灵（Kling）**。图生视频接口带 `image_tail`（尾帧），画风稳。
+- 别的模型（Vidu、海螺、Veo、Runway…）只要有首尾帧也能用，链子不挑模型。
+
+具体的模型 ID、首尾帧字段名、价格以官方文档为准。一段 5~10 秒、720p 的片子按次计费，先拿一两段试水。
+
+## 房间过渡片
+
+### 用户拿到视频之前
+
+```bash
+node tools/clips/room.mjs list                 # 有哪些锚点、已登记哪些、哪些组合写了专门的提示词
+node tools/clips/room.mjs prep bed desk        # 导出这一对的首尾帧图和提示词
+```
+
+`prep` 写到 `tools/clips/work/bed-to-desk/`：
+
+| 文件 | 干嘛用 |
+|---|---|
+| `first.png` / `last.png` | 首帧 = 她定在 `bed` 的整间房、尾帧 = 定在 `desk` 的，1536×1024（3:2），和房间页的静态图一样 |
+| `first-16x9.png` / `last-16x9.png` | 同样的画面左右补黑边成 1824×1026（严格 16:9），模型只能出 16:9 时传这两张 |
+| `prompt.md` | 提示词：通用规则（机位锁死、只有她在动、首尾帧一致、不加特效……）+ 两头的姿势 + 按秒分解的动作 |
+
+把首帧图、尾帧图、`prompt.md` 的内容交给模型的首尾帧模式，下载 mp4。
+
+### 用户拿到视频之后
+
+```bash
+node tools/clips/room.mjs import ~/Downloads/bed-desk.mp4 bed desk --via phone
+```
+
+它依次做：
+
+1. **对齐**：在视频首帧里找房间在哪（16:9 带黑边、轻微缩放平移都认得，先粗后细，最后到亚像素），按这个位置裁出来、缩放到 1536×1024，帧率超过 30 的降到 30。
+2. **核对首尾帧**：首帧和 `bed` 的静态画面、尾帧和 `desk` 的，用 ffmpeg 的 `ssim` / `psnr` 各比两次——整个画面（机位、家具变没变）和她那一块（姿势对不对），缩到一半再比（比的是画面，不是清晰度）。默认 SSIM ≥ 0.85 且 PSNR ≥ 20 dB 才过。不过就报错、说清哪一帧哪一块、给分数，并在 `tools/clips/work/bed-to-desk/check-first.png` / `check-last.png` 留一张左右并排的对比图（左静态画面、右视频），不编码、不登记。
+3. **编码**：头尾各 0.25 秒向静态画面渐变（首帧、尾帧和房间页的静态图严丝合缝，接缝看不出来），VP9、无音轨、带 BT.709 / sRGB / limited range 色彩标记（不带的话 Electron 里比 PNG 亮一截）。编完再解一遍核对首尾帧和规格。
+4. **登记**：写进 `apps/widget/assets/room2/scene2.json` 的 `transitions`（只改这一段，别的原样不动；同一对已有就替换），`ms` 按实际帧数算。
+
+然后看效果：
+
+```bash
+cd apps/widget && npx electron . --room-demo --remote-debugging-port=9222
+```
+
+Chrome 打开 `chrome://inspect` → 房间页 inspect → 控制台 `roomDemo.life(null); roomDemo.state('idle'); roomDemo.clip('bed', 'desk')`（播放层怎么工作、什么时候不播片，见 [widget.md「过渡片」](widget.md#过渡片视频过渡)）。满意了把 `.webm` 和 `scene2.json` 一起提交（`npm test` 会查登记的片子都在）。
+
+不要了：`node tools/clips/room.mjs remove bed desk`（取消登记并删片子；`--keep-file` 只取消登记）。
+
+### import 的选项
+
+| 选项 | 默认 | 说明 |
+|---|---|---|
+| `--via <锚点>` | — | 记一笔片子里经过了什么（例如 `phone`），只做记录 |
+| `--min-ssim` / `--min-psnr` | 0.85 / 20 | 首尾帧核对的门槛；确实只差一点（比如模型把光线调了一点）可以放宽 |
+| `--ease <秒>` | 0.25 | 头尾向静态画面渐变多久；0 = 不渐变 |
+| `--fast` | — | 快速编码（试效果用，画质差一点） |
+| `--no-register` | — | 只出片子不登记 |
+| `--scene` / `--out` / `--work` | 仓库里的 | 换场景文件、成品路径、工作目录（测试用） |
+
+`import` 只认具体的锚点：`*` 通配的片子首帧对不上每一个锚点，要用就自己在 `scene2.json` 里登记。另外 `room.mjs still <锚点> <out.png> [--16x9]` 可以只导出一张静态画面。
+
+### 写好了提示词的组合
+
+`tools/clips/prompts/room.md` 里有：`bed → desk`、`bed → phone`、`phone → bed`、`desk → bed`、`bed → sleep`、`sleep → bed`；别的组合用「其它组合」那段通用模板（`prep` 会提醒），最好照着补一段。
+
+第一段就是“收到消息 → 手机亮 → 拿起看 → 决定去电脑还是直接回 → 放下手机”，按“决定”拆成两支：
+
+- `bed → desk`（`--via phone`）：床头柜充电座上的手机亮 → 拿起来看 → 决定去电脑回 → 放回充电座 → 起身去书桌坐下。
+- `bed → phone`：口袋里的手机震 → 掏出来看 → 决定直接回 → 趴到床上打字。尾帧图里床头柜上的手机还在，所以这一支用口袋里的手机。房间里收到消息时她就是去 `phone`，这一段最常播。
+
+## 挂件动画
+
+### 名字
+
+名字、首尾帧约定都在 `apps/widget/lib/sprites.mjs`（`animSpec` / `animPlan`），`node tools/clips/anim.mjs list` 列出全部和有没有文件。
+
+| 名字 | 种类 | 首帧 → 尾帧 | 什么时候播 |
+|---|---|---|---|
+| `idle`、`sleep`、`watch`、`write`、`phone`、`happy`、`done`、`surprised` | 循环 | 这个姿势的图 → 同一张 | 停在这个姿势时一直播（首尾两帧要完全相同） |
+| `sleep-in`、`watch-in`、`write-in` | 进场 | `idle` → 这个姿势 | 从 idle 进这个姿势时先播一次 |
+| `sleep-out`、`watch-out`、`write-out` | 退场 | 这个姿势 → `idle` | 从这个姿势回 idle 时先播一次 |
+| `idle-stretch`、`idle-yawn`、`idle-curtsy`、`idle-bubbles`、`idle-look` | 小动作 | `idle` → `idle` | 闲着（idle 状态）时每 1~3 分钟随机来一个 |
+
+睡觉是三段接力：`sleep-in`（入睡）→ `sleep`（循环）→ `sleep-out`（醒来），入睡尾帧 = 循环首帧 = 醒来首帧 = `sleep.png`。
+sleep ↔ watch 这种两个都有进退场的，会先退场回 idle 再进场。递文件、惊讶、看手机、happy 是一下子的事，不播进退场。
+
+### 用户拿到视频之前
+
+```bash
+node tools/clips/anim.mjs prep idle         # 待机循环
+node tools/clips/anim.mjs prep sleep-in     # 睡觉三段：sleep-in、sleep、sleep-out 各 prep 一次
+```
+
+写到 `tools/clips/work/anim-<名>/`：`first.png` / `last.png` 是 1920×1080 的纯绿幕（#00FF00）图，她按挂件上的样子站在中间偏下（脚底约 84%、头顶约 21%）——**传给模型当首帧、尾帧**（循环段两张一样）；`first-ref.png` / `last-ref.png` 是挂件上的样子（透明底，核对用）；`prompt.md` 是提示词：绿幕、人物锁死不许平移、安全区、道具“无 → 有 → 无”、按秒分解（规则改写自 dsh-pet）。
+
+### 用户拿到视频之后
+
+```bash
+node tools/clips/anim.mjs import ~/Downloads/idle.mp4 idle
+cd apps/widget && npm start                  # 看效果；--state=sleep 之类可以锁定状态
+```
+
+`import` 依次做：
+
+1. **查绿幕**：视频要是 16:9；首帧四周一圈要九成以上是绿的，顺便采到绿幕的实际颜色。
+2. **抠像**：按 HSV 判“是不是绿的”（只认绿色色相 + 足够饱和/明度，蓝头发、白围裙不会被误抠），绿的再按“绿超出多少”算透明度（边上是半透明的软边，不是锯齿），半透明像素减掉背景绿还原颜色，残留的绿边去掉。
+3. **对齐**：首帧里她的身高、脚底、水平中位数和首帧图一比，差得明显（大小差 2%、偏 3 像素以上）就挪裁切框；再拿整张图找亚像素上最像的位置，明显更像才挪。差太多（大小差 25%、偏 80 像素以上）直接报错：那是生成得不对。
+4. **核对首尾帧**：抠完垫灰底，只比她那一块，SSIM ≥ 0.85、PSNR ≥ 20 dB；不过就报错并留 `check-first.png` / `check-last.png`（左姿势图、右视频）。循环段还会打印首尾帧接缝的分数。
+5. **编码**：头尾各 0.25 秒向姿势图渐变（首帧、尾帧和 sprite 一模一样，循环接缝也就没了），VP9 带透明通道（yuva420p、`alpha_mode=1`）、480×600、无音轨、带色彩标记。编完解一遍，确认透明通道真的在、首尾帧对得上。她碰到画布边（会被挂件切掉）的帧号会提示出来。
+6. 放到 `apps/widget/assets/anim/<名>.webm`。不用登记，挂件有文件就播。
+
+选项：`--min-ssim` / `--min-psnr` / `--ease` / `--fast` / `--out` / `--work` 同上；`--hue 60-175` 调“绿”的色相范围（绿幕偏黄或偏青时）。不要了：`node tools/clips/anim.mjs remove idle`。
+
+### 挂件怎么播
+
+`index.html` 里 `<img id="sprite">` 上面盖一个 `<video id="anim" muted>`，同一个框（视频画布是人物那块 240×250 再往上多 50px，480×600 是它的两倍，举手、跳起来不出画）。`renderer.js`：
+
+- 换姿势时按 `animPlan` 排几段：每段先把 sprite 换成**这一段首帧的姿势图**（预加载过，不闪），视频真出画面（`playing`）了才显示视频、藏 sprite——首帧就是那张图，看不出接缝；一次性段播完停在尾帧，sprite 换成尾帧的姿势再接下一段。
+- 一次性段播到一半状态变了：直接切到新姿势（不播退场/进场）。
+- 没有文件、2 秒没 `canplay`、`play()` 被拒的名字这次会话里不再试，就用 sprite（不会刷错误）；一次性段卡住（片长 + 2 秒还没 `ended`）当播完。
+- 减少动态效果（`prefers-reduced-motion`）时不播，只用 sprite；offline 时视频和 sprite 一样变灰。
+- 视频显示时 sprite 的 CSS 呼吸/跃动停（视频自己会动）；递文件、拿手机、惊讶、换纸这些位移作用在 `#whale` 上，视频跟着一起动。
+- 开发者工具：`roomDemo.anim()` 看要去哪、停在哪、正在播哪段、哪些没文件；`roomDemo.idleAction('stretch')` 马上来一个小动作。
+
+## 不花钱先试一遍
+
+`tools/clips/fake.mjs` 用 ffmpeg 造“像模型给的”假片子（H.264 + 静音音轨），整条链能跑通再去花钱：
+
+```bash
+node tools/clips/fake.mjs room bed desk /tmp/bed-desk.mp4 --shift 12,-6 --zoom 1.02   # 静态画面淡入淡出，故意偏一点
+node tools/clips/room.mjs import /tmp/bed-desk.mp4 bed desk --via phone --fast
+node tools/clips/fake.mjs room bed desk /tmp/wrong.mp4 --end window                     # 尾帧错了：import 会报“尾帧对不上 desk”
+node tools/clips/fake.mjs anim idle /tmp/idle.mp4                                       # 绿幕：她跳一下、橙色方块飞过
+node tools/clips/anim.mjs import /tmp/idle.mp4 idle --fast
+```
+
+`fake.mjs anim` 加 `--calm` 不跳也没方块（和姿势图一模一样），用来看动画和 sprite 对不对得齐。**假片子和它的登记别提交**：试完 `node tools/clips/room.mjs remove bed desk`、`node tools/clips/anim.mjs remove idle`（或 `git checkout apps/widget/assets/room2/scene2.json` 再删文件）。`tests/clips.test.mjs` 在有 ffmpeg 时也是这样各跑一遍（在临时目录里，不碰仓库；`DESK_FISH_SKIP_FFMPEG_TESTS=1` 跳过）。
+
+![假动画在挂件里播（Electron 截图）](img/widget-anim.png)
+
+上图是 Mac 上用假动画跑挂件截的：idle 循环 → 入睡 → 睡觉循环 → 醒来 → 回到 idle → 伸懒腰小动作 → 翻译（没有 write 动画，回到 sprite）。橙色方块只在假片子里有。
+
+## 打包
+
+`assets/` 整个进 .app，所以 `assets/anim/*.webm` 和 `assets/room2/clips/*.webm` 自动带上。`apps/widget/scripts/dist.mjs` 打包时报一下各有几段、打完核对包里一个不少；误放进 `assets/` 的源视频（mp4/mov）和没编完的 `*.part.webm` 不进包。大小参考：假片子挂件动画 4 秒约 0.5 MB、房间过渡片 4 秒约 0.7 MB，真片子 10 秒大概几 MB。
+
+## 文件
+
+| 文件 | 做什么 |
+|---|---|
+| `tools/clips/room.mjs` | 房间过渡片：list / prep / still / import / remove |
+| `tools/clips/anim.mjs` | 挂件动画：list / prep / import / remove |
+| `tools/clips/fake.mjs` | 造假片子 |
+| `tools/clips/prompts/room.md`、`widget.md` | 提示词（`##` 一段一个组合/动画；`>` 开头的是给人看的备注，不进提示词） |
+| `tools/clips/lib/media.mjs` | 找 ffmpeg、探测、按帧流式读写、SSIM/PSNR、VP9 参数 |
+| `tools/clips/lib/frames.mjs` | 像素：抠像、对齐搜索、透明区域边界、混合 |
+| `tools/clips/lib/room-still.mjs` | 房间静态画面（用 `room/lib/scene.mjs` 的规则叠图）、`scene2.json` 登记 |
+| `tools/clips/lib/anim-canvas.mjs` | 挂件动画画布在绿幕图里的位置、裁切框纠正、解码滤镜 |
+| `tools/clips/lib/prompts.mjs` | 拼提示词 |
+| `apps/widget/lib/sprites.mjs` | 动画名、首尾帧约定、`animPlan`、画布尺寸 |
+| `tests/clips.test.mjs`、`apps/widget/test/anim.test.mjs` | 测试 |
+
+## 出处
+
+改写自 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)（MIT）：`MAKE-YOUR-OWN-PET.md` 的整条流程，`prompts/桌面宠物 10 秒动作提示词.md` 和 `prompts/睡觉动作提示词.md` 的规矩（绿幕、人物锁死、安全边距、首尾帧、睡觉三段接力、道具无 → 有 → 无），`scripts/chroma_step02.py` 的 HSV 色相抠像，`normalize_step03.py` 的对齐做法（按身高缩放、脚底和水平中位数对齐），`check_alpha.py` 的透明通道检查。他们的脚本是 Python + numpy；这里用 Node 重写（仓库的规矩是零依赖），没有跑他们的脚本。`encode_thumbs.py`、`encode_hevc_alpha.sh` 是给 Safari 转 HEVC 的，Electron 是 Chromium、直接播 VP9 透明通道，用不上。
+
+## 已知限制
+
+- 现在的 8 张 sprite 是从品红底抠出来的，边上有一圈品红；动画首尾帧渐变到 sprite，所以首尾那一下也带着这圈。要彻底干净得重抠 sprite。
+- 抠像假设她是不透明的：半透明的特效（泡泡、zzz）能抠出来，但颜色会偏一点。
+- sprite 有 CSS 呼吸（纵向最多 1.5%），换成视频那一下呼吸停了，头顶可能差一两个像素。
+- 首尾帧核对用的是整体相似度：模型把她的表情改得很小（比如眨了一下眼）也可能过关，交给头尾渐变去兜。
