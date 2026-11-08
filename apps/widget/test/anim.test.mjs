@@ -1,4 +1,6 @@
 import test from 'node:test'
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -165,6 +167,23 @@ test('anim renderer: without any files every pose falls back to its sprite and e
   assert.equal(ui.shown(), 'sprite:sleep')
   assert.deepEqual(ui.debug().missing.sort(), ['idle', 'sleep', 'sleep-in', 'sleep-out'])
   assert.equal(ui.body.classList.contains('anim'), false)
+})
+
+test('anim renderer with the clips in the repo (idle-look, sleep): standing still is the breathing sprite, the look-around plays once every so often and goes back to the sprite', () => {
+  const fs = require('node:fs')
+  const have = new Set(fs.readdirSync(new URL('../assets/anim/', import.meta.url)).filter((f) => f.endsWith('.webm')).map((f) => f.replace(/\.webm$/, '')))
+  assert.ok(have.has('idle-look') && !have.has('idle'), '待机不是一直循环的那段，东张西望是偶尔来一下的小动作')
+  const ui = widget({ random: () => 0.99 }) // pickIdleAction 挑最后一个（look）
+  ui.state('idle')
+  ui.serve(have)
+  assert.equal(ui.shown(), 'sprite:idle', '站着不动：静态图（CSS 呼吸）')
+  ui.time.advance(IDLE_ACTION_DELAY_MS[1])
+  assert.deepEqual(ui.serve(have), ['idle-look'], '过一会儿东张西望一次')
+  assert.equal(ui.shown(), 'anim:idle-look')
+  assert.equal(ui.clip.loop, false, '只播一次')
+  ui.clip.fire('ended')
+  ui.serve(have)
+  assert.equal(ui.shown(), 'sprite:idle', '播完回到静态站姿')
 })
 
 test('anim renderer: a loop shows only once the video is really playing; its first frame is the same sprite underneath', () => {

@@ -27,7 +27,9 @@ export function loadScene(file = SCENE_PATH) {
 /** 锚点名对不对；不对就抛错并列出有哪些。 */
 export function checkAnchor(scene, name, { wildcard = false } = {}) {
   if (wildcard && name === ANY) return name
-  if (!scene.anchors[name]) throw new Error(`没有锚点 ${JSON.stringify(name)}：有 ${Object.keys(scene.anchors).join(' / ')}`)
+  // spot 是自由走动的临时目的地（坐标每次都变），不能拿来做过渡片
+  const names = Object.keys(scene.anchors).filter((n) => !scene.anchors[n].spot)
+  if (!names.includes(name)) throw new Error(`没有锚点 ${JSON.stringify(name)}：有 ${names.join(' / ')}`)
   return name
 }
 

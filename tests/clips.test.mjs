@@ -173,7 +173,8 @@ test('clips room: still layers follow the room page — composite replaces the f
   assert.ok(SCENE_SPRITE_DIRS.some((d) => her.file.includes(d)))
   const front = stillLayers(sc, 'front')
   assert.equal(front.layers.at(-1).name, 'hug-knees', 'front 在床前面（底边 y 更大），最后画')
-  for (const name of Object.keys(sc.anchors)) assert.equal(stillLayers(sc, name).layers.filter((l) => l.her).length, 1, `${name} 只有一层是她`)
+  for (const name of Object.keys(sc.anchors).filter((n) => !sc.anchors[n].spot)) assert.equal(stillLayers(sc, name).layers.filter((l) => l.her).length, 1, `${name} 只有一层是她`)
+  assert.throws(() => stillLayers(sc, 'spot'), /没有锚点 "spot"/, 'spot 是自由走动的临时目的地，不能做静态画面')
   assert.throws(() => stillLayers(sc, 'attic'), /没有锚点 "attic"：有 bed/)
   assert.equal(checkAnchor(sc, '*', { wildcard: true }), '*')
   // ffmpeg 参数：缩放的那层先预乘透明度，叠图按 RGB 算；16:9 补黑边
@@ -280,7 +281,7 @@ test('clips prompts: every widget animation and every scene anchor has a descrip
   const room = sections(fs.readFileSync(path.join(PROMPTS_DIR, 'room.md'), 'utf8'))
   const widget = sections(fs.readFileSync(path.join(PROMPTS_DIR, 'widget.md'), 'utf8'))
   const sc = scene()
-  assert.deepEqual([...listItems(room.get('锚点')).keys()].sort(), Object.keys(sc.anchors).sort())
+  assert.deepEqual([...listItems(room.get('锚点')).keys()].sort(), Object.keys(sc.anchors).filter((n) => !sc.anchors[n].spot).sort(), 'spot（自由走动的临时目的地）不用写')
   assert.deepEqual([...listItems(widget.get('姿势')).keys()].sort(), [...SPRITE_NAMES].sort())
   for (const name of animNames()) assert.ok(widget.has(name), `widget.md 缺「${name}」`)
   const pairs = [...room.keys()].filter((k) => k.includes('→'))

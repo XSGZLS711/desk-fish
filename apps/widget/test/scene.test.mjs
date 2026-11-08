@@ -10,12 +10,16 @@ import {
   createBehavior, behaviorStep, destinationFor, nextWakeAt, roamDelay, roamStay, roamTargets,
   SCENE_DIR, DEFAULT_ANIMATIONS, Z_FLAT, Z_BASE, sceneComponentImages, missingComponentImages, componentSrc, backdropSrc,
   standPoint, zIndexFor, thingOrder, componentImages, nextSeatAction, standingSprite,
+  SPOT, WALK_RAMP_MS, WANDER_STAY_MS, FLOOR_CLEARANCE, onFloor, pointInPolygon, planFloorPath, randomSpot, withSpot, roundCorners,
+  walkDistanceAt, walkSpeedAt, walkMotion,
 } from '../room/lib/scene.mjs'
 import { here, read, renderer, main, roomRenderer } from './harness.mjs'
 
 // 房间场景只有一种：组件化的 assets/room2/scene2.json。前半测纯函数，后面是房间页（room/room.js 在替身里跑）和主进程。
 const raw2 = () => JSON.parse(read(SCENE_FILE))
 const scene2 = parseScene(raw2())
+// 没有 floor 的同一个场景：走廊寻路、出门只去那几个地方（旧场景的行为，代码还留着）
+const corridor2 = parseScene((() => { const j = raw2(); delete j.floor; return j })())
 const at = (p) => [p.x, p.y]
 const exists = (p) => existsSync(path.join(here, p))
 const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg ?? ''} ${a} ≠ ${b}`)
@@ -39,49 +43,49 @@ test('depth is far at floorFar, near at floorNear, linear in between and clamped
 // ───────── 路径规划 / 走动插值 ─────────
 
 test('planPath from a point mid-walk projects onto the nearest corridor segment and continues from there', () => {
-  const [a, b] = [scene2.walk.corridor[1], scene2.walk.corridor[2]]
+  const [a, b] = [corridor2.walk.corridor[1], corridor2.walk.corridor[2]]
   const mid = { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }
   // 正好站在走廊上：第一个点就是自己
-  const onCorridor = planPath(scene2, mid, 'desk')
+  const onCorridor = planPath(corridor2, mid, 'desk')
   assert.deepEqual(at(onCorridor.points[0]), [mid.x, mid.y])
   assert.ok([a, b].some(([x, y]) => onCorridor.points[1].x === x && onCorridor.points[1].y === y), '下一个点是这段走廊的端点')
   close(onCorridor.length, polylineLength(onCorridor.points))
   // 离走廊一点：先走到投影点再上路，长度加上这段
   const offAt = { x: mid.x, y: mid.y + 40 }
-  const off = planPath(scene2, offAt, 'bookshelf')
+  const off = planPath(corridor2, offAt, 'bookshelf')
   assert.deepEqual(at(off.points[0]), [offAt.x, offAt.y])
-  assert.ok(onWalkGraph(scene2, at(off.points[1])), '第二个点是走廊上的投影点')
-  for (const p of off.points.slice(1)) assert.ok(onWalkGraph(scene2, at(p)))
+  assert.ok(onWalkGraph(corridor2, at(off.points[1])), '第二个点是走廊上的投影点')
+  for (const p of off.points.slice(1)) assert.ok(onWalkGraph(corridor2, at(p)))
   close(off.length, polylineLength(off.points))
-  assert.deepEqual(at(off.points.at(-1)), at(standPoint(scene2, 'bookshelf')))
-  assert.throws(() => planPath(scene2, 'bed', 'attic'), /没有这个锚点/)
-  assert.throws(() => planPath(scene2, { x: 'a' }, 'bed'), /出发点 x 要是数字/)
+  assert.deepEqual(at(off.points.at(-1)), at(standPoint(corridor2, 'bookshelf')))
+  assert.throws(() => planPath(corridor2, 'bed', 'attic'), /没有这个锚点/)
+  assert.throws(() => planPath(corridor2, { x: 'a' }, 'bed'), /出发点 x 要是数字/)
 })
 
 test('walkPosition moves at WALK_SPEED, scales height by depth and faces the horizontal direction of travel', () => {
-  const route = planPath(scene2, 'bed', 'desk')
+  const route = planPath(corridor2, 'bed', 'desk')
   const total = polylineLength(route.points)
-  const start = walkPosition(scene2, route, 0)
-  assert.deepEqual([start.x, start.y, start.done, start.progress], [...at(standPoint(scene2, 'bed')), false, 0])
-  close(start.height, heightAt(scene2, start.y))
-  const after1s = walkPosition(scene2, route, 1000)
+  const start = walkPosition(corridor2, route, 0)
+  assert.deepEqual([start.x, start.y, start.done, start.progress], [...at(standPoint(corridor2, 'bed')), false, 0])
+  close(start.height, heightAt(corridor2, start.y))
+  const after1s = walkPosition(corridor2, route, 1000)
   close(after1s.progress * total, WALK_SPEED, '1 秒走 180 像素')
-  close(after1s.height, heightAt(scene2, after1s.y), '高度随脚底 y')
+  close(after1s.height, heightAt(corridor2, after1s.y), '高度随脚底 y')
   const ms = walkDurationMs(route.length)
   close(ms, (route.length / WALK_SPEED) * 1000)
-  assert.equal(walkPosition(scene2, route, ms / 2).facing, -1, '书桌在床左边：往左走')
-  const end = walkPosition(scene2, route, ms + 1)
-  assert.deepEqual([end.x, end.y, end.done, end.progress], [...at(standPoint(scene2, 'desk')), true, 1])
-  assert.equal(end.height, heightAt(scene2, end.y))
-  const back = planPath(scene2, 'desk', 'bed')
-  assert.equal(walkPosition(scene2, back, walkDurationMs(back.length) / 2).facing, 1, '回床：往右走')
+  assert.equal(walkPosition(corridor2, route, ms / 2).facing, -1, '书桌在床左边：往左走')
+  const end = walkPosition(corridor2, route, ms + 1)
+  assert.deepEqual([end.x, end.y, end.done, end.progress], [...at(standPoint(corridor2, 'desk')), true, 1])
+  assert.equal(end.height, heightAt(corridor2, end.y))
+  const back = planPath(corridor2, 'desk', 'bed')
+  assert.equal(walkPosition(corridor2, back, walkDurationMs(back.length) / 2).facing, 1, '回床：往右走')
   // 竖直的第一段沿用 initialFacing
-  const [top, bottom] = [scene2.walk.corridor[0], scene2.walk.corridor[1]]
+  const [top, bottom] = [corridor2.walk.corridor[0], corridor2.walk.corridor[1]]
   assert.equal(top[0], bottom[0], '走廊第一段是竖直的')
-  const up = planPath(scene2, { x: top[0], y: (top[1] + bottom[1]) / 2 }, 'rug')
-  assert.equal(walkPosition(scene2, up, 10, WALK_SPEED, -1).facing, -1)
+  const up = planPath(corridor2, { x: top[0], y: (top[1] + bottom[1]) / 2 }, 'rug')
+  assert.equal(walkPosition(corridor2, up, 10, WALK_SPEED, -1).facing, -1)
   // 原地：立刻 done
-  assert.equal(walkPosition(scene2, planPath(scene2, 'bed', 'bed'), 0).done, true)
+  assert.equal(walkPosition(corridor2, planPath(corridor2, 'bed', 'bed'), 0).done, true)
   assert.equal(walkDurationMs(0), 0)
 })
 
@@ -168,7 +172,7 @@ test('behaviour: idle roaming every 2–5 minutes to front/window/bookshelf/rug 
   const picks = []
   let seed = 0
   const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280 }
-  let b = createBehavior(0, rnd, roamTargets(scene2))
+  let b = createBehavior(0, rnd, roamTargets(corridor2))
   assert.ok(b.nextRoamAt >= ROAM_DELAY_MS[0] && b.nextRoamAt <= ROAM_DELAY_MS[1])
   assert.equal(nextWakeAt(b), b.nextRoamAt)
   let now = 0
@@ -396,8 +400,9 @@ test('v2: scene2.json parses, every component/composite image and sprite exists,
   assert.deepEqual(missingComponentImages(scene2, exists), [], '空家具和合成图都在 assets/room2/')
   assert.deepEqual(missingSprites(scene2, exists), [], '普通锚点的 sprite、走路/坐下帧、状态图都找得到')
   assert.equal(componentSrc('bed-sit'), '../assets/room2/bed-sit.png')
-  assert.deepEqual(Object.keys(scene2.anchors).sort(), ['bed', 'bookshelf', 'desk', 'front', 'phone', 'rug', 'sleep', 'window'])
+  assert.deepEqual(Object.keys(scene2.anchors).sort(), ['bed', 'bookshelf', 'desk', 'front', 'phone', 'rug', 'sleep', 'spot', 'window'], '有 floor：多一个自由走动用的 spot')
   for (const [name, a] of Object.entries(scene2.anchors)) {
+    if (a.spot) continue
     if (a.composite) {
       assert.ok(scene2.components.some((c) => c.name === a.component), `${name} 引用的组件 ${a.component} 存在`)
       assert.ok(a.compositeScale > 0)
@@ -410,7 +415,8 @@ test('v2: scene2.json parses, every component/composite image and sprite exists,
   assert.equal(scene2.anchors.desk.composite, 'desk-sit')
   assert.equal(scene2.anchors.rug.composite, 'rug-read')
   assert.equal(scene2.anchors.rug.flat, true)
-  assert.deepEqual(roamTargets(scene2), ['front', 'window', 'bookshelf', 'rug'])
+  assert.deepEqual(roamTargets(scene2), ['front', 'window', 'bookshelf', 'rug', SPOT])
+  assert.deepEqual(roamTargets(corridor2), ['front', 'window', 'bookshelf', 'rug'], '没有 floor：没有 spot')
   assert.deepEqual(scene2.animations, JSON.parse(JSON.stringify(DEFAULT_ANIMATIONS)), '没写 animations 时用 walk-1..4 / sit-1..4')
   assert.equal(standingSprite(scene2), 'sit-1', 'sit 第一帧是站姿')
   assert.ok(scene2.ambient.window && scene2.ambient.lamp && !scene2.ambient.mug)
@@ -418,32 +424,32 @@ test('v2: scene2.json parses, every component/composite image and sprite exists,
   assert.ok(!('comment' in scene2.components[0]) && !('comment' in scene2.anchors.bed), 'comment 字段被去掉')
 })
 
-test('v2: corridor and spurs are connected; composite anchors stop at the spur end and never walk into the furniture', () => {
-  for (const [name, spur] of Object.entries(scene2.walk.spurs)) assert.ok(scene2.walk.corridor.some(([x, y]) => x === spur[0][0] && y === spur[0][1]), `${name} 的支路接在走廊上`)
-  const names = Object.keys(scene2.anchors)
+test('v2 (no floor): corridor and spurs are connected; composite anchors stop at the spur end and never walk into the furniture', () => {
+  for (const [name, spur] of Object.entries(corridor2.walk.spurs)) assert.ok(corridor2.walk.corridor.some(([x, y]) => x === spur[0][0] && y === spur[0][1]), `${name} 的支路接在走廊上`)
+  const names = Object.keys(corridor2.anchors)
   for (const from of names) for (const to of names) {
-    const r = planPath(scene2, from, to)
-    assert.deepEqual(at(r.points[0]), at(standPoint(scene2, from)), `${from}→${to} 从站位出发`)
-    assert.deepEqual(at(r.points.at(-1)), at(standPoint(scene2, to)), `${from}→${to} 停在站位`)
+    const r = planPath(corridor2, from, to)
+    assert.deepEqual(at(r.points[0]), at(standPoint(corridor2, from)), `${from}→${to} 从站位出发`)
+    assert.deepEqual(at(r.points.at(-1)), at(standPoint(corridor2, to)), `${from}→${to} 停在站位`)
     close(r.length, polylineLength(r.points))
-    for (const p of r.points) assert.ok(onWalkGraph(scene2, at(p)), `${from}→${to} 经过 ${p.x},${p.y}`)
+    for (const p of r.points) assert.ok(onWalkGraph(corridor2, at(p)), `${from}→${to} 经过 ${p.x},${p.y}`)
   }
-  const spurEnd = (name) => { const p = scene2.walk.spurs[name].at(-1); return { x: p[0], y: p[1] } }
-  for (const [name, a] of Object.entries(scene2.anchors)) {
-    if (a.composite) assert.deepEqual(standPoint(scene2, name), spurEnd(name), `${name} 的站位是支路末端，不是家具的底边中点`)
-    else assert.deepEqual(standPoint(scene2, name), { x: a.x, y: a.y }, `${name} 普通锚点站在锚点上`)
+  const spurEnd = (name) => { const p = corridor2.walk.spurs[name].at(-1); return { x: p[0], y: p[1] } }
+  for (const [name, a] of Object.entries(corridor2.anchors)) {
+    if (a.composite) assert.deepEqual(standPoint(corridor2, name), spurEnd(name), `${name} 的站位是支路末端，不是家具的底边中点`)
+    else assert.deepEqual(standPoint(corridor2, name), { x: a.x, y: a.y }, `${name} 普通锚点站在锚点上`)
   }
-  assert.notDeepEqual(standPoint(scene2, 'bed'), { x: scene2.anchors.bed.x, y: scene2.anchors.bed.y })
-  assert.deepEqual(standPoint(scene2, 'sleep'), standPoint(scene2, 'bed'))
-  assert.deepEqual(standPoint(scene2, 'phone'), standPoint(scene2, 'bed'))
-  assert.equal(standPoint(scene2, 'attic'), null)
-  assert.equal(planPath(scene2, 'bed', 'sleep').length, 0, '床上换姿势不用走')
-  const route = planPath(scene2, 'bed', 'desk')
-  const corridorKeys = new Set(scene2.walk.corridor.map(([x, y]) => `${x},${y}`))
+  assert.notDeepEqual(standPoint(corridor2, 'bed'), { x: corridor2.anchors.bed.x, y: corridor2.anchors.bed.y })
+  assert.deepEqual(standPoint(corridor2, 'sleep'), standPoint(corridor2, 'bed'))
+  assert.deepEqual(standPoint(corridor2, 'phone'), standPoint(corridor2, 'bed'))
+  assert.equal(standPoint(corridor2, 'attic'), null)
+  assert.equal(planPath(corridor2, 'bed', 'sleep').length, 0, '床上换姿势不用走')
+  const route = planPath(corridor2, 'bed', 'desk')
+  const corridorKeys = new Set(corridor2.walk.corridor.map(([x, y]) => `${x},${y}`))
   assert.ok(route.points.slice(1, -1).some((p) => corridorKeys.has(`${p.x},${p.y}`)), '床到书桌走走廊')
   for (const from of names) for (const to of names) {
-    for (const p of planPath(scene2, from, to).points) {
-      for (const a of Object.values(scene2.anchors)) if (a.composite) assert.ok(!(p.x === a.x && p.y === a.y), `${from}→${to} 不会走进 ${a.component} 的底边中点`)
+    for (const p of planPath(corridor2, from, to).points) {
+      for (const a of Object.values(corridor2.anchors)) if (a.composite) assert.ok(!(p.x === a.x && p.y === a.y), `${from}→${to} 不会走进 ${a.component} 的底边中点`)
     }
   }
   // 没有支路的合成图锚点：站在最近的走廊点
@@ -545,21 +551,21 @@ test('v2: composite swap state machine — arrive → seat (swap in), leave → 
   assert.equal(nextSeatAction(scene2, { anchor: 'bed', seated: false }, 'attic'), 'none', '不存在的锚点不动')
 })
 
-test('v2: behaviour roams to front/window/bookshelf/rug and maps states to scene anchors', () => {
+test('v2 (no floor): behaviour roams to front/window/bookshelf/rug and maps states to scene anchors', () => {
   let seed = 0
   const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280 }
-  let b = createBehavior(0, rnd, roamTargets(scene2))
+  let b = createBehavior(0, rnd, roamTargets(corridor2))
   const picks = new Set()
   for (let i = 0; i < 24; i++) {
     b = behaviorStep(b, { type: 'tick' }, nextWakeAt(b), rnd)
     picks.add(b.roam)
-    assert.ok(scene2.anchors[b.destination], `${b.destination} 是 scene2 的锚点`)
+    assert.ok(corridor2.anchors[b.destination], `${b.destination} 是 corridor2 的锚点`)
     b = behaviorStep(b, { type: 'tick' }, b.roamUntil, rnd)
   }
   assert.deepEqual([...picks].sort(), ['bookshelf', 'front', 'rug', 'window'])
   for (const [state, anchor] of [['sleep', 'sleep'], ['watch', 'desk'], ['translate', 'desk'], ['idle', HOME]]) {
     assert.equal(destinationFor({ state }), anchor)
-    assert.ok(scene2.anchors[anchor])
+    assert.ok(corridor2.anchors[anchor])
   }
   assert.equal(destinationFor({ reading: true }), 'phone')
 })
@@ -607,7 +613,7 @@ test('room page v2: shell + components stacked by y, she starts already sitting 
   assert.equal(ui.bubble.properties['--bx'], `${bedComp.x}px`)
 })
 
-test('room page v2: watch → bed composite fades back to the empty bed, she stands, walks the corridor, sits and the desk becomes desk-sit', async () => {
+test('room page v2: watch → bed composite fades back to the empty bed, she stands, walks across the floor, sits and the desk becomes desk-sit', async () => {
   const ui = await roomPage2()
   ui.send('State', { state: 'watch' })
   // 起身：床换回空床，同时在站位淡入站姿
@@ -628,7 +634,7 @@ test('room page v2: watch → bed composite fades back to the empty bed, she sta
   const seen = []
   for (let i = 0; i < 6; i++) { ui.time.advance(400); seen.push(ui.place()) }
   for (const p of seen) {
-    assert.ok(onWalkGraph(scene2, [p.x, p.y], 1), `${p.x},${p.y} 在走廊上`)
+    assert.ok(onFloor(scene2, [p.x, p.y]), `${p.x},${p.y} 在地板上`)
     close(p.height, heightAt(scene2, p.y), '近大远小')
     assert.equal(ui.actor.properties['--z'] !== undefined, true)
   }

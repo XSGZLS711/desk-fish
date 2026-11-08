@@ -66,7 +66,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 
 ![房间场景 v2（Mac 上 npx electron . --capture 的真实截图）](img/room2-scene.png)
 
-上图是 Mac 上 `npx electron . --capture=/tmp/shots` 截的七张 `widget-room-*.png`（坐床沿待机、睡被窝、趴床玩手机、回复气泡、坐桌前、坐地毯看书、走廊上走），目标效果是 [room2-preview.png](img/room2-preview.png)（`python3 tools/compose-room2.py --each` 拼的）。
+上图是 Mac 上 `npx electron . --capture=/tmp/shots` 截的七张 `widget-room-*.png`（坐床沿待机、睡被窝、趴床玩手机、回复气泡、坐桌前、坐地毯看书、走到一半），目标效果是 [room2-preview.png](img/room2-preview.png)（`python3 tools/compose-room2.py --each` 拼的）。
 
 房间是一个**纯网页**（零依赖，不用打包）：`room/index.html` + `room/room.css` + `room/room.js`（ESM）+ `room/lib/scene.mjs`（纯函数，`test/scene.test.mjs` 直接测）。Electron 的房间窗口（`main.mjs` 的 `openRoom()`，普通窗口、有标题栏、可缩放、默认 960×640、关闭只是隐藏）和浏览器都能打开。
 
@@ -92,7 +92,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 
 锚点带 `composite` 时，那件家具和她是一张图：
 
-- **到达**：沿走廊走到这个锚点的**站位**（支路末端；没有支路就是最近的走廊点。锚点自己的 `x,y` 是家具的底边中点，她不会走进床里）→ 在站位播 `sit-1..4`（8 fps）→ 家具淡入合成图（`compositeScale`）、人物同时淡出。
+- **到达**：走到这个锚点的**站位**（支路末端；没有支路就是最近的走廊点。锚点自己的 `x,y` 是家具的底边中点，她不会走进床里）→ 在站位播 `sit-1..4`（8 fps）→ 家具淡入合成图（`compositeScale`）、人物同时淡出。
 - **离开**：合成图淡出换回空家具，同时在站位淡入站姿（`sit-1`）→ 0.4 秒后再走。
 - **同一件家具换姿势**（坐床沿 → 睡被窝 → 趴着玩手机，三个锚点站位相同）：不起身，两张合成图直接交叉淡入淡出。
 - **happy / 递文件**：要单独画她的表情，先换回空家具、在站位显示 `happy` / `done`；之后状态让她留在这里就再坐回去。
@@ -102,7 +102,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 
 ### scene2.json 每个字段
 
-坐标都是 `shell.png` 的像素。改完 `python3 tools/compose-room2.py --each /tmp/room2.png` 看一眼（需要 Pillow；不带 `--each` 画走廊和锚点），`npm test` 会校验（图都在、引用都对、走廊连通）。
+坐标都是 `shell.png` 的像素。改完 `python3 tools/compose-room2.py --each /tmp/room2.png` 看一眼（需要 Pillow；不带 `--each` 画走廊和锚点），`npm test` 会校验（图都在、引用都对、走廊连通、每个站位都在地板上、任意两个锚点之间的路线不出地板）。
 
 | 字段 | 含义 |
 |---|---|
@@ -114,18 +114,19 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 | `anchors.<名>.component` / `composite` / `compositeScale` | 她在这里时把哪件组件换成哪张合成图、按多少缩放（省略时跟组件的 scale） |
 | `anchors.<名>.x` / `y` | 合成图锚点：家具的底边中点（说明用，渲染按组件位置）；普通锚点：她的脚底 |
 | `anchors.<名>.sprite` / `flip` / `heightPx` | 普通锚点：站在这里用哪张图（按 `sprites-room2` → `sprites-anim` → `sprites-v2` → `sprites-room` 找）、是否翻转、固定高度 |
-| `walk.corridor` / `walk.spurs.<锚点>` | 地板走廊路点、从走廊到锚点（站位）的支路；支路第一个点必须正好是走廊上的点 |
+| `floor.polygon` | 能自由走动的地板（脚底能踩到的范围）：去掉家具挡着的地方，也去掉她站进去会和底图里画死的家具穿插、或者被组件整个盖住的地方（床左前方）。有它时走路在这里面寻路，场景多一个锚点 `spot`（自由走动的临时目的地，名字留给它用） |
+| `walk.corridor` / `walk.spurs.<锚点>` | 地板走廊路点、从走廊到锚点（站位）的支路；支路第一个点必须正好是走廊上的点。有 `floor` 时走廊只剩“站位在哪”的作用（合成图锚点的站位 = 支路末端），路线按地板寻 |
 | `ambient.window.polygon` / `ambient.lamp` | 下雨范围；台灯光晕中心和半径 |
 | `animations`（可省略） | 走路/坐下帧；省略时用 `walk-1..4`（6 fps）和 `sit-1..4`（8 fps），`sit-1` 也是站姿 |
 | `transitions`（可省略） | 过渡片登记表，见下面「过渡片」；现在是空数组 |
 
-挂件用到的锚点名：`bed`（待机）、`sleep`、`desk`、`phone`，偶尔去的 `front` / `window` / `bookshelf` / `rug` 按场景里有哪些来（`roamTargets(scene)`）。
+挂件用到的锚点名：`bed`（待机）、`sleep`、`desk`、`phone`，偶尔去的 `front` / `window` / `bookshelf` / `rug` 按场景里有哪些来（`roamTargets(scene)`），有 `floor` 时再加 `spot`（地板上随便一个点）。
 
 ### 怎么加一件家具
 
 1. 画两张同尺寸、同 bbox 的图放进 `assets/room2/`：空家具 `sofa-empty.png`（和底图那件家具一致）、她坐在上面的合成图 `sofa-sit.png`。
 2. `scene2.json` 加一行组件：`{ "name": "sofa", "image": "sofa-empty", "x": …, "y": …, "scale": … }`。
-3. 加一个锚点：`"sofa": { "component": "sofa", "composite": "sofa-sit", "x": …, "y": … }`，再在 `walk.spurs` 里给它一条从走廊到站位的支路。
+3. 加一个锚点：`"sofa": { "component": "sofa", "composite": "sofa-sit", "x": …, "y": … }`，再在 `walk.spurs` 里给它一条从走廊到站位的支路（末端就是站位，要在 `floor.polygon` 里）；家具挡住的那块地从 `floor.polygon` 里抠掉。
 4. `python3 tools/compose-room2.py --each` 看效果、`npm test` 校验；想让她闲着时也去，把名字加进 `scene.mjs` 的 `ROAM_TARGETS`。
 
 ### 过渡片（视频过渡）
@@ -184,7 +185,21 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
 
 ### 走动
 
-`room/lib/scene.mjs` 的 `planPath(scene, from, to)`：当前位置 → 最近的走廊/支路点（走到一半换目的地时把当前坐标投影到最近的线段上）→ 沿走廊（Dijkstra，图很小）→ 目标支路 → 站位。`walkPosition()` 按每秒 180 舞台像素匀速插值，高度随脚底 y 用 `depth` 实时变（近大远小），朝向看当前这段的水平方向（竖直段沿用上一段）；向左走 `scaleX(-1)`。页面用 `requestAnimationFrame` 每帧更新位置、z-index 和 `walk-1..4`（6 fps）。**状态变化不打断正在走的路，只改目的地**（从当前位置重新规划）。
+`room/lib/scene.mjs` 的 `planPath(scene, from, to, random)`：
+
+- **有 `floor`（现在的场景）**：`planFloorPath`。一眼能走到（直线整段在地板里）就走直线，传了 `random` 时中点往旁边挪一点（`BEND`，长度的 5–12%）改成一道弧，人不会像尺子画的那样走；走不到就在 16 像素的地板网格上 A*（格子离地板边缘至少 22 像素），拉直，拐角换成圆弧（半径最多 90，切出地板就缩小）。起点或终点不在地板里（走到一半、站在边上）时先直线走进来。
+- **没有 `floor`（旧场景）**：当前位置 → 最近的走廊/支路点（走到一半换目的地时把当前坐标投影到最近的线段上）→ 沿走廊（Dijkstra）→ 目标支路 → 站位。
+
+页面按 `walkMotion()` 走：**起步加速、到站减速**（梯形速度，各 0.32 秒），中间每秒 180 像素；**远处走得慢**（一段路按“屏幕长度 ÷ depth”算实际距离，所以远处屏幕上走得慢、步子小）。高度随脚底 y 用 `depth` 实时变，朝向看当前这段的水平方向（水平分量不到三成的段沿用原来的朝向，不会上下走时来回翻）。`walk-1..4` 按走过的距离换（每 30 像素一帧，近大远小换算过），脚步和位移对得上；身体随步子上下起伏（`--bob`，身高的 1.4%）、微微摆动（`--tilt`，±1.4°），加速减速时跟着变小；转身时 `--facing`（`@property` 注册成数字）有 0.24 秒过渡，像转了个身；脚下有一团跟着身高缩放的影子。人物 `<img>` 是 `decoding="sync"`：换走路帧时不会有一帧空白（异步解码时 Chromium 偶尔会空几帧，录屏能看到她一闪一闪）。`prefers-reduced-motion` 时不起伏。**状态变化不打断正在走的路，只改目的地**（从当前位置重新规划）。
+
+### 自由走动
+
+有 `floor` 时她闲着会自己在房间里逛：
+
+- 出门时 60% 去地板上随便一个点（`spot`：`randomSpot` 挑，离边缘够远、离她至少 220 像素），站 5–15 秒；其余去地毯、窗边、书架、床前这些有事可做的地方，待 40–100 秒。
+- 逛完一处 75% 接着逛下一处，不然回床上歇 45 秒–2 分钟再出门。
+- 目的地一直是 `spot` 时靠 `behavior.spotId` 区分“又一块空地”：页面挑个新点、把 `spot` 挪过去（`withSpot`），从她真正站的地方走过去；走到一半又换了空地就从当前位置改道，不会瞬移。
+- 开发者工具里 `roomDemo.wander()` 马上去一块空地。
 
 ### 行为
 
@@ -192,7 +207,7 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
 
 | 情况 | 目的地 | 样子 |
 |---|---|---|
-| idle / wait / offline | `bed`；每 2–5 分钟随机去 `front` / `window` / `bookshelf` / `rug` 之一（场景里有的）待 1–2 分钟再回床，不连续去同一处；刚回到 idle 重新计时 | 坐床沿 `bed-sit`；出门时 `hug-knees` / `stand-back-up` / `sit-read` / 坐地毯看书 `rug-read` |
+| idle / wait / offline | `bed` 歇 45 秒–2 分钟，然后出门逛（见上面「自由走动」；没有 `floor` 时只去 `front` / `window` / `bookshelf` / `rug`，待 40–100 秒再回床），不连续去同一处；刚回到 idle 重新计时 | 坐床沿 `bed-sit`；空地上站着 `sit-1`；出门时 `hug-knees` / `stand-back-up` / `sit-read` / 坐地毯看书 `rug-read` |
 | sleep | `sleep` | 睡被窝 `bed-sleep`，熄灯、书桌压暗、暗蓝 |
 | watch / translate | `desk` | 坐椅子背对镜头 `desk-sit` |
 | 收到消息（`fish:chat-incoming`） | `phone`，最多等 60 秒 | 趴床玩手机 `bed-phone` |
@@ -218,9 +233,9 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
 | 在发动态 / 回评论 / 写日记 | `desk` | 坐书桌 |
 | 在看视频 | `phone` | 趴床玩手机 |
 | 作息 `morning`，没在干别的 | 起床后 15 分钟内 `bed`，之后 `desk` | 坐床沿，坐够了自己去书桌 |
-| 其它（发呆） | `rug` ↔ `window`，从 `activity.since` 起每 10 分钟换一次（v1 没有地毯就只有窗边） | 地毯看书 / 站窗边看外面 |
+| 其它（发呆） | 有 `floor`：`FREE`，不改目的地，她自己逛（同上表 idle）；没有 `floor`：`rug` ↔ `window`，从 `activity.since` 起每 10 分钟换一次（v1 没有地毯就只有窗边） | 在房间里走走停停 / 地毯看书 / 站窗边看外面 |
 
-- 状态里的 `sleep`（桥插件的意思是"不在醒来窗口里"）和 `wait`（角标）**不覆盖** life：有 life 时睡不睡看作息。
+- 状态里的 `sleep`（桥插件的意思是"不在醒来窗口里"）和 `wait`（角标）**不覆盖** life：有 life 时睡不睡看作息。作息说她醒着在发呆（`FREE`）时，行为状态机按 `idle` 走（`behaviorState`），她才会出门逛。
 - 随机出门被 life 盖过；"坐够了"和"该换地方了"由 `lifeWakeAt` 定时，不用等下一次推送。
 - 墙上时间按 `life.at` + 收到以后经过的时间算，每次推送校准（Mac 睡醒后主进程马上重拉）。
 - `life.live`：主进程把 status 里还算数的 `fish.live`（见「状态表」下面那节）并进 life 一起推，`at` 换成那次 status 的 `at`；live 换了活、过期了才重推（每 5 秒看一次）。

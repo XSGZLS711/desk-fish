@@ -371,8 +371,9 @@ test('room page clips: coexists with life — a life-driven move to a registered
   assert.equal(ui.demo().behavior().destination, 'desk')
   assert.equal(ui.demo().clipping()?.clip, 'clips/bed-to-desk.webm')
   assert.ok(!ui.demo().walking())
-  // 播片期间 life 又变（发呆 → 地毯）：不打断，播完按最新目的地走原流程
+  // 播片期间目的地又变（出门去地毯）：不打断，播完按最新目的地走原流程
   lifeCb(sampleLife(Date.now(), { phase: 'day', kind: 'idle' }))
+  ui.demo().roam('rug', 600_000)
   assert.equal(ui.demo().behavior().destination, 'rug')
   assert.equal(ui.demo().clipping()?.clip, 'clips/bed-to-desk.webm', '不打断')
   ui.clip.fire('canplay')

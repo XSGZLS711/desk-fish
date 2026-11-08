@@ -940,7 +940,7 @@ const ROOM_SHOTS = [
   { name: 'room-walking', state: 'watch', walking: true },
   { name: 'room-rug', state: 'idle', roam: 'rug' },
   { name: 'room-morning', state: 'idle', life: { phase: 'morning', kind: 'idle', weather: 'clear', wakeAgoMs: 60_000 } },
-  { name: 'room-rain-off', state: 'idle', life: { phase: 'day', kind: 'idle', weather: 'cloudy', sinceAgoMs: IDLE_ROTATE_MS + 60_000 } },
+  { name: 'room-rain-off', state: 'idle', roam: 'window', life: { phase: 'day', kind: 'idle', weather: 'cloudy', sinceAgoMs: IDLE_ROTATE_MS + 60_000 } }, // 发呆时她自己逛，截图指定站窗边
   { name: 'room-growth', state: 'idle', growth: true, life: { phase: 'morning', kind: 'idle', weather: 'clear', wakeAgoMs: 60_000 } },
 ]
 

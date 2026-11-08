@@ -246,7 +246,7 @@ function cmdRemove(args) {
 
 function cmdList() {
   const scene = loadScene()
-  say(`锚点：${Object.keys(scene.anchors).join(' / ')}`)
+  say(`锚点：${Object.keys(scene.anchors).filter((n) => !scene.anchors[n].spot).join(' / ')}`)
   if (scene.transitions.length === 0) say('还没登记过渡片')
   for (const t of scene.transitions) {
     const file = path.join(WIDGET_DIR, SCENE_DIR, t.clip)

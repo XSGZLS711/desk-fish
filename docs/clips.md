@@ -100,13 +100,15 @@ Chrome 打开 `chrome://inspect` → 房间页 inspect → 控制台 `roomDemo.l
 | `sleep-out`、`watch-out`、`write-out` | 退场 | 这个姿势 → `idle` | 从这个姿势回 idle 时先播一次 |
 | `idle-stretch`、`idle-yawn`、`idle-curtsy`、`idle-bubbles`、`idle-look` | 小动作 | `idle` → `idle` | 闲着（idle 状态）时每 1~3 分钟随机来一个 |
 
+**待机别做成循环。** 2026-11-08 第一段 idle 是 5 秒的东张西望、眨眼，做成 `idle.webm` 一直循环，看起来就是她每 5 秒重复同一套动作，很怪。现在仓库里这段改名成 `idle-look.webm`（小动作）：站着不动时是静态图加 CSS 呼吸，隔 1~3 分钟才东张西望一次。以后待机的动作都做成 `idle-<动作>` 小动作；`idle` 循环只适合几乎看不出在动的东西（头发轻轻飘）。
+
 睡觉是三段接力：`sleep-in`（入睡）→ `sleep`（循环）→ `sleep-out`（醒来），入睡尾帧 = 循环首帧 = 醒来首帧 = `sleep.png`。
 sleep ↔ watch 这种两个都有进退场的，会先退场回 idle 再进场。递文件、惊讶、看手机、happy 是一下子的事，不播进退场。
 
 ### 用户拿到视频之前
 
 ```bash
-node tools/clips/anim.mjs prep idle         # 待机循环
+node tools/clips/anim.mjs prep idle-look    # 待机小动作（东张西望）；别做 idle 循环，见上
 node tools/clips/anim.mjs prep sleep-in     # 睡觉三段：sleep-in、sleep、sleep-out 各 prep 一次
 ```
 

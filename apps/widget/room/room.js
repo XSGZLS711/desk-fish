@@ -2,7 +2,8 @@ import { normalizeGrowth, growthCountsText, growthNextText, growthNews, celebrat
 import {
   WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS,
   transitionFor, clipSrc,
-  SCENE_FILE, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkPosition,
+  SCENE_FILE, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkMotion,
+  WALK_STEP_PX, SPOT, withSpot, randomSpot, behaviorState,
   standPoint, zIndexFor, componentImages, nextSeatAction, standingSprite, roamTargets,
   clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
   normalizeLife, lifeTarget, lifeWakeAt, lifeAmbience, destinationWithLife, sampleLife, MORNING_SIT_MS, IDLE_ROTATE_MS,
@@ -14,8 +15,12 @@ import {
  * - 层次：壳子 <img> → 一组“物件”（每件家具一个 .thing，里面两张 <img> 交替做 0.4 秒交叉淡入淡出；她是 #actor），按底边 y 排 z-index，
  *   flat 的地毯垫底 → 环境层（窗外雨在家具后面，台灯光晕在上面）→ 气泡。她到了带 composite 的锚点：走到站位 → 播 sit-1..4 → 淡入合成图、隐藏人物；
  *   离开时先淡出合成图换回空家具、在站位淡入站姿，再走（lib/scene.mjs 的 nextSeatAction 决定下一步）。
- * - 走动：planPath 规划（沿走廊，不穿家具），requestAnimationFrame 匀速走，高度随脚底 y 实时变，播 walk 四帧；
+ * - 走动：planPath 规划（场景有 floor 时在地板多边形里寻路、拐弯是圆弧、直线路线随机弯一点；没有就沿走廊），
+ *   requestAnimationFrame 按 walkMotion 走：起步加速、到站减速，远处走得慢；走路四帧按走过的距离换（脚步和位移对得上），
+ *   身体随步子上下起伏、微微摆动，转身时 --facing 有个短过渡，脚下有影子。
  *   普通坐姿锚点到达先播 sit 过渡、离开倒放。状态变化不打断正在走的路，只改目的地（从当前位置重新规划）。
+ * - 自由走动（有 floor）：闲着时多半去地板上随便一个点（锚点 spot，坐标由 randomSpot 挑）站一会儿，逛完多半接着逛下一处，
+ *   其余时候去地毯、窗边、书架、床上歇着。作息说她在发呆时也是这样自己逛（lifeTarget 返回 FREE）。
  * - 过渡片（v2）：scene2.json 的 transitions 登记了 A → B 的整间房视频时，nextSeatAction 返回 'clip'：#clip 淡入（150ms）播放，
  *   ended 时底下切成 B 的静态画面，再淡出；播放期间不接新动作，播完按最新目的地继续。减少动态效果、settle()、视频出错或 2 秒没 canplay 时走原流程。
  * - 行为：behaviorStep 状态机，这里只负责定时 tick、把目的地变成走动、把姿势画出来。
@@ -63,7 +68,8 @@ import {
   let activePose = 0
   let currentSrc = null
   let place = { anchor: HOME, x: 0, y: 0, height: 0, facing: 1 } // 站定时在哪
-  let walk = null // { path, target, startedAt, facing, raf }
+  let walk = null // { path, target, startedAt, startFacing, facing, raf }
+  let spotFor = 0 // 已经给 behavior.spotId 的第几次空地挑过坐标
   let transition = null // { timer, cancel }
   let seated = false // v2：合成图正显示着（她“在家具里”，#actor 隐藏）
   let instant = false // settle()/进场：所有过渡一步到位
@@ -366,8 +372,8 @@ import {
     if (!scene || walk || transition || playing || seated) return // 坐在合成图里时人物是隐藏的；播片时由片子收尾
     showSprite(standingPose())
   }
-  /** 直接落在锚点上（进场、settle）。 */
-  function placeAt(name) {
+  /** 直接落在锚点上（进场、settle、走到了）。keepFacing：空地（spot）上沿用走过来时的朝向。 */
+  function placeAt(name, keepFacing = place.facing) {
     const anchor = scene.anchors[name] ?? scene.anchors[HOME] ?? Object.values(scene.anchors)[0]
     if (!anchor) return
     // 锚点的姿势图是按它所在位置画的，站定后朝向只看锚点的 flip（走路时才按方向翻转）
@@ -375,7 +381,7 @@ import {
     const at = standPoint(scene, resolved) ?? { x: anchor.x, y: anchor.y }
     // 合成图锚点站在支路末端，高度按那里的 depth；普通锚点照 heightPx / depth
     const height = anchor.composite ? heightAt(scene, at.y) : anchorHeight(scene, anchor)
-    place = { anchor: resolved, x: at.x, y: at.y, height, facing: anchor.flip ? -1 : 1 }
+    place = { anchor: resolved, x: at.x, y: at.y, height, facing: anchor.spot ? keepFacing : anchor.flip ? -1 : 1 }
     setPlace(place.x, place.y, place.height, place.facing)
     if (seated) placeBubble()
   }
@@ -404,13 +410,16 @@ import {
     if (walk.raf != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(walk.raf)
     walk = null
     actor.classList.remove('walking')
+    actor.style.setProperty('--bob', '0')
+    actor.style.setProperty('--tilt', '0')
   }
   function walkFrames() { return scene.animations.walk ?? null }
   function sitFrames() { return scene.animations.sit ?? null }
   /** 到了：站定在目标锚点；目标是坐姿就先播 sit 过渡再换成锚点的图。 */
   function arrive(target) {
+    const facing = walk?.facing ?? place.facing
     stopWalk()
-    placeAt(target)
+    placeAt(target, facing)
     const anchor = currentAnchor()
     if (anchor?.composite) { applyDestination(); return } // 坐下、淡入合成图由 nextSeatAction 安排
     const pose = standingPose()
@@ -425,32 +434,53 @@ import {
   function frame() {
     if (!walk) return
     const elapsed = now() - walk.startedAt
-    const pos = walkPosition(scene, walk.path, elapsed, WALK_SPEED, walk.facing)
+    const pos = walkMotion(scene, walk.path, elapsed, { speed: WALK_SPEED, initialFacing: walk.startFacing })
     walk.facing = pos.facing
     walk.x = pos.x
     walk.y = pos.y
     setPlace(pos.x, pos.y, pos.height, pos.facing)
+    // 走过的距离换帧：一帧 WALK_STEP_PX（“最近处”的像素，walkMotion 已按近大远小换算），两帧一步，每步身体起伏一次
+    const steps = pos.travelled / WALK_STEP_PX
     const anim = walkFrames()
-    if (anim) showSprite(anim.frames[Math.floor((elapsed * anim.fps) / 1000) % anim.frames.length], { fade: false })
+    if (anim) showSprite(anim.frames[Math.floor(steps) % anim.frames.length], { fade: false })
+    const sway = reduced ? 0 : pos.pace // 减少动态效果：不起伏
+    actor.style.setProperty('--bob', (Math.abs(Math.sin((Math.PI * steps) / 2)) * pos.height * 0.014 * sway).toFixed(2))
+    actor.style.setProperty('--tilt', (Math.sin((Math.PI * steps) / 4) * 1.4 * sway).toFixed(2))
     if (pos.done) { arrive(walk.target); return }
     walk.raf = requestAnimationFrame(frame)
   }
   function beginWalk(target) {
-    const from = walk ? { x: walk.x, y: walk.y } : place.anchor
+    // 站在空地上时 spot 可能已经挪到下一个点了：从她真正站的地方出发
+    const from = walk ? { x: walk.x, y: walk.y } : place.anchor === SPOT ? { x: place.x, y: place.y } : place.anchor
     const initialFacing = walk ? walk.facing : place.facing
     let path
-    try { path = planPath(scene, from, target) } catch (err) { console.warn(`[room] ${err?.message || err}`); placeAt(target); refreshPose(); return }
+    try { path = planPath(scene, from, target, random) } catch (err) { console.warn(`[room] ${err?.message || err}`); placeAt(target); refreshPose(); return }
     stopWalk()
     if (path.length <= 0 || instant) { arrive(target); return } // settle()：直接落位
-    walk = { path, target, startedAt: now(), facing: initialFacing, x: path.points[0].x, y: path.points[0].y, raf: null }
+    const end = path.points[path.points.length - 1]
+    walk = { path, target, goal: { x: end.x, y: end.y }, startedAt: now(), startFacing: initialFacing, facing: initialFacing, x: path.points[0].x, y: path.points[0].y, raf: null }
     actor.classList.add('walking')
     frame()
   }
   /** 目的地变了就动身：已经在走就从当前位置改道（不打断），坐着就先起身（倒放 sit）。 */
+  /** 目的地是空地（spot）、又是新的一次（spotId 变了）：挑个地板上的点，把 spot 挪过去。 */
+  function assignSpot() {
+    if (behavior.destination !== SPOT || !scene?.anchors?.[SPOT] || behavior.spotId === spotFor) return
+    spotFor = behavior.spotId
+    const here = walk ? { x: walk.x, y: walk.y } : { x: place.x, y: place.y }
+    const p = randomSpot(scene, random, here)
+    if (p) scene = withSpot(scene, p)
+  }
   function applyDestination() {
     if (!scene) return
+    assignSpot()
     const target = behavior.destination in scene.anchors ? behavior.destination : HOME
-    if (walk) { if (walk.target !== target) beginWalk(target); return }
+    if (walk) {
+      // 换了目的地，或者正往空地走时又挑了下一块空地（spot 挪了）：从当前位置改道
+      const goal = standPoint(scene, target)
+      if (walk.target !== target || (goal && Math.hypot(goal.x - walk.goal.x, goal.y - walk.goal.y) > 1)) beginWalk(target)
+      return
+    }
     if (transition || playing) return // 过渡/过渡片播完会再调一次
     advanceComposite(target)
   }
@@ -470,7 +500,10 @@ import {
   }
   /** v2：按 nextSeatAction 一步步来，每步做完再调 applyDestination。 */
   function advanceComposite(target) {
-    const action = nextSeatAction(scene, { anchor: place.anchor, seated }, target, { hold: holding(), clips: clipsEnabled(), skip: failedClips })
+    let action = nextSeatAction(scene, { anchor: place.anchor, seated }, target, { hold: holding(), clips: clipsEnabled(), skip: failedClips })
+    // 从一块空地去下一块空地：锚点名一样（都是 spot），但坐标换了，要走过去
+    const spot = scene.anchors[SPOT]
+    if (target === SPOT && place.anchor === SPOT && !seated && spot && Math.hypot(spot.x - place.x, spot.y - place.y) > 1) action = 'walk'
     const fade = !instant && !reduced
     if (action === 'clip') {
       startClip(transitionFor(scene, place.anchor, target, failedClips), target)
@@ -642,6 +675,10 @@ import {
 
   // ───────── 行为 ─────────
   function step(event) {
+    // 桥插件的 sleep 只是“不在醒来窗口里”：作息说她醒着在发呆时按 idle 走（behaviorState），她才会出门逛
+    const effective = behaviorState(view.state, life, lifeOptions())
+    if (behavior.state !== effective) behavior = behaviorStep(behavior, { type: 'state', state: effective }, now(), random)
+    if (event?.type === 'state') event = { ...event, state: effective }
     behavior = behaviorStep(behavior, event, now(), random)
     behavior = destinationWithLife(behavior, life, lifeOptions()) // 没有 life 时原样
     clearTimeout(wakeTimer)
@@ -828,8 +865,9 @@ import {
       [0, () => { applyState({ state: 'idle' }); live({ phase: 'sleep', weather: 'rain' })() }],
       [12000, live({ phase: 'morning', weather: 'clear', wakeAgoMs: MORNING_SIT_MS - 8000 }, '早呀～天晴了')], // 坐 8 秒就去书桌
       [34000, live({ phase: 'day', kind: 'watch', weather: 'clear' })],
-      [48000, live({ phase: 'day', kind: 'idle', weather: 'cloudy' })],
-      [60000, live({ phase: 'day', kind: 'idle', weather: 'rain', sinceAgoMs: IDLE_ROTATE_MS }, '下雨啦')],
+      // 发呆时她自己逛（FREE）；演示里指定去地毯、窗边，好看出来
+      [48000, () => { live({ phase: 'day', kind: 'idle', weather: 'cloudy' })(); step({ type: 'roam', target: 'rug', stayMs: 12000 }) }],
+      [60000, () => { live({ phase: 'day', kind: 'idle', weather: 'rain', sinceAgoMs: IDLE_ROTATE_MS }, '下雨啦')(); step({ type: 'roam', target: 'window', stayMs: 14000 }) }],
       [74000, live({ phase: 'evening', kind: 'reply', weather: 'rain' })],
       [86000, live({ phase: 'sleep', weather: 'rain' }, '晚安')],
       [DAY_DEMO_MS - 500, () => applyLife(null)],
@@ -856,6 +894,8 @@ import {
   window.roomDemo = {
     state: (state) => applyState({ state }),
     incoming, reply: (fish) => reply(typeof fish === 'string' ? { fish } : fish), roam: (target, stayMs) => step({ type: 'roam', target, stayMs }),
+    /** 去地板上随便一个点逛逛（没有 floor 的场景没有 spot，什么也不做） */
+    wander: (stayMs) => step({ type: 'roam', target: SPOT, stayMs }),
     settle, bubble: showBubble, hideBubble,
     behavior: () => behavior, place: () => ({ ...place }), walking: () => Boolean(walk), sprite: () => actor.dataset.sprite, scene: () => scene,
     seated: () => seated, things: () => Object.fromEntries(Object.entries(things).map(([name, t]) => [name, t.image])),
