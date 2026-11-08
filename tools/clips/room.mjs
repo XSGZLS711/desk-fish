@@ -14,6 +14,11 @@
  *        from / to 可以是 <锚点>.stand（她正面站在那个锚点的站位上）。
  *   node tools/clips/room.mjs remove <from> <to>           取消登记并删掉片子（--keep-file 只取消登记）
  *
+ * 连续生成（只给首帧，推荐）：空房间 + 她，首帧是我们拼的静态画面，尾帧让模型自己做完，最后一帧当成她在那里的静态画面（poses），下一段从它接着生成。
+ *   node tools/clips/room.mjs seq-prep <from> <to>          导出首帧、按动作范围裁好的上传图（挑模型支持的比例里最小的窗口）、提示词，到 tools/clips/work/seq-<from>-to-<to>/
+ *   node tools/clips/room.mjs seq-import <视频> <from> <to>  对齐 → 核对首帧 → 只留动作那一块、边缘渐变进空房间 → 最后一帧存成 poses/<to>.png
+ *        [--speed 1.2] [--ease 0.25] [--no-reverse] [--fast] [--no-register] [--scene <scene2.json>] [--work <目录>]   → VP9 + 倒放 → 登记 transitions 和 poses
+ *
  * 首帧要和 from 的静态画面一致、尾帧要和 to 的一致（ffmpeg 的 ssim/psnr 核对，差太多就报错并留一张并排对比图）；
  * 过了之后头尾各 --ease 秒向静态画面渐变，保证接缝处和房间页的静态图严丝合缝。
  */
@@ -22,9 +27,10 @@ import path from 'node:path'
 import { ANY, SCENE_DIR, parseScene } from '../../apps/widget/room/lib/scene.mjs'
 import { requireFfmpeg, probe, run, readRaw, writePng, compareRaw, edgeFrames, streamFrames, vp9Args } from './lib/media.mjs'
 import { fitRect, alignTo, refineRect, mix, easeWeights, sideBySide, cropPixels, unionBox } from './lib/frames.mjs'
-import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs, herBox, pad16x9, clipName, registerTransition, unregisterTransition } from './lib/room-still.mjs'
+import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs, herBox, pad16x9, clipName, registerTransition, unregisterTransition, registerPose } from './lib/room-still.mjs'
 import { fileURLToPath } from 'node:url'
-import { roomPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
+import { roomPrompt, seqPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
+import { actionRegion, chooseWindow, featherMask, blendMask, FEATHER } from './lib/seq.mjs'
 import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
 
 const say = sayFor('room')
@@ -53,7 +59,9 @@ const USAGE = `用法：
   node tools/clips/room.mjs prep <from> <to>
   node tools/clips/room.mjs still <锚点> <out.png> [--16x9]
   node tools/clips/room.mjs import <视频> <from> <to> [--via <锚点>] [--min-ssim ${DEFAULTS.minSsim}] [--min-psnr ${DEFAULTS.minPsnr}] [--ease ${DEFAULTS.ease}] [--fast] [--no-register] [--full] [--reverse] [--speed 1.25]
-  node tools/clips/room.mjs remove <from> <to> [--keep-file]`
+  node tools/clips/room.mjs remove <from> <to> [--keep-file]
+  node tools/clips/room.mjs seq-prep <from> <to>
+  node tools/clips/room.mjs seq-import <视频> <from> <to> [--speed 1.2] [--ease ${DEFAULTS.ease}] [--no-reverse] [--fast] [--no-register]`
 
 /** 渲染一个锚点的静态画面到 PNG，返回 rgb24。 */
 function renderStill(tools, scene, anchor, file, pad = null) {
@@ -305,8 +313,169 @@ function cmdList() {
   return 0
 }
 
+// ───────────────────────── 连续生成（只给首帧） ─────────────────────────
+
+const seqDir = (from, to) => path.join(WORK_DIR, `seq-${from}-to-${to}`)
+const winBox = (w) => ({ x1: w.x, y1: w.y, x2: w.x + w.w - 1, y2: w.y + w.h - 1 })
+
+function cmdSeqPrep(args) {
+  const { values, positionals } = parse(args, { out: { type: 'string' }, scene: { type: 'string' } })
+  const [from, to] = positionals
+  if (!from || !to) throw new Error(`seq-prep 要两个参数：from、to\n${USAGE}`)
+  if (from === to) throw new Error('from 和 to 不能相同')
+  if (to.endsWith('.stand')) throw new Error('seq-prep 的 to 要是锚点（生成的是坐下 / 摆姿势；起身由 seq-import 倒放）')
+  const tools = requireFfmpeg()
+  const scene = loadScene(path.resolve(values.scene ?? SCENE_PATH))
+  checkAnchor(scene, from)
+  checkAnchor(scene, to)
+  const W = scene.width, H = scene.height
+  const dir = path.resolve(values.out ?? seqDir(from, to))
+  fs.mkdirSync(dir, { recursive: true })
+  renderStill(tools, scene, from, path.join(dir, 'first.png'))
+  const region = actionRegion(herBox(stillLayers(scene, from)), herBox(stillLayers(scene, to)), W, H)
+  const win = chooseWindow(region, W, H)
+  const [ow, oh] = win.aspect.out
+  run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', path.join(dir, 'first.png'), '-vf', `crop=${win.w}:${win.h}:${win.x}:${win.y}`, path.join(dir, 'first-crop.png')])
+  run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', path.join(dir, 'first.png'), '-vf', `crop=${win.w}:${win.h}:${win.x}:${win.y},scale=${ow}:${oh}:flags=lanczos`, path.join(dir, 'first-upload.png')])
+  const info = { from, to, region, window: { x: win.x, y: win.y, w: win.w, h: win.h }, aspect: win.aspect.name, upload: [ow, oh] }
+  fs.writeFileSync(path.join(dir, 'seq.json'), `${JSON.stringify(info, null, 2)}\n`)
+  const prompt = seqPrompt(from, to, win.aspect.name)
+  fs.writeFileSync(path.join(dir, 'prompt.md'), prompt.text)
+  say(`导出到 ${rel(dir)}/：first.png（整间房）、first-upload.png（上传给模型：房间 (${win.x}, ${win.y}) 起 ${win.w}×${win.h} 这块，放大到 ${ow}×${oh}，比例 ${win.aspect.name}）、prompt.md、seq.json`)
+  say(`动作范围：(${region.x}, ${region.y}) 起 ${region.w}×${region.h}；生成时选 ${win.aspect.name}、只传首帧`)
+  for (const note of prompt.notes) say(`备注：${note}`)
+  say(`生成好以后：node tools/clips/room.mjs seq-import <视频.mp4> ${from} ${to}`)
+  return 0
+}
+
+async function cmdSeqImport(args) {
+  const { values, positionals } = parse(args, {
+    'min-ssim': { type: 'string' }, 'min-psnr': { type: 'string' }, ease: { type: 'string' }, speed: { type: 'string' },
+    fast: { type: 'boolean' }, 'no-register': { type: 'boolean' }, 'no-reverse': { type: 'boolean' }, scene: { type: 'string' }, work: { type: 'string' },
+  })
+  const [video, from, to] = positionals
+  if (!video || !from || !to) throw new Error(`seq-import 要三个参数：视频、from、to\n${USAGE}`)
+  const limits = {
+    minSsim: number(values['min-ssim'], '--min-ssim', { min: 0, max: 1, fallback: DEFAULTS.minSsim }),
+    minPsnr: number(values['min-psnr'], '--min-psnr', { min: 0, max: 100, fallback: DEFAULTS.minPsnr }),
+  }
+  const ease = number(values.ease, '--ease', { min: 0, max: 2, fallback: DEFAULTS.ease })
+  const speed = number(values.speed, '--speed', { min: 0.25, max: 4, fallback: 1 })
+  const tools = requireFfmpeg()
+  const scenePath = path.resolve(values.scene ?? SCENE_PATH)
+  const scene = loadScene(scenePath)
+  checkAnchor(scene, from)
+  checkAnchor(scene, to)
+  const work = path.resolve(values.work ?? seqDir(from, to))
+  let seq
+  try { seq = JSON.parse(fs.readFileSync(path.join(work, 'seq.json'), 'utf8')) } catch { throw new Error(`没找到 ${rel(path.join(work, 'seq.json'))}：先跑 seq-prep ${from} ${to}`) }
+  if (seq.from !== from || seq.to !== to) throw new Error(`seq.json 是 ${seq.from} → ${seq.to} 的，不是 ${from} → ${to}`)
+  const W = scene.width, H = scene.height
+  const win = seq.window, region = seq.region
+  const info = probe(tools, video)
+  const fps = Math.min(info.fps, DEFAULTS.maxFps)
+  say(`视频 ${info.width}×${info.height}、${fmt(info.fps, 2)} fps、${fmt(info.duration ?? NaN, 2)} 秒${info.hasAudio ? '，有音轨（会去掉）' : ''}`)
+  const stillA = renderStill(tools, scene, from, path.join(work, 'first.png'))
+  const stillWin = cropPixels(stillA, W, H, winBox(win)).buf
+
+  // 对齐：视频里这块房间在哪（模型可能轻微缩放、平移）
+  const aw = ANALYSIS_WIDTH, ah = Math.round(aw * info.height / info.width)
+  const rw = REF.width, rh = Math.round(rw * win.h / win.w)
+  const gray = readRaw(tools, video, { vf: `scale=${aw}:${ah}:flags=area,format=gray`, pixFmt: 'gray' })
+  const ref = readRaw(tools, path.join(work, 'first.png'), { vf: `crop=${win.w}:${win.h}:${win.x}:${win.y},scale=${rw}:${rh}:flags=area,format=gray`, pixFmt: 'gray' })
+  const best = alignTo(ref, rw, rh, gray, aw, ah, fitRect(aw, ah, win.w / win.h))
+  const k = info.width / aw
+  const rough = { x: best.x * k, y: best.y * k, w: best.w * k, h: best.h * k }
+  const fw = Math.round(rough.w), fh = Math.round(rough.h)
+  const full = readRaw(tools, video, { vf: 'format=gray', pixFmt: 'gray' })
+  const refFull = readRaw(tools, path.join(work, 'first.png'), { vf: `crop=${win.w}:${win.h}:${win.x}:${win.y},scale=${fw}:${fh}:flags=area,format=gray`, pixFmt: 'gray' })
+  const crop = refineRect(refFull, fw, fh, full, info.width, info.height, rough, fitRect(info.width, info.height, win.w / win.h))
+  say(`对齐：画面在视频的 (${fmt(crop.x, 1)}, ${fmt(crop.y, 1)}) 起、宽 ${fmt(crop.w, 1)}`)
+  const vf = (speed !== 1 ? `setpts=PTS/${speed},` : '') + cropFilter(info, crop, win.w, win.h, fps)
+  if (speed !== 1) say(`加快 ${speed} 倍`)
+
+  // 核对首帧（尾帧是模型自己做的，不核对）
+  const edges = edgeFrames(tools, video, { frameBytes: win.w * win.h * 3, vf })
+  const hb = herBox(stillLayers(scene, from))
+  const boxWin = { x1: Math.max(0, hb.x1 - win.x), y1: Math.max(0, hb.y1 - win.y), x2: Math.min(win.w - 1, hb.x2 - win.x), y2: Math.min(win.h - 1, hb.y2 - win.y) }
+  const checks = compareStill(tools, '首帧', from, edges.first, stillWin, boxWin, win.w, win.h)
+  for (const c of checks) say(`${c.label} vs ${c.anchor}（${c.part}）：SSIM ${fmt(c.ssim)}、PSNR ${fmt(c.psnr, 1)} dB`)
+  const problems = judge(checks, limits)
+  if (problems.length) {
+    writePng(tools, path.join(work, 'check-first.png'), sideBySide(stillWin, edges.first, win.w, win.h), win.w * 2, win.h)
+    throw new Error(`${problems.join('；')}。\n左边静态画面、右边视频的对比图：${rel(path.join(work, 'check-first.png'))}（首帧图没传对，或者模型改了画面）`)
+  }
+
+  // 每一帧：只留动作那一块，边缘一圈渐变进空房间底图；开头 ease 秒向首帧静态画面渐变
+  const RW = region.w, RH = region.h
+  const inWin = { x1: region.x - win.x, y1: region.y - win.y, x2: region.x - win.x + RW - 1, y2: region.y - win.y + RH - 1 }
+  const shell = readRaw(tools, path.join(WIDGET_DIR, SCENE_DIR, scene.shell), { vf: `scale=${W}:${H}` })
+  const regionBox = { x1: region.x, y1: region.y, x2: region.x + RW - 1, y2: region.y + RH - 1 }
+  const shellRegion = cropPixels(shell, W, H, regionBox).buf
+  const firstRegion = cropPixels(stillA, W, H, regionBox).buf
+  const open = { left: region.x <= 0, top: region.y <= 0, right: region.x + RW >= W, bottom: region.y + RH >= H }
+  const mask = featherMask(RW, RH, FEATHER, open)
+  const easeFrames = Math.round(ease * fps)
+  let lastFrame = null
+  const shape = (winFrame, i) => {
+    let f = blendMask(cropPixels(winFrame, win.w, win.h, inWin).buf, shellRegion, mask)
+    const w = easeWeights(i, Infinity, easeFrames)
+    if (w.head > 0) f = mix(f, firstRegion, w.head)
+    lastFrame = f
+    return f
+  }
+  const clip = clipName(from, to)
+  const out = path.join(WIDGET_DIR, SCENE_DIR, clip)
+  const tmp = `${out}.part.webm`
+  fs.mkdirSync(path.dirname(out), { recursive: true })
+  say(`只留动作那一块：(${region.x}, ${region.y}) 起 ${RW}×${RH}，边缘 ${FEATHER} 像素渐变进空房间；编码 VP9…`)
+  const total = await streamFrames(tools, {
+    decodeArgs: ['-i', video, '-an', '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+    frameBytes: win.w * win.h * 3,
+    encodeArgs: vp9Args({ input: '-', width: RW, height: RH, fps, crf: 24, fast: values.fast, out: tmp }),
+    transform: (frame, i) => shape(frame, i),
+    finish: () => [],
+  })
+  fs.renameSync(tmp, out)
+  const ms = Math.round(total / fps * 1000)
+  // 最后一帧就是她在 to 的静态画面
+  const poseImage = `poses/${to}`
+  const poseFile = path.join(WIDGET_DIR, SCENE_DIR, `${poseImage}.png`)
+  writePng(tools, poseFile, lastFrame, RW, RH)
+  writePng(tools, path.join(WIDGET_DIR, SCENE_DIR, `${poseImage}-empty.png`), Buffer.alloc(RW * RH * 4), RW, RH, 'rgba')
+  say(`成品 ${rel(out)}：${total} 帧、${(ms / 1000).toFixed(2)} 秒、${(fs.statSync(out).size / 1e6).toFixed(1)} MB；最后一帧存成 ${rel(poseFile)}`)
+
+  let back = null
+  if (!values['no-reverse']) {
+    const backClip = clipName(to, from)
+    const backOut = path.join(WIDGET_DIR, SCENE_DIR, backClip)
+    const backTmp = `${backOut}.part.webm`
+    await streamFrames(tools, {
+      decodeArgs: ['-i', out, '-an', '-vf', 'reverse,format=rgb24', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+      frameBytes: RW * RH * 3,
+      encodeArgs: vp9Args({ input: '-', width: RW, height: RH, fps, crf: 24, fast: values.fast, out: backTmp }),
+      transform: (frame) => frame,
+      finish: () => [],
+    })
+    fs.renameSync(backTmp, backOut)
+    back = { from: to, to: from, clip: backClip, ms }
+    say(`倒放 ${rel(backOut)}`)
+  }
+  if (values['no-register']) { say('没登记（--no-register）'); return 0 }
+  const rect = [region.x, region.y, RW, RH]
+  let text = registerTransition(fs.readFileSync(scenePath, 'utf8'), { from, to, clip, ms, rect })
+  if (back) text = registerTransition(text, { ...back, rect })
+  text = registerPose(text, to, { image: poseImage, rect })
+  parseScene(JSON.parse(text))
+  fs.writeFileSync(scenePath, text)
+  say(`登记进 ${rel(scenePath)}：${from} → ${to}${back ? ` 和 ${to} → ${from}` : ''}，${to} 的静态画面换成 ${poseImage}.png`)
+  return 0
+}
+
 export async function main(argv) {
   const [command, ...rest] = argv
+  if (command === 'seq-prep') return cmdSeqPrep(rest)
+  if (command === 'seq-import') return cmdSeqImport(rest)
   if (command === 'import') return cmdImport(rest)
   if (command === 'prep') return cmdPrep(rest)
   if (command === 'still') return cmdStill(rest)

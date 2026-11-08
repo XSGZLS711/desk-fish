@@ -167,6 +167,25 @@ export function parseScene(json) {
   if (am.sky) ambient.sky = { polygon: points(am.sky.polygon, 'ambient.sky.polygon', 3) } // 窗玻璃：晴天提亮只盖这块；没有就用 window
   if (am.lamp) ambient.lamp = { x: num(am.lamp.x, 'ambient.lamp.x'), y: num(am.lamp.y, 'ambient.lamp.y'), radius: positive(am.lamp.radius, 'ambient.lamp.radius'), effect: 'glow' }
   if (am.mug) ambient.mug = { x: num(am.mug.x, 'ambient.mug.x'), y: num(am.mug.y, 'ambient.mug.y'), effect: 'steam' }
+  // 连续生成的姿势图（tools/clips/room.mjs seq-import 登记）：她在这个锚点时的样子是生成视频的最后一帧（局部画面，边缘渐变进底图）。
+  // 展开成一件只有这块大小的组件 pose-<锚点>（空的时候是透明图 <image>-empty），锚点变成合成图锚点，原来的合成图 / sprite 不再用。
+  const poses = {}
+  for (const [name, p] of Object.entries(json.poses ?? {})) {
+    if (name === 'comment') continue
+    if (!anchors[name] || name === SPOT) throw new Error(`poses.${name} 不是锚点`)
+    if (typeof p?.image !== 'string' || !p.image) throw new Error(`poses.${name} 缺 image`)
+    const r = p.rect
+    if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(Number(v))) || !(Number(r[2]) > 0) || !(Number(r[3]) > 0)) {
+      throw new Error(`poses.${name} 的 rect 要是 [x, y, 宽, 高]：${JSON.stringify(r ?? null)}`)
+    }
+    const rect = r.map(Number)
+    const comp = { name: `pose-${name}`, image: `${p.image}-empty`, x: rect[0] + rect[2] / 2, y: rect[1] + rect[3], scale: 1, flat: false }
+    if (components.some((c) => c.name === comp.name)) throw new Error(`组件 ${comp.name} 重名（poses 会自动加这件组件）`)
+    components.push(comp)
+    const a = anchors[name]
+    anchors[name] = { x: a.x, y: a.y, flat: a.flat, component: comp.name, composite: p.image, compositeScale: 1, pose: true }
+    poses[name] = { image: p.image, rect }
+  }
   let floor = null
   if (json.floor != null) {
     const polygon = points(json.floor.polygon, 'floor.polygon', 3)
@@ -185,7 +204,7 @@ export function parseScene(json) {
   }
   return {
     version: 2, shell: json.shell, width, height, depth, baseHeight,
-    components, anchors, walk: { corridor, spurs }, floor, ambient, animations, transitions,
+    components, anchors, walk: { corridor, spurs }, floor, poses, ambient, animations, transitions,
   }
 }
 
