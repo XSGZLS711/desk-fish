@@ -40,8 +40,11 @@ export function morph(bin, w, h, grow) {
   return out
 }
 
-/** 去掉小于 minArea 的连通块，再把被包住的洞填上（从四边灌水，灌不到的 0 算洞）。 */
-export function cleanBlobs(bin, w, h, minArea) {
+/**
+ * 去掉小于 minArea 的连通块，再把被包住的洞填上（从四边灌水，灌不到的 0 算洞）。
+ * maxHole：只填不超过这么多像素的洞——一整圈边框把大半个画面围起来时，那不是她身上的洞（2026-11-09 床沿 → 地毯整块被当成她）。
+ */
+export function cleanBlobs(bin, w, h, minArea, maxHole = Infinity) {
   const lab = new Int32Array(w * h)
   const keep = new Uint8Array(w * h)
   const stack = new Int32Array(w * h)
@@ -76,11 +79,31 @@ export function cleanBlobs(bin, w, h, minArea) {
     if (y > 0) push(p - w)
     if (y < h - 1) push(p + w)
   }
-  for (let i = 0; i < keep.length; i++) if (!keep[i] && !seen[i]) keep[i] = 1
+  if (maxHole === Infinity) {
+    for (let i = 0; i < keep.length; i++) if (!keep[i] && !seen[i]) keep[i] = 1
+    return keep
+  }
+  // 洞一个个量大小，大的不填
+  for (let i = 0; i < keep.length; i++) {
+    if (keep[i] || seen[i]) continue
+    const members = []
+    top = 0
+    stack[top++] = i; seen[i] = 1
+    while (top) {
+      const p = stack[--top]; members.push(p)
+      const x = p % w, y = (p / w) | 0
+      const visit = (q) => { if (!keep[q] && !seen[q]) { seen[q] = 1; stack[top++] = q } }
+      if (x > 0) visit(p - 1)
+      if (x < w - 1) visit(p + 1)
+      if (y > 0) visit(p - w)
+      if (y < h - 1) visit(p + w)
+    }
+    if (members.length <= maxHole) for (const p of members) keep[p] = 1
+  }
   return keep
 }
 
-export const MATTE = Object.freeze({ blur: 2, threshold: 14, minArea: 60, close: 6, grow: 5, feather: 4, decay: 0.7 })
+export const MATTE = Object.freeze({ blur: 2, threshold: 14, minArea: 60, close: 6, grow: 5, feather: 4, decay: 0.7, maxHole: 0.25 })
 
 /**
  * 视频自己的“干净背景”：半分辨率每个像素在各帧里的中位数（她在每个位置只停一会儿，中位数就是那里没有她的样子）。
@@ -124,10 +147,11 @@ export function coverage(weight, mask, threshold = 128) {
 
 /**
  * 一帧的“她”权重（0..1，原分辨率 w×h 的 Float32Array）：和视频自己的干净背景（cleanPlate）在半分辨率上比，差超过 threshold 的算她，
- * 去小点、闭运算、填洞、外扩、羽化；prev 是上一帧的半分辨率权重，按 decay 拖一点尾巴（防闪）。
+ * 去小点、闭运算、填洞（只填小于画面 maxHole 的洞）、外扩、羽化；prev 是上一帧的半分辨率权重，按 decay 拖一点尾巴（防闪）。
+ * valid（半分辨率 0/1，可选）：视频真正盖得到的地方。即梦出的画面有时比窗口略小，四边补的黑边和背景对不上，不能算她。
  * @returns {{ weight: Float32Array, half: Float32Array }}
  */
-export function herMatte(frame, plate, w, h, prev = null, o = MATTE) {
+export function herMatte(frame, plate, w, h, prev = null, o = MATTE, valid = null) {
   const hw = w >> 1, hh = h >> 1
   const fa = halfGray3(frame, w, h)
   const d = new Float32Array(hw * hh)
@@ -136,9 +160,9 @@ export function herMatte(frame, plate, w, h, prev = null, o = MATTE) {
     for (let i = 0; i < d.length; i++) d[i] += Math.abs(ba[i] - plate[c][i]) / 3
   }
   let bin = new Uint8Array(hw * hh)
-  for (let i = 0; i < bin.length; i++) bin[i] = d[i] > o.threshold ? 1 : 0
+  for (let i = 0; i < bin.length; i++) bin[i] = d[i] > o.threshold && (!valid || valid[i]) ? 1 : 0
   bin = morph(morph(bin, hw, hh, o.close), hw, hh, -o.close)
-  bin = cleanBlobs(bin, hw, hh, o.minArea)
+  bin = cleanBlobs(bin, hw, hh, o.minArea, Math.round((o.maxHole ?? Infinity) * hw * hh))
   bin = morph(bin, hw, hh, o.grow)
   const half = boxBlur(Float32Array.from(bin), hw, hh, o.feather)
   if (prev) for (let i = 0; i < half.length; i++) half[i] = Math.max(half[i], prev[i] * o.decay)

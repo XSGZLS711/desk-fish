@@ -7,6 +7,7 @@ import {
   standPoint, zIndexFor, componentImages, nextSeatAction, standingSprite, roamTargets,
   clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
   normalizeLife, lifeTarget, lifeWakeAt, lifeAmbience, destinationWithLife, sampleLife, MORNING_SIT_MS, IDLE_ROTATE_MS,
+  WAKE, WAKE_LOOP_GAP_MS, wakeDestination,
 } from './lib/scene.mjs'
 /*
  * 独立房间场景的页面逻辑。纯网页：Electron 的房间窗口（有 window.fish，preload.cjs）和浏览器（没有 window.fish，?state=sleep&demo=1 驱动）都能开。
@@ -25,6 +26,9 @@ import {
  *   ended 时底下切成 B 的静态画面，再淡出；播放期间不接新动作，播完按最新目的地继续。减少动态效果、settle()、视频出错或 2 秒没 canplay 时走原流程。
  * - 原地循环片（scene2.json 的 loops）：她定格在有循环片的姿势图上、目的地就是这里时，隔 LOOP_GAP_MS（随机）播一遍原地的小动作
  *   （首帧 = 尾帧 = 姿势图，走的还是过渡片那套播放层）；目的地一变、开始走、熄灯盖着书桌时不播。
+ * - 睡着时来消息（wake，2026-11-09）：不起床趴着玩手机，而是在床上睁眼拿床头柜上的手机躺着看、打字（循环片几乎不停）；
+ *   回完话气泡那几秒后放回手机接着睡（wake → sleep 是「拿手机」倒放）；拿着手机看够 WAKE_READ_MS 后 life.live 说要用电脑，
+ *   就放回手机经床沿去书桌（wakeDestination）。躺着看手机时不开灯。
  * - 行为：behaviorStep 状态机，这里只负责定时 tick、把目的地变成走动、把姿势画出来。
  * - 她的生活（fish:life，主进程每 60 秒推一次桥插件 /desk-fish/life）：每走一步状态机后用 destinationWithLife 改目的地
  *   （作息睡觉 → 床上睡、早上先坐床沿再去书桌、发动态/回评论/写日记 → 书桌、看视频 → 趴床玩手机、发呆 → 地毯/窗边轮换），
@@ -299,8 +303,8 @@ import {
 
   // ───────── 她的生活 ─────────
   function wallNow() { return lifeSync ? lifeSync.at + (now() - lifeSync.perf) : Date.now() }
-  /** lifeTarget 要的短期状态：看手机等回复算 chat。 */
-  function lifeState() { return behavior.reading ? 'chat' : view.state }
+  /** lifeTarget 要的短期状态：看手机等回复算 chat；睡着时被叫醒、躺在床上看手机不算（还熄着灯，手机屏幕亮着就够了）。 */
+  function lifeState() { return behavior.reading && !(behavior.wokeUp && behavior.destination === WAKE) ? 'chat' : view.state }
   function lifeOptions() { return { now: wallNow(), anchors: scene ? Object.keys(scene.anchors) : null } }
   /** 主进程推来的 life（null = 没有）。 */
   function applyLife(next) {
@@ -611,7 +615,8 @@ import {
     if (!loopHere()) { cancelLoop(); return }
     if (loopTimer?.anchor === place.anchor) return
     cancelLoop()
-    const gap = LOOP_GAP_MS[0] + random() * (LOOP_GAP_MS[1] - LOOP_GAP_MS[0])
+    const [g0, g1] = place.anchor === WAKE ? WAKE_LOOP_GAP_MS : LOOP_GAP_MS // 拿着手机时一直在看、打字
+    const gap = g0 + random() * (g1 - g0)
     const anchor = place.anchor
     loopTimer = { anchor, timer: setTimeout(() => { loopTimer = null; playLoop() }, gap) }
   }
@@ -785,8 +790,9 @@ import {
     if (event?.type === 'state') event = { ...event, state: effective }
     behavior = behaviorStep(behavior, event, now(), random)
     behavior = destinationWithLife(behavior, life, lifeOptions()) // 没有 life 时原样
+    behavior = wakeDestination(behavior, life, { at: now(), ...lifeOptions() }) // 睡着时来消息：床上拿手机看
     clearTimeout(wakeTimer)
-    const at = nextWakeAt(behavior)
+    const at = nextWakeAt(behavior, now())
     if (at != null) wakeTimer = setTimeout(() => step({ type: 'tick' }), Math.max(0, at - now()))
     scheduleLife()
     updateMood()

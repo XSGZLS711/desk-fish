@@ -62,6 +62,14 @@
       "y": 824,
       "comment": "趴床上举手机"
     },
+    "wake": {
+      "component": "bed",
+      "composite": "bed-sleep",
+      "compositeScale": 1,
+      "x": 1229,
+      "y": 824,
+      "comment": "2026-11-09：睡着时来消息，睁眼拿床头柜上的手机躺着看、打字（床头柜上的手机这时在她手里）"
+    },
     "desk": {
       "component": "desk",
       "composite": "desk-sit",
@@ -165,6 +173,16 @@
           1150,
           880
         ]
+      ],
+      "wake": [
+        [
+          1080,
+          965
+        ],
+        [
+          1150,
+          880
+        ]
       ]
     }
   },
@@ -257,7 +275,10 @@
     {"from":"bed","to":"sleep","clip":"clips/bed-to-sleep.webm","ms":5017,"rect":[846,196,632,670],"alpha":true},
     {"from":"sleep","to":"bed","clip":"clips/sleep-to-bed.webm","ms":5017,"alpha":true,"rect":[846,196,632,670]},
     {"from":"bed","to":"phone","clip":"clips/bed-to-phone.webm","ms":5017,"rect":[876,264,602,602],"alpha":true},
-    {"from":"phone","to":"bed","clip":"clips/phone-to-bed.webm","ms":5017,"alpha":true,"rect":[876,264,602,602]}
+    {"from":"phone","to":"bed","clip":"clips/phone-to-bed.webm","ms":5017,"alpha":true,"rect":[876,264,602,602]},
+    {"from":"sleep","to":"wake","clip":"clips/sleep-to-wake.webm","ms":5017,"rect":[762,184,716,574],"alpha":true},
+    {"from":"wake","to":"sleep","clip":"clips/wake-to-sleep.webm","ms":5017,"alpha":true,"rect":[762,184,716,574]},
+    {"from":"wake","to":"bed","clip":"clips/wake-to-bed.webm","ms":5017,"rect":[788,176,690,690],"alpha":true}
   ],
   "poses": {
     "bed": {"image":"poses/bed","rect":[926,298,520,536]},
@@ -265,7 +286,8 @@
     "sleep": {"image":"poses/sleep","rect":[914,230,442,496]},
     "phone": {"image":"poses/phone","rect":[940,330,436,416]},
     "desk": {"image":"poses/desk","rect":[376,212,316,392]},
-    "window": {"image":"poses/window","rect":[636,148,208,410]}
+    "window": {"image":"poses/window","rect":[636,148,208,410]},
+    "wake": {"image":"poses/wake","rect":[830,218,616,508]}
   },
   "loops": {
     "rug": {"clip":"clips/rug-loop.webm","ms":5017,"rect":[490,426,506,506],"alpha":true},
@@ -273,6 +295,7 @@
     "sleep": {"clip":"clips/sleep-loop.webm","ms":5017,"rect":[846,196,542,562],"alpha":true},
     "phone": {"clip":"clips/phone-loop.webm","ms":5017,"rect":[906,276,502,502],"alpha":true},
     "window": {"clip":"clips/window-loop.webm","ms":5017,"rect":[602,100,274,490],"alpha":true},
-    "desk": {"clip":"clips/desk-loop.webm","ms":5017,"rect":[342,144,382,494],"alpha":true}
+    "desk": {"clip":"clips/desk-loop.webm","ms":5017,"rect":[342,144,382,494],"alpha":true},
+    "wake": {"clip":"clips/wake-loop.webm","ms":5017,"rect":[762,184,716,574],"alpha":true}
   }
 }
