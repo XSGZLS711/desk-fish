@@ -25,7 +25,7 @@ export function sections(md) {
 export function listItems(body = '') {
   const out = new Map()
   for (const line of body.split('\n')) {
-    const m = /^-\s*([\w-]+)\s*[：:]\s*(.+)$/.exec(line.trim())
+    const m = /^-\s*([\w.-]+)\s*[：:]\s*(.+)$/.exec(line.trim())
     if (m) out.set(m[1], m[2].trim())
   }
   return out
@@ -52,7 +52,7 @@ function load(name) { return sections(fs.readFileSync(path.join(PROMPTS_DIR, nam
  */
 export function roomPrompt(from, to, md = null) {
   const s = md ? sections(md) : load('room.md')
-  const anchors = listItems(s.get('锚点'))
+  const anchors = new Map([...listItems(s.get('锚点')), ...listItems(s.get('站位'))]) // 站位：<锚点>.stand
   const A = anchors.get(from) ?? `她在 ${from}`, B = anchors.get(to) ?? `她在 ${to}`
   const key = `${from} → ${to}`
   const raw = s.get(key) ?? s.get('其它组合')

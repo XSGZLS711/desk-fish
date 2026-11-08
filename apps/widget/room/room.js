@@ -3,7 +3,7 @@ import {
   WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS,
   transitionFor, clipSrc,
   SCENE_FILE, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkMotion,
-  WALK_STEP_PX, SPOT, withSpot, randomSpot, behaviorState,
+  WALK_STEP_PX, SPOT, withSpot, randomSpot, behaviorState, seatClip, unseatClip, rectsOverlap,
   standPoint, zIndexFor, componentImages, nextSeatAction, standingSprite, roamTargets,
   clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
   normalizeLife, lifeTarget, lifeWakeAt, lifeAmbience, destinationWithLife, sampleLife, MORNING_SIT_MS, IDLE_ROTATE_MS,
@@ -423,6 +423,9 @@ import {
     const anchor = currentAnchor()
     if (anchor?.composite) { applyDestination(); return } // 坐下、淡入合成图由 nextSeatAction 安排
     const pose = standingPose()
+    // 普通锚点（窗边、书架、床前）登记了“站 → 摆姿势”的片：先转成正面站姿，再播片
+    const plan = anchor && !anchor.spot && pose === anchor.sprite && !holding() && clipsEnabled() ? seatClip(scene, target, blockedClips()) : null
+    if (plan) { standThen(() => startClip(plan.transition, plan.to)); return }
     const sit = sitFrames()
     if (!instant && anchor && isSeated(anchor.sprite) && pose === anchor.sprite && sit) {
       playFrames(sit.frames, sit.fps, () => { showSprite(pose); applyDestination() })
@@ -487,6 +490,11 @@ import {
   /** 从普通坐姿锚点起身（倒放 sit）再走；站着就直接走。 */
   function leaveAndWalk(target) {
     const anchor = currentAnchor()
+    // 普通锚点上摆着姿势（坐着看书、背对看窗外……）、登记了“起身”的片：播片站起来，再走
+    if (anchor && !anchor.composite && !anchor.spot && actor.dataset.sprite === anchor.sprite && clipsEnabled()) {
+      const plan = unseatClip(scene, place.anchor, blockedClips())
+      if (plan) { startClip(plan.transition, plan.to ?? place.anchor, { stand: !plan.to }); return }
+    }
     const sit = sitFrames()
     if (!reduced && !instant && anchor && !anchor.composite && isSeated(anchor.sprite) && sit && actor.dataset.sprite === anchor.sprite) {
       playFrames([...sit.frames].reverse(), sit.fps, applyDestination) // 起身后按那时的目的地走
@@ -500,13 +508,23 @@ import {
   }
   /** v2：按 nextSeatAction 一步步来，每步做完再调 applyDestination。 */
   function advanceComposite(target) {
-    let action = nextSeatAction(scene, { anchor: place.anchor, seated }, target, { hold: holding(), clips: clipsEnabled(), skip: failedClips })
+    let action = nextSeatAction(scene, { anchor: place.anchor, seated }, target, { hold: holding(), clips: clipsEnabled(), skip: blockedClips() })
     // 从一块空地去下一块空地：锚点名一样（都是 spot），但坐标换了，要走过去
     const spot = scene.anchors[SPOT]
     if (target === SPOT && place.anchor === SPOT && !seated && spot && Math.hypot(spot.x - place.x, spot.y - place.y) > 1) action = 'walk'
     const fade = !instant && !reduced
+    const posture = clipsEnabled() && !holding()
     if (action === 'clip') {
-      startClip(transitionFor(scene, place.anchor, target, failedClips), target)
+      startClip(transitionFor(scene, place.anchor, target, blockedClips()), target)
+    } else if (action === 'unseat' && posture && unseatClip(scene, place.anchor, blockedClips())) {
+      // 登记了起身的片（或者先换姿势再起身的第一段）
+      const plan = unseatClip(scene, place.anchor, blockedClips())
+      startClip(plan.transition, plan.to ?? place.anchor, { stand: !plan.to })
+    } else if (action === 'seat' && posture && seatClip(scene, target, blockedClips())) {
+      // 登记了坐下的片：先转成正面站姿（走路帧是侧身的，片子首帧是正面站着），再播
+      if (place.anchor !== target) placeAt(target)
+      const plan = seatClip(scene, target, blockedClips())
+      standThen(() => startClip(plan.transition, plan.to))
     } else if (action === 'unseat') {
       // 合成图淡出换回空家具，同时在站位淡入站姿（或 happy/done）
       showSprite(standingPose(), { fade: false })
@@ -543,10 +561,37 @@ import {
   }
 
   // ───────── 过渡片（v2） ─────────
-  /** 熄灯时（sleep/offline/作息睡觉）书桌组件被 CSS 压暗，片子的首尾帧是亮着灯画的，对不上：不播片。 */
+  /** 熄灯时（sleep/offline/作息睡觉）书桌组件被 CSS 压暗，片子是亮着灯画的。 */
   function lampOff() { return stage.classList.contains('lamp-off') }
-  /** 能不能播过渡片：有 <video>、不是减少动态效果、不是 settle()/进场的一步到位、没熄灯。 */
-  function clipsEnabled() { return Boolean(clipEl) && scene?.version === 2 && !reduced && !instant && !lampOff() }
+  /** 能不能播过渡片：有 <video>、不是减少动态效果、不是 settle()/进场的一步到位。熄灯时哪些片不能播见 blockedClips。 */
+  function clipsEnabled() { return Boolean(clipEl) && scene?.version === 2 && !reduced && !instant }
+  /** 书桌组件在舞台上的框 [x, y, 宽, 高]（熄灯时被压暗的那一块）。 */
+  function deskRect() {
+    const c = scene?.components?.find((o) => o.name === 'desk')
+    const n = c ? natural[things[c.name]?.image ?? c.image] ?? natural[c.image] : null
+    if (!c || !n?.width) return null
+    const w = n.width * c.scale, h = n.height * c.scale
+    return [c.x - w / 2, c.y - h, w, h]
+  }
+  /**
+   * 这次不能用的片：加载/播放失败过的；熄灯时还有整间房的片、和书桌重叠的局部片（片子里书桌是亮的，底下被压暗了，接缝对不上）。
+   * 只盖床那一块的局部片（坐床沿 → 睡觉）熄灯也照播，上面还盖着暗蓝层。
+   */
+  function blockedClips() {
+    if (!lampOff()) return failedClips
+    const desk = deskRect()
+    const out = new Set(failedClips)
+    for (const t of scene?.transitions ?? []) if (!t.rect || !desk || rectsOverlap(t.rect, desk)) out.add(t.clip)
+    return out
+  }
+  /** 先换成正面站姿（淡入，0.4 秒）再做 next；已经是站姿就直接做。中途目的地变了就交回 applyDestination。 */
+  function standThen(next) {
+    const stand = standingSprite(scene)
+    if (actor.dataset.sprite === stand || reduced || instant) { next(); return }
+    const at = place.anchor
+    showSprite(stand)
+    after(FADE_MS, () => { if (place.anchor === at && !walk && !playing) next(); else applyDestination() })
+  }
   /** 舞台上的 clip-cut：家具、人物的淡入淡出全部关掉（片子盖着的时候底下要一步换好）。 */
   function cut(on) { stage.classList.toggle('clip-cut', on) }
   /** 片子盖着时把底下换成 target 的静态画面：站到 target、坐进合成图（或站着显示锚点的图），家具不淡入淡出。 */
@@ -556,7 +601,8 @@ import {
     const target = playing.target
     placeAt(target)
     const anchor = scene.anchors[target]
-    if (anchor?.composite) setAway(true)
+    if (playing.stand) { setAway(false); showSprite(standingSprite(scene), { fade: false }) } // 起身的片：站在站位上，家具空了
+    else if (anchor?.composite) setAway(true)
     else { setAway(false); showSprite(standingPose(), { fade: false }) }
     renderThings(false)
   }
@@ -575,13 +621,19 @@ import {
    * 播一段过渡片：底下保持 from 的画面 → 等 canplay（最多 CLIP_LOAD_TIMEOUT_MS）→ 视频淡入并播放 → ended 时底下换成 target → 视频淡出 → 按最新目的地继续。
    * 返回是否开始了（没 <video>、片子失败过就 false，调用方走原流程）。
    */
-  function startClip(t, target) {
+  function startClip(t, target, { stand = false } = {}) {
     if (!t || !clipEl || failedClips.has(t.clip)) return false
     cancelTransition()
     cut(true)
     renderThings(false) // 所有家具显示 from 的画面（本来就是；保险起见不淡入淡出地对齐一次）
-    playing = { transition: t, target, phase: 'loading', switched: false, timer: null }
+    playing = { transition: t, target, stand, phase: 'loading', switched: false, timer: null }
     stage.dataset.clip = t.clip
+    // 局部片子（rect）只盖她动的那一块；整间房的片铺满舞台
+    const [rx, ry, rw, rh] = t.rect ?? [0, 0, scene.width, scene.height]
+    clipEl.style?.setProperty?.('--cx', `${(rx / scene.width) * 100}%`)
+    clipEl.style?.setProperty?.('--cy', `${(ry / scene.height) * 100}%`)
+    clipEl.style?.setProperty?.('--cw', `${(rw / scene.width) * 100}%`)
+    clipEl.style?.setProperty?.('--ch', `${(rh / scene.height) * 100}%`)
     clipEl.classList.remove('show')
     clipEl.muted = true
     clipEl.src = clipSrc(t.clip)

@@ -8,6 +8,10 @@
  *   node tools/clips/room.mjs still <锚点> <out.png>        只导出一个锚点的静态画面（--16x9 补黑边）
  *   node tools/clips/room.mjs import <视频> <from> <to>     裁切、缩放、对齐 → 核对首尾帧 → VP9 无音轨 → 登记
  *        [--via <锚点>] [--min-ssim 0.85] [--min-psnr 20] [--ease 0.25] [--fast] [--no-register] [--scene <scene2.json>] [--out <webm>] [--work <目录>]
+ *        [--full] [--reverse] [--speed 1.25]
+ *        默认只留她动的那一块（首尾帧里她的框的并集，四周放宽 REGION_MARGIN），登记成 rect，房间页把视频放在那一块；--full 留整间房。
+ *        --reverse 再倒放一份登记成 to → from（坐下倒放就是起身，不用另外生成）；--speed 加快（模型出的片常常偏慢）。
+ *        from / to 可以是 <锚点>.stand（她正面站在那个锚点的站位上）。
  *   node tools/clips/room.mjs remove <from> <to>           取消登记并删掉片子（--keep-file 只取消登记）
  *
  * 首帧要和 from 的静态画面一致、尾帧要和 to 的一致（ffmpeg 的 ssim/psnr 核对，差太多就报错并留一张并排对比图）；
@@ -17,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ANY, SCENE_DIR, parseScene } from '../../apps/widget/room/lib/scene.mjs'
 import { requireFfmpeg, probe, run, readRaw, writePng, compareRaw, edgeFrames, streamFrames, vp9Args } from './lib/media.mjs'
-import { fitRect, alignTo, refineRect, mix, easeWeights, sideBySide, cropPixels } from './lib/frames.mjs'
+import { fitRect, alignTo, refineRect, mix, easeWeights, sideBySide, cropPixels, unionBox } from './lib/frames.mjs'
 import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs, herBox, pad16x9, clipName, registerTransition, unregisterTransition } from './lib/room-still.mjs'
 import { fileURLToPath } from 'node:url'
 import { roomPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
@@ -25,6 +29,20 @@ import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib
 
 const say = sayFor('room')
 export const DEFAULTS = Object.freeze({ minSsim: 0.85, minPsnr: 20, ease: 0.25, maxFps: 30 })
+/** 局部片子：她的框四周再放宽这么多（动作会伸出首尾帧的框一点，比如坐下时裙摆、转身时头发）。 */
+export const REGION_MARGIN = 72
+
+/**
+ * 局部片子留哪一块：两个框（x1,y1,x2,y2）的并集放宽 margin，夹在画面里，左上角和宽高都取偶数（VP9 的 4:2:0 要偶数）。
+ * @returns {{ x: number, y: number, w: number, h: number }}
+ */
+export function regionRect(boxA, boxB, width, height, margin = REGION_MARGIN) {
+  const u = unionBox(boxA, boxB, margin)
+  const x1 = Math.max(0, Math.floor(u.x1 / 2) * 2), y1 = Math.max(0, Math.floor(u.y1 / 2) * 2)
+  const x2 = Math.min(width, Math.ceil((u.x2 + 1) / 2) * 2), y2 = Math.min(height, Math.ceil((u.y2 + 1) / 2) * 2)
+  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }
+}
+const rectBox = (r) => ({ x1: r.x, y1: r.y, x2: r.x + r.w - 1, y2: r.y + r.h - 1 })
 /** 核对首尾帧时缩到一半再比（768×512）：比的是“是不是同一个画面”，不是清晰度。 */
 const COMPARE_SCALE = 0.5
 const ANALYSIS_WIDTH = 768
@@ -34,7 +52,7 @@ const USAGE = `用法：
   node tools/clips/room.mjs list
   node tools/clips/room.mjs prep <from> <to>
   node tools/clips/room.mjs still <锚点> <out.png> [--16x9]
-  node tools/clips/room.mjs import <视频> <from> <to> [--via <锚点>] [--min-ssim ${DEFAULTS.minSsim}] [--min-psnr ${DEFAULTS.minPsnr}] [--ease ${DEFAULTS.ease}] [--fast] [--no-register]
+  node tools/clips/room.mjs import <视频> <from> <to> [--via <锚点>] [--min-ssim ${DEFAULTS.minSsim}] [--min-psnr ${DEFAULTS.minPsnr}] [--ease ${DEFAULTS.ease}] [--fast] [--no-register] [--full] [--reverse] [--speed 1.25]
   node tools/clips/room.mjs remove <from> <to> [--keep-file]`
 
 /** 渲染一个锚点的静态画面到 PNG，返回 rgb24。 */
@@ -91,6 +109,7 @@ async function cmdImport(args) {
   const { values, positionals } = parse(args, {
     via: { type: 'string' }, 'min-ssim': { type: 'string' }, 'min-psnr': { type: 'string' }, ease: { type: 'string' },
     fast: { type: 'boolean' }, 'no-register': { type: 'boolean' }, scene: { type: 'string' }, out: { type: 'string' }, work: { type: 'string' },
+    full: { type: 'boolean' }, reverse: { type: 'boolean' }, speed: { type: 'string' },
   })
   const [video, from, to] = positionals
   if (!video || !from || !to) throw new Error(`import 要三个参数：视频、from、to\n${USAGE}`)
@@ -101,6 +120,7 @@ async function cmdImport(args) {
     minPsnr: number(values['min-psnr'], '--min-psnr', { min: 0, max: 100, fallback: DEFAULTS.minPsnr }),
   }
   const ease = number(values.ease, '--ease', { min: 0, max: 2, fallback: DEFAULTS.ease })
+  const speed = number(values.speed, '--speed', { min: 0.25, max: 4, fallback: 1 })
   const tools = requireFfmpeg()
   const scenePath = path.resolve(values.scene ?? SCENE_PATH)
   const scene = loadScene(scenePath)
@@ -135,7 +155,8 @@ async function cmdImport(args) {
   const crop = refineRect(refFull, fw, fh, full, info.width, info.height, rough, expectedRect(info.width, info.height, W, H))
   const moved = Math.hypot(crop.dx, crop.dy)
   say(`对齐：房间在视频的 (${fmt(crop.x, 1)}, ${fmt(crop.y, 1)}) 起、宽 ${fmt(crop.w, 1)}` + (moved < 0.5 && Math.abs(crop.scale - 1) < 0.002 ? '，和预期位置一致' : `，比预期偏了 ${fmt(moved, 1)} 像素、缩放 ${fmt(crop.scale)} 倍，已纠正`))
-  const vf = cropFilter(info, crop, W, H, fps)
+  const vf = (speed !== 1 ? `setpts=PTS/${speed},` : '') + cropFilter(info, crop, W, H, fps)
+  if (speed !== 1) say(`加快 ${speed} 倍`)
 
   // 核对首尾帧（编码之前，差太多就别浪费时间）
   const edges = edgeFrames(tools, video, { frameBytes, vf })
@@ -155,6 +176,12 @@ async function cmdImport(args) {
     throw new Error(`${problems.join('；')}。\n左边静态画面、右边视频的对比图：${files.join('、')}\n（首帧不对：生成时首帧图没传对或模型改了画面；尾帧不对：用支持“尾帧”的模式重新生成。确实只差一点可以放宽 --min-ssim / --min-psnr）`)
   }
 
+  // 局部片子：只留她动的那一块（房间页按 rect 摆视频，别处还是静态图，台灯熄了压暗书桌也不受影响）
+  const region = values.full ? { x: 0, y: 0, w: W, h: H } : regionRect(boxA, boxB, W, H)
+  const RW = region.w, RH = region.h
+  const cut = (f) => (values.full ? f : cropPixels(f, W, H, rectBox(region)).buf)
+  if (!values.full) say(`只留她动的那一块：(${region.x}, ${region.y}) 起 ${RW}×${RH}`)
+
   // 编码：头尾 ease 秒向静态画面渐变；VP9、无音轨、带色彩标记
   const easeFrames = Math.round(ease * fps)
   const tmp = `${out}.part.webm`
@@ -165,28 +192,48 @@ async function cmdImport(args) {
     let frame = f
     if (w.head > 0) frame = mix(frame, stillA, w.head)
     if (w.tail > 0) frame = mix(frame, stillB, w.tail)
-    return frame
+    return cut(frame)
   }
   say(`编码 VP9（${values.fast ? '快速' : '正常'}画质）…`)
   const total = await streamFrames(tools, {
     decodeArgs: ['-i', video, '-an', '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
     frameBytes,
-    encodeArgs: vp9Args({ input: '-', width: W, height: H, fps, crf: 30, fast: values.fast, out: tmp }),
+    encodeArgs: vp9Args({ input: '-', width: RW, height: RH, fps, crf: 30, fast: values.fast, out: tmp }),
     transform: (frame, i) => { held.push({ frame, i }); return held.length > easeFrames ? (({ frame: f, i: j }) => blend(f, j))(held.shift()) : null },
     finish: (count) => held.splice(0).map(({ frame, i }) => blend(frame, i, count)),
   })
-  const done = edgeFrames(tools, tmp, { frameBytes })
-  const finalFirst = compareRaw(tools, done.first, stillA, W, H, { scale: COMPARE_SCALE }), finalLast = compareRaw(tools, done.last, stillB, W, H, { scale: COMPARE_SCALE })
+  const done = edgeFrames(tools, tmp, { frameBytes: RW * RH * 3 })
+  const finalFirst = compareRaw(tools, done.first, cut(stillA), RW, RH, { scale: COMPARE_SCALE }), finalLast = compareRaw(tools, done.last, cut(stillB), RW, RH, { scale: COMPARE_SCALE })
   const encoded = probe(tools, tmp)
-  if (encoded.hasAudio || encoded.codec !== 'vp9' || encoded.width !== W || encoded.height !== H) throw new Error(`编出来的不对：${encoded.codec} ${encoded.width}×${encoded.height}${encoded.hasAudio ? ' 有音轨' : ''}`)
+  if (encoded.hasAudio || encoded.codec !== 'vp9' || encoded.width !== RW || encoded.height !== RH) throw new Error(`编出来的不对：${encoded.codec} ${encoded.width}×${encoded.height}${encoded.hasAudio ? ' 有音轨' : ''}`)
   if (Object.values(encoded.color).includes('unknown')) throw new Error(`编出来的没有色彩标记：${JSON.stringify(encoded.color)}`)
   fs.renameSync(tmp, out)
   const ms = Math.round(total / fps * 1000)
   say(`成品 ${rel(out)}：${total} 帧、${(ms / 1000).toFixed(2)} 秒、${(fs.statSync(out).size / 1e6).toFixed(1)} MB；首帧 SSIM ${fmt(finalFirst.ssim)}、尾帧 SSIM ${fmt(finalLast.ssim)}`)
 
+  // 倒放一份：to → from（坐下倒放就是起身）
+  let back = null
+  if (values.reverse) {
+    const backClip = clipName(to, from)
+    const backOut = path.resolve(path.dirname(out), path.basename(backClip))
+    const backTmp = `${backOut}.part.webm`
+    await streamFrames(tools, {
+      decodeArgs: ['-i', out, '-an', '-vf', 'reverse,format=rgb24', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+      frameBytes: RW * RH * 3,
+      encodeArgs: vp9Args({ input: '-', width: RW, height: RH, fps, crf: 30, fast: values.fast, out: backTmp }),
+      transform: (frame) => frame,
+      finish: () => [],
+    })
+    fs.renameSync(backTmp, backOut)
+    back = { from: to, to: from, clip: backClip, ms }
+    say(`倒放 ${rel(backOut)}：${(fs.statSync(backOut).size / 1e6).toFixed(1)} MB`)
+  }
+
   if (values['no-register']) { say('没登记（--no-register）'); return 0 }
-  const entry = { from, to, clip, ms, ...(values.via ? { via: values.via } : {}) }
-  const text = registerTransition(fs.readFileSync(scenePath, 'utf8'), entry)
+  const rect = values.full ? {} : { rect: [region.x, region.y, RW, RH] }
+  const entry = { from, to, clip, ms, ...rect, ...(values.via ? { via: values.via } : {}) }
+  let text = registerTransition(fs.readFileSync(scenePath, 'utf8'), entry)
+  if (back) text = registerTransition(text, { ...back, ...rect })
   parseScene(JSON.parse(text)) // 登记完还得是合法的场景文件
   fs.writeFileSync(scenePath, text)
   say(`登记进 ${rel(scenePath)}：${JSON.stringify(entry)}`)

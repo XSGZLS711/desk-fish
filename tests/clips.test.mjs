@@ -372,7 +372,7 @@ test('clips e2e: fake room clip → import (aligned, checked, VP9, registered); 
     const mp4 = path.join(tmp, 'bed-desk.mp4')
     assert.equal(node('fake.mjs', ['room', 'bed', 'desk', mp4, '--seconds', '2', '--shift', '6,-4', '--zoom', '1.01']).status, 0)
     const out = path.join(tmp, 'clips', 'bed-to-desk.webm')
-    const r = node('room.mjs', ['import', mp4, 'bed', 'desk', '--via', 'phone', '--fast', '--scene', scenePath, '--out', out, '--work', path.join(tmp, 'work')])
+    const r = node('room.mjs', ['import', mp4, 'bed', 'desk', '--via', 'phone', '--fast', '--full', '--scene', scenePath, '--out', out, '--work', path.join(tmp, 'work')])
     assert.equal(r.status, 0, r.stderr)
     assert.match(r.stdout, /已纠正/)
     assert.match(r.stdout, /有音轨（会去掉）/)
@@ -391,6 +391,27 @@ test('clips e2e: fake room clip → import (aligned, checked, VP9, registered); 
     assert.ok(fs.existsSync(path.join(tmp, 'work-w', 'check-last.png')))
     assert.ok(!fs.existsSync(path.join(tmp, 'clips', 'w.webm')))
     assert.equal(parseScene(JSON.parse(fs.readFileSync(scenePath, 'utf8'))).transitions.length, 1)
+    // 坐下的片：desk.stand → desk，默认只留她动的那一块（rect），--reverse 倒放一份登记成起身，--speed 加快
+    const sit = path.join(tmp, 'sit.mp4')
+    assert.equal(node('fake.mjs', ['room', 'desk.stand', 'desk', sit, '--seconds', '2']).status, 0)
+    const sitOut = path.join(tmp, 'clips', 'desk.stand-to-desk.webm')
+    const rs = node('room.mjs', ['import', sit, 'desk.stand', 'desk', '--fast', '--reverse', '--speed', '1.25', '--scene', scenePath, '--out', sitOut, '--work', path.join(tmp, 'work-sit')])
+    assert.equal(rs.status, 0, rs.stderr)
+    assert.match(rs.stdout, /只留她动的那一块/)
+    assert.match(rs.stdout, /加快 1\.25 倍/)
+    const all = parseScene(JSON.parse(fs.readFileSync(scenePath, 'utf8'))).transitions
+    const down = all.find((t) => t.from === 'desk.stand' && t.to === 'desk')
+    const up = all.find((t) => t.from === 'desk' && t.to === 'desk.stand')
+    assert.ok(down && up, '坐下和起身都登记了')
+    assert.equal(up.clip, 'clips/desk-to-desk.stand.webm')
+    assert.deepEqual(up.rect, down.rect)
+    const [rx, ry, rw, rh] = down.rect
+    assert.ok(rw < 1536 && rh < 1024 && rx >= 0 && ry >= 0 && rx % 2 === 0 && rw % 2 === 0, `局部：${down.rect}`)
+    assert.ok(Math.abs(down.ms - 1600) <= 100, `2 秒加快 1.25 倍 ≈ 1.6 秒：${down.ms}`)
+    for (const f of [sitOut, path.join(tmp, 'clips', 'desk-to-desk.stand.webm')]) {
+      const st = JSON.parse(spawnSync(tools.ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', f], { encoding: 'utf8' }).stdout).streams[0]
+      assert.deepEqual([st.width, st.height], [rw, rh], path.basename(f))
+    }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
 })
 

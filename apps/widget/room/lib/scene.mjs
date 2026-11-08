@@ -72,6 +72,17 @@ export const CLIP_LOAD_TIMEOUT_MS = 2000
 export const CLIP_STALL_MS = 2000
 /** transitions 的 from/to 通配符。 */
 export const ANY = '*'
+/**
+ * 过渡片两端还可以是“她正面朝镜头站在某个锚点的站位上”（站姿 sit-1、家具都是空的）：写成 `<锚点>.stand`。
+ * 坐下 / 起身的片就是 `desk.stand → desk`、`desk → desk.stand`；床、睡觉、玩手机站位相同，`bed.stand` 通用。
+ */
+export const STAND = '.stand'
+export function standPose(anchor) { return `${anchor}${STAND}` }
+/** 'bed.stand' → { anchor: 'bed', stand: true }；'bed' → { anchor: 'bed', stand: false }。 */
+export function poseRef(name) {
+  const text = String(name ?? '')
+  return text.endsWith(STAND) ? { anchor: text.slice(0, -STAND.length), stand: true } : { anchor: text, stand: false }
+}
 
 // ───────────────────────── scene.json 校验 ─────────────────────────
 
@@ -191,8 +202,9 @@ function parseTransitions(value, anchors) {
     if (!t || typeof t !== 'object' || Array.isArray(t)) throw new Error(`过渡 ${i} 不是对象`)
     const end = (field) => {
       const ref = t[field]
-      if (typeof ref !== 'string' || !ref) throw new Error(`过渡 ${i} 缺 ${field}（锚点名或 *）`)
-      if (ref !== ANY && !anchors[ref]) throw new Error(`过渡 ${i} 的 ${field} 引用了不存在的锚点 ${JSON.stringify(ref)}`)
+      if (typeof ref !== 'string' || !ref) throw new Error(`过渡 ${i} 缺 ${field}（锚点名、<锚点>.stand 或 *）`)
+      const base = poseRef(ref).anchor
+      if (ref !== ANY && (!anchors[base] || anchors[base].spot)) throw new Error(`过渡 ${i} 的 ${field} 引用了不存在的锚点 ${JSON.stringify(ref)}`)
       return ref
     }
     const from = end('from')
@@ -210,6 +222,13 @@ function parseTransitions(value, anchors) {
     if (out.some((o) => o.from === from && o.to === to)) throw new Error(`过渡 ${from} → ${to} 重复登记`)
     const item = { from, to, clip, ms, holdFrom: t.holdFrom !== false }
     if (t.via != null) item.via = t.via
+    if (t.rect != null) {
+      const r = t.rect
+      if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(Number(v))) || !(Number(r[2]) > 0) || !(Number(r[3]) > 0)) {
+        throw new Error(`过渡 ${i}（${from} → ${to}）的 rect 要是 [x, y, 宽, 高]：${JSON.stringify(r)}`)
+      }
+      item.rect = r.map(Number)
+    }
     out.push(item)
   }
   return out
@@ -229,6 +248,48 @@ export function transitionFor(scene, from, to, skip = null) {
     ?? list.find((t) => t.from === from && t.to === ANY)
     ?? null
 }
+/** 和 anchor 站位相同的锚点（含它自己）：床、睡觉、玩手机共用床边的站位。 */
+function standSiblings(scene, anchor) {
+  const p = standPoint(scene, anchor)
+  if (!p) return []
+  return Object.keys(scene.anchors).filter((n) => !scene.anchors[n].spot && samePointXY(standPoint(scene, n), p))
+}
+const samePointXY = (a, b) => Boolean(a && b) && Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6
+/**
+ * 站在 target 的站位上、要坐进 target：有没有“坐下”的片。先找直接的（`<站位相同的锚点>.stand → target`）；
+ * 没有就找“先坐进同一站位的另一个锚点、再换姿势”的第一步（`bed.stand → bed`，并且登记了 `bed → target`）。
+ * @returns {{ transition: object, to: string }|null} to：这一段播完她在哪个锚点（坐着）
+ */
+export function seatClip(scene, target, skip = null) {
+  if (!scene?.anchors?.[target] || scene.anchors[target].spot) return null
+  const siblings = standSiblings(scene, target)
+  for (const s of siblings) { const t = transitionFor(scene, standPose(s), target, skip); if (t) return { transition: t, to: target } }
+  for (const s of siblings) {
+    if (s === target) continue
+    const t = transitionFor(scene, standPose(s), s, skip)
+    if (t && transitionFor(scene, s, target, skip)) return { transition: t, to: s }
+  }
+  return null
+}
+/**
+ * 坐在 anchor 上、要起身站到站位上：有没有“起身”的片。先找直接的（`anchor → <站位相同的锚点>.stand`）；
+ * 没有就找“先换成同一站位的另一个姿势、再起身”的第一步（`sleep → bed`，并且登记了 `bed → bed.stand`）。
+ * @returns {{ transition: object, to: string|null }|null} to：null = 播完站在站位上；锚点名 = 播完坐在那个锚点
+ */
+export function unseatClip(scene, anchor, skip = null) {
+  if (!scene?.anchors?.[anchor] || scene.anchors[anchor].spot) return null
+  const siblings = standSiblings(scene, anchor)
+  for (const s of siblings) { const t = transitionFor(scene, anchor, standPose(s), skip); if (t) return { transition: t, to: null } }
+  for (const s of siblings) {
+    if (s === anchor) continue
+    const t = transitionFor(scene, anchor, s, skip)
+    if (t && siblings.some((x) => transitionFor(scene, s, standPose(x), skip))) return { transition: t, to: s }
+  }
+  return null
+}
+/** 两个矩形 [x, y, 宽, 高] 有没有重叠。 */
+export function rectsOverlap(a, b) { return a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1] }
+
 /** 场景登记的全部过渡片（相对 assets/room2/），预加载和校验用。 */
 export function sceneClips(scene) { return [...new Set((scene?.transitions ?? []).map((t) => t.clip))] }
 /** 过渡片路径（页面在 room/ 下所以 base 是 ../）。 */

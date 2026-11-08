@@ -37,7 +37,9 @@ test('depth is far at floorFar, near at floorNear, linear in between and clamped
   close(heightAt(scene2, floorNear), scene2.baseHeight)
   assert.ok(heightAt(scene2, 620) < heightAt(scene2, 900), '远处比近处小')
   assert.equal(anchorHeight(scene2, { y: 700, heightPx: 310 }), 310, 'heightPx 优先')
-  close(anchorHeight(scene2, scene2.anchors.front), scene2.baseHeight * depth(scene2, scene2.anchors.front.y))
+  close(anchorHeight(scene2, scene2.anchors.window), scene2.baseHeight * depth(scene2, scene2.anchors.window.y), '没写 heightPx 按 depth')
+  assert.ok(anchorHeight(scene2, scene2.anchors.front) < heightAt(scene2, scene2.anchors.front.y), '坐着抱膝比站着矮')
+  assert.ok(anchorHeight(scene2, scene2.anchors.bookshelf) < heightAt(scene2, scene2.anchors.bookshelf.y), '坐着看书比站着矮')
 })
 
 // ───────── 路径规划 / 走动插值 ─────────

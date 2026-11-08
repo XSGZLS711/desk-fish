@@ -39,7 +39,7 @@ test('clips: parseScene rejects bad transitions with Chinese messages', () => {
   const bad = (transitions, pattern) => assert.throws(() => parseScene({ ...raw2(), transitions }), pattern)
   bad({ from: 'bed' }, /transitions 要是数组/)
   bad([null], /过渡 0 不是对象/)
-  bad([{ ...BED_TO_DESK, from: undefined }], /过渡 0 缺 from（锚点名或 \*）/)
+  bad([{ ...BED_TO_DESK, from: undefined }], /过渡 0 缺 from（锚点名、<锚点>\.stand 或 \*）/)
   bad([{ ...BED_TO_DESK, to: '' }], /过渡 0 缺 to/)
   bad([{ ...BED_TO_DESK, from: 'attic' }], /过渡 0 的 from 引用了不存在的锚点 "attic"/)
   bad([{ ...BED_TO_DESK, to: 'sofa' }], /过渡 0 的 to 引用了不存在的锚点 "sofa"/)
@@ -405,4 +405,128 @@ test('room page clips: index.html has a full-stage muted <video id="clip"> above
   // 视频在所有物件（z 最多 10 + 1024）之上、台灯/暗蓝层/气泡（2001+）之下
   assert.ok(1900 > 10 + 1024 && 1900 < 2001)
   assert.equal(typeof video().play().then, 'function', 'harness 的 video 替身 play() 返回 promise')
+})
+
+// ───────── 坐下 / 起身 / 换姿势的局部片（<锚点>.stand、rect） ─────────
+
+const BED_RECT = [1000, 360, 500, 600] // 只盖床那一块，不碰书桌
+const POSTURE = [
+  { from: 'bed.stand', to: 'bed', clip: 'clips/bed.stand-to-bed.webm', ms: 3000, rect: BED_RECT },
+  { from: 'bed', to: 'bed.stand', clip: 'clips/bed-to-bed.stand.webm', ms: 3000, rect: BED_RECT },
+  { from: 'bed', to: 'sleep', clip: 'clips/bed-to-sleep.webm', ms: 4000, rect: BED_RECT },
+  { from: 'sleep', to: 'bed', clip: 'clips/sleep-to-bed.webm', ms: 4000, rect: BED_RECT },
+  { from: 'window.stand', to: 'window', clip: 'clips/window.stand-to-window.webm', ms: 3000, rect: [640, 260, 320, 420] },
+  { from: 'window', to: 'window.stand', clip: 'clips/window-to-window.stand.webm', ms: 3000, rect: [640, 260, 320, 420] },
+  { from: 'desk.stand', to: 'desk', clip: 'clips/desk.stand-to-desk.webm', ms: 3000, rect: [300, 180, 460, 480] },
+]
+async function posturePage() {
+  const ui = roomRenderer({ sceneJson: withTransitions(...POSTURE) })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  return ui
+}
+const playThrough = (ui) => { ui.clip.fire('canplay'); ui.clip.fire('ended'); ui.time.advance(CLIP_FADE_MS) }
+
+test('posture clips: scene parsing — <anchor>.stand ends and rect; seatClip / unseatClip find the direct clip or the first step via a sibling on the same stand point', async () => {
+  const { seatClip, unseatClip, rectsOverlap, poseRef, standPose } = await import('../room/lib/scene.mjs')
+  const sc = parseScene(withTransitions(...POSTURE))
+  assert.deepEqual(sc.transitions[0].rect, BED_RECT)
+  assert.deepEqual(poseRef('bed.stand'), { anchor: 'bed', stand: true })
+  assert.equal(standPose('desk'), 'desk.stand')
+  assert.throws(() => parseScene(withTransitions({ from: 'attic.stand', to: 'bed', clip: 'clips/x.webm', ms: 1 })), /不存在的锚点 "attic\.stand"/)
+  assert.throws(() => parseScene(withTransitions({ from: 'spot.stand', to: 'bed', clip: 'clips/x.webm', ms: 1 })), /不存在的锚点 "spot\.stand"/)
+  assert.throws(() => parseScene(withTransitions({ from: 'bed.stand', to: 'bed', clip: 'clips/x.webm', ms: 1, rect: [0, 0, 0, 10] })), /rect 要是 \[x, y, 宽, 高\]/)
+  // 坐下：bed 直接有；sleep 没有直接的，先坐进 bed（因为登记了 bed → sleep）；phone 两样都没有
+  assert.deepEqual(seatClip(sc, 'bed'), { transition: sc.transitions[0], to: 'bed' })
+  assert.deepEqual(seatClip(sc, 'sleep'), { transition: sc.transitions[0], to: 'bed' })
+  assert.equal(seatClip(sc, 'phone'), null)
+  assert.equal(seatClip(sc, 'rug'), null)
+  assert.equal(seatClip(sc, 'bed', new Set(['clips/bed.stand-to-bed.webm'])), null, '失败过的片不用')
+  // 起身：bed 直接有；sleep 先换回 bed（sleep → bed）
+  assert.deepEqual(unseatClip(sc, 'bed'), { transition: sc.transitions[1], to: null })
+  assert.deepEqual(unseatClip(sc, 'sleep'), { transition: sc.transitions[3], to: 'bed' })
+  assert.deepEqual(unseatClip(sc, 'window'), { transition: sc.transitions[5], to: null })
+  assert.equal(unseatClip(sc, 'desk'), null, '只登记了坐下，没登记起身')
+  assert.ok(rectsOverlap([0, 0, 10, 10], [5, 5, 10, 10]) && !rectsOverlap([0, 0, 10, 10], [10, 0, 5, 5]))
+})
+
+test('posture clips: getting off the bed plays the stand-up clip over just the bed (rect), then she walks; at the desk she turns to the front and plays the sit-down clip', async () => {
+  const ui = await posturePage()
+  ui.send('State', { state: 'watch' })
+  assert.equal(clipping(ui).clip, 'clips/bed-to-bed.stand.webm', '起身播片，不是淡入淡出')
+  assert.deepEqual(['--cx', '--cy', '--cw', '--ch'].map((k) => ui.clip.properties[k]), [`${(1000 / 1536) * 100}%`, `${(360 / 1024) * 100}%`, `${(500 / 1536) * 100}%`, `${(600 / 1024) * 100}%`], '视频只盖床那一块')
+  assert.ok(ui.demo().seated(), '播放期间底下还坐着')
+  ui.clip.fire('canplay')
+  ui.clip.fire('ended')
+  // 尾帧：底下换成站在床边（家具空了），视频淡出
+  assert.equal(shown(ui, 'bed'), '../assets/room2/bed-empty.png')
+  assert.ok(!ui.demo().seated() && !ui.actor.classList.contains('away'))
+  assert.equal(ui.actor.dataset.sprite, 'sit-1', '站在床边')
+  assert.deepEqual([ui.demo().place().x, ui.demo().place().y], [standPoint(scene2, 'bed').x, standPoint(scene2, 'bed').y])
+  ui.time.advance(CLIP_FADE_MS)
+  assert.ok(ui.demo().walking(), '片子播完接着走，不再淡入淡出')
+  walkUntilStopped(ui)
+  // 到书桌：走路帧是侧身的，先淡成正面站姿（0.4 秒），再播坐下的片
+  assert.notEqual(ui.actor.dataset.sprite, 'sit-4')
+  assert.equal(ui.demo().clipping(), null)
+  ui.time.advance(FADE_MS + 20)
+  assert.equal(clipping(ui)?.clip, 'clips/desk.stand-to-desk.webm')
+  playThrough(ui)
+  assert.equal(shown(ui, 'desk'), '../assets/room2/desk-sit.png')
+  assert.ok(ui.demo().seated())
+})
+
+test('posture clips: going to sleep from the desk — walk to the bed, sit down via bed.stand → bed, then bed → sleep plays even with the lamp off (rect clear of the desk)', async () => {
+  const ui = await posturePage()
+  ui.send('State', { state: 'watch' })
+  playThrough(ui) // 起身
+  walkUntilStopped(ui)
+  ui.time.advance(FADE_MS + 20)
+  playThrough(ui) // 坐到书桌前
+  assert.equal(shown(ui, 'desk'), '../assets/room2/desk-sit.png')
+  ui.send('State', { state: 'sleep' })
+  assert.ok(ui.stage.classList.contains('lamp-off'))
+  assert.equal(ui.demo().clipping(), null, '书桌没有起身的片：照旧淡出合成图')
+  ui.time.advance(FADE_MS + 20)
+  walkUntilStopped(ui)
+  ui.time.advance(FADE_MS + 20)
+  assert.equal(clipping(ui)?.clip, 'clips/bed.stand-to-bed.webm', '先坐上床沿')
+  playThrough(ui)
+  assert.equal(clipping(ui)?.clip, 'clips/bed-to-sleep.webm', '接着躺下，熄着灯也播')
+  playThrough(ui)
+  assert.equal(shown(ui, 'bed'), '../assets/room2/bed-sleep.png')
+  // 醒来：sleep → bed
+  ui.send('State', { state: 'idle' })
+  assert.equal(clipping(ui)?.clip, 'clips/sleep-to-bed.webm')
+  playThrough(ui)
+  assert.equal(shown(ui, 'bed'), '../assets/room2/bed-sit.png')
+})
+
+test('posture clips: the window — arrive, turn to the front, play the turn-to-the-window clip; leaving plays it back first; a clip over the desk is skipped while the lamp is off', async () => {
+  const ui = await posturePage()
+  ui.send('State', { state: 'idle' })
+  ui.demo().roam('window', 600_000)
+  playThrough(ui) // 起身
+  walkUntilStopped(ui)
+  ui.time.advance(FADE_MS + 20)
+  assert.equal(clipping(ui)?.clip, 'clips/window.stand-to-window.webm')
+  playThrough(ui)
+  assert.equal(ui.actor.dataset.sprite, 'stand-back-up', '背对看窗外')
+  ui.demo().roam('front', 600_000)
+  assert.equal(clipping(ui)?.clip, 'clips/window-to-window.stand.webm', '先转回来')
+  ui.clip.fire('canplay')
+  ui.clip.fire('ended')
+  assert.equal(ui.actor.dataset.sprite, 'sit-1', '转回正面站着')
+  ui.time.advance(CLIP_FADE_MS)
+  assert.ok(ui.demo().walking())
+  // 熄灯（offline）：和书桌重叠的片不播，走原流程
+  const dark = await posturePage()
+  dark.send('State', { state: 'offline' })
+  dark.demo().roam('desk', 600_000)
+  assert.equal(clipping(dark)?.clip, 'clips/bed-to-bed.stand.webm', '只盖床的片熄灯也播')
+  playThrough(dark)
+  walkUntilStopped(dark)
+  dark.time.advance(FADE_MS + 600)
+  assert.ok(!dark.demo().failedClips().includes('clips/desk.stand-to-desk.webm'))
+  assert.ok(!dark.clip.sources.some((s) => s.includes('desk.stand-to-desk')), '没去加载')
+  assert.equal(dark.things().desk.shown, '../assets/room2/desk-sit.png', '照旧坐下帧 + 淡入')
 })
