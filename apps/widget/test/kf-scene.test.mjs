@@ -3,18 +3,19 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import {
-  SCENE_FILE, SCENE_DIR, HOME, FADE_MS, CLIP_FADE_MS, LIFE_IDLE_SPOTS, SPOT,
+  SCENE_FILE, SCENE_DIR, HOME, FADE_MS, CLIP_FADE_MS, LIFE_IDLE_SPOTS, SPOT, WAKE, WAKE_READ_MS, REPLY_MS,
   parseScene, roamTargets, lifeTarget, sampleLife, sceneClips,
 } from '../room/lib/scene.mjs'
 import { here, read, roomRenderer } from './harness.mjs'
 
 // 2026-11-08 起提交的 scene2.json：房间动画全是首尾帧片子（tools/clips/room.mjs kf-import），六处停留画面，床沿是中心。
+// 2026-11-09 加了第七处 wake（睡着时来消息，躺着拿床头柜上的手机看）：只从睡觉过去，回睡觉或者去床沿。
 const raw = () => JSON.parse(read(SCENE_FILE))
 const scene = parseScene(raw())
 const exists = (p) => existsSync(path.join(here, SCENE_DIR, p))
-const PLACES = ['bed', 'sleep', 'phone', 'desk', 'rug', 'window']
+const PLACES = ['bed', 'sleep', 'phone', 'desk', 'rug', 'window', WAKE]
 
-test('committed scene: six places, each a pose image with a loop; no free roaming; every clip and pose file exists', () => {
+test('committed scene: seven places, each a pose image with a loop; no free roaming; every clip and pose file exists', () => {
   assert.deepEqual(Object.keys(scene.anchors).sort(), [...PLACES].sort())
   assert.ok(!scene.anchors[SPOT] && !scene.floor, '先不自由走动（没有 floor、没有 spot）')
   for (const name of PLACES) {
@@ -35,9 +36,10 @@ test('committed scene: six places, each a pose image with a loop; no free roamin
 test('committed scene: the bed is the hub — every other place has a clip from the bed and back to it', () => {
   const has = (from, to) => scene.transitions.some((t) => t.from === from && t.to === to)
   for (const name of PLACES.filter((n) => n !== HOME)) {
-    assert.ok(has(HOME, name), `${HOME} → ${name}`)
+    if (name !== WAKE) assert.ok(has(HOME, name), `${HOME} → ${name}`) // 拿手机只从睡觉过去
     assert.ok(has(name, HOME), `${name} → ${HOME}`)
   }
+  assert.ok(has('sleep', WAKE) && has(WAKE, 'sleep'), '睡觉 ⇄ 拿手机')
 })
 
 test('committed scene: wandering and her daily routine only ever pick places the scene has', () => {
@@ -103,4 +105,41 @@ test('room page, alpha clips: once the clip has faded in she is hidden underneat
   const c = ui.demo().clipping()
   assert.deepEqual(c ? { from: c.from, to: c.to } : null, { from: 'rug', to: 'bed' }, '熄灯也先回床沿（播片，不走路）')
   assert.ok(!ui.demo().walking())
+})
+
+test('room page with the committed scene: a message while she sleeps → picks up the phone in bed, types, reply → phone back to sleep; needing the computer → phone back, bed, desk', async () => {
+  const ui = roomRenderer({ sceneJson: raw(), random: () => 0.5 })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  const clipping = () => { const c = ui.demo().clipping(); return c ? { from: c.from, to: c.to } : null }
+  const playThrough = () => { ui.clip.fire('canplay'); ui.clip.fire('ended'); ui.time.advance(CLIP_FADE_MS + FADE_MS) }
+  ui.demo().life(sampleLife(Date.now(), { phase: 'sleep' }))
+  assert.deepEqual(clipping(), { from: 'bed', to: 'sleep' })
+  playThrough()
+  assert.equal(ui.demo().place().anchor, 'sleep')
+  ui.demo().incoming()
+  assert.deepEqual(clipping(), { from: 'sleep', to: WAKE }, '睁眼拿床头柜上的手机')
+  playThrough()
+  assert.equal(ui.demo().place().anchor, WAKE)
+  assert.equal(ui.things()['pose-wake'].shown, '../assets/room2/poses/wake.png')
+  assert.ok(ui.stage.classList.contains('lamp-off'), '躺着看手机不开灯')
+  ui.demo().reply('收到～')
+  assert.equal(clipping(), null, '回话的气泡那几秒还拿着手机')
+  ui.time.advance(REPLY_MS + 10)
+  assert.deepEqual(clipping(), { from: WAKE, to: 'sleep' }, '放回手机接着睡')
+  playThrough()
+  assert.equal(ui.demo().place().anchor, 'sleep')
+  // 要用电脑：先拿着手机看够 WAKE_READ_MS，再放回手机、经床沿去书桌
+  ui.demo().incoming()
+  playThrough()
+  const wall = Date.now()
+  const iso = new Date(wall).toISOString()
+  ui.demo().life({ ...sampleLife(wall, { phase: 'sleep' }), live: { phase: 'researching', tool: null, detail: '在看 GitHub 项目', since: iso, at: iso } })
+  assert.equal(clipping(), null, '还没看够')
+  ui.time.advance(WAKE_READ_MS)
+  assert.deepEqual(clipping(), { from: WAKE, to: HOME }, '放回手机坐到床沿')
+  playThrough()
+  assert.deepEqual(clipping(), { from: HOME, to: 'desk' }, '接着去书桌')
+  playThrough()
+  assert.equal(ui.demo().place().anchor, 'desk')
+  assert.ok(!ui.demo().walking(), '全程没走路')
 })

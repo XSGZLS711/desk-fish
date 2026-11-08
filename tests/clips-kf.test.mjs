@@ -1,13 +1,16 @@
 /**
  * 首尾帧片子（tools/clips/room.mjs kf-import）：轮廓框、偶数矩形、水印那块换回底图、调色查找表；
  * lib/matte.mjs 按差异抠她（视频自己的时间中位数当背景）；registerLoop 只改 loops 那一段。
+ * 2026-11-09：视频比窗口小时补的黑边不算她（validRect / herMatte 的 valid）、大洞不填（cleanBlobs 的 maxHole）、
+ * 她的颜色往停留画面上拉（lib/her-color.mjs）。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { parseScene } from '../apps/widget/room/lib/scene.mjs'
 import { SCENE_PATH, registerLoop, registerPose } from '../tools/clips/lib/room-still.mjs'
-import { maskBox, evenRectWithin, maskOutBox, colorLuts, WATERMARK, KF_SCENE_PATH } from '../tools/clips/room.mjs'
+import { maskBox, evenRectWithin, maskOutBox, colorLuts, WATERMARK, KF_SCENE_PATH, validRect, cropFilter } from '../tools/clips/room.mjs'
+import { maskedStats, statFix, herColorPlan, applyFix, HER_FIX } from '../tools/clips/lib/her-color.mjs'
 import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage } from '../tools/clips/lib/matte.mjs'
 
 test('kf: maskBox finds the outline, evenRectWithin pads/clamps to even numbers inside the window, maskOutBox zeroes the watermark corner with a ramp', () => {
@@ -98,4 +101,60 @@ test('matte: when she stays put for most frames the median keeps her — fillPla
   assert.ok(coverage(after.weight, herMask) > 0.97, '换成底图以后她整个留下了')
   assert.ok(after.weight[150 * W + 10] < 0.01, '别处还是底图')
   assert.equal(coverage(after.weight, new Uint8Array(W * H)), 1, '轮廓是空的算全留下')
+})
+
+test('kf: validRect — where the scaled video really covers the window (the rest is black padding), shrunk a few pixels; a video that covers it all → the whole window', () => {
+  // 即梦出 1112×834，窗口 960×720，对齐出来画面在视频的 (-13.5, -10.6) 起、宽 1140.2：四边各差十来像素
+  const info = { width: 1112, height: 834 }
+  const crop = { x: -13.5, y: -10.6, w: 1140.2, h: 1140.2 * 720 / 960 }
+  const v = validRect(info, crop, 960, 720)
+  assert.ok(v.x1 >= 12 && v.x1 <= 18 && v.y1 >= 10 && v.y1 <= 16, JSON.stringify(v))
+  assert.ok(v.x2 <= 960 - 1 - 12 && v.y2 <= 720 - 1 - 10, JSON.stringify(v))
+  assert.match(cropFilter(info, crop, 960, 720), /pad=/, '这种情况 cropFilter 确实补了边')
+  assert.deepEqual(validRect(info, { x: 10, y: 10, w: 900, h: 675 }, 960, 720), { x1: 0, y1: 0, x2: 959, y2: 719 })
+})
+
+test('matte: a ring along the frame border no longer fills the whole frame (maxHole); the padded border (valid = 0) is never her', () => {
+  const w = 20, h = 20
+  const ring = new Uint8Array(w * h)
+  for (let i = 0; i < w; i++) { ring[i] = 1; ring[(h - 1) * w + i] = 1; ring[i * w] = 1; ring[i * w + w - 1] = 1 }
+  assert.equal([...cleanBlobs(ring, w, h, 1)].filter(Boolean).length, w * h, '没有上限：整圈里面全被当成洞填上（原来的毛病）')
+  assert.equal([...cleanBlobs(ring, w, h, 1, 50)].filter(Boolean).length, 4 * w - 4, '大洞不填')
+  const small = new Uint8Array(w * h)
+  for (let y = 5; y <= 9; y++) for (let x = 5; x <= 9; x++) small[y * w + x] = (y === 5 || y === 9 || x === 5 || x === 9) ? 1 : 0
+  assert.equal([...cleanBlobs(small, w, h, 1, 50)].filter(Boolean).length, 25, '她身上的小洞照样填')
+  // herMatte：一帧整体和背景差一大截（像补的黑边），valid 外的不算
+  const W = 80, H = 80, B = 6 // 四边各补了 6 像素黑边
+  const plate = halfGray3(Buffer.alloc(W * H * 3, 120), W, H)
+  const frame = Buffer.alloc(W * H * 3, 120)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (x < B || y < B || x >= W - B || y >= H - B) frame.fill(0, (y * W + x) * 3, (y * W + x) * 3 + 3)
+  const without = herMatte(frame, plate, W, H)
+  assert.ok(without.weight[(H / 2) * W + W / 2] < 0.01, '有 maxHole：一整圈黑边围起来的大半个画面不再被当成她')
+  // 黑边经过模糊会往里渗几个像素；valid 把补边（外扩一点）排除掉，边上也不算她
+  const hw = W / 2, valid = new Uint8Array(hw * hw)
+  for (let y = 6; y < hw - 6; y++) for (let x = 6; x < hw - 6; x++) valid[y * hw + x] = 1
+  const m = herMatte(frame, plate, W, H, null, undefined, valid)
+  assert.ok(Math.max(...m.weight) < 0.01, '补的边一点都不算她')
+})
+
+test('her colour: statFix matches mean/std within limits; the plan interpolates between the two ends for a move, smooths per frame for a loop; applyFix applies it', () => {
+  const still = [{ m: 100, s: 40 }, { m: 100, s: 40 }, { m: 100, s: 40 }]
+  const video = [{ m: 110, s: 40 }, { m: 90, s: 20 }, { m: 100, s: 40 }]
+  const f = statFix(video, still)
+  assert.ok(Math.abs(f[0].a - 1) < 1e-9 && Math.abs(f[0].b + 10) < 1e-9, '亮了 10：减回去')
+  assert.equal(f[1].a, HER_FIX.gainMax, '对比度差太多：增益夹住')
+  assert.ok(Math.abs(f[2].b) < 1e-9)
+  const mask = Uint8Array.from([255, 255, 0])
+  assert.equal(maskedStats(Buffer.from([10, 20, 30, 30, 40, 50, 0, 0, 0]), mask, 128, 1)[0].m, 20)
+  assert.equal(maskedStats(Buffer.from([10, 20, 30]), Uint8Array.from([255]), 128, 2), null, '像素太少')
+  // 走动的片：开头按 A 量（+10）、结尾按 B 量（−10），中间平滑插值
+  const stat = (m) => [0, 1, 2].map(() => ({ m, s: 40 }))
+  const plan = herColorPlan({ n: 21, loop: false, stillA: stat(100), stillB: stat(100), measure: (i, which) => (which === 'from' ? stat(110) : stat(90)) })
+  assert.ok(Math.abs(plan[0][0].b + 10) < 1e-9 && Math.abs(plan[20][0].b - 10) < 1e-9 && Math.abs(plan[10][0].b) < 1e-9)
+  // 原地循环：每帧量，平滑后没有突变
+  const loopPlan = herColorPlan({ n: 30, loop: true, stillA: stat(100), stillB: stat(100), measure: (i) => stat(i < 15 ? 100 : 108) })
+  for (let i = 1; i < 30; i++) assert.ok(Math.abs(loopPlan[i][0].b - loopPlan[i - 1][0].b) < 1.5, `第 ${i} 帧不跳`)
+  const buf = Buffer.from([110, 110, 110])
+  applyFix(buf, f)
+  assert.equal(buf[0], 100)
 })

@@ -32,10 +32,13 @@ import { fileURLToPath } from 'node:url'
 import { roomPrompt, seqPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
 import { actionRegion, chooseWindow, featherMask, blendMask, FEATHER } from './lib/seq.mjs'
 import { herMatte, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, cutout, withAlpha, mixRgba } from './lib/matte.mjs'
+import { maskedStats, herColorPlan, applyFix, describeFix } from './lib/her-color.mjs'
 import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
 
 const say = sayFor('room')
 export const DEFAULTS = Object.freeze({ minSsim: 0.85, minPsnr: 20, ease: 0.25, maxFps: 30 })
+/** 首尾帧片子头尾向停留画面渐变的秒数（2026-11-09 从 0.25 加长：视频比停留画面糊一点，渐变短了能看出一跳）。 */
+export const KF_EASE = 0.5
 /** 局部片子：她的框四周再放宽这么多（动作会伸出首尾帧的框一点，比如坐下时裙摆、转身时头发）。 */
 export const REGION_MARGIN = 72
 
@@ -63,7 +66,7 @@ const USAGE = `用法：
   node tools/clips/room.mjs remove <from> <to> [--keep-file]
   node tools/clips/room.mjs seq-prep <from> <to>
   node tools/clips/room.mjs seq-import <视频> <from> <to> [--speed 1.2] [--ease ${DEFAULTS.ease}] [--no-reverse] [--fast] [--no-register]
-  node tools/clips/room.mjs kf-import <视频> <from> <to> --keys <停留画面目录> --window x,y,w,h [--reverse] [--speed 1.2] [--ease ${DEFAULTS.ease}] [--fast] [--no-register]`
+  node tools/clips/room.mjs kf-import <视频> <from> <to> --keys <停留画面目录> --window x,y,w,h [--reverse] [--speed 1.2] [--ease ${KF_EASE}] [--fast] [--no-register]`
 
 /** 渲染一个锚点的静态画面到 PNG，返回 rgb24。 */
 function renderStill(tools, scene, anchor, file, pad = null) {
@@ -87,6 +90,17 @@ export function cropFilter(info, crop, width, height, fps = null) {
     fps ? `fps=${fps}` : null,
     'format=rgb24',
   ].filter(Boolean).join(',')
+}
+
+/**
+ * cropFilter 裁出来的 width×height 画面里，哪一块真的是视频（其余是补的黑边）：{ x1, y1, x2, y2 }（含），往里收 inset 像素（lanczos 边上会振铃）。
+ * 即梦出的画面有时比我们的窗口略小（床沿 → 地毯那段四边各差十来像素）。
+ */
+export function validRect(info, crop, width, height, inset = 3) {
+  const sw = Math.round(info.width * width / crop.w), sh = Math.round(info.height * height / crop.h)
+  const x = Math.round(crop.x * sw / info.width), y = Math.round(crop.y * sh / info.height)
+  const x1 = Math.max(0, -x), y1 = Math.max(0, -y), x2 = Math.min(width, sw - x) - 1, y2 = Math.min(height, sh - y) - 1
+  return { x1: x1 > 0 ? x1 + inset : 0, y1: y1 > 0 ? y1 + inset : 0, x2: x2 < width - 1 ? x2 - inset : width - 1, y2: y2 < height - 1 ? y2 - inset : height - 1 }
 }
 
 /**
@@ -567,7 +581,7 @@ async function cmdKfImport(args) {
     minSsim: number(values['min-ssim'], '--min-ssim', { min: 0, max: 1, fallback: DEFAULTS.minSsim }),
     minPsnr: number(values['min-psnr'], '--min-psnr', { min: 0, max: 100, fallback: DEFAULTS.minPsnr }),
   }
-  const ease = number(values.ease, '--ease', { min: 0, max: 2, fallback: DEFAULTS.ease })
+  const ease = number(values.ease, '--ease', { min: 0, max: 2, fallback: KF_EASE })
   const speed = number(values.speed, '--speed', { min: 0.25, max: 4, fallback: 1 })
   const tools = requireFfmpeg()
   // 默认登记进 scene2.json；--scene 指定的预览场景还没有时，从 scene2.json 复制一份
@@ -613,6 +627,9 @@ async function cmdKfImport(args) {
   say(`对齐：画面在视频的 (${fmt(crop.x, 1)}, ${fmt(crop.y, 1)}) 起、宽 ${fmt(crop.w, 1)}`)
   const vf = (speed !== 1 ? `setpts=PTS/${speed},` : '') + cropFilter(info, crop, win.w, win.h, fps)
   if (speed !== 1) say(`加快 ${speed} 倍`)
+  const valid = validRect(info, crop, win.w, win.h)
+  const short = { left: valid.x1, top: valid.y1, right: win.w - 1 - valid.x2, bottom: win.h - 1 - valid.y2 }
+  if (Object.values(short).some((v) => v > 0)) say(`视频比窗口略小：左 ${short.left}、上 ${short.top}、右 ${short.right}、下 ${short.bottom} 像素是补的边，那里不算她、用底图`)
 
   // 核对首帧、尾帧（两头都是我们给的停留画面）
   const edges = edgeFrames(tools, video, { frameBytes: win.w * win.h * 3, vf })
@@ -666,34 +683,46 @@ async function cmdKfImport(args) {
   const queue = []
   const weight = new Float32Array(RW * RH)
   let prevHalf = null
-  // 抠她用的背景：走动的片用视频自己的时间中位数（和视频一样糊、一样偏色，差异只剩她）；原地循环她一直在，改用停留画面的轮廓（外扩、羽化）
-  let plate = null, staticWeight = null
+  // 视频真正盖得到的地方（窗口坐标 → 这一块的坐标）：半分辨率给抠像用，原分辨率乘进边缘渐变
   const hw = RW >> 1, hh = RH >> 1
-  if (loop) {
-    const m = cropPixels(A.mask, W, H, regionBox, 1).buf
-    const halfBin = new Uint8Array(hw * hh)
-    for (let y = 0; y < hh; y++) for (let x = 0; x < hw; x++) halfBin[y * hw + x] = m[(2 * y) * RW + 2 * x] > 8 ? 1 : 0
-    staticWeight = upsample(boxBlur(Float32Array.from(morph(halfBin, hw, hh, 10)), hw, hh, 6), hw, hh, RW, RH)
-    say('原地循环：按停留画面的轮廓（外扩 20 像素）取视频')
-  } else {
-    const all = run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', video, '-an', '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout
-    const fb = win.w * win.h * 3, halves = []
-    for (let o = 0, k = 0; o + fb <= all.length; o += fb, k++) {
-      if (k % 2) continue
-      const part = cropPixels(all.subarray(o, o + fb), win.w, win.h, inWin).buf
-      if (luts) applyLuts(part, luts)
-      halves.push(halfGray3(part, RW, RH).map((ch) => Uint8Array.from(ch, (v) => Math.round(v))))
-    }
-    plate = cleanPlate(halves, hw, hh)
-    // 她待得久的地方（比如最后趴在床上）中位数就是她：那里改用底图，不然会把她当背景抠掉
-    const ref = halfGray3(shellRegion, RW, RH).map((ch) => boxBlur(ch, hw, hh, MATTE.blur))
-    const filled = fillPlate(plate, ref)
-    say(`干净背景：${halves.length} 帧逐像素取中位数，其中 ${(filled / (hw * hh) * 100).toFixed(1)}% 是她待得久的地方，换成底图`)
+  const inValid = (x, y) => { const wx = inWin.x1 + x, wy = inWin.y1 + y; return wx >= valid.x1 && wx <= valid.x2 && wy >= valid.y1 && wy <= valid.y2 }
+  const validHalf = new Uint8Array(hw * hh)
+  for (let y = 0; y < hh; y++) for (let x = 0; x < hw; x++) validHalf[y * hw + x] = inValid(2 * x, 2 * y) && inValid(2 * x + 1, 2 * y + 1) ? 1 : 0
+  if (validHalf.includes(0)) {
+    const soft = upsample(boxBlur(Float32Array.from(morph(validHalf, hw, hh, -3)), hw, hh, 3), hw, hh, RW, RH)
+    for (let j = 0; j < mask.length; j++) mask[j] *= soft[j]
   }
+  // 抠她用的背景：视频自己的时间中位数（和视频一样糊、一样偏色，差异只剩她）；她待得久的地方中位数就是她，那里改用底图。
+  // 原地循环也这样抠（她一直在，整个身子都会换成底图、算成她），再并上停留画面的轮廓——原来按轮廓外扩 20 像素取视频，
+  // 她身边一圈床单、家具也是视频里的（偏糊偏色），播放时一圈颜色跳一下（2026-11-09）。
+  const all = run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', video, '-an', '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout
+  const fb = win.w * win.h * 3
+  const frameCount = Math.floor(all.length / fb)
+  const regionFrame = (k) => { const part = cropPixels(all.subarray(k * fb, (k + 1) * fb), win.w, win.h, inWin).buf; if (luts) applyLuts(part, luts); return part }
+  const halves = []
+  for (let k = 0; k < frameCount; k += 2) halves.push(halfGray3(regionFrame(k), RW, RH).map((ch) => Uint8Array.from(ch, (v) => Math.round(v))))
+  const plate = cleanPlate(halves, hw, hh)
+  const shellHalf = halfGray3(shellRegion, RW, RH).map((ch) => boxBlur(ch, hw, hh, MATTE.blur))
+  const filled = fillPlate(plate, shellHalf)
+  say(`干净背景：${halves.length} 帧逐像素取中位数，其中 ${(filled / (hw * hh) * 100).toFixed(1)}% 是她待得久的地方，换成底图`)
+  const plateRgb = Buffer.alloc(hw * hh * 3)
+  for (let j = 0; j < hw * hh; j++) for (let c = 0; c < 3; c++) plateRgb[j * 3 + c] = Math.max(0, Math.min(255, Math.round(plate[c][j])))
+  writePng(tools, path.join(work, 'plate.png'), plateRgb, hw, hh)
+  const poseWeight = loop ? Float32Array.from(cropPixels(A.mask, W, H, regionBox, 1).buf, (v) => v / 255) : null
+  if (loop) say('原地循环：按差异抠，再并上停留画面的轮廓')
   // 轮廓往里收 12 像素当“身体核心”来查：停留画面的轮廓边上会带一点床单边之类不是她的细条，收一下就不算了
   const core = (m) => { const crop = cropPixels(m, W, H, regionBox, 1).buf; const bin = Uint8Array.from(crop, (v) => (v > 128 ? 1 : 0)); return Uint8Array.from(morph(bin, RW, RH, -12), (v) => v * 255) }
   const maskInA = core(A.mask), maskInB = core(B.mask)
-  let firstHer = null, lastHer = null
+  // 她的颜色往停留画面上拉：头尾按 A、B 的身体核心量，中间插值；原地循环每帧量、再平滑
+  const stillStats = (K, m) => maskedStats(cropPixels(K.rgb, W, H, regionBox).buf, m)
+  const herPlan = herColorPlan({
+    n: frameCount, loop,
+    measure: (k, which) => maskedStats(regionFrame(k), which === 'from' ? maskInA : maskInB),
+    stillA: stillStats(A, maskInA), stillB: stillStats(B, maskInB),
+  })
+  if (herPlan.length) say(`她的颜色：开头 ${describeFix(herPlan[Math.min(1, herPlan.length - 1)])}${loop ? `；中间 ${describeFix(herPlan[herPlan.length >> 1])}` : ''}；结尾 ${describeFix(herPlan[Math.max(0, herPlan.length - 2)])}`)
+  let firstHer = null, lastHer = null, midHer = null
+  const midIndex = Math.round((info.duration ?? 5) / speed * fps / 2)
   const clip = loop ? `clips/${from}-loop.webm` : clipName(from, to)
   const out = path.join(WIDGET_DIR, SCENE_DIR, clip)
   const tmp = `${out}.part.webm`
@@ -710,10 +739,15 @@ async function cmdKfImport(args) {
       const part = cropPixels(frame, win.w, win.h, inWin).buf
       if (luts) applyLuts(part, luts)
       // 按差异抠她：和背景明显不一样的地方用视频，其余用底图（视频偏糊，整块贴会看出方框）
-      let her = staticWeight
-      if (plate) { const m = herMatte(part, plate, RW, RH, prevHalf); prevHalf = m.half; her = m.weight }
+      const m = herMatte(part, plate, RW, RH, prevHalf, MATTE, validHalf)
+      prevHalf = m.half
+      const her = m.weight
+      if (poseWeight) for (let j = 0; j < her.length; j++) if (poseWeight[j] > her[j]) her[j] = poseWeight[j]
       for (let j = 0; j < weight.length; j++) weight[j] = mask[j] * her[j]
+      // 抠完再调她的颜色（抠像按房间的调色和背景比，先调她会让背景也跟着偏、误判成她）
+      if (herPlan[i]) applyFix(part, herPlan[i])
       if (i === 0) firstHer = Float32Array.from(weight)
+      if (i === midIndex) midHer = Float32Array.from(weight)
       lastHer = weight
       let f = withAlpha(part, weight)
       const head = easeWeights(i, Infinity, easeFrames).head
@@ -729,10 +763,11 @@ async function cmdKfImport(args) {
   // 首帧、尾帧她在哪是知道的（停留画面的轮廓）：抠像得把她整个留下，留不全就是把她当背景抠掉了（身子和床单叠在一起）
   const covFirst = coverage(firstHer, maskInA), covLast = coverage(lastHer, maskInB)
   // 对比图：白 = 用视频、黑 = 用底图，红 = 停留画面里是她、却没被留下的地方
-  for (const [name, wgt, mk] of [['first', firstHer, maskInA], ['last', lastHer, maskInB]]) {
+  for (const [name, wgt, mk] of [['first', firstHer, maskInA], ['mid', midHer, null], ['last', lastHer, maskInB]]) {
+    if (!wgt) continue
     const img = Buffer.alloc(RW * RH * 3)
     for (let j = 0; j < wgt.length; j++) {
-      const v = Math.round(wgt[j] * 255), miss = mk[j] > 128 && wgt[j] < 0.5
+      const v = Math.round(wgt[j] * 255), miss = Boolean(mk) && mk[j] > 128 && wgt[j] < 0.5
       img[j * 3] = miss ? 255 : v; img[j * 3 + 1] = miss ? 0 : v; img[j * 3 + 2] = miss ? 0 : v
     }
     writePng(tools, path.join(work, `matte-${name}.png`), img, RW, RH)

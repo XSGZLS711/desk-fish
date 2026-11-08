@@ -72,6 +72,14 @@ export const CLIP_LOAD_TIMEOUT_MS = 2000
 export const CLIP_STALL_MS = 2000
 /** 原地循环片（scene2.json 的 loops）：她定格在那个姿势上闲着时，隔这么久（随机）播一遍。 */
 export const LOOP_GAP_MS = Object.freeze([20_000, 60_000])
+/**
+ * 睡着时来消息（2026-11-09 用户要的）：不起床趴着玩手机，而是在床上睁眼、拿床头柜上的手机躺着看（锚点 wake）。
+ * 回完话（气泡那几秒）把手机放回去接着睡；看消息时要用电脑了（life.live 在看视频 / 画图 / 调研 / 发东西），
+ * 先拿着手机看够 WAKE_READ_MS，再放回手机起床去书桌（wake → 床沿 → 书桌）。拿着手机时打字的循环片几乎不停（WAKE_LOOP_GAP_MS）。
+ */
+export const WAKE = 'wake'
+export const WAKE_READ_MS = 8_000
+export const WAKE_LOOP_GAP_MS = Object.freeze([600, 2_500])
 /** transitions 的 from/to 通配符。 */
 export const ANY = '*'
 /**
@@ -958,7 +966,8 @@ function pickRoam(b, random) {
 
 export function createBehavior(now = 0, random = Math.random, targets = ROAM_TARGETS) {
   // spotId：每挑一次新的空地 +1（目的地一直是 spot 时页面靠它知道该换个点了）
-  return { roamTargets: [...targets], state: 'idle', reading: false, readingUntil: null, roam: null, lastRoam: null, roamUntil: null, nextRoamAt: now + roamDelay(random), replyUntil: null, destination: HOME, spotId: 0 }
+  // wokeUp / wokeAt：睡着时来了消息、被叫醒的时刻（见 WAKE）；看完、回完话就清掉
+  return { roamTargets: [...targets], state: 'idle', reading: false, readingUntil: null, roam: null, lastRoam: null, roamUntil: null, nextRoamAt: now + roamDelay(random), replyUntil: null, destination: HOME, spotId: 0, wokeUp: false, wokeAt: null }
 }
 
 function canRoam(b) { return (b.state === 'idle' || b.state === 'wait') && !b.reading }
@@ -980,6 +989,8 @@ export function behaviorStep(b, event, now, random = Math.random) {
       break
     }
     case 'incoming':
+      // 正在睡（目的地是床上睡觉，或者已经醒着拿着手机）：算被叫醒，在床上看手机（wakeDestination）
+      if (!next.wokeUp && (b.destination === 'sleep' || b.destination === WAKE)) { next.wokeUp = true; next.wokeAt = now }
       next.reading = true
       next.readingUntil = now + READING_MS
       next.roam = null
@@ -1003,6 +1014,7 @@ export function behaviorStep(b, event, now, random = Math.random) {
   }
   if (next.reading && next.readingUntil != null && now >= next.readingUntil) { next.reading = false; next.readingUntil = null; next.nextRoamAt = now + roamDelay(random) }
   if (next.replyUntil != null && now >= next.replyUntil) next.replyUntil = null
+  if (next.wokeUp && !next.reading && next.replyUntil == null) { next.wokeUp = false; next.wokeAt = null }
   if (next.roam && next.roamUntil != null && now >= next.roamUntil) {
     // 逛完一处：能自由走动时多半接着逛下一处，不然回床上歇一会儿
     const chain = canRoam(next) && (next.roamTargets ?? []).includes(SPOT) && random() < WANDER_CHAIN
@@ -1022,8 +1034,9 @@ export function behaviorStep(b, event, now, random = Math.random) {
 }
 
 /** 下一次该叫 tick 的时间（毫秒）；没事要做就 null。 */
-export function nextWakeAt(b) {
-  const times = [b.readingUntil, b.replyUntil, b.roamUntil, canRoam(b) && !b.roam ? b.nextRoamAt : null].filter((t) => Number.isFinite(t))
+export function nextWakeAt(b, now = -Infinity) {
+  const woke = b.wokeUp && Number.isFinite(b.wokeAt) && b.wokeAt + WAKE_READ_MS > now ? b.wokeAt + WAKE_READ_MS : null // 看够了要不要去书桌
+  const times = [b.readingUntil, b.replyUntil, b.roamUntil, canRoam(b) && !b.roam ? b.nextRoamAt : null, woke].filter((t) => Number.isFinite(t))
   return times.length ? Math.min(...times) : null
 }
 
@@ -1144,6 +1157,22 @@ export function lifeWakeAt(life, state, { now = Date.now(), anchors = null } = {
     return base + (Math.floor(Math.max(0, now - base) / IDLE_ROTATE_MS) + 1) * IDLE_ROTATE_MS
   }
   return null
+}
+
+/**
+ * 睡着时被消息叫醒（b.wokeUp，见 WAKE）：看消息、回完话那几秒都躺在床上拿着手机（wake），不起床去趴着玩手机；
+ * 拿着手机看够 WAKE_READ_MS 以后，life.live 说她在干要用电脑的活（看视频 / 画图 / 调研 / 发东西）就去书桌。
+ * at 是状态机的时间（和 wokeAt 同一个钟），now 是墙上时间（看 live 新不新鲜）。场景里没有 wake 锚点时原样。
+ * 在 destinationWithLife 之后调用。
+ */
+export function wakeDestination(b, life, { at, now = Date.now(), anchors = null } = {}) {
+  if (!b?.wokeUp || !anchors?.includes(WAKE) || !(b.reading || b.replyUntil != null)) return b
+  const readEnough = Number.isFinite(b.wokeAt) && Number.isFinite(at) && at - b.wokeAt >= WAKE_READ_MS
+  let target = b.destination
+  if (!readEnough) target = WAKE
+  else if (liveTarget(life, now) === 'desk') target = 'desk'
+  else if (target === 'phone' || target === 'sleep') target = WAKE
+  return target === b.destination ? b : { ...b, destination: target }
 }
 
 /** 状态机走完一步后，按 life 改目的地（看手机算 chat）；life 不管、或者让她自己逛（FREE）时原样返回。 */
