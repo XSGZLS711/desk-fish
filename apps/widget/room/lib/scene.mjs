@@ -227,6 +227,8 @@ function parseLoops(value, anchors) {
       throw new Error(`loops.${name} 的 clip 要是 assets/room2 下的 .webm 相对路径：${JSON.stringify(l.clip ?? null)}`)
     }
     const item = { anchor: name, clip: l.clip, ms: positive(l.ms, `loops.${name}.ms`) }
+    if (l.alpha != null && typeof l.alpha !== 'boolean') throw new Error(`loops.${name} 的 alpha 要是 true/false：${JSON.stringify(l.alpha)}`)
+    if (l.alpha === true) item.alpha = true
     if (l.rect != null) {
       const r = l.rect
       if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(Number(v))) || !(Number(r[2]) > 0) || !(Number(r[3]) > 0)) {
@@ -272,6 +274,8 @@ function parseTransitions(value, anchors) {
     if (out.some((o) => o.from === from && o.to === to)) throw new Error(`过渡 ${from} → ${to} 重复登记`)
     const item = { from, to, clip, ms, holdFrom: t.holdFrom !== false }
     if (t.via != null) item.via = t.via
+    if (t.alpha != null && typeof t.alpha !== 'boolean') throw new Error(`过渡 ${i}（${from} → ${to}）的 alpha 要是 true/false：${JSON.stringify(t.alpha)}`)
+    if (t.alpha === true) item.alpha = true // 带透明通道的片子：只有她，房间从底下透上来（kf-import 做的）
     if (t.rect != null) {
       const r = t.rect
       if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(Number(v))) || !(Number(r[2]) > 0) || !(Number(r[3]) > 0)) {

@@ -171,3 +171,42 @@ export function upsample(src, sw, sh, w, h) {
   }
   return out
 }
+
+/**
+ * 停留画面（底图 + 她，按轮廓羽化合成：K = S·(1−a) + C·a）还原成只有她的 RGBA：a = 轮廓灰度 / 255，
+ * C = (K − S·(1−a)) / a。a 太小（< minA）的地方算透明。这样姿势图、片子都不带底图，窗外提亮、雨丝这些叠加效果从底下透上来。
+ * @returns {Buffer} rgba
+ */
+export function cutout(K, S, mask, minA = 0.02) {
+  const out = Buffer.alloc(mask.length * 4)
+  for (let i = 0, p = 0, q = 0; i < mask.length; i++, p += 3, q += 4) {
+    const a = mask[i] / 255
+    if (a < minA) continue
+    for (let c = 0; c < 3; c++) out[q + c] = Math.max(0, Math.min(255, Math.round((K[p + c] - S[p + c] * (1 - a)) / a)))
+    out[q + 3] = Math.round(a * 255)
+  }
+  return out
+}
+
+/** rgb24 颜色 + 0..1 权重 → rgba（权重当透明度）。 */
+export function withAlpha(rgb, weight) {
+  const out = Buffer.alloc(weight.length * 4)
+  for (let i = 0, p = 0, q = 0; i < weight.length; i++, p += 3, q += 4) {
+    out[q] = rgb[p]; out[q + 1] = rgb[p + 1]; out[q + 2] = rgb[p + 2]
+    out[q + 3] = Math.round(Math.max(0, Math.min(1, weight[i])) * 255)
+  }
+  return out
+}
+
+/** 两张 rgba 按 t（0 = a，1 = b）在预乘空间里混（透明的地方颜色不会把另一张染黑）。 */
+export function mixRgba(a, b, t) {
+  const out = Buffer.alloc(a.length)
+  for (let q = 0; q < a.length; q += 4) {
+    const aa = a[q + 3] / 255, ab = b[q + 3] / 255
+    const oa = aa + (ab - aa) * t
+    if (oa <= 0) continue
+    for (let c = 0; c < 3; c++) out[q + c] = Math.max(0, Math.min(255, Math.round((a[q + c] * aa * (1 - t) + b[q + c] * ab * t) / oa)))
+    out[q + 3] = Math.round(oa * 255)
+  }
+  return out
+}

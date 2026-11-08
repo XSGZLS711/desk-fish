@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import {
   SCENE_FILE, SCENE_DIR, HOME, FADE_MS, CLIP_FADE_MS, LIFE_IDLE_SPOTS, SPOT,
@@ -24,6 +24,12 @@ test('committed scene: six places, each a pose image with a loop; no free roamin
     assert.ok(scene.loops[name], `${name} 有原地循环`)
   }
   for (const clip of sceneClips(scene)) assert.ok(exists(clip), `${clip} 在`)
+  // 片子和姿势图都只有她（透明背景）：窗外提亮、雨丝这些叠加效果不会被一块矩形盖住
+  for (const t of [...scene.transitions, ...Object.values(scene.loops)]) assert.equal(t.alpha, true, `${t.clip} 带透明通道`)
+  for (const name of PLACES) {
+    const png = readFileSync(path.join(here, SCENE_DIR, `${scene.poses[name].image}.png`))
+    assert.equal(png[25], 6, `${scene.poses[name].image}.png 是 RGBA（PNG color type 6）`)
+  }
 })
 
 test('committed scene: the bed is the hub — every other place has a clip from the bed and back to it', () => {
@@ -73,4 +79,28 @@ test('room page with the committed scene: starts on the bed pose; going to the w
   playThrough()
   assert.equal(ui.demo().place().anchor, 'desk')
   assert.ok(!ui.demo().walking(), '全程没走路')
+})
+
+test('room page, alpha clips: once the clip has faded in she is hidden underneath (only the clip shows her); the lamp being off does not block them; the window sky is not lifted above them', async () => {
+  const ui = roomRenderer({ sceneJson: raw(), random: () => 0.5 })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  ui.demo().roam('rug', 600_000)
+  assert.equal(ui.demo().clipping().to, 'rug')
+  assert.ok(ui.stage.classList.contains('clip-alpha'), '舞台标上 clip-alpha（CSS 不把窗外提亮和雨丝提到片子上面）')
+  ui.clip.fire('canplay')
+  assert.equal(ui.things()['pose-bed'].shown, '../assets/room2/poses/bed.png', '淡入时底下还是她（首帧和姿势图一样）')
+  ui.time.advance(CLIP_FADE_MS + 10)
+  assert.equal(ui.things()['pose-bed'].shown, '../assets/room2/poses/bed-empty.png', '淡入完底下就不画她了')
+  assert.ok(ui.actor.classList.contains('hidden'))
+  ui.clip.fire('ended')
+  assert.equal(ui.things()['pose-rug'].shown, '../assets/room2/poses/rug.png', '播完底下换成地毯上的她')
+  assert.ok(!ui.actor.classList.contains('hidden'))
+  ui.time.advance(CLIP_FADE_MS + FADE_MS)
+  assert.ok(!ui.stage.classList.contains('clip-alpha'))
+  // 熄灯（作息睡觉）：去床上睡照样播片（片子只有她，书桌在底下照样压暗）
+  ui.demo().life(sampleLife(Date.now(), { phase: 'sleep' }))
+  assert.ok(ui.stage.classList.contains('lamp-off'))
+  const c = ui.demo().clipping()
+  assert.deepEqual(c ? { from: c.from, to: c.to } : null, { from: 'rug', to: 'bed' }, '熄灯也先回床沿（播片，不走路）')
+  assert.ok(!ui.demo().walking())
 })

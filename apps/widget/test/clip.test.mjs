@@ -399,7 +399,7 @@ test('room page clips: index.html has a full-stage muted <video id="clip"> above
   assert.ok(order.every((p, i) => p >= 0 && (i === 0 || p > order[i - 1])))
   assert.match(html, /media-src 'self'/)
   const css = read('room/room.css')
-  for (const token of ['#clip {', 'object-fit: fill', 'z-index: 1900', '#clip.show { opacity: 1; }', 'transition: opacity var(--clip-fade-ms)', '#stage.clip-cut .thing .layer', '#stage.v2.clip-cut #sky', '#stage.v2.clip-cut #rain']) assert.ok(css.includes(token), `room.css 缺 ${token}`)
+  for (const token of ['#clip {', 'object-fit: fill', 'z-index: 1900', '#clip.show { opacity: 1; }', 'transition: opacity var(--clip-fade-ms)', '#stage.clip-cut .thing .layer', '#stage.v2.clip-cut:not(.clip-alpha) #sky', '#stage.v2.clip-cut:not(.clip-alpha) #rain', '#stage.v2 #actor.hidden']) assert.ok(css.includes(token), `room.css 缺 ${token}`)
   assert.equal(CLIP_FADE_MS, 150)
   assert.equal(CLIP_LOAD_TIMEOUT_MS, 2000)
   // 视频在所有物件（z 最多 10 + 1024）之上、台灯/暗蓝层/气泡（2001+）之下
