@@ -12,7 +12,7 @@
 | `mac/dsh-tunnel.py` + `mac/launchd/` | Mac，launchd 常驻 | 把 Mac 的 `127.0.0.1:57544` 转到 Windows 的 DSH（经 Tailscale） | [ARCHITECTURE.md 第 3 节](docs/ARCHITECTURE.md#3-为什么必须回环转发) |
 | `mac/dsh-restart.mjs` | Mac，需要时跑 | 远程重启 Windows 上的 DSH：等她空下来，正常退出再在 Windows 桌面上打开（经桥的 `/desk-fish/restart`） | [bridge-api.md「远程重启」](docs/bridge-api.md#远程重启desk-fishrestart) |
 | `windows/install.mjs` | Windows，仓库根目录跑一次 | 一条命令装好桥插件、claude-task、persona 片段 | [windows-install.md](docs/windows-install.md) |
-| `tools/claude-task.mjs` | Windows（鱼的手） | 主人在 B 站私信"帮我装 X 项目"，鱼调 Claude Code 调研出方案，主人回"装"再执行 | [windows-install.md](docs/windows-install.md) |
+| `tools/claude-task.mjs` | Windows（鱼的手） | 主人私信 / 评论区 @ / 挂件说"帮我研究、部署 X 项目"，鱼交给 Claude Code 在后台调研（要部署的会读代码），主人回"装"再装 skill 或把 app 部署到 Windows 上、跑起来；做完由桥通知她 | [windows-install.md](docs/windows-install.md) |
 | `tools/draw.mjs` | Windows（鱼的手） | 鱼要配图时调生图模型画她自己（Gemini 参考图模式，或任何 OpenAI 兼容接口），不再用代码拼椭圆；key 在 `~/.desk-fish/image-api.env` 或 `draw.json` | [draw.md](docs/draw.md) |
 | `tools/taste.mjs` | Windows（鱼的手） | 她自己调口味：只改 bili-whale 配置里的 `preferences.like`（本项目唯一会写鱼配置的地方），`show` 标出哪 6 个在当搜索词；24 小时最多改 3 处、必须写理由，有备份、有日志、能撤回 | [persona-taste.md](docs/persona-taste.md)、[ARCHITECTURE.md 第 6 节](docs/ARCHITECTURE.md#6-安全边界) |
 | `tools/recall.mjs` | Windows（鱼的手） | 翻旧账：在聊天原文、两本日记、小本本里按原话找（几个词同时出现、不分全半角），带文件、行号、日期标题，再按行号读前后文；只读 | [persona-recall.md](docs/persona-recall.md) |
@@ -31,14 +31,16 @@
 ## claude-task
 
 ```
-node claude-task.mjs research "<主人的话>" [--from 字幕文件]   只读调研，生成方案，打印给主人的摘要
-node claude-task.mjs apply [id] [--only 1,3] [--go]           默认演练；--go 才真装；只自动装 skill 类
-node claude-task.mjs list | show <id> | drop <id> | doctor
+node claude-task.mjs research "<主人的话>" [--from 字幕文件] [--bg]   只读调研，生成方案，打印给主人的摘要；--bg 后台跑，做完写通知
+node claude-task.mjs apply [id] [--only 1,3] [--go]                   默认演练；--go 才真装：skill 进 ~/.claude/skills，app 在后台部署
+node claude-task.mjs apps | start <名字> | stop <名字>                   部署好的项目：列出 / 启动 / 停掉
+node claude-task.mjs list | show <id> | drop <id> | doctor [--ping]
 ```
 
-方案文件在 `~/.desk-fish/plans/`，日志在 `~/.desk-fish/claude-task.log`。
-`apply` 只做一件事：把 GitHub 上的 skill 仓库 clone 进 `~/.claude/skills/`（多 skill 仓库会拆成独立目录）。
-mcp / plugin 类只打印手动命令，不自动执行。
+方案文件在 `~/.desk-fish/plans/`，部署的项目在 `~/.desk-fish/apps/<方案号>/<名字>/`，后台做完的通知在 `~/.desk-fish/notices/`（桥投给鱼），日志在 `~/.desk-fish/claude-task.log` 和 `jobs/`。
+调研分两步：先只用网络工具找仓库、判断类型；推荐的 app 再 clone 下来，让 Claude Code 只读地看代码，写出在这台电脑上怎么部署。
+`apply --go`：skill 类 clone 进 `~/.claude/skills/`（多 skill 仓库会拆成独立目录）；app 类让 Claude Code 在项目目录里照方案部署、验收，常驻服务由 claude-task 在后台启动、连端口确认。mcp / plugin 类只打印手动命令，不自动执行。
+Windows 上要一个登录令牌（`claude setup-token` → `~/.desk-fish/claude.env`），见 [windows-install.md](docs/windows-install.md)。
 
 ## 测试
 

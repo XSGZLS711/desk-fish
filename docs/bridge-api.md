@@ -65,7 +65,12 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
     { "id": "20261105-a1", "status": "pending", "created_at": "2026-11-05T01:00:00.000Z", "brief": "找个 PDF 技能",
       "projects": [{ "name": "pdf-skill", "kind": "skill", "recommend": true }] }
   ],
+  "jobs": [
+    { "id": "20261108-c3d4", "status": "deploying", "created_at": "2026-11-08T09:00:00.000Z", "brief": "这个网页工具帮我部署一下",
+      "projects": [{ "name": "fake-app", "kind": "app", "recommend": true }] }
+  ],
   "inbox": { "pending": 0 },
+  "notices": { "pending": 0 },
   "dsh": { "port": 57544 }
 }
 ```
@@ -81,6 +86,8 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | `chat.lastIncomingAt` | `$BILI_AI_HOME/dm-await-state.json` 的 `lastIncoming`（秒，误写成毫秒也认）转 ISO = 老大最近一条 B 站私信到达的时间。缺失/损坏/不是正数 → `null` |
 | `chat.latest` | `聊天原文.md` 最后一次来回，结构同 `/desk-fish/chat` 的 `exchanges[0]`；文件缺失或一块都解析不出 → `null` |
 | `plans` | `plans/*.json` 里 **`status` 为 `pending`** 的方案摘要（待老大确认的），按 `created_at` 倒序；全字段用 `/desk-fish/plans` |
+| `jobs` | `plans/*.json` 里 `status` 为 `researching`（后台调研中）或 `deploying`（后台部署中）的方案摘要，结构同 `plans`；挂件可以拿来显示"在帮老大部署 X" |
+| `notices.pending` | `notices/` 里还没被鱼删掉的 claude-task 通知数（见下「claude-task 通知」）。目录不存在 → `0` |
 | `inbox.pending` | `inbox/` 里还没被鱼删掉的来信数（只数 `<16 位 hex>.json`）。目录不存在 → `0`。长期不是 0 说明鱼没在处理挂件来信（persona 片段没装、或她没读到文件） |
 | `dsh.port` | DSH 网页服务端口；拿不到为 `null` |
 
@@ -493,6 +500,25 @@ node mac/dsh-restart.mjs
 这条路由本身也要 DSH 重启一次才有。更新插件后（`node windows\install.mjs --only bridge`），最后一次手动：ssh 里 `taskkill /IM "DeepSeek Harness.exe" /T /F`，再请人在 Windows 上双击打开。
 桥是旧版本时 `mac/dsh-restart.mjs` 会直接说"桥还是旧版本"（DSH 对没注册的路径 GET 回 404、POST 回 405）。
 DSH 完全没在跑时这条路由帮不上（没有 Desktop Host），还是要人去双击。
+
+## claude-task 通知（不是路由）
+
+claude-task 的调研（`research --bg`）和 app 部署（`apply --go`）在后台进程里跑，做完写 `$DESK_FISH_HOME/notices/<方案号>-<research|deploy>.json`：
+
+```json
+{ "id": "20261108-c3d4-deploy", "plan": "20261108-c3d4", "kind": "deploy", "ok": true, "at": "2026-11-08T09:12:00.000Z",
+  "text": "fake-app 部署好了，在跑：http://127.0.0.1:7860。浏览器打开就能用\n还差老大给：OPENAI_API_KEY（填进 .env）\n方案号 20261108-c3d4" }
+```
+
+桥（`lib/notices.js`）启动时看一次、之后每 20 秒看一次这个目录，见到没投过的就往鱼的会话里投一行（和 `/say` 一样 `mode: 'queue'`，只给 id 和完整路径，不给 `text`）：
+
+`（claude-task 通知 #<id>：请先用现有的读文件办法读取 <完整路径>，核对后按 persona 里「claude-task 做完时」那节处理，处理完删掉这个文件。）`
+
+- 鱼按 [persona-claude-task.md](persona-claude-task.md) 的「claude-task 做完时」办：读到文件、id 对得上才认，把 `text` 私信老大，然后删文件。
+- 一次只投一封；同一个文件（文件名 + 修改时间）只投一次，claude-task 重写了就再投。`prompt` 8 秒内没报错就算投进去了；报错（比如鱼的会话还没建立）下一轮再试。
+- 只认文件名是 `<方案号>-research.json` / `<方案号>-deploy.json`、内容是 JSON 且 `id` 和文件名一致的；`.tmp` 半成品不算。
+- 兜底：桥启动时删掉超过 3 天还没人处理的（按 `at`，没有就看 mtime）；persona 里也让她醒来时看一眼这个目录，桥没开时靠这个。
+- `requestId` 是 `desk-fish-notice-<id>-<mtime>`。
 
 ## 错误码总表
 

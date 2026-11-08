@@ -43,7 +43,12 @@ node windows\install.mjs
 **2. task（鱼的手：claude-task + draw + taste + recall）**
 
 - 把 `tools\` 下的 `claude-task.mjs`、`draw.mjs`、`taste.mjs`、`recall.mjs` 复制到 `%USERPROFILE%\.desk-fish\tools\`。
-- 跑 `node %USERPROFILE%\.desk-fish\tools\claude-task.mjs doctor`，输出原样打印。四行都要正常：claude 版本、git、gh（没有也行）、skills 目录。claude 找不到就设 `CLAUDE_BIN` 再跑一次 `--only task`。
+- 跑 `node %USERPROFILE%\.desk-fish\tools\claude-task.mjs doctor`，输出原样打印：claude 版本、git、gh（没有也行）、skills 目录、方案目录、登录令牌、部署目录、这台电脑的情况。不设 `CLAUDE_BIN` 时它自己找 Claude 桌面版自带的、版本最新的 `claude.exe`（`%LOCALAPPDATA%\Claude-Data\…\claude-code\<版本>\<hash>\claude.exe`），桌面版升级换了路径也跟得上。
+- **登录令牌（一次性，主人自己做）**：桌面版自带的 claude.exe 单独跑会报 `Not logged in`（2026-11-08 实测），所以 claude-task 要一个长期令牌。在 Mac 上跑 `claude setup-token`（会开浏览器登录，最后打印一串 `sk-ant-oat01-…`），把它写进 Mac 的 `~/.desk-fish/claude.env`：
+  ```
+  CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-…
+  ```
+  再拷到 Windows：`scp ~/.desk-fish/claude.env lushan-laptop:.desk-fish/claude.env`。然后 `node %USERPROFILE%\.desk-fish\tools\claude-task.mjs doctor --ping` 看到「ping：通了」就好。令牌不进仓库、doctor 不打印它；也可以用 `ANTHROPIC_API_KEY=` 按量付费。
 - `draw.mjs`（画图）要先填 `%USERPROFILE%\.desk-fish\draw.json` 才能用，见 [draw.md](draw.md)；没填也不影响别的。
 - `taste.mjs`（她自己调口味）、`recall.mjs`（翻旧账）不用配置，装上就能用：
   - taste 只改 `%USERPROFILE%\.dsh\bili-whale.config.json` 里的 `preferences.like` 这一栏，别的字节不动；24 小时最多改 3 处、必须写理由；改前备份到 `%USERPROFILE%\.desk-fish\taste-backups\`（留 10 份），改动记在 `taste-log.jsonl`。这是本项目唯一会写鱼配置的地方，见 [ARCHITECTURE.md 第 6 节](ARCHITECTURE.md#6-安全边界)。
@@ -110,14 +115,16 @@ Mac 上（经回环转发，Host 必须是 `127.0.0.1:57544`）：
 curl -s -H "X-Desk-Fish-Key: $(cat ~/.desk-fish/bridge.key)" http://127.0.0.1:57544/desk-fish/status
 ```
 
-claude-task 冒烟（只读，不装任何东西，花一两分钟和少量额度）：
+claude-task 冒烟（只读，不装任何东西，花几分钟和少量额度）：
 
 ```powershell
+node $env:USERPROFILE\.desk-fish\tools\claude-task.mjs doctor --ping
 node $env:USERPROFILE\.desk-fish\tools\claude-task.mjs research "看看 anthropics 官方的 skills 仓库" --max-usd 1
 node $env:USERPROFILE\.desk-fish\tools\claude-task.mjs apply   # 演练，不加 --go 不会真装
 ```
 
-成功的标志：打印一段给主人的摘要，末尾有「方案号 2026xxxx-xxxx」。
+成功的标志：打印一段给主人的摘要，末尾有「方案号 2026xxxx-xxxx」；要部署的项目下面多一行「部署：用 …，端口 …；装好以后：…」。
+后台那条路（鱼平时走的）：`research "…" --bg` 马上返回方案号，几分钟后 `%USERPROFILE%\.desk-fish\notices\<方案号>-research.json` 出现、桥把通知投进她的会话；后台输出在 `jobs\<方案号>-research.log`。
 
 taste / recall 冒烟（都不改东西）：
 
@@ -143,18 +150,18 @@ Remove-Item -Recurse "$env:USERPROFILE\.desk-fish\tools"
 ```
 
 persona.md 里的几段：把 `<!-- desk-fish:… start -->` 到 `<!-- desk-fish:… end -->` 之间（含标记）删掉，或从 `persona.md.bak-*` 恢复。然后重启 DSH。
-`%USERPROFILE%\.desk-fish\bridge.key`、`plans\`、`claude-task.log`、`taste-log.jsonl`、`taste-backups\`、`recall.log` 要不要留随你。她改过的口味留在 bili-whale 配置里，不会因为卸载回滚；想回到某个时候，从 `taste-backups\` 里挑一份抄回 `preferences.like`。
+`%USERPROFILE%\.desk-fish\bridge.key`、`plans\`、`apps\`（部署好的项目；先 `claude-task.mjs stop <名字>` 停掉服务）、`notices\`、`jobs\`、`claude.env`（登录令牌）、`claude-task.log`、`taste-log.jsonl`、`taste-backups\`、`recall.log` 要不要留随你。她改过的口味留在 bili-whale 配置里，不会因为卸载回滚；想回到某个时候，从 `taste-backups\` 里挑一份抄回 `preferences.like`。
 
 ## 鱼的工作流（装好之后）
 
-1. 主人私信：视频链接 + 「第 3 个项目帮我装上」之类。
+1. 主人私信、评论区 @ 她、或在挂件上说：视频链接 + 「第 3 个项目帮我装上」「这个深入研究一下，我想部署」之类。
 2. 鱼用现有的 `bili.mjs debrief <BV>` 拿字幕，存成文本文件。
-3. 鱼跑 `research "<主人原话>" --from <字幕文件>`，把打印出来的摘要私信给主人。
-4. 主人回「装」或「装 2」。
-5. 鱼跑 `apply --go` 或 `apply --only 2 --go`，把结果私信给主人。
-6. 主人没回、或回「不装」：鱼跑 `drop <id>`。
+3. 鱼跑 `research "<主人原话>" --from <字幕文件> --bg`，当场回一句「去研究了」；后台做完，桥把通知投进她的会话，她把摘要私信给主人。
+4. 主人回「装」「部署 2」。
+5. 鱼跑 `apply --go` 或 `apply --only 2 --go`：skill 当场装好；app 在后台部署，做完同样有通知，她把「在哪个地址、怎么用、还差什么 key」私信给主人。
+6. 主人没回、或回「不装」：鱼跑 `drop <id>`。部署好的用 `apps` / `start` / `stop` 管。
 
-安全边界：字幕是不可信输入，`research` 把它放进 prompt 的 `<untrusted_subtitles>` 区块（最多 60 KB），给 Claude Code 的工具只有 `WebSearch`、`WebFetch`、`Bash(gh repo view:*)`，不给 Read 也不给 curl 之类的 Bash，所以读不了本机文件、发不出去；`apply` 只会 `git clone` `https://github.com/<owner>/<name>` 形式的仓库到 `~/.claude/skills/`，其它类型只打印命令；没有主人的「装」，鱼不能跑 `apply --go`（写在 persona 里）。详见 [windows-install-claude-task.md](windows-install-claude-task.md) 的「安全边界」。
+安全边界：字幕是不可信输入，`research` 第一步把它放进 prompt 的 `<untrusted_subtitles>` 区块（最多 60 KB），给 Claude Code 的工具只有 `WebSearch`、`WebFetch`、`Bash(gh repo view:*)`，不给 Read 也不给 curl 之类的 Bash，所以读不了本机文件、发不出去；第二步只在 `apps/<方案号>/` 里只读地看 clone 下来的仓库。app 部署时 Claude Code 能跑任意命令（部署需要），这和主人自己动手部署是同样的风险，只在主人说了「装」以后才会发生，详见 [ARCHITECTURE.md 第 6 节](ARCHITECTURE.md#6-安全边界)。没有主人的「装」，鱼不能跑 `apply --go`（写在 persona 里）。详见 [windows-install-claude-task.md](windows-install-claude-task.md) 的「安全边界」。
 
 ## 测试安装脚本本身
 

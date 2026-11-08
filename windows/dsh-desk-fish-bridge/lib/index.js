@@ -15,9 +15,11 @@
  *                            最高水位记在 $DESK_FISH_HOME/growth.json），见 lib/growth.js
  *   GET|POST|DELETE /desk-fish/restart  远程重启 DSH：等 DSH 空下来，在用户桌面会话里起 restart-dsh.ps1，正常退出再重新打开；
  *                            GET 看进度和上一次的 restart.log，DELETE 取消还在等的那次。见 lib/restart.js
+ * 不是路由：每 20 秒看一眼 $DESK_FISH_HOME/notices/，claude-task 后台调研 / 部署做完写的通知，往鱼的会话里投一行
+ *                            只含 id 和路径的话，鱼自己读文件、私信老大、删文件。见 lib/notices.js
  * 每个请求：请求头 X-Desk-Fish-Key 必须等于 $DESK_FISH_HOME/bridge.key 的内容（否则 401），这是真正的防线；
  * Host 必须是回环（否则 403）只是辅助栅栏，Host 头可伪造。key 文件启动时不存在就生成。
- * 启动时顺手删掉 inbox/ 里超过 24 小时的来信。
+ * 启动时顺手删掉 inbox/ 里超过 24 小时的来信、notices/ 里超过 3 天的通知。
  * 不走 DSH 的登录 cookie（挂件拿不到），所以不调 connection.requestRejection。
  * 详见 docs/bridge-api.md。
  */
@@ -34,6 +36,7 @@ import {
 import { readLife, makeWeather } from './life.js'
 import { makeGrowthReader, emptyGrowth } from './growth.js'
 import { makeLiveWatcher, DEFAULT_FISH_SESSION } from './live.js'
+import { makeNoticeCourier, noticeMessage, cleanNotices, countNotices, NOTICE_POLL_MS } from './notices.js'
 import {
   makeRestarter, restartCommand, cleanEnv, desktopBusy, findSessionFile, freshInbox, idleVerdict,
   clampMaxWait, readRestartLog, WAIT_REASON_TEXT,
@@ -57,6 +60,7 @@ function homes() {
     keyFile: path.join(fishHome, 'bridge.key'),
     plansDir: path.join(fishHome, 'plans'),
     inboxDir: path.join(fishHome, 'inbox'),
+    noticesDir: path.join(fishHome, 'notices'),
     weatherFile: path.join(fishHome, 'weather.json'),
     restartLog: path.join(fishHome, 'restart.log'),
     logFile: path.join(dshHome, 'whale-log.jsonl'),
@@ -182,6 +186,12 @@ export default {
     } catch (e) {
       console.warn(`${TAG} 清理来信失败：${H.inboxDir}：${e?.message ?? e}`)
     }
+    try {
+      const n = cleanNotices(H.noticesDir)
+      if (n) console.log(`${TAG} 清掉 ${n} 条超过 3 天没人处理的 claude-task 通知：${H.noticesDir}`)
+    } catch (e) {
+      console.warn(`${TAG} 清理通知失败：${H.noticesDir}：${e?.message ?? e}`)
+    }
     const sayLimiter = makeRateLimiter()
     // 天气：配了 weather.json 就在后台先拉一次；之后 /life 每次只拿缓存，到点了顺手再拉（不阻塞请求）
     const weather = makeWeather({ configFile: H.weatherFile, log: (msg) => console.log(`${TAG} ${msg}`) })
@@ -270,7 +280,9 @@ export default {
       const lastLog = readLastLogLine(H.logFile)
       const night = parseNight(readTextSafe(H.nightFile))
       const sessionId = parseSession(readTextSafe(H.sessionFile))
-      const plans = listPlans(H.plansDir).filter((p) => p.status === 'pending').map(summarizePlan)
+      const allPlans = listPlans(H.plansDir)
+      const plans = allPlans.filter((p) => p.status === 'pending').map(summarizePlan)
+      const jobs = allPlans.filter((p) => p.status === 'researching' || p.status === 'deploying').map(summarizePlan)
       let liveNow = null
       try { liveNow = live.snapshot() } catch {}
       json(res, 200, {
@@ -290,7 +302,9 @@ export default {
           latest: readChat({ biliHome: H.biliHome, limit: 1 })[0] ?? null,
         },
         plans,
+        jobs,
         inbox: { pending: countInbox(H.inboxDir) },
+        notices: { pending: countNotices(H.noticesDir) },
         dsh: { port: dshPort(ctx) },
       })
     })
@@ -406,6 +420,42 @@ export default {
       if (!r.accepted) { json(res, 409, { ok: false, error: '已经在重启了', restart: restartView() }); return }
       json(res, 202, { ok: true, restart: restartView() })
     })
+
+    // claude-task 后台做完写的通知：投进鱼的会话（和 /say 一样只给 id 和路径；8 秒内没报错就算投进去了）
+    const courier = makeNoticeCourier({
+      dir: H.noticesDir,
+      sessionId: () => parseSession(readTextSafe(H.sessionFile)),
+      log: (msg) => console.log(`${TAG} ${msg}`),
+      deliver: async (sessionId, notice) => {
+        const controller = service(ctx, 'sessionController')
+        if (!controller || typeof controller.prompt !== 'function') throw new Error('会话服务不可用')
+        const content = [{ type: 'text', text: noticeMessage(notice) }]
+        const job = deliver(controller, {
+          sessionId, content, signal: new AbortController().signal, dshHome: H.dshHome,
+          requestId: `desk-fish-notice-${notice.id}-${Math.round(notice.mtimeMs)}`,
+        })
+        let timer
+        const outcome = await Promise.race([
+          job.then(() => ({ done: true }), (error) => ({ error })),
+          new Promise((r) => { timer = setTimeout(() => r({ pending: true }), SAY_ACCEPT_MS) }),
+        ])
+        clearTimeout(timer)
+        if (outcome.error) throw outcome.error
+        if (outcome.pending) job.catch((e) => console.warn(`${TAG} 通知 #${notice.id} 投递在后台失败：${e?.message ?? e}`))
+      },
+    })
+    const startCourier = () => {
+      const tick = () => { courier.tick().catch((e) => console.warn(`${TAG} 看通知出错：${e?.message ?? e}`)) }
+      const timer = setInterval(tick, NOTICE_POLL_MS)
+      if (typeof timer.unref === 'function') timer.unref()
+      tick()
+      return () => clearInterval(timer)
+    }
+    if (typeof ctx.effect === 'function') {
+      try { ctx.effect(startCourier, 'desk-fish: claude-task notices') } catch (e) { console.warn(`${TAG} 起不了通知投递：${e?.message ?? e}`) }
+    } else {
+      disposers.push(startCourier())
+    }
 
     // 订阅会话事件。DSH 没有 ctx.on、订阅抛错都不影响别的路由：status 就不带 live
     const subscribe = () => {
