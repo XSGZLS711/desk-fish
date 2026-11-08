@@ -5,15 +5,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  HOME, FADE_MS, MORNING_SIT_MS, IDLE_ROTATE_MS, LIFE_IDLE_SPOTS, SCENE_FILE, parseScene, clipPolygon,
-  normalizeLife, lifeTarget, lifeWakeAt, lifeAmbience, destinationWithLife, sampleLife, createBehavior, behaviorStep,
+  HOME, FADE_MS, MORNING_SIT_MS, IDLE_ROTATE_MS, LIFE_IDLE_SPOTS, SCENE_FILE, parseScene, clipPolygon, FREE, SPOT, ROAM_DELAY_MS,
+  normalizeLife, lifeTarget, lifeWakeAt, lifeAmbience, destinationWithLife, behaviorState, sampleLife, createBehavior, behaviorStep,
 } from '../room/lib/scene.mjs'
 import { read, renderer, main, roomRenderer } from './harness.mjs'
 
 const NOW = Date.parse('2026-11-06T00:00:00.000Z') // 墙上时间随便取一个；sampleLife 的时间都相对它
 const life = (options) => sampleLife(NOW, options)
 const scene2 = parseScene(JSON.parse(read(SCENE_FILE)))
-const V2 = Object.keys(scene2.anchors)
+const VF = Object.keys(scene2.anchors) // 现在的场景：有 floor，多一个自由走动的 spot
+const V2 = VF.filter((n) => n !== SPOT) // 没有 floor 的场景：发呆时地毯和窗边轮换
 const V1 = ['bed', 'bookshelf', 'desk', 'front', 'phone', 'sleep', 'window'] // 旧版没有地毯
 
 // ───────── lifeTarget：表 ─────────
@@ -50,6 +51,26 @@ test('lifeTarget：状态 × 作息 × 在做什么 → 锚点（表）', () => 
   for (const [what, options, state, expected] of table) {
     assert.equal(lifeTarget(options ? life(options) : null, state, { now: NOW, anchors: V2 }), expected, what)
   }
+})
+
+test('lifeTarget：能自由走动（有 spot）时发呆 = FREE（自己逛），其它照旧；FREE 不改目的地；桥的 sleep 在白天发呆时按 idle 走', () => {
+  assert.ok(VF.includes(SPOT), '现在的 scene2.json 有 floor')
+  for (const sinceAgoMs of [0, IDLE_ROTATE_MS, 2 * IDLE_ROTATE_MS]) {
+    assert.equal(lifeTarget(life({ phase: 'day', kind: 'idle', sinceAgoMs }), 'idle', { now: NOW, anchors: VF }), FREE)
+  }
+  assert.equal(lifeTarget(life({ phase: 'evening', kind: 'idle' }), 'sleep', { now: NOW, anchors: VF }), FREE, '状态 sleep 但作息是醒着发呆')
+  assert.equal(lifeTarget(life({ phase: 'sleep' }), 'idle', { now: NOW, anchors: VF }), 'sleep')
+  assert.equal(lifeTarget(life({ phase: 'day', kind: 'post' }), 'idle', { now: NOW, anchors: VF }), 'desk')
+  assert.equal(lifeTarget(life({ phase: 'morning', wakeAgoMs: 60_000 }), 'idle', { now: NOW, anchors: VF }), 'bed')
+  assert.equal(lifeWakeAt(life({ kind: 'idle', sinceAgoMs: 3 * 60_000 }), 'idle', { now: NOW, anchors: VF }), null, '自己逛：没有按时换的地方')
+  const b = { ...createBehavior(0, () => 0.5, ['rug', SPOT]), roam: SPOT, destination: SPOT }
+  assert.equal(destinationWithLife(b, life({ kind: 'idle' }), { now: NOW, anchors: VF }), b, 'FREE：同一个对象，目的地是状态机挑的')
+  assert.equal(lifeAmbience(life({ phase: 'day', kind: 'idle' }), 'sleep', { now: NOW, anchors: VF }).asleep, false, '醒着：开灯')
+  assert.equal(behaviorState('sleep', life({ phase: 'day', kind: 'idle' }), { now: NOW, anchors: VF }), 'idle')
+  assert.equal(behaviorState('sleep', life({ phase: 'sleep' }), { now: NOW, anchors: VF }), 'sleep')
+  assert.equal(behaviorState('sleep', null, { now: NOW, anchors: VF }), 'sleep', '没有 life：照旧')
+  assert.equal(behaviorState('sleep', life({ phase: 'day', kind: 'idle' }), { now: NOW, anchors: V2 }), 'sleep', '不能自由走动：照旧（life 定地方）')
+  assert.equal(behaviorState('watch', life({ phase: 'day', kind: 'idle' }), { now: NOW, anchors: VF }), 'watch')
 })
 
 test('lifeTarget：场景里没有的发呆地点去掉（v1 只剩窗边）；一个都没有回床；since 缺了从 0 算；坏 life 不炸', () => {
@@ -159,21 +180,26 @@ const walkUntilStopped = (ui) => { for (let guard = 0; ui.demo().walking() && gu
 const arrive = (ui) => { for (let i = 0; i < 6; i++) { walkUntilStopped(ui); ui.time.advance(FADE_MS + 600) } }
 const wall = () => Date.now()
 
-test('房间页：没收到 life 一切照旧；收到白天发呆 → 不睡了（状态 sleep 也一样）、开灯、去地毯看书', async () => {
+test('房间页：没收到 life 一切照旧；收到白天发呆 → 不睡了（状态 sleep 也一样）、开灯、先坐床沿，过一会儿自己出门逛', async () => {
   const ui = await roomWithLife()
   ui.send('State', { state: 'sleep' })
   ui.time.advance(FADE_MS)
   assert.equal(ui.things().bed.shown, '../assets/room2/bed-sleep.png', '没有 life：照旧跟状态睡')
   assert.ok(ui.stage.classList.contains('sleep'))
   ui.life(sampleLife(wall(), { phase: 'day', kind: 'idle' }))
-  assert.equal(ui.demo().behavior().destination, 'rug')
+  assert.equal(ui.demo().behavior().state, 'idle', '桥的 sleep 只是不在醒来窗口里：作息醒着就按 idle 走')
+  assert.equal(ui.demo().behavior().destination, HOME, '刚醒：先在床上坐着')
   assert.ok(!ui.stage.classList.contains('sleep'), '作息是白天：不熄灯')
   assert.ok(!ui.lamp.classList.contains('off'))
   assert.equal(ui.stage.dataset.state, 'idle', '呼吸动画照常')
-  arrive(ui)
-  assert.equal(ui.demo().place().anchor, 'rug')
-  assert.equal(ui.things().rug.shown, '../assets/room2/rug-read.png', '坐进地毯合成图')
-  assert.equal(ui.things().bed.shown, '../assets/room2/bed-empty.png')
+  ui.time.advance(FADE_MS)
+  assert.equal(ui.things().bed.shown, '../assets/room2/bed-sit.png', '被窝换成坐床沿')
+  let left = false
+  for (let t = 0; t <= ROAM_DELAY_MS[1] && !left; t += 1000) { ui.time.advance(1000); left = ui.demo().behavior().destination !== HOME }
+  assert.ok(left, '歇够了自己出门')
+  ui.time.advance(FADE_MS + 50)
+  assert.equal(ui.things().bed.shown, '../assets/room2/bed-empty.png', '起身离开床')
+  assert.ok(!ui.demo().seated())
   ui.life(null)
   assert.equal(ui.demo().behavior().destination, 'sleep', 'life 没了：回到只跟状态走')
   assert.ok(ui.stage.classList.contains('sleep'))
@@ -229,15 +255,16 @@ test('房间页：早上起床先坐床沿、窗外亮，15 分钟后自己去�
   assert.equal(ui.things().bed.shown, '../assets/room2/bed-phone.png')
 })
 
-test('房间页：发呆时地毯和窗边轮换；多云关雨、不提亮；晚上晴提亮一点', async () => {
+test('房间页：发呆时自己在房间里逛（空地、地毯、窗边……），不按十分钟轮换；多云关雨、不提亮；晚上晴提亮一点', async () => {
   const ui = await roomWithLife()
   ui.life(sampleLife(wall(), { phase: 'day', kind: 'idle', weather: 'cloudy' }))
-  arrive(ui)
-  assert.equal(ui.demo().place().anchor, 'rug')
   assert.ok(ui.stage.classList.contains('no-rain'))
   assert.equal(ui.stage.dataset.sky, '')
-  ui.time.advance(IDLE_ROTATE_MS)
-  assert.equal(ui.demo().behavior().destination, 'window', '十分钟后换到窗边')
+  const visited = new Set()
+  for (let i = 0; i < 40; i++) { ui.time.advance(20_000); visited.add(ui.demo().behavior().destination) }
+  assert.ok(visited.has(SPOT), `去过空地：${[...visited].join(' / ')}`)
+  assert.ok(visited.size >= 3, `去过好几个地方：${[...visited].join(' / ')}`)
+  ui.demo().roam('window', 600_000)
   arrive(ui)
   assert.equal(ui.demo().place().anchor, 'window')
   assert.equal(ui.actor.dataset.sprite, 'stand-back-up')

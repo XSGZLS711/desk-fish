@@ -23,7 +23,49 @@
 
 具体的模型 ID、首尾帧字段名、价格以官方文档为准。一段 5~10 秒、720p 的片子按次计费，先拿一两段试水。方舟的视频模型开通时可能要求先充值（2026-11-08 Seedance 2.5 要 200 元起），所以挂件动画先用即梦。
 
-## 房间过渡片
+## 房间：首尾帧 = 两张停留画面（2026-11-08 起的做法）
+
+用户要的是：只给空房间 + 她 + 要的动作，A 处停留画面 → B 处停留画面整段直接生成，不拼 sprite、不经过中间画面。
+
+1. **停留画面**（即梦生图，Seedream 5.0 Lite、3:2、2K）：参考图 = 空房间（`shell.png`）+ 她的三视图，提示词在 `tools/clips/keyframes/prompts.md`。原图拿回来后 `tools/clips/keyframes/stitch.py`（浏览器里分两块截的拼回 1536×1024）→ `keyframe.py`（对齐空房间，只按她的轮廓抠出来盖回去，房间别处全是原图）。成品和轮廓放 `tools/clips/work/keyframes/key/`，英文名的一份放 `stage/<锚点>.png`、`stage/<锚点>-mask.png`（不进 git，要 numpy + Pillow）。
+2. **上传素材**：`python3 tools/clips/keyframes/kfclip.py <from> <to>` 按两张图里她的范围裁一块窗口（比例从 16:9 / 4:3 / 1:1 / 3:4 / 9:16 挑面积最小的，左上角给即梦的「AI生成」字样留位置），写 `vid/<from>-to-<to>/` 的 first.png、last.png、prompt.txt、clip.json。from = to 就是原地循环。
+3. **生成**：即梦「视频生成 → 首尾帧」，比例「自动匹配」（按图出），Seedance 2.0 mini、720P、5 秒，提示词贴 prompt.txt。原片下载办法见 `STATUS.md`（不用 Chrome 的多文件下载）。
+4. **导入**：
+
+```bash
+node tools/clips/room.mjs kf-import <下载的.mp4> bed rug --keys tools/clips/work/keyframes/stage --window 520,230,960,720
+node tools/clips/room.mjs kf-import <下载的.mp4> rug rug --keys tools/clips/work/keyframes/stage --window 490,426,507,507   # 原地循环
+```
+
+kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画面）→ 调色（视频里的房间整体偏暗，按背景的均值、标准差对齐）→ **按差异抠她**：视频自己逐像素的时间中位数当干净背景，每帧只取和它明显不一样的地方（她、影子），其余一律用清晰的底图（视频偏糊，整块贴上去会看出一个发雾的方框）。她在一处待了一半以上的帧（比如最后一直趴在床上），中位数在那里就是她，会把她当背景抠掉（身子和床单叠在一起），所以中位数和底图差太多的地方改用底图；导入时还会核对首帧、尾帧里她的轮廓（往里收 12 像素的身体核心）至少留下 97%，不够就报错、不写进素材目录，对比图在 `tools/clips/work/kf-<from>-to-<to>/matte-first.png` / `matte-last.png`（红 = 是她却没留下）；原地循环她一直在，改用停留画面的轮廓外扩 20 像素 → 左上角水印那块换回底图 → 头尾各 0.25 秒向停留画面渐变 → VP9 → 两头的停留画面裁成 `poses/<锚点>.png` → 登记 `transitions` + `poses`（循环登记进 `loops`）。
+
+**默认登记进预览场景 `assets/room2/scene2-kf.json`**（没有就从 scene2.json 复制一份）：片子没齐之前不动线上的 scene2.json。浏览器看：`room/index.html?scene=scene2-kf.json`，开发者工具 `roomDemo.clip('bed', 'rug')`、`roomDemo.loop()`。无头录屏：`node tools/clips/keyframes/record-room.mjs <url> <秒> <输出目录> '<JS>'`；一步步调接口：`probe-room.mjs`。
+
+床上换姿势这种可以倒放的，导入时加 `--reverse`，倒放一份登记成 to → from（走路别倒放，会倒着走）。生成时她容易穿过椅子 / 书桌：提示词写清楚从哪一侧绕进去，再加一句「身体任何部分都不能穿过椅子、椅背和书桌」。
+
+`loops`（scene2.json 新字段）：`{ <锚点>: { clip, ms, rect } }`，她坐在这个锚点的姿势图里、目的地就是这里时，隔 20~60 秒（随机，`LOOP_GAP_MS`）播一遍；目的地一变、开始走、熄灯时片子盖着书桌就不播。
+
+## 房间：连续生成（只给首帧）
+
+2026-11-08 用户指出：床的三张合成图（坐床沿、睡觉、趴着玩手机）是连床带人各画各的，枕头、抱枕、被子的位置都不一样，拿它们当首尾帧，模型只能在两张对不上的床之间硬变。改成**一张空房间 + 她一个角色**：
+
+- 每段的**首帧**是我们拼的：空房间底图 + 她正面站在锚点的站位上（`<锚点>.stand`），或者上一段生成出来的姿势。
+- **只给首帧，不给尾帧**，模型自己把动作做完；**最后一帧**就是她在那里的静态画面，存成 `assets/room2/poses/<锚点>.png`，登记进 scene2.json 的 `poses`（房间页展开成一件 `pose-<锚点>` 组件，原来的合成图 / sprite 不再用）。
+- **连着做**：坐床沿那段的最后一帧，就是「躺下」「趴着玩手机」的首帧（`seq-prep bed sleep`），一定接得上。
+- 只留她动作的那一块（`region`），边缘 36 像素渐变进空房间，房间别处永远是同一张底图。
+- 上传给模型的是按动作范围裁出来的一块（`window`），比例从 16:9 / 4:3 / 1:1 / 3:4 / 9:16 里挑面积最小的，放大到 720P 再传：生成出来比整间房清楚。
+- 起身 / 坐起来不用另外生成：倒放。
+
+```bash
+node tools/clips/room.mjs seq-prep bed.stand bed        # → tools/clips/work/seq-bed.stand-to-bed/：first-upload.png（传这张）、prompt.md、seq.json
+# 即梦：视频生成 → 只传首帧（图生视频）→ 比例选 seq.json 里的 aspect → 720P、5 秒 → 提示词贴 prompt.md
+node tools/clips/room.mjs seq-import <下载的.mp4> bed.stand bed --speed 1.2
+node tools/clips/room.mjs seq-prep bed sleep            # 首帧是上一段的最后一帧
+```
+
+seq-import：对齐（模型可能轻微缩放平移）→ 核对首帧（SSIM / PSNR，尾帧不核对）→ 每帧只留动作那一块、边缘渐变进底图、开头 0.25 秒向首帧静态画面渐变 → VP9（crf 24）+ 倒放 → `poses/<to>.png`（和透明的 `-empty.png`）→ 登记 `transitions`（两段，带 `rect`）和 `poses`。生成的结尾要定住约 1 秒，最后一帧才稳。
+
+## 房间过渡片（首尾帧，旧做法）
 
 ### 用户拿到视频之前
 
@@ -100,13 +142,15 @@ Chrome 打开 `chrome://inspect` → 房间页 inspect → 控制台 `roomDemo.l
 | `sleep-out`、`watch-out`、`write-out` | 退场 | 这个姿势 → `idle` | 从这个姿势回 idle 时先播一次 |
 | `idle-stretch`、`idle-yawn`、`idle-curtsy`、`idle-bubbles`、`idle-look` | 小动作 | `idle` → `idle` | 闲着（idle 状态）时每 1~3 分钟随机来一个 |
 
+**待机别做成循环。** 2026-11-08 第一段 idle 是 5 秒的东张西望、眨眼，做成 `idle.webm` 一直循环，看起来就是她每 5 秒重复同一套动作，很怪。现在仓库里这段改名成 `idle-look.webm`（小动作）：站着不动时是静态图加 CSS 呼吸，隔 1~3 分钟才东张西望一次。以后待机的动作都做成 `idle-<动作>` 小动作；`idle` 循环只适合几乎看不出在动的东西（头发轻轻飘）。
+
 睡觉是三段接力：`sleep-in`（入睡）→ `sleep`（循环）→ `sleep-out`（醒来），入睡尾帧 = 循环首帧 = 醒来首帧 = `sleep.png`。
 sleep ↔ watch 这种两个都有进退场的，会先退场回 idle 再进场。递文件、惊讶、看手机、happy 是一下子的事，不播进退场。
 
 ### 用户拿到视频之前
 
 ```bash
-node tools/clips/anim.mjs prep idle         # 待机循环
+node tools/clips/anim.mjs prep idle-look    # 待机小动作（东张西望）；别做 idle 循环，见上
 node tools/clips/anim.mjs prep sleep-in     # 睡觉三段：sleep-in、sleep、sleep-out 各 prep 一次
 ```
 

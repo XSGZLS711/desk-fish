@@ -10,7 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   SCENE_FILE, SCENE_DIR, SCENE_SPRITE_DIRS, ANY,
-  parseScene, componentImages, thingOrder, anchorHeight,
+  parseScene, componentImages, thingOrder, anchorHeight, heightAt, standPoint, standingSprite, poseRef,
 } from '../../../apps/widget/room/lib/scene.mjs'
 import { pngSize } from './media.mjs'
 
@@ -27,7 +27,9 @@ export function loadScene(file = SCENE_PATH) {
 /** 锚点名对不对；不对就抛错并列出有哪些。 */
 export function checkAnchor(scene, name, { wildcard = false } = {}) {
   if (wildcard && name === ANY) return name
-  if (!scene.anchors[name]) throw new Error(`没有锚点 ${JSON.stringify(name)}：有 ${Object.keys(scene.anchors).join(' / ')}`)
+  // spot 是自由走动的临时目的地（坐标每次都变），不能拿来做过渡片；<锚点>.stand 是站在那个锚点的站位上
+  const names = Object.keys(scene.anchors).filter((n) => !scene.anchors[n].spot)
+  if (!names.includes(poseRef(name).anchor)) throw new Error(`没有锚点 ${JSON.stringify(name)}：有 ${names.join(' / ')}（也可以写 <锚点>.stand）`)
   return name
 }
 
@@ -47,8 +49,14 @@ export function findSprite(name, widgetDir = WIDGET_DIR) {
  * @returns {{ shell: string, width: number, height: number, layers: Array<{ name: string, file: string, x: number, y: number, w: number, h: number, flip: boolean, scaled: boolean, her: boolean }> }}
  */
 export function stillLayers(scene, anchorName, { widgetDir = WIDGET_DIR, size = (f) => pngSize(f) } = {}) {
-  const anchor = scene.anchors[checkAnchor(scene, anchorName)]
-  const seated = anchor.composite ? anchorName : null
+  const ref = poseRef(checkAnchor(scene, anchorName))
+  let anchor = scene.anchors[ref.anchor]
+  if (ref.stand) {
+    // 站在站位上、正面朝镜头：家具都是空的，她用站姿，高度按脚底 y
+    const p = standPoint(scene, ref.anchor)
+    anchor = { x: p.x, y: p.y, sprite: standingSprite(scene), heightPx: heightAt(scene, p.y), flat: false }
+  }
+  const seated = anchor.composite ? ref.anchor : null
   const images = componentImages(scene, seated)
   const things = scene.components.map((c) => ({ name: c.name, x: c.x, y: c.y, flat: c.flat }))
   const actor = anchor.composite ? null : { name: '\u0000actor', x: anchor.x, y: anchor.y, flat: anchor.flat }
@@ -149,6 +157,40 @@ export function registerTransition(text, entry) {
   const last = text.lastIndexOf('}')
   const before = text.slice(0, last).replace(/\s*$/, '')
   return `${before},\n  "transitions": ${body}\n${text.slice(last)}`
+}
+
+/** 在 scene2.json 文字里登记（或替换）一个锚点的姿势图：只改 "poses" 那一段，没有就在末尾加上。 */
+export function registerPose(text, anchor, pose) {
+  const json = JSON.parse(text)
+  const poses = { ...(json.poses && typeof json.poses === 'object' ? json.poses : {}), [anchor]: pose }
+  const body = `{\n${Object.entries(poses).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n  }`
+  const key = /"poses"\s*:\s*/.exec(text)
+  if (key) {
+    const open = key.index + key[0].length
+    const end = matchBracket(text, open)
+    if (text[open] !== '{' || end < 0) throw new Error('scene2.json 的 poses 不是对象')
+    return text.slice(0, open) + body + text.slice(end + 1)
+  }
+  const last = text.lastIndexOf('}')
+  const before = text.slice(0, last).replace(/\s*$/, '')
+  return `${before},\n  "poses": ${body}\n${text.slice(last)}`
+}
+
+/** 在 scene2.json 文字里登记（或替换）一个锚点的原地循环片 { clip, ms, rect }：只改 "loops" 那一段，没有就在末尾加上。 */
+export function registerLoop(text, anchor, loop) {
+  const json = JSON.parse(text)
+  const loops = { ...(json.loops && typeof json.loops === 'object' ? json.loops : {}), [anchor]: loop }
+  const body = `{\n${Object.entries(loops).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n  }`
+  const key = /"loops"\s*:\s*/.exec(text)
+  if (key) {
+    const open = key.index + key[0].length
+    const end = matchBracket(text, open)
+    if (text[open] !== '{' || end < 0) throw new Error('scene2.json 的 loops 不是对象')
+    return text.slice(0, open) + body + text.slice(end + 1)
+  }
+  const last = text.lastIndexOf('}')
+  const before = text.slice(0, last).replace(/\s*$/, '')
+  return `${before},\n  "loops": ${body}\n${text.slice(last)}`
 }
 
 /** 从 scene2.json 文字里去掉一对 from → to 的登记。 */

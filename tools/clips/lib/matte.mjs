@@ -1,0 +1,173 @@
+/**
+ * 首尾帧片子的“按差异抠她”：视频里的房间比底图糊、颜色也差一点，整块贴上去会看出一个发雾的方框。
+ * 每一帧只取视频里和底图明显不一样的地方（她、她的影子、她碰过的东西），其余全用底图。
+ * 都在半分辨率上算（快、边缘也更圆滑），最后放大回原尺寸。纯函数，只用 TypedArray。
+ */
+
+/** 半径 r 的方框模糊（可分离，两遍滑动和）。 */
+export function boxBlur(src, w, h, r) {
+  if (r <= 0) return Float32Array.from(src)
+  const tmp = new Float32Array(w * h), out = new Float32Array(w * h)
+  for (let y = 0; y < h; y++) {
+    let s = 0
+    const row = y * w
+    for (let x = -r; x <= r; x++) s += src[row + Math.min(w - 1, Math.max(0, x))]
+    for (let x = 0; x < w; x++) {
+      tmp[row + x] = s / (2 * r + 1)
+      s += src[row + Math.min(w - 1, x + r + 1)] - src[row + Math.max(0, x - r)]
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let s = 0
+    for (let y = -r; y <= r; y++) s += tmp[Math.min(h - 1, Math.max(0, y)) * w + x]
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = s / (2 * r + 1)
+      s += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x]
+    }
+  }
+  return out
+}
+
+/** 二值图（Uint8Array 0/1）的方形膨胀（grow > 0）/ 腐蚀（grow < 0），用方框和判断，O(像素数)。 */
+export function morph(bin, w, h, grow) {
+  if (grow === 0) return Uint8Array.from(bin)
+  const r = Math.abs(grow)
+  const f = Float32Array.from(bin)
+  const s = boxBlur(f, w, h, r)
+  const out = new Uint8Array(w * h)
+  const eps = 1e-4
+  for (let i = 0; i < out.length; i++) out[i] = grow > 0 ? (s[i] > eps ? 1 : 0) : (s[i] > 1 - eps ? 1 : 0)
+  return out
+}
+
+/** 去掉小于 minArea 的连通块，再把被包住的洞填上（从四边灌水，灌不到的 0 算洞）。 */
+export function cleanBlobs(bin, w, h, minArea) {
+  const lab = new Int32Array(w * h)
+  const keep = new Uint8Array(w * h)
+  const stack = new Int32Array(w * h)
+  let id = 0
+  for (let i = 0; i < bin.length; i++) {
+    if (!bin[i] || lab[i]) continue
+    id++
+    let top = 0, n = 0
+    stack[top++] = i; lab[i] = id
+    const members = []
+    while (top) {
+      const p = stack[--top]; members.push(p); n++
+      const x = p % w, y = (p / w) | 0
+      if (x > 0 && bin[p - 1] && !lab[p - 1]) { lab[p - 1] = id; stack[top++] = p - 1 }
+      if (x < w - 1 && bin[p + 1] && !lab[p + 1]) { lab[p + 1] = id; stack[top++] = p + 1 }
+      if (y > 0 && bin[p - w] && !lab[p - w]) { lab[p - w] = id; stack[top++] = p - w }
+      if (y < h - 1 && bin[p + w] && !lab[p + w]) { lab[p + w] = id; stack[top++] = p + w }
+    }
+    if (n >= minArea) for (const p of members) keep[p] = 1
+  }
+  // 填洞
+  const seen = new Uint8Array(w * h)
+  let top = 0
+  const push = (p) => { if (!keep[p] && !seen[p]) { seen[p] = 1; stack[top++] = p } }
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x) }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1) }
+  while (top) {
+    const p = stack[--top]
+    const x = p % w, y = (p / w) | 0
+    if (x > 0) push(p - 1)
+    if (x < w - 1) push(p + 1)
+    if (y > 0) push(p - w)
+    if (y < h - 1) push(p + w)
+  }
+  for (let i = 0; i < keep.length; i++) if (!keep[i] && !seen[i]) keep[i] = 1
+  return keep
+}
+
+export const MATTE = Object.freeze({ blur: 2, threshold: 14, minArea: 60, close: 6, grow: 5, feather: 4, decay: 0.7 })
+
+/**
+ * 视频自己的“干净背景”：半分辨率每个像素在各帧里的中位数（她在每个位置只停一会儿，中位数就是那里没有她的样子）。
+ * frames 是半分辨率 rgb（halfGray3 的结果）的数组；返回三个通道、已经按 MATTE.blur 模糊过的 Float32Array。
+ */
+export function cleanPlate(frames, hw, hh, blur = MATTE.blur) {
+  const n = frames.length
+  const vals = new Float32Array(n)
+  const plate = [new Float32Array(hw * hh), new Float32Array(hw * hh), new Float32Array(hw * hh)]
+  for (let c = 0; c < 3; c++) {
+    for (let i = 0; i < hw * hh; i++) {
+      for (let k = 0; k < n; k++) vals[k] = frames[k][c][i]
+      vals.sort()
+      plate[c][i] = n % 2 ? vals[n >> 1] : (vals[n / 2 - 1] + vals[n / 2]) / 2
+    }
+    plate[c] = boxBlur(plate[c], hw, hh, blur)
+  }
+  return plate
+}
+
+/**
+ * 中位数背景里混进了她的地方换成底图：她在某处待了一半以上的帧（比如最后趴在床上），中位数在那里就是她，
+ * 拿它当背景会把她当成背景抠掉（身子变成空床单）。plate 和 ref（底图，半分辨率、同样模糊过、颜色已对齐）
+ * 三通道平均差超过 tol 的像素改用 ref。原地改 plate，返回换掉的像素数。
+ */
+export function fillPlate(plate, ref, tol = 22) {
+  let n = 0
+  for (let i = 0; i < plate[0].length; i++) {
+    const d = (Math.abs(plate[0][i] - ref[0][i]) + Math.abs(plate[1][i] - ref[1][i]) + Math.abs(plate[2][i] - ref[2][i])) / 3
+    if (d > tol) { plate[0][i] = ref[0][i]; plate[1][i] = ref[1][i]; plate[2][i] = ref[2][i]; n++ }
+  }
+  return n
+}
+
+/** 权重 weight（0..1）在轮廓 mask（灰度，> threshold 算她）里的平均值：她的身子有多少被留下了。轮廓是空的返回 1。 */
+export function coverage(weight, mask, threshold = 128) {
+  let sum = 0, n = 0
+  for (let i = 0; i < mask.length; i++) if (mask[i] > threshold) { sum += weight[i]; n++ }
+  return n ? sum / n : 1
+}
+
+/**
+ * 一帧的“她”权重（0..1，原分辨率 w×h 的 Float32Array）：和视频自己的干净背景（cleanPlate）在半分辨率上比，差超过 threshold 的算她，
+ * 去小点、闭运算、填洞、外扩、羽化；prev 是上一帧的半分辨率权重，按 decay 拖一点尾巴（防闪）。
+ * @returns {{ weight: Float32Array, half: Float32Array }}
+ */
+export function herMatte(frame, plate, w, h, prev = null, o = MATTE) {
+  const hw = w >> 1, hh = h >> 1
+  const fa = halfGray3(frame, w, h)
+  const d = new Float32Array(hw * hh)
+  for (let c = 0; c < 3; c++) {
+    const ba = boxBlur(fa[c], hw, hh, o.blur)
+    for (let i = 0; i < d.length; i++) d[i] += Math.abs(ba[i] - plate[c][i]) / 3
+  }
+  let bin = new Uint8Array(hw * hh)
+  for (let i = 0; i < bin.length; i++) bin[i] = d[i] > o.threshold ? 1 : 0
+  bin = morph(morph(bin, hw, hh, o.close), hw, hh, -o.close)
+  bin = cleanBlobs(bin, hw, hh, o.minArea)
+  bin = morph(bin, hw, hh, o.grow)
+  const half = boxBlur(Float32Array.from(bin), hw, hh, o.feather)
+  if (prev) for (let i = 0; i < half.length; i++) half[i] = Math.max(half[i], prev[i] * o.decay)
+  return { weight: upsample(half, hw, hh, w, h), half }
+}
+
+export function halfGray3(rgb, w, h) {
+  const hw = w >> 1, hh = h >> 1
+  const out = [new Float32Array(hw * hh), new Float32Array(hw * hh), new Float32Array(hw * hh)]
+  for (let y = 0; y < hh; y++) {
+    for (let x = 0; x < hw; x++) {
+      const p0 = ((2 * y) * w + 2 * x) * 3, p1 = p0 + 3, p2 = p0 + w * 3, p3 = p2 + 3
+      for (let c = 0; c < 3; c++) out[c][y * hw + x] = (rgb[p0 + c] + rgb[p1 + c] + rgb[p2 + c] + rgb[p3 + c]) / 4
+    }
+  }
+  return out
+}
+
+/** 半分辨率权重双线性放大到 w×h（w、h 可以是奇数）。 */
+export function upsample(src, sw, sh, w, h) {
+  const out = new Float32Array(w * h)
+  for (let y = 0; y < h; y++) {
+    const fy = Math.min(sh - 1, Math.max(0, (y + 0.5) / 2 - 0.5)), y0 = Math.floor(fy), y1 = Math.min(sh - 1, y0 + 1), ty = fy - y0
+    for (let x = 0; x < w; x++) {
+      const fx = Math.min(sw - 1, Math.max(0, (x + 0.5) / 2 - 0.5)), x0 = Math.floor(fx), x1 = Math.min(sw - 1, x0 + 1), tx = fx - x0
+      const a = src[y0 * sw + x0] * (1 - tx) + src[y0 * sw + x1] * tx
+      const b = src[y1 * sw + x0] * (1 - tx) + src[y1 * sw + x1] * tx
+      out[y * w + x] = a * (1 - ty) + b * ty
+    }
+  }
+  return out
+}

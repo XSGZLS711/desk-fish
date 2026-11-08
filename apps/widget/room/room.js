@@ -1,8 +1,9 @@
 import { normalizeGrowth, growthCountsText, growthNextText, growthNews, celebrationText, sampleGrowth } from '../lib/room.mjs'
 import {
-  WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS,
+  WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS, LOOP_GAP_MS,
   transitionFor, clipSrc,
-  SCENE_FILE, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkPosition,
+  SCENE_FILE, SCENE_DIR, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkMotion,
+  WALK_STEP_PX, SPOT, withSpot, randomSpot, behaviorState, seatClip, unseatClip, rectsOverlap,
   standPoint, zIndexFor, componentImages, nextSeatAction, standingSprite, roamTargets,
   clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
   normalizeLife, lifeTarget, lifeWakeAt, lifeAmbience, destinationWithLife, sampleLife, MORNING_SIT_MS, IDLE_ROTATE_MS,
@@ -14,10 +15,16 @@ import {
  * - 层次：壳子 <img> → 一组“物件”（每件家具一个 .thing，里面两张 <img> 交替做 0.4 秒交叉淡入淡出；她是 #actor），按底边 y 排 z-index，
  *   flat 的地毯垫底 → 环境层（窗外雨在家具后面，台灯光晕在上面）→ 气泡。她到了带 composite 的锚点：走到站位 → 播 sit-1..4 → 淡入合成图、隐藏人物；
  *   离开时先淡出合成图换回空家具、在站位淡入站姿，再走（lib/scene.mjs 的 nextSeatAction 决定下一步）。
- * - 走动：planPath 规划（沿走廊，不穿家具），requestAnimationFrame 匀速走，高度随脚底 y 实时变，播 walk 四帧；
+ * - 走动：planPath 规划（场景有 floor 时在地板多边形里寻路、拐弯是圆弧、直线路线随机弯一点；没有就沿走廊），
+ *   requestAnimationFrame 按 walkMotion 走：起步加速、到站减速，远处走得慢；走路四帧按走过的距离换（脚步和位移对得上），
+ *   身体随步子上下起伏、微微摆动，转身时 --facing 有个短过渡，脚下有影子。
  *   普通坐姿锚点到达先播 sit 过渡、离开倒放。状态变化不打断正在走的路，只改目的地（从当前位置重新规划）。
+ * - 自由走动（有 floor）：闲着时多半去地板上随便一个点（锚点 spot，坐标由 randomSpot 挑）站一会儿，逛完多半接着逛下一处，
+ *   其余时候去地毯、窗边、书架、床上歇着。作息说她在发呆时也是这样自己逛（lifeTarget 返回 FREE）。
  * - 过渡片（v2）：scene2.json 的 transitions 登记了 A → B 的整间房视频时，nextSeatAction 返回 'clip'：#clip 淡入（150ms）播放，
  *   ended 时底下切成 B 的静态画面，再淡出；播放期间不接新动作，播完按最新目的地继续。减少动态效果、settle()、视频出错或 2 秒没 canplay 时走原流程。
+ * - 原地循环片（scene2.json 的 loops）：她定格在有循环片的姿势图上、目的地就是这里时，隔 LOOP_GAP_MS（随机）播一遍原地的小动作
+ *   （首帧 = 尾帧 = 姿势图，走的还是过渡片那套播放层）；目的地一变、开始走、熄灯盖着书桌时不播。
  * - 行为：behaviorStep 状态机，这里只负责定时 tick、把目的地变成走动、把姿势画出来。
  * - 她的生活（fish:life，主进程每 60 秒推一次桥插件 /desk-fish/life）：每走一步状态机后用 destinationWithLife 改目的地
  *   （作息睡觉 → 床上睡、早上先坐床沿再去书桌、发动态/回评论/写日记 → 书桌、看视频 → 趴床玩手机、发呆 → 地毯/窗边轮换），
@@ -32,7 +39,9 @@ import {
   const api = window.fish ?? null
   const query = new URLSearchParams(typeof location !== 'undefined' ? location.search : '')
   const DEMO = query.get('demo') === '1'
-  const SCENE_URL = `../${SCENE_FILE}`
+  // ?scene=scene2-kf.json：换一份场景预览（只认 assets/room2/ 下 scene2*.json；Electron 拿不到时照旧退到 window.fish.sceneConfig()）
+  const SCENE_OVERRIDE = /^scene2[\w-]*\.json$/.test(query.get('scene') ?? '') ? query.get('scene') : null
+  const SCENE_URL = `../${SCENE_OVERRIDE ? `${SCENE_DIR}/${SCENE_OVERRIDE}` : SCENE_FILE}`
   const RAIN_DROPS = 48
   const PRELOAD_TIMEOUT_MS = 3000
 
@@ -63,7 +72,8 @@ import {
   let activePose = 0
   let currentSrc = null
   let place = { anchor: HOME, x: 0, y: 0, height: 0, facing: 1 } // 站定时在哪
-  let walk = null // { path, target, startedAt, facing, raf }
+  let walk = null // { path, target, startedAt, startFacing, facing, raf }
+  let spotFor = 0 // 已经给 behavior.spotId 的第几次空地挑过坐标
   let transition = null // { timer, cancel }
   let seated = false // v2：合成图正显示着（她“在家具里”，#actor 隐藏）
   let instant = false // settle()/进场：所有过渡一步到位
@@ -71,6 +81,7 @@ import {
   let handoffTimer = null
   let bubbleTimer = null
   let reduced = false
+  let loopTimer = null // { anchor, timer }：下一次在这个锚点播原地循环片
   let playing = null // 正在播的过渡片：{ transition, target, phase: 'loading'|'playing'|'ending', switched, timer }
   const failedClips = new Set() // 加载/播放失败过的 clip，这次会话里不再试
   let life = null // 桥插件 /desk-fish/life（normalizeLife 之后）；null = 照旧只跟状态走
@@ -366,8 +377,8 @@ import {
     if (!scene || walk || transition || playing || seated) return // 坐在合成图里时人物是隐藏的；播片时由片子收尾
     showSprite(standingPose())
   }
-  /** 直接落在锚点上（进场、settle）。 */
-  function placeAt(name) {
+  /** 直接落在锚点上（进场、settle、走到了）。keepFacing：空地（spot）上沿用走过来时的朝向。 */
+  function placeAt(name, keepFacing = place.facing) {
     const anchor = scene.anchors[name] ?? scene.anchors[HOME] ?? Object.values(scene.anchors)[0]
     if (!anchor) return
     // 锚点的姿势图是按它所在位置画的，站定后朝向只看锚点的 flip（走路时才按方向翻转）
@@ -375,7 +386,7 @@ import {
     const at = standPoint(scene, resolved) ?? { x: anchor.x, y: anchor.y }
     // 合成图锚点站在支路末端，高度按那里的 depth；普通锚点照 heightPx / depth
     const height = anchor.composite ? heightAt(scene, at.y) : anchorHeight(scene, anchor)
-    place = { anchor: resolved, x: at.x, y: at.y, height, facing: anchor.flip ? -1 : 1 }
+    place = { anchor: resolved, x: at.x, y: at.y, height, facing: anchor.spot ? keepFacing : anchor.flip ? -1 : 1 }
     setPlace(place.x, place.y, place.height, place.facing)
     if (seated) placeBubble()
   }
@@ -404,16 +415,22 @@ import {
     if (walk.raf != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(walk.raf)
     walk = null
     actor.classList.remove('walking')
+    actor.style.setProperty('--bob', '0')
+    actor.style.setProperty('--tilt', '0')
   }
   function walkFrames() { return scene.animations.walk ?? null }
   function sitFrames() { return scene.animations.sit ?? null }
   /** 到了：站定在目标锚点；目标是坐姿就先播 sit 过渡再换成锚点的图。 */
   function arrive(target) {
+    const facing = walk?.facing ?? place.facing
     stopWalk()
-    placeAt(target)
+    placeAt(target, facing)
     const anchor = currentAnchor()
     if (anchor?.composite) { applyDestination(); return } // 坐下、淡入合成图由 nextSeatAction 安排
     const pose = standingPose()
+    // 普通锚点（窗边、书架、床前）登记了“站 → 摆姿势”的片：先转成正面站姿，再播片
+    const plan = anchor && !anchor.spot && pose === anchor.sprite && !holding() && clipsEnabled() ? seatClip(scene, target, blockedClips()) : null
+    if (plan) { standThen(() => startClip(plan.transition, plan.to)); return }
     const sit = sitFrames()
     if (!instant && anchor && isSeated(anchor.sprite) && pose === anchor.sprite && sit) {
       playFrames(sit.frames, sit.fps, () => { showSprite(pose); applyDestination() })
@@ -425,38 +442,64 @@ import {
   function frame() {
     if (!walk) return
     const elapsed = now() - walk.startedAt
-    const pos = walkPosition(scene, walk.path, elapsed, WALK_SPEED, walk.facing)
+    const pos = walkMotion(scene, walk.path, elapsed, { speed: WALK_SPEED, initialFacing: walk.startFacing })
     walk.facing = pos.facing
     walk.x = pos.x
     walk.y = pos.y
     setPlace(pos.x, pos.y, pos.height, pos.facing)
+    // 走过的距离换帧：一帧 WALK_STEP_PX（“最近处”的像素，walkMotion 已按近大远小换算），两帧一步，每步身体起伏一次
+    const steps = pos.travelled / WALK_STEP_PX
     const anim = walkFrames()
-    if (anim) showSprite(anim.frames[Math.floor((elapsed * anim.fps) / 1000) % anim.frames.length], { fade: false })
+    if (anim) showSprite(anim.frames[Math.floor(steps) % anim.frames.length], { fade: false })
+    const sway = reduced ? 0 : pos.pace // 减少动态效果：不起伏
+    actor.style.setProperty('--bob', (Math.abs(Math.sin((Math.PI * steps) / 2)) * pos.height * 0.014 * sway).toFixed(2))
+    actor.style.setProperty('--tilt', (Math.sin((Math.PI * steps) / 4) * 1.4 * sway).toFixed(2))
     if (pos.done) { arrive(walk.target); return }
     walk.raf = requestAnimationFrame(frame)
   }
   function beginWalk(target) {
-    const from = walk ? { x: walk.x, y: walk.y } : place.anchor
+    // 站在空地上时 spot 可能已经挪到下一个点了：从她真正站的地方出发
+    const from = walk ? { x: walk.x, y: walk.y } : place.anchor === SPOT ? { x: place.x, y: place.y } : place.anchor
     const initialFacing = walk ? walk.facing : place.facing
     let path
-    try { path = planPath(scene, from, target) } catch (err) { console.warn(`[room] ${err?.message || err}`); placeAt(target); refreshPose(); return }
+    try { path = planPath(scene, from, target, random) } catch (err) { console.warn(`[room] ${err?.message || err}`); placeAt(target); refreshPose(); return }
     stopWalk()
     if (path.length <= 0 || instant) { arrive(target); return } // settle()：直接落位
-    walk = { path, target, startedAt: now(), facing: initialFacing, x: path.points[0].x, y: path.points[0].y, raf: null }
+    const end = path.points[path.points.length - 1]
+    walk = { path, target, goal: { x: end.x, y: end.y }, startedAt: now(), startFacing: initialFacing, facing: initialFacing, x: path.points[0].x, y: path.points[0].y, raf: null }
     actor.classList.add('walking')
     frame()
   }
   /** 目的地变了就动身：已经在走就从当前位置改道（不打断），坐着就先起身（倒放 sit）。 */
+  /** 目的地是空地（spot）、又是新的一次（spotId 变了）：挑个地板上的点，把 spot 挪过去。 */
+  function assignSpot() {
+    if (behavior.destination !== SPOT || !scene?.anchors?.[SPOT] || behavior.spotId === spotFor) return
+    spotFor = behavior.spotId
+    const here = walk ? { x: walk.x, y: walk.y } : { x: place.x, y: place.y }
+    const p = randomSpot(scene, random, here)
+    if (p) scene = withSpot(scene, p)
+  }
   function applyDestination() {
     if (!scene) return
+    assignSpot()
     const target = behavior.destination in scene.anchors ? behavior.destination : HOME
-    if (walk) { if (walk.target !== target) beginWalk(target); return }
+    if (walk) {
+      // 换了目的地，或者正往空地走时又挑了下一块空地（spot 挪了）：从当前位置改道
+      const goal = standPoint(scene, target)
+      if (walk.target !== target || (goal && Math.hypot(goal.x - walk.goal.x, goal.y - walk.goal.y) > 1)) beginWalk(target)
+      return
+    }
     if (transition || playing) return // 过渡/过渡片播完会再调一次
     advanceComposite(target)
   }
   /** 从普通坐姿锚点起身（倒放 sit）再走；站着就直接走。 */
   function leaveAndWalk(target) {
     const anchor = currentAnchor()
+    // 普通锚点上摆着姿势（坐着看书、背对看窗外……）、登记了“起身”的片：播片站起来，再走
+    if (anchor && !anchor.composite && !anchor.spot && actor.dataset.sprite === anchor.sprite && clipsEnabled()) {
+      const plan = unseatClip(scene, place.anchor, blockedClips())
+      if (plan) { startClip(plan.transition, plan.to ?? place.anchor, { stand: !plan.to }); return }
+    }
     const sit = sitFrames()
     if (!reduced && !instant && anchor && !anchor.composite && isSeated(anchor.sprite) && sit && actor.dataset.sprite === anchor.sprite) {
       playFrames([...sit.frames].reverse(), sit.fps, applyDestination) // 起身后按那时的目的地走
@@ -470,10 +513,28 @@ import {
   }
   /** v2：按 nextSeatAction 一步步来，每步做完再调 applyDestination。 */
   function advanceComposite(target) {
-    const action = nextSeatAction(scene, { anchor: place.anchor, seated }, target, { hold: holding(), clips: clipsEnabled(), skip: failedClips })
+    let action = nextSeatAction(scene, { anchor: place.anchor, seated }, target, { hold: holding(), clips: clipsEnabled(), skip: blockedClips() })
+    // 从一块空地去下一块空地：锚点名一样（都是 spot），但坐标换了，要走过去
+    const spot = scene.anchors[SPOT]
+    if (target === SPOT && place.anchor === SPOT && !seated && spot && Math.hypot(spot.x - place.x, spot.y - place.y) > 1) action = 'walk'
     const fade = !instant && !reduced
+    const posture = clipsEnabled() && !holding()
+    // 没有直达片、但能经过床沿（HOME）接上两段片：先播去床沿那段，播完 applyDestination 再接下一段（首尾帧片子都以床沿为中心）
+    if (action !== 'clip' && posture && seated && place.anchor !== target && place.anchor !== HOME && target !== HOME) {
+      const toHome = transitionFor(scene, place.anchor, HOME, blockedClips())
+      if (toHome && transitionFor(scene, HOME, target, blockedClips())) { cancelLoop(); startClip(toHome, HOME); return }
+    }
     if (action === 'clip') {
-      startClip(transitionFor(scene, place.anchor, target, failedClips), target)
+      startClip(transitionFor(scene, place.anchor, target, blockedClips()), target)
+    } else if (action === 'unseat' && posture && unseatClip(scene, place.anchor, blockedClips())) {
+      // 登记了起身的片（或者先换姿势再起身的第一段）
+      const plan = unseatClip(scene, place.anchor, blockedClips())
+      startClip(plan.transition, plan.to ?? place.anchor, { stand: !plan.to })
+    } else if (action === 'seat' && posture && seatClip(scene, target, blockedClips())) {
+      // 登记了坐下的片：先转成正面站姿（走路帧是侧身的，片子首帧是正面站着），再播
+      if (place.anchor !== target) placeAt(target)
+      const plan = seatClip(scene, target, blockedClips())
+      standThen(() => startClip(plan.transition, plan.to))
     } else if (action === 'unseat') {
       // 合成图淡出换回空家具，同时在站位淡入站姿（或 happy/done）
       showSprite(standingPose(), { fade: false })
@@ -496,7 +557,10 @@ import {
     } else {
       if (place.anchor !== target) placeAt(target)
       refreshPose()
+      scheduleLoop()
+      return
     }
+    cancelLoop()
   }
   /** 截图/演示用：立刻走完当前这段路。 */
   function settle() {
@@ -510,10 +574,60 @@ import {
   }
 
   // ───────── 过渡片（v2） ─────────
-  /** 熄灯时（sleep/offline/作息睡觉）书桌组件被 CSS 压暗，片子的首尾帧是亮着灯画的，对不上：不播片。 */
+  /** 熄灯时（sleep/offline/作息睡觉）书桌组件被 CSS 压暗，片子是亮着灯画的。 */
   function lampOff() { return stage.classList.contains('lamp-off') }
-  /** 能不能播过渡片：有 <video>、不是减少动态效果、不是 settle()/进场的一步到位、没熄灯。 */
-  function clipsEnabled() { return Boolean(clipEl) && scene?.version === 2 && !reduced && !instant && !lampOff() }
+  /** 能不能播过渡片：有 <video>、不是减少动态效果、不是 settle()/进场的一步到位。熄灯时哪些片不能播见 blockedClips。 */
+  function clipsEnabled() { return Boolean(clipEl) && scene?.version === 2 && !reduced && !instant }
+  /** 书桌组件在舞台上的框 [x, y, 宽, 高]（熄灯时被压暗的那一块）。 */
+  function deskRect() {
+    const c = scene?.components?.find((o) => o.name === 'desk')
+    const n = c ? natural[things[c.name]?.image ?? c.image] ?? natural[c.image] : null
+    if (!c || !n?.width) return null
+    const w = n.width * c.scale, h = n.height * c.scale
+    return [c.x - w / 2, c.y - h, w, h]
+  }
+  /**
+   * 这次不能用的片：加载/播放失败过的；熄灯时还有整间房的片、和书桌重叠的局部片（片子里书桌是亮的，底下被压暗了，接缝对不上）。
+   * 只盖床那一块的局部片（坐床沿 → 睡觉）熄灯也照播，上面还盖着暗蓝层。
+   */
+  function blockedClips() {
+    if (!lampOff()) return failedClips
+    const desk = deskRect()
+    const out = new Set(failedClips)
+    for (const t of [...(scene?.transitions ?? []), ...Object.values(scene?.loops ?? {})]) if (!t.rect || !desk || rectsOverlap(t.rect, desk)) out.add(t.clip)
+    return out
+  }
+  /** 能不能在当前锚点播原地循环片：坐在有 loops 的姿势图里、目的地就是这里、没在走 / 过渡 / 播片、这段片这次能播。 */
+  function loopHere() {
+    const l = scene?.loops?.[place.anchor]
+    if (!l || !seated || walk || transition || playing || !clipsEnabled() || blockedClips().has(l.clip)) return null
+    const target = behavior.destination in scene.anchors ? behavior.destination : HOME
+    return target === place.anchor ? l : null
+  }
+  /** 定格在姿势图上以后排下一次原地循环（同一个锚点已经排着就不重排，免得频繁的 applyDestination 一直往后推）。 */
+  function scheduleLoop() {
+    if (!loopHere()) { cancelLoop(); return }
+    if (loopTimer?.anchor === place.anchor) return
+    cancelLoop()
+    const gap = LOOP_GAP_MS[0] + random() * (LOOP_GAP_MS[1] - LOOP_GAP_MS[0])
+    const anchor = place.anchor
+    loopTimer = { anchor, timer: setTimeout(() => { loopTimer = null; playLoop() }, gap) }
+  }
+  function cancelLoop() { if (loopTimer) { clearTimeout(loopTimer.timer); loopTimer = null } }
+  /** 播一遍当前锚点的原地循环片；播完 applyDestination 会再排下一次。 */
+  function playLoop() {
+    const l = loopHere()
+    if (!l) return false
+    return startClip({ from: place.anchor, to: place.anchor, clip: l.clip, ms: l.ms, rect: l.rect, holdFrom: true, loop: true }, place.anchor)
+  }
+  /** 先换成正面站姿（淡入，0.4 秒）再做 next；已经是站姿就直接做。中途目的地变了就交回 applyDestination。 */
+  function standThen(next) {
+    const stand = standingSprite(scene)
+    if (actor.dataset.sprite === stand || reduced || instant) { next(); return }
+    const at = place.anchor
+    showSprite(stand)
+    after(FADE_MS, () => { if (place.anchor === at && !walk && !playing) next(); else applyDestination() })
+  }
   /** 舞台上的 clip-cut：家具、人物的淡入淡出全部关掉（片子盖着的时候底下要一步换好）。 */
   function cut(on) { stage.classList.toggle('clip-cut', on) }
   /** 片子盖着时把底下换成 target 的静态画面：站到 target、坐进合成图（或站着显示锚点的图），家具不淡入淡出。 */
@@ -523,7 +637,8 @@ import {
     const target = playing.target
     placeAt(target)
     const anchor = scene.anchors[target]
-    if (anchor?.composite) setAway(true)
+    if (playing.stand) { setAway(false); showSprite(standingSprite(scene), { fade: false }) } // 起身的片：站在站位上，家具空了
+    else if (anchor?.composite) setAway(true)
     else { setAway(false); showSprite(standingPose(), { fade: false }) }
     renderThings(false)
   }
@@ -542,13 +657,19 @@ import {
    * 播一段过渡片：底下保持 from 的画面 → 等 canplay（最多 CLIP_LOAD_TIMEOUT_MS）→ 视频淡入并播放 → ended 时底下换成 target → 视频淡出 → 按最新目的地继续。
    * 返回是否开始了（没 <video>、片子失败过就 false，调用方走原流程）。
    */
-  function startClip(t, target) {
+  function startClip(t, target, { stand = false } = {}) {
     if (!t || !clipEl || failedClips.has(t.clip)) return false
     cancelTransition()
     cut(true)
     renderThings(false) // 所有家具显示 from 的画面（本来就是；保险起见不淡入淡出地对齐一次）
-    playing = { transition: t, target, phase: 'loading', switched: false, timer: null }
+    playing = { transition: t, target, stand, phase: 'loading', switched: false, timer: null }
     stage.dataset.clip = t.clip
+    // 局部片子（rect）只盖她动的那一块；整间房的片铺满舞台
+    const [rx, ry, rw, rh] = t.rect ?? [0, 0, scene.width, scene.height]
+    clipEl.style?.setProperty?.('--cx', `${(rx / scene.width) * 100}%`)
+    clipEl.style?.setProperty?.('--cy', `${(ry / scene.height) * 100}%`)
+    clipEl.style?.setProperty?.('--cw', `${(rw / scene.width) * 100}%`)
+    clipEl.style?.setProperty?.('--ch', `${(rh / scene.height) * 100}%`)
     clipEl.classList.remove('show')
     clipEl.muted = true
     clipEl.src = clipSrc(t.clip)
@@ -642,6 +763,10 @@ import {
 
   // ───────── 行为 ─────────
   function step(event) {
+    // 桥插件的 sleep 只是“不在醒来窗口里”：作息说她醒着在发呆时按 idle 走（behaviorState），她才会出门逛
+    const effective = behaviorState(view.state, life, lifeOptions())
+    if (behavior.state !== effective) behavior = behaviorStep(behavior, { type: 'state', state: effective }, now(), random)
+    if (event?.type === 'state') event = { ...event, state: effective }
     behavior = behaviorStep(behavior, event, now(), random)
     behavior = destinationWithLife(behavior, life, lifeOptions()) // 没有 life 时原样
     clearTimeout(wakeTimer)
@@ -828,8 +953,9 @@ import {
       [0, () => { applyState({ state: 'idle' }); live({ phase: 'sleep', weather: 'rain' })() }],
       [12000, live({ phase: 'morning', weather: 'clear', wakeAgoMs: MORNING_SIT_MS - 8000 }, '早呀～天晴了')], // 坐 8 秒就去书桌
       [34000, live({ phase: 'day', kind: 'watch', weather: 'clear' })],
-      [48000, live({ phase: 'day', kind: 'idle', weather: 'cloudy' })],
-      [60000, live({ phase: 'day', kind: 'idle', weather: 'rain', sinceAgoMs: IDLE_ROTATE_MS }, '下雨啦')],
+      // 发呆时她自己逛（FREE）；演示里指定去地毯、窗边，好看出来
+      [48000, () => { live({ phase: 'day', kind: 'idle', weather: 'cloudy' })(); step({ type: 'roam', target: 'rug', stayMs: 12000 }) }],
+      [60000, () => { live({ phase: 'day', kind: 'idle', weather: 'rain', sinceAgoMs: IDLE_ROTATE_MS }, '下雨啦')(); step({ type: 'roam', target: 'window', stayMs: 14000 }) }],
       [74000, live({ phase: 'evening', kind: 'reply', weather: 'rain' })],
       [86000, live({ phase: 'sleep', weather: 'rain' }, '晚安')],
       [DAY_DEMO_MS - 500, () => applyLife(null)],
@@ -856,11 +982,15 @@ import {
   window.roomDemo = {
     state: (state) => applyState({ state }),
     incoming, reply: (fish) => reply(typeof fish === 'string' ? { fish } : fish), roam: (target, stayMs) => step({ type: 'roam', target, stayMs }),
+    /** 去地板上随便一个点逛逛（没有 floor 的场景没有 spot，什么也不做） */
+    wander: (stayMs) => step({ type: 'roam', target: SPOT, stayMs }),
     settle, bubble: showBubble, hideBubble,
     behavior: () => behavior, place: () => ({ ...place }), walking: () => Boolean(walk), sprite: () => actor.dataset.sprite, scene: () => scene,
     seated: () => seated, things: () => Object.fromEntries(Object.entries(things).map(([name, t]) => [name, t.image])),
     clip: demoClip, clipping: () => (playing ? { from: playing.transition.from, to: playing.transition.to, clip: playing.transition.clip, target: playing.target, phase: playing.phase } : null),
     failedClips: () => [...failedClips],
+    /** 马上在当前锚点播一遍原地循环片（要坐在有 loops 的姿势图里、开着灯）；返回是否开始了 */
+    loop: playLoop, nextLoop: () => (loopTimer ? { anchor: loopTimer.anchor } : null),
     life: (next) => applyLife(next ?? null), sampleLife: (options) => applyLife(sampleLife(Date.now(), options)),
     lifeTarget: () => (life ? lifeTarget(life, lifeState(), lifeOptions()) : null), currentLife: () => life, wallNow,
     growth: (next) => applyGrowth(next ?? null), currentGrowth: () => growth, celebrate: demoCelebrate,

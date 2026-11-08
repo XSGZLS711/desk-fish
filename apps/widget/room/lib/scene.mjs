@@ -17,15 +17,39 @@ export const SCENE_FILE = 'assets/room2/scene2.json'
 /** v2 的壳子、家具组件、合成图都在场景文件旁边。 */
 export const SCENE_DIR = 'assets/room2'
 export const SCENE_SPRITE_DIRS = Object.freeze(['assets/sprites-room2', 'assets/sprites-anim', 'assets/sprites-v2', 'assets/sprites-room'])
-/** 走路速度：舞台像素/秒。 */
+/** 走路速度：舞台像素/秒（walkMotion 里是“最近处”的速度，远处按近大远小慢下来）。 */
 export const WALK_SPEED = 180
+/** 起步加速、到站减速各用这么久（walkMotion）。 */
+export const WALK_RAMP_MS = 320
+/** 走路帧：每走这么远（最近处的舞台像素，远处按比例缩短）换一帧，脚步和位移对得上。 */
+export const WALK_STEP_PX = 30
+/** 一段路的水平分量至少占这么多才按它转身（基本上下走的那段沿用原来的朝向，不会走一步翻一次）。 */
+export const FACING_RATIO = 0.3
+
+// 自由走动（scene2.json 有 floor 时）：地板多边形里随便走，路线绕开多边形外面的家具，拐弯处是圆角。
+/** 自由走动的临时目的地：parseScene 给有 floor 的场景加一个叫 spot 的锚点，房间页每次挑一个地板上的点改它的坐标。 */
+export const SPOT = 'spot'
+/** 地板网格（寻路用）格子边长、格子中心离地板边缘至少多远。 */
+export const FLOOR_CELL = 16
+export const FLOOR_CLEARANCE = 22
+/** 拐弯圆角的最大半径（舞台像素）。 */
+export const CORNER_RADIUS = 90
+/** 随便走走：挑的点离现在的位置至少这么远；在那儿站多久。 */
+export const WANDER_MIN_DIST = 220
+export const WANDER_STAY_MS = Object.freeze([5_000, 15_000])
+/** 闲着出门时，去地板上随便一个点的比例（其余去地毯、窗边、书架这些有事可做的地方）。 */
+export const WANDER_SHARE = 0.6
+/** 逛完一处接着去下一处的概率（不然回床上歇一会儿）。 */
+export const WANDER_CHAIN = 0.75
+/** lifeTarget 的返回值：作息说她在发呆，场景又能自由走动，就交给行为状态机自己逛。 */
+export const FREE = 'free'
 /** 姿势切换的交叉淡入淡出时长。 */
 export const FADE_MS = 400
 /** 待机位、偶尔去的地方、节奏。 */
 export const HOME = 'bed'
 export const ROAM_TARGETS = Object.freeze(['front', 'window', 'bookshelf', 'rug']) // 场景里没有的锚点会被 roamTargets 去掉
-export const ROAM_DELAY_MS = Object.freeze([120_000, 300_000]) // 每 2–5 分钟出去一次
-export const ROAM_STAY_MS = Object.freeze([60_000, 120_000]) // 待 1–2 分钟
+export const ROAM_DELAY_MS = Object.freeze([45_000, 120_000]) // 在床上歇 45 秒–2 分钟再出去
+export const ROAM_STAY_MS = Object.freeze([40_000, 100_000]) // 在地毯、窗边这些地方待 40 秒–100 秒
 export const READING_MS = 60_000 // 看手机最多等回复这么久
 export const REPLY_MS = 8_000 // 回复气泡
 export const HANDOFF_MS = 2_600 // 递文件的 done 图
@@ -46,8 +70,21 @@ export const Z_TOP = 2000
 export const CLIP_FADE_MS = 150
 export const CLIP_LOAD_TIMEOUT_MS = 2000
 export const CLIP_STALL_MS = 2000
+/** 原地循环片（scene2.json 的 loops）：她定格在那个姿势上闲着时，隔这么久（随机）播一遍。 */
+export const LOOP_GAP_MS = Object.freeze([20_000, 60_000])
 /** transitions 的 from/to 通配符。 */
 export const ANY = '*'
+/**
+ * 过渡片两端还可以是“她正面朝镜头站在某个锚点的站位上”（站姿 sit-1、家具都是空的）：写成 `<锚点>.stand`。
+ * 坐下 / 起身的片就是 `desk.stand → desk`、`desk → desk.stand`；床、睡觉、玩手机站位相同，`bed.stand` 通用。
+ */
+export const STAND = '.stand'
+export function standPose(anchor) { return `${anchor}${STAND}` }
+/** 'bed.stand' → { anchor: 'bed', stand: true }；'bed' → { anchor: 'bed', stand: false }。 */
+export function poseRef(name) {
+  const text = String(name ?? '')
+  return text.endsWith(STAND) ? { anchor: text.slice(0, -STAND.length), stand: true } : { anchor: text, stand: false }
+}
 
 // ───────────────────────── scene.json 校验 ─────────────────────────
 
@@ -74,7 +111,7 @@ function same(a, b) { return a[0] === b[0] && a[1] === b[1] }
 /**
  * 校验并整理 scene2.json（去掉 comment），字段不对就抛中文错误。
  * @returns {{ version: 2, shell: string, width: number, height: number, depth: object, baseHeight: number,
- *   components: object[], anchors: object, walk: object, ambient: object, animations: object }}
+ *   components: object[], anchors: object, walk: object, ambient: object, animations: object, loops: object }}
  */
 export function parseScene(json) {
   if (!json || typeof json !== 'object') throw new Error('scene2.json 不是对象')
@@ -132,7 +169,36 @@ export function parseScene(json) {
   if (am.sky) ambient.sky = { polygon: points(am.sky.polygon, 'ambient.sky.polygon', 3) } // 窗玻璃：晴天提亮只盖这块；没有就用 window
   if (am.lamp) ambient.lamp = { x: num(am.lamp.x, 'ambient.lamp.x'), y: num(am.lamp.y, 'ambient.lamp.y'), radius: positive(am.lamp.radius, 'ambient.lamp.radius'), effect: 'glow' }
   if (am.mug) ambient.mug = { x: num(am.mug.x, 'ambient.mug.x'), y: num(am.mug.y, 'ambient.mug.y'), effect: 'steam' }
+  // 连续生成的姿势图（tools/clips/room.mjs seq-import 登记）：她在这个锚点时的样子是生成视频的最后一帧（局部画面，边缘渐变进底图）。
+  // 展开成一件只有这块大小的组件 pose-<锚点>（空的时候是透明图 <image>-empty），锚点变成合成图锚点，原来的合成图 / sprite 不再用。
+  const poses = {}
+  for (const [name, p] of Object.entries(json.poses ?? {})) {
+    if (name === 'comment') continue
+    if (!anchors[name] || name === SPOT) throw new Error(`poses.${name} 不是锚点`)
+    if (typeof p?.image !== 'string' || !p.image) throw new Error(`poses.${name} 缺 image`)
+    const r = p.rect
+    if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(Number(v))) || !(Number(r[2]) > 0) || !(Number(r[3]) > 0)) {
+      throw new Error(`poses.${name} 的 rect 要是 [x, y, 宽, 高]：${JSON.stringify(r ?? null)}`)
+    }
+    const rect = r.map(Number)
+    const comp = { name: `pose-${name}`, image: `${p.image}-empty`, x: rect[0] + rect[2] / 2, y: rect[1] + rect[3], scale: 1, flat: false }
+    if (components.some((c) => c.name === comp.name)) throw new Error(`组件 ${comp.name} 重名（poses 会自动加这件组件）`)
+    components.push(comp)
+    const a = anchors[name]
+    anchors[name] = { x: a.x, y: a.y, flat: a.flat, component: comp.name, composite: p.image, compositeScale: 1, pose: true }
+    poses[name] = { image: p.image, rect }
+  }
+  let floor = null
+  if (json.floor != null) {
+    const polygon = points(json.floor.polygon, 'floor.polygon', 3)
+    if (anchors[SPOT]) throw new Error(`有 floor 时锚点名 ${SPOT} 留给自由走动用，换个名字`)
+    floor = { polygon }
+    const cx = polygon.reduce((s, p) => s + p[0], 0) / polygon.length
+    const cy = polygon.reduce((s, p) => s + p[1], 0) / polygon.length
+    anchors[SPOT] = { x: cx, y: cy, flat: false, spot: true } // 坐标由房间页每次出门前改（withSpot）
+  }
   const transitions = parseTransitions(json.transitions, anchors)
+  const loops = parseLoops(json.loops, anchors)
   const animations = {}
   for (const [name, anim] of Object.entries(json.animations ?? DEFAULT_ANIMATIONS)) {
     if (name === 'comment') continue
@@ -141,8 +207,36 @@ export function parseScene(json) {
   }
   return {
     version: 2, shell: json.shell, width, height, depth, baseHeight,
-    components, anchors, walk: { corridor, spurs }, ambient, animations, transitions,
+    components, anchors, walk: { corridor, spurs }, floor, poses, ambient, animations, transitions, loops,
   }
+}
+
+/**
+ * 校验 scene2.json 的 loops（可省略）：{ <锚点>: { clip, ms, rect? } }，她定格在这个锚点的姿势图上、闲着时偶尔播一遍的原地小动作
+ * （首帧 = 尾帧 = 姿势图，播完接回静态画面；tools/clips/room.mjs kf-import 登记）。
+ */
+function parseLoops(value, anchors) {
+  const out = {}
+  if (value == null) return out
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error(`loops 要是对象：${JSON.stringify(value)}`)
+  for (const [name, l] of Object.entries(value)) {
+    if (name === 'comment') continue
+    if (!anchors[name] || anchors[name].spot) throw new Error(`loops.${name} 不是锚点`)
+    if (!l || typeof l !== 'object') throw new Error(`loops.${name} 不是对象`)
+    if (typeof l.clip !== 'string' || !/\.webm$/i.test(l.clip) || /^[/\\]|^[a-z][a-z0-9+.-]*:|(^|[/\\])\.\.([/\\]|$)/i.test(l.clip)) {
+      throw new Error(`loops.${name} 的 clip 要是 assets/room2 下的 .webm 相对路径：${JSON.stringify(l.clip ?? null)}`)
+    }
+    const item = { anchor: name, clip: l.clip, ms: positive(l.ms, `loops.${name}.ms`) }
+    if (l.rect != null) {
+      const r = l.rect
+      if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(Number(v))) || !(Number(r[2]) > 0) || !(Number(r[3]) > 0)) {
+        throw new Error(`loops.${name} 的 rect 要是 [x, y, 宽, 高]：${JSON.stringify(r)}`)
+      }
+      item.rect = r.map(Number)
+    }
+    out[name] = item
+  }
+  return out
 }
 
 /**
@@ -158,8 +252,9 @@ function parseTransitions(value, anchors) {
     if (!t || typeof t !== 'object' || Array.isArray(t)) throw new Error(`过渡 ${i} 不是对象`)
     const end = (field) => {
       const ref = t[field]
-      if (typeof ref !== 'string' || !ref) throw new Error(`过渡 ${i} 缺 ${field}（锚点名或 *）`)
-      if (ref !== ANY && !anchors[ref]) throw new Error(`过渡 ${i} 的 ${field} 引用了不存在的锚点 ${JSON.stringify(ref)}`)
+      if (typeof ref !== 'string' || !ref) throw new Error(`过渡 ${i} 缺 ${field}（锚点名、<锚点>.stand 或 *）`)
+      const base = poseRef(ref).anchor
+      if (ref !== ANY && (!anchors[base] || anchors[base].spot)) throw new Error(`过渡 ${i} 的 ${field} 引用了不存在的锚点 ${JSON.stringify(ref)}`)
       return ref
     }
     const from = end('from')
@@ -177,6 +272,13 @@ function parseTransitions(value, anchors) {
     if (out.some((o) => o.from === from && o.to === to)) throw new Error(`过渡 ${from} → ${to} 重复登记`)
     const item = { from, to, clip, ms, holdFrom: t.holdFrom !== false }
     if (t.via != null) item.via = t.via
+    if (t.rect != null) {
+      const r = t.rect
+      if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(Number(v))) || !(Number(r[2]) > 0) || !(Number(r[3]) > 0)) {
+        throw new Error(`过渡 ${i}（${from} → ${to}）的 rect 要是 [x, y, 宽, 高]：${JSON.stringify(r)}`)
+      }
+      item.rect = r.map(Number)
+    }
     out.push(item)
   }
   return out
@@ -196,8 +298,50 @@ export function transitionFor(scene, from, to, skip = null) {
     ?? list.find((t) => t.from === from && t.to === ANY)
     ?? null
 }
+/** 和 anchor 站位相同的锚点（含它自己）：床、睡觉、玩手机共用床边的站位。 */
+function standSiblings(scene, anchor) {
+  const p = standPoint(scene, anchor)
+  if (!p) return []
+  return Object.keys(scene.anchors).filter((n) => !scene.anchors[n].spot && samePointXY(standPoint(scene, n), p))
+}
+const samePointXY = (a, b) => Boolean(a && b) && Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6
+/**
+ * 站在 target 的站位上、要坐进 target：有没有“坐下”的片。先找直接的（`<站位相同的锚点>.stand → target`）；
+ * 没有就找“先坐进同一站位的另一个锚点、再换姿势”的第一步（`bed.stand → bed`，并且登记了 `bed → target`）。
+ * @returns {{ transition: object, to: string }|null} to：这一段播完她在哪个锚点（坐着）
+ */
+export function seatClip(scene, target, skip = null) {
+  if (!scene?.anchors?.[target] || scene.anchors[target].spot) return null
+  const siblings = standSiblings(scene, target)
+  for (const s of siblings) { const t = transitionFor(scene, standPose(s), target, skip); if (t) return { transition: t, to: target } }
+  for (const s of siblings) {
+    if (s === target) continue
+    const t = transitionFor(scene, standPose(s), s, skip)
+    if (t && transitionFor(scene, s, target, skip)) return { transition: t, to: s }
+  }
+  return null
+}
+/**
+ * 坐在 anchor 上、要起身站到站位上：有没有“起身”的片。先找直接的（`anchor → <站位相同的锚点>.stand`）；
+ * 没有就找“先换成同一站位的另一个姿势、再起身”的第一步（`sleep → bed`，并且登记了 `bed → bed.stand`）。
+ * @returns {{ transition: object, to: string|null }|null} to：null = 播完站在站位上；锚点名 = 播完坐在那个锚点
+ */
+export function unseatClip(scene, anchor, skip = null) {
+  if (!scene?.anchors?.[anchor] || scene.anchors[anchor].spot) return null
+  const siblings = standSiblings(scene, anchor)
+  for (const s of siblings) { const t = transitionFor(scene, anchor, standPose(s), skip); if (t) return { transition: t, to: null } }
+  for (const s of siblings) {
+    if (s === anchor) continue
+    const t = transitionFor(scene, anchor, s, skip)
+    if (t && siblings.some((x) => transitionFor(scene, s, standPose(x), skip))) return { transition: t, to: s }
+  }
+  return null
+}
+/** 两个矩形 [x, y, 宽, 高] 有没有重叠。 */
+export function rectsOverlap(a, b) { return a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1] }
+
 /** 场景登记的全部过渡片（相对 assets/room2/），预加载和校验用。 */
-export function sceneClips(scene) { return [...new Set((scene?.transitions ?? []).map((t) => t.clip))] }
+export function sceneClips(scene) { return [...new Set([...(scene?.transitions ?? []).map((t) => t.clip), ...Object.values(scene?.loops ?? {}).map((l) => l.clip)])] }
 /** 过渡片路径（页面在 room/ 下所以 base 是 ../）。 */
 export function clipSrc(clip, base = '../') { return `${base}${SCENE_DIR}/${clip}` }
 /** 查缺的过渡片：返回缺的 clip。 */
@@ -353,7 +497,8 @@ function dijkstra(graph, startKey, goalKey) {
  * 规划路线。from 是锚点名或任意舞台坐标 { x, y }（走到一半换目的地时用：先投影到最近的走廊/支路，再沿路走），to 是锚点名。
  * @returns {{ points: Array<{ x: number, y: number }>, length: number }} 第一个点是出发点，最后一个点是目标锚点
  */
-export function planPath(scene, from, to) {
+export function planPath(scene, from, to, random = null) {
+  if (scene.floor) return planFloorPath(scene, from, to, random)
   const graph = walkGraph(scene)
   const goal = graph.anchorNode[to]
   if (!goal) throw new Error(`没有这个锚点：${JSON.stringify(to)}`)
@@ -388,8 +533,285 @@ export function planPath(scene, from, to) {
   return { points: cleaned, length: found.length + nearest.distance }
 }
 
-/** 整条路要走多久（毫秒）。 */
-export function walkDurationMs(length, speed = WALK_SPEED) { return (Math.max(0, length) / speed) * 1000 }
+// ───────────────────────── 地板（自由走动） ─────────────────────────
+
+/** 点在不在多边形里（射线法；边上的点算哪边都行）。 */
+export function pointInPolygon(polygon, [x, y]) {
+  let inside = false
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [xi, yi] = polygon[i], [xj, yj] = polygon[j]
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
+  }
+  return inside
+}
+/** 点到多边形边界的最近距离。 */
+export function distanceToEdge(polygon, p) {
+  let best = Infinity
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) best = Math.min(best, projectOnSegment(p, [polygon[j], polygon[i]]).distance)
+  return best
+}
+/** 地板上能不能站（在多边形里，并且离边缘至少 clearance）。 */
+export function onFloor(scene, p, clearance = 0) {
+  const poly = scene.floor?.polygon
+  return Boolean(poly) && pointInPolygon(poly, p) && (clearance <= 0 || distanceToEdge(poly, p) >= clearance)
+}
+
+const floorGrids = new WeakMap()
+/** 地板网格：每格中心在地板里、离边缘够远就能走。按 floor 对象缓存。 */
+function floorGrid(scene) {
+  const cached = floorGrids.get(scene.floor)
+  if (cached) return cached
+  const cell = FLOOR_CELL
+  const cols = Math.ceil(scene.width / cell)
+  const rows = Math.ceil(scene.height / cell)
+  const open = new Uint8Array(cols * rows)
+  const free = []
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const p = [c * cell + cell / 2, r * cell + cell / 2]
+      if (onFloor(scene, p, FLOOR_CLEARANCE)) { open[r * cols + c] = 1; free.push(r * cols + c) }
+    }
+  }
+  const grid = { cell, cols, rows, open, free }
+  floorGrids.set(scene.floor, grid)
+  return grid
+}
+const cellCenter = (grid, i) => [(i % grid.cols) * grid.cell + grid.cell / 2, Math.floor(i / grid.cols) * grid.cell + grid.cell / 2]
+/** 离 p 最近的能走的格子。 */
+function nearestOpenCell(grid, p) {
+  let best = -1, bestD = Infinity
+  for (const i of grid.free) {
+    const c = cellCenter(grid, i)
+    const d = (c[0] - p[0]) ** 2 + (c[1] - p[1]) ** 2
+    if (d < bestD) { bestD = d; best = i }
+  }
+  return best
+}
+/** 网格上的 A*（8 邻接，斜着走不能切过挡住的角）。返回格子序号列表，走不通返回 null。 */
+function gridAStar(grid, start, goal) {
+  const { cols, rows, open } = grid
+  const h = (i) => {
+    const dx = Math.abs((i % cols) - (goal % cols)), dy = Math.abs(Math.floor(i / cols) - Math.floor(goal / cols))
+    return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy)
+  }
+  const g = new Map([[start, 0]])
+  const prev = new Map()
+  const openSet = new Map([[start, h(start)]])
+  const closed = new Set()
+  while (openSet.size) {
+    let current = -1, bestF = Infinity
+    for (const [i, f] of openSet) if (f < bestF) { bestF = f; current = i }
+    if (current === goal) break
+    openSet.delete(current)
+    closed.add(current)
+    const cx = current % cols, cy = Math.floor(current / cols)
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue
+        const nx = cx + dx, ny = cy + dy
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue
+        const n = ny * cols + nx
+        if (!open[n] || closed.has(n)) continue
+        if (dx && dy && (!open[cy * cols + nx] || !open[ny * cols + cx])) continue
+        const cost = g.get(current) + (dx && dy ? Math.SQRT2 : 1)
+        if (!g.has(n) || cost < g.get(n)) { g.set(n, cost); prev.set(n, current); openSet.set(n, cost + h(n)) }
+      }
+    }
+  }
+  if (!g.has(goal)) return null
+  const out = [goal]
+  while (out[0] !== start) out.unshift(prev.get(out[0]))
+  return out
+}
+/** a → b 这条直线整段都在地板里（每隔半格取样）。 */
+function clearLine(scene, a, b) {
+  const steps = Math.max(1, Math.ceil(dist(a, b) / (FLOOR_CELL / 2)))
+  for (let k = 1; k < steps; k++) {
+    const t = k / steps
+    if (!onFloor(scene, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])) return false
+  }
+  return true
+}
+/** 拉直：从当前点一直往前找最远的、直线能到的点。 */
+function stringPull(scene, pts) {
+  const out = [pts[0]]
+  let i = 0
+  while (i < pts.length - 1) {
+    let j = pts.length - 1
+    while (j > i + 1 && !clearLine(scene, pts[i], pts[j])) j--
+    out.push(pts[j])
+    i = j
+  }
+  return out
+}
+/**
+ * 拐角换成圆弧（二次贝塞尔，每个角 8 段）。圆弧会往里切一点，切出地板就把半径减半再试，试三次不行就留直角。
+ * @param {number[][]} pts @returns {number[][]}
+ */
+export function roundCorners(scene, pts, radius = CORNER_RADIUS) {
+  if (pts.length < 3) return pts.map((p) => [p[0], p[1]])
+  const out = [[pts[0][0], pts[0][1]]]
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [a, p, b] = [out[out.length - 1], pts[i], pts[i + 1]]
+    const la = dist(a, p), lb = dist(p, b)
+    let r = Math.min(radius, la / 2, lb / 2)
+    let curve = null
+    for (let attempt = 0; attempt < 3 && r > 4; attempt++, r /= 2) {
+      const p1 = [p[0] + ((a[0] - p[0]) / la) * r, p[1] + ((a[1] - p[1]) / la) * r]
+      const p2 = [p[0] + ((b[0] - p[0]) / lb) * r, p[1] + ((b[1] - p[1]) / lb) * r]
+      const samples = []
+      for (let k = 0; k <= 8; k++) {
+        const t = k / 8, u = 1 - t
+        samples.push([u * u * p1[0] + 2 * u * t * p[0] + t * t * p2[0], u * u * p1[1] + 2 * u * t * p[1] + t * t * p2[1]])
+      }
+      if (!scene.floor || samples.every((s) => onFloor(scene, s))) { curve = samples; break }
+    }
+    out.push(...(curve ?? [[p[0], p[1]]]))
+  }
+  out.push([pts[pts.length - 1][0], pts[pts.length - 1][1]])
+  return out.filter((q, i) => i === 0 || dist(q, out[i - 1]) > 1e-6)
+}
+/** 直线路线弯一点（中点往旁边挪 length × BEND，再改圆弧），人不会像尺子画出来的那样走；弯出地板就不弯。 */
+export const BEND = 0.12
+function bendLine(scene, a, b, random) {
+  const len = dist(a, b)
+  if (len < 160) return [a, b]
+  const side = random() < 0.5 ? -1 : 1
+  const amount = side * len * BEND * (0.4 + 0.6 * random())
+  const mid = [(a[0] + b[0]) / 2 - ((b[1] - a[1]) / len) * amount, (a[1] + b[1]) / 2 + ((b[0] - a[0]) / len) * amount]
+  if (!onFloor(scene, mid) || !clearLine(scene, a, mid) || !clearLine(scene, mid, b)) return [a, b]
+  return roundCorners(scene, [a, mid, b], len)
+}
+/**
+ * 地板上的路线：from 是锚点名或 { x, y }，to 是锚点名（spot 用它当前的坐标）。
+ * 起点、终点各自接到最近的能走的格子，格子之间 A*，再拉直、拐角改圆弧。起点或终点不在地板里时先直线走进来 / 走出去。
+ * 传了 random 时，一眼能走到的直线路线会随机弯一点（bendLine）。
+ * @returns {{ points: Array<{ x: number, y: number }>, length: number }}
+ */
+export function planFloorPath(scene, from, to, random = null) {
+  if (!scene.anchors[to]) throw new Error(`没有这个锚点：${JSON.stringify(to)}`)
+  let start
+  if (typeof from === 'string') {
+    if (!scene.anchors[from]) throw new Error(`没有这个锚点：${JSON.stringify(from)}`)
+    const s = standPoint(scene, from)
+    start = [s.x, s.y]
+  } else start = [num(from?.x, '出发点 x'), num(from?.y, '出发点 y')]
+  const g = standPoint(scene, to)
+  const goal = [g.x, g.y]
+  const make = (pts) => {
+    const points = pts.map((p) => ({ x: p[0], y: p[1] })).filter((p, i, all) => i === 0 || p.x !== all[i - 1].x || p.y !== all[i - 1].y)
+    const length = points.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) : 0), 0)
+    return { points, length }
+  }
+  if (dist(start, goal) < 1e-6) return make([goal])
+  if (onFloor(scene, start) && onFloor(scene, goal) && clearLine(scene, start, goal)) return make(random ? bendLine(scene, start, goal, random) : [start, goal])
+  const grid = floorGrid(scene)
+  const a = nearestOpenCell(grid, start), b = nearestOpenCell(grid, goal)
+  const cells = a >= 0 && b >= 0 ? gridAStar(grid, a, b) : null
+  if (!cells) return make([start, goal]) // 地板画坏了（不连通）：直接走过去，总比站着不动好
+  const raw = [start, ...cells.map((i) => cellCenter(grid, i)), goal]
+  return make(roundCorners(scene, stringPull(scene, raw)))
+}
+/**
+ * 挑一个地板上的点去逛：离边缘够远、离现在的位置至少 WANDER_MIN_DIST（挑不到就放宽）。
+ * @param {{ x: number, y: number }|null} from
+ * @returns {{ x: number, y: number }|null} 没有 floor 返回 null
+ */
+export function randomSpot(scene, random = Math.random, from = null) {
+  if (!scene.floor) return null
+  const grid = floorGrid(scene)
+  if (!grid.free.length) return null
+  const pick = () => cellCenter(grid, grid.free[Math.min(grid.free.length - 1, Math.floor(Math.max(0, random()) * grid.free.length))])
+  let best = null
+  for (let tries = 0; tries < 24; tries++) {
+    const c = pick()
+    const d = from ? Math.hypot(c[0] - from.x, c[1] - from.y) : Infinity
+    if (d >= WANDER_MIN_DIST) return { x: c[0], y: c[1] }
+    if (!best || d > best.d) best = { x: c[0], y: c[1], d }
+  }
+  return { x: best.x, y: best.y }
+}
+/** 把临时目的地 spot 挪到 p（返回新的 scene，原来的不动）。 */
+export function withSpot(scene, p) {
+  if (!scene.anchors[SPOT]) return scene
+  return { ...scene, anchors: { ...scene.anchors, [SPOT]: { ...scene.anchors[SPOT], x: p.x, y: p.y } } }
+}
+
+// ───────────────────────── 走动的快慢 ─────────────────────────
+
+/**
+ * 起步加速、中间匀速、到站减速（梯形速度）：走 length 要多久（毫秒）。ramp = 0 就是匀速。
+ */
+export function walkDurationMs(length, speed = WALK_SPEED, ramp = 0) {
+  const L = Math.max(0, length)
+  if (!(ramp > 0)) return (L / speed) * 1000
+  const rampDist = (speed * ramp) / 2000
+  if (L >= 2 * rampDist) return 2 * ramp + ((L - 2 * rampDist) / speed) * 1000
+  const accel = speed / (ramp / 1000)
+  return 2 * Math.sqrt(L / accel) * 1000
+}
+/** 梯形速度下第 elapsedMs 毫秒的速度（像素/秒）。 */
+export function walkSpeedAt(elapsedMs, length, speed = WALK_SPEED, ramp = 0) {
+  if (!(ramp > 0)) return speed
+  const total = walkDurationMs(length, speed, ramp)
+  const t = Math.max(0, elapsedMs)
+  if (t >= total) return 0
+  const accel = speed / (ramp / 1000)
+  return Math.min(speed, accel * (Math.min(t, total - t) / 1000))
+}
+/** 梯形速度下走了 elapsedMs 时走了多远（不超过 length）。 */
+export function walkDistanceAt(elapsedMs, length, speed = WALK_SPEED, ramp = 0) {
+  const L = Math.max(0, length)
+  const t = Math.max(0, elapsedMs)
+  if (!(ramp > 0)) return Math.min(L, (speed * t) / 1000)
+  const total = walkDurationMs(L, speed, ramp)
+  if (t >= total) return L
+  const accel = speed / (ramp / 1000) // 像素/秒²
+  const rampDist = (speed * ramp) / 2000
+  if (L < 2 * rampDist) { // 三角形：没到全速就开始减速
+    const half = total / 2
+    if (t <= half) return 0.5 * accel * (t / 1000) ** 2
+    return L - 0.5 * accel * ((total - t) / 1000) ** 2
+  }
+  if (t <= ramp) return 0.5 * accel * (t / 1000) ** 2
+  if (t <= total - ramp) return rampDist + (speed * (t - ramp)) / 1000
+  return L - 0.5 * accel * ((total - t) / 1000) ** 2
+}
+/**
+ * 页面用的走动：梯形速度 + 近大远小（远处的一段路在屏幕上短，按“实际距离” = 屏幕长度 ÷ depth 来走，所以远处走得慢、步子小）。
+ * @returns {{ x: number, y: number, height: number, facing: 1|-1, done: boolean, progress: number, travelled: number, pace: number }}
+ *   travelled 是走过的“实际距离”（换走路帧用），pace 是此刻速度占全速的比例（0–1，脚步起伏跟着它）
+ */
+export function walkMotion(scene, path, elapsedMs, { speed = WALK_SPEED, ramp = WALK_RAMP_MS, initialFacing = 1 } = {}) {
+  const pts = path.points
+  const segs = []
+  let total = 0
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i]
+    const len = Math.hypot(b.x - a.x, b.y - a.y)
+    const w = len / depth(scene, (a.y + b.y) / 2)
+    segs.push({ a, b, len, w })
+    total += w
+  }
+  const duration = walkDurationMs(total, speed, ramp)
+  const t = Math.max(0, elapsedMs)
+  const done = t >= duration
+  const travelled = done ? total : walkDistanceAt(t, total, speed, ramp)
+  const pace = done || total === 0 ? 0 : walkSpeedAt(t, total, speed, ramp) / speed
+  let facing = initialFacing
+  let remaining = travelled
+  const out = (x, y) => ({ x, y, height: heightAt(scene, y), facing, done, progress: total ? Math.min(1, travelled / total) : 1, travelled, pace })
+  for (const { a, b, len, w } of segs) {
+    if (Math.abs(b.x - a.x) > Math.max(0.5, FACING_RATIO * len)) facing = b.x < a.x ? -1 : 1
+    if (remaining <= w && !done) {
+      const k = w === 0 ? 1 : remaining / w
+      return out(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k)
+    }
+    remaining -= w
+  }
+  const last = pts[pts.length - 1]
+  return out(last.x, last.y)
+}
 
 /**
  * 走到第 elapsedMs 毫秒时在哪：匀速沿折线，高度按脚底 y 的 depth 实时变，朝向看当前这段的水平方向（竖直段沿用上一段）。
@@ -406,7 +828,7 @@ export function walkPosition(scene, path, elapsedMs, speed = WALK_SPEED, initial
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i]
     const len = Math.hypot(b.x - a.x, b.y - a.y)
-    if (Math.abs(b.x - a.x) > 0.5) facing = b.x < a.x ? -1 : 1
+    if (Math.abs(b.x - a.x) > Math.max(0.5, FACING_RATIO * len)) facing = b.x < a.x ? -1 : 1
     if (remaining <= len) {
       const t = len === 0 ? 1 : remaining / len
       return result(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, false, walked + remaining)
@@ -511,14 +933,28 @@ export function destinationFor(b) {
   return HOME
 }
 
-/** 场景里实际有的出门目的地。 */
+/** 场景里实际有的出门目的地；能自由走动（有 spot）时多一个 spot（地板上随便一个点）。 */
 export function roamTargets(scene) {
   const list = ROAM_TARGETS.filter((name) => scene?.anchors?.[name])
-  return list.length ? list : [...ROAM_TARGETS]
+  const out = list.length ? list : [...ROAM_TARGETS]
+  return scene?.anchors?.[SPOT] ? [...out, SPOT] : out
+}
+export function wanderStay(random = Math.random) { return between(WANDER_STAY_MS, random) }
+/**
+ * 出门去哪：能自由走动时 WANDER_SHARE 的机会去地板上随便一个点，其余在地毯、窗边、书架这些地方里挑（不和上次重复）。
+ * @returns {{ target: string, stay: number }}
+ */
+function pickRoam(b, random) {
+  const targets = b.roamTargets ?? ROAM_TARGETS
+  const places = targets.filter((t) => t !== SPOT)
+  if (targets.includes(SPOT) && (random() < WANDER_SHARE || !places.length)) return { target: SPOT, stay: wanderStay(random) }
+  const target = selectIdleAction(b.lastRoam === SPOT ? null : b.lastRoam, random, places.length ? places : [...ROAM_TARGETS])
+  return { target, stay: roamStay(random) }
 }
 
 export function createBehavior(now = 0, random = Math.random, targets = ROAM_TARGETS) {
-  return { roamTargets: [...targets], state: 'idle', reading: false, readingUntil: null, roam: null, lastRoam: null, roamUntil: null, nextRoamAt: now + roamDelay(random), replyUntil: null, destination: HOME }
+  // spotId：每挑一次新的空地 +1（目的地一直是 spot 时页面靠它知道该换个点了）
+  return { roamTargets: [...targets], state: 'idle', reading: false, readingUntil: null, roam: null, lastRoam: null, roamUntil: null, nextRoamAt: now + roamDelay(random), replyUntil: null, destination: HOME, spotId: 0 }
 }
 
 function canRoam(b) { return (b.state === 'idle' || b.state === 'wait') && !b.reading }
@@ -554,7 +990,8 @@ export function behaviorStep(b, event, now, random = Math.random) {
       break
     case 'roam':
       next.roam = typeof event.target === 'string' && event.target ? event.target : null // 锚点是否存在由页面检查
-      next.roamUntil = next.roam ? now + (Number(event.stayMs) > 0 ? Number(event.stayMs) : roamStay(random)) : null
+      next.roamUntil = next.roam ? now + (Number(event.stayMs) > 0 ? Number(event.stayMs) : next.roam === SPOT ? wanderStay(random) : roamStay(random)) : null
+      if (next.roam === SPOT) next.spotId = (next.spotId ?? 0) + 1
       if (!next.roam) next.nextRoamAt = now + roamDelay(random)
       break
     default:
@@ -562,11 +999,19 @@ export function behaviorStep(b, event, now, random = Math.random) {
   }
   if (next.reading && next.readingUntil != null && now >= next.readingUntil) { next.reading = false; next.readingUntil = null; next.nextRoamAt = now + roamDelay(random) }
   if (next.replyUntil != null && now >= next.replyUntil) next.replyUntil = null
-  if (next.roam && next.roamUntil != null && now >= next.roamUntil) { next.roam = null; next.roamUntil = null; next.nextRoamAt = now + roamDelay(random) }
+  if (next.roam && next.roamUntil != null && now >= next.roamUntil) {
+    // 逛完一处：能自由走动时多半接着逛下一处，不然回床上歇一会儿
+    const chain = canRoam(next) && (next.roamTargets ?? []).includes(SPOT) && random() < WANDER_CHAIN
+    next.roam = null
+    next.roamUntil = null
+    next.nextRoamAt = chain ? now : now + roamDelay(random)
+  }
   if (canRoam(next) && !next.roam && now >= next.nextRoamAt) {
-    next.roam = selectIdleAction(next.lastRoam, random, next.roamTargets ?? ROAM_TARGETS)
-    next.lastRoam = next.roam
-    next.roamUntil = now + roamStay(random)
+    const { target, stay } = pickRoam(next, random)
+    next.roam = target
+    next.lastRoam = target
+    next.roamUntil = now + stay
+    if (target === SPOT) next.spotId = (next.spotId ?? 0) + 1
   }
   next.destination = destinationFor(next)
   return next
@@ -674,6 +1119,7 @@ export function lifeTarget(life, state, { now = Date.now(), anchors = null } = {
     return Number.isFinite(wake) && now >= wake && now - wake < MORNING_SIT_MS ? 'bed' : 'desk'
   }
   if (!phase && !kind) return null
+  if (anchors?.includes(SPOT)) return FREE // 能自由走动：发呆时自己在房间里逛（行为状态机挑地方）
   const spots = idleSpots(anchors)
   return spots[Math.floor(Math.max(0, now - idleBase(life)) / IDLE_ROTATE_MS) % spots.length]
 }
@@ -686,6 +1132,7 @@ export function lifeWakeAt(life, state, { now = Date.now(), anchors = null } = {
   if (!isObj(life) || ['watch', 'translate', 'chat', 'happy', 'offline'].includes(state)) return null
   if (liveTarget(life, now) !== null) return liveExpiresAt(life.live)
   const target = lifeTarget(life, state, { now, anchors })
+  if (target === FREE) return null // 自己逛，没有要按时换的地方
   const phase = life.clock?.phase
   if (phase === 'morning' && target === 'bed') return Date.parse(life.clock.wakeAt) + MORNING_SIT_MS
   if (target !== null && idleSpots(anchors).includes(target) && idleSpots(anchors).length > 1 && phase !== 'morning') {
@@ -695,10 +1142,17 @@ export function lifeWakeAt(life, state, { now = Date.now(), anchors = null } = {
   return null
 }
 
-/** 状态机走完一步后，按 life 改目的地（看手机算 chat）；life 不管时原样返回。 */
+/** 状态机走完一步后，按 life 改目的地（看手机算 chat）；life 不管、或者让她自己逛（FREE）时原样返回。 */
 export function destinationWithLife(b, life, options = {}) {
   const target = lifeTarget(life, b.reading ? 'chat' : b.state, options)
-  return target === null || target === b.destination ? b : { ...b, destination: target }
+  return target === null || target === FREE || target === b.destination ? b : { ...b, destination: target }
+}
+/**
+ * 行为状态机该按哪个状态走：桥插件的 sleep 只是“不在醒来窗口里”，作息说她醒着在发呆（FREE）时按 idle 走，她才会出门逛。
+ */
+export function behaviorState(state, life, options = {}) {
+  if (state === 'sleep' && life && lifeTarget(life, 'sleep', options) === FREE) return 'idle'
+  return state
 }
 
 /**
@@ -709,7 +1163,7 @@ export function destinationWithLife(b, life, options = {}) {
  */
 export function lifeAmbience(life, state, options = {}) {
   const target = lifeTarget(life, state, options)
-  const asleep = isObj(life) && target !== null ? target === 'sleep' : state === 'sleep'
+  const asleep = isObj(life) && target !== null ? target === 'sleep' : state === 'sleep' // FREE：醒着
   const kind = isObj(life) ? life.weather?.kind : null
   const rain = kind === 'rain' ? true : kind === 'clear' || kind === 'cloudy' ? false : null
   const phase = isObj(life) ? life.clock?.phase : null

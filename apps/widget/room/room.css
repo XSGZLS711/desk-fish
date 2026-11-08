@@ -42,6 +42,9 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   height: 0;
   z-index: 2;
 }
+/* --facing 注册成数字，走路途中转身时能过渡（scaleX 从 1 收到 0 再翻过去，像转了个身） */
+@property --facing { syntax: '<number>'; inherits: true; initial-value: 1; }
+/* 走路时随步子起伏（--bob，舞台像素）和微微摆动（--tilt，度），由 room.js 每帧算；站定时是 0 */
 #actor .pose {
   position: absolute;
   left: 0;
@@ -49,7 +52,7 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   height: var(--h, 250px);
   width: auto;
   max-width: none;
-  transform: translateX(-50%) scaleX(var(--facing, 1));
+  transform: translateX(-50%) translateY(calc(var(--bob, 0) * -1px)) rotate(calc(var(--tilt, 0) * 1deg)) scaleX(var(--facing, 1));
   transform-origin: center bottom;
   object-fit: contain;
   object-position: 50% 100%;
@@ -59,6 +62,19 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   user-select: none;
 }
 #actor .pose.active { opacity: 1; }
+/* 脚下的影子：跟着高度缩放，走路起伏时不动（贴在地上） */
+#actor::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: calc(var(--h, 250px) * 0.4);
+  height: calc(var(--h, 250px) * 0.075);
+  transform: translate(-50%, 45%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(8, 12, 36, 0.42), rgba(8, 12, 36, 0));
+  pointer-events: none;
+}
 #actor.snap .pose { transition: none; }
 /* 坐着/趴着时轻微呼吸；走路、睡觉、离线时不呼吸 */
 #stage[data-state="idle"] #actor:not(.walking) .pose.active { animation: breathe 3.2s ease-in-out infinite; }
@@ -85,6 +101,7 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 #stage.lamp-off .thing[data-name="desk"] .layer { filter: brightness(0.72) saturate(0.85); }
 #stage.v2 #bg { z-index: 0; }
 #stage.v2 #actor { z-index: var(--z, 900); transition: opacity var(--fade-ms) ease; }
+#stage.v2 #actor.walking { transition: opacity var(--fade-ms) ease, --facing 240ms ease-in-out; }
 /* 坐进合成图：人物淡出（和家具换成合成图同时进行） */
 #stage.v2 #actor.away { opacity: 0; }
 #stage.v2 #ambient { z-index: auto; }
@@ -96,10 +113,11 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 
 /* ───── 过渡片（v2）：整间房的视频盖在所有物件上（家具/人物的 z 最多 10 + 1024），台灯、暗蓝层、气泡还在它上面 ───── */
 #clip {
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
+  /* 局部片子（scene2.json 的 rect）只盖她动的那一块：room.js 按 rect 设 --cx/--cy/--cw/--ch（舞台的百分比） */
+  left: var(--cx, 0%);
+  top: var(--cy, 0%);
+  width: var(--cw, 100%);
+  height: var(--ch, 100%);
   object-fit: fill;
   z-index: 1900;
   opacity: 0;
