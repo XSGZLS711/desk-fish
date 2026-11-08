@@ -173,7 +173,7 @@ function drawCall(command) {
   return { phase: 'drawing', tool: 'draw.mjs', detail: what ? `在画：${what}` : '在画画' }
 }
 
-const CLAUDE_TASK = { apply: '在按方案装东西', list: '在翻调研方案', show: '在翻调研方案', drop: '在删调研方案', doctor: '在检查 claude-task' }
+const CLAUDE_TASK = { apply: '在按方案装东西', list: '在翻调研方案', show: '在翻调研方案', drop: '在删调研方案', doctor: '在检查 claude-task', apps: '在看部署了哪些项目', start: '在启动部署好的项目', stop: '在停掉部署的项目' }
 function claudeTaskCall(command) {
   const { sub, rest } = argAfter(command, 'claude-task\\.mjs')
   const tool = sub ? `claude-task.mjs ${sub}` : 'claude-task.mjs'

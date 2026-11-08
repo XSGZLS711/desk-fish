@@ -2,6 +2,21 @@
 
 更新时间：2026-11-08 00:45（编排会话，全自动模式）
 
+## 2026-11-08 晚：啾啾能真去研究、部署 GitHub 项目了（claude-task 升级，分支 `feat/claude-task-deploy`）
+用户问：啾啾评论区 @ 他推荐了个 GitHub 项目，他让她深入研究、想部署，她却什么都没做。查下来卡在四处：
+1. **Windows 上 claude-task 从来没跑起来过**：没有 `claude-task.log`、没有方案。没设 `CLAUDE_BIN` 时 doctor 报「找不到 claude」；就算找到桌面版自带的 claude.exe，单独跑也报 `Not logged in`。
+2. **触发条件太窄**：persona 只认「老大私信里说『装』」。评论区 @、说「研究 / 部署」都对不上，她就按 `一定要记住.md` 那条「没有老大点头不准自己动手」回一句「要老大点头」（10-28 评论区就是这样）。
+3. **做不了部署**：只会把 skill clone 进 `~/.claude/skills`，app 类直接判「不适合装进 Claude Code」；调研只看网页，不看代码。
+4. **没有后台**：部署要十几分钟，她来一条消息回一句，没法先交出去、做完再说。
+
+用户定了「直接部署在 Windows 本机」（那台没有 Docker / WSL；有 RTX 3060）。改了：
+- `claude-task`：自动找桌面版自带的、版本最新的 claude.exe；令牌放 `~/.desk-fish/claude.env`，`doctor --ping` 真调一次。调研分两步，推荐的 app 会 clone 到 `apps/<方案号>/`，让 Claude Code 只读地看代码，写出部署要点。`apply --go` 遇到 app 就在后台让 Claude Code 照方案部署、验收，常驻服务由 claude-task 起、连端口确认。新增 `apps / start / stop`。`research --bg` 和部署都在后台跑，做完写 `notices/`。Windows 上的后台进程经 WMI 起：DSH 和 sshd 的 job 管不到（在 ssh 里实测，node 的 detached 会被一起杀掉，WMI 起的会话结束后还活着）。
+- 桥：每 20 秒看 `notices/`，往她会话里投一行只带 id 和路径的通知；`/status` 加 `jobs`、`notices.pending`。
+- persona：私信、评论 @、挂件里，老大说研究、部署都算；老大亲口让研究就是点过头了；评论区先回「去研究了」，方案和结果走私信；新增「claude-task 做完时」一节。
+- 权限都用真 claude 实测过：dontAsk 下只能读 cwd 里的文件；acceptEdits 下文件工具只能写 cwd；Bash 不受限制，部署时风险和主人自己动手一样，只在老大说「装」之后才有。
+- 测试 377 项全过。Windows 上用临时目录实测过：找到 claude.exe、没登录提示、WMI 起服务 / 起后台调研、会话结束后都还活着、`stop` 能停。**没测到的**：DSH 里真跑一次（要先合并、安装）；WMI 起的窗口在桌面会话里是不是真的隐藏。
+- **合并后要做**：① 用户在 Mac 上跑 `claude setup-token`，令牌写进 `~/.desk-fish/claude.env`，再 scp 到 Windows（见 docs/windows-install.md）。② `node windows\install.mjs` 更新 tools / persona，`reload-bridge.mjs` 热替换桥。③ `doctor --ping` 通了以后，在挂件上让她研究一个小项目，走一遍全流程。
+
 ## 2026-11-08 凌晨：方舟画图上线、第一段真动画 idle
 - **方舟 key 好了**：Mac 和 Windows 的 `~/.desk-fish/image-api.env` 一样，两行 `GEMINI_API_KEY=` + `ARK_API_KEY=`。没 draw.json 时 `draw.mjs` 走方舟 Seedream 5.0 flash（带参考图、2048²、默认水印），Windows 上测试图通过，脸、发饰、女仆装都对。两个坑：用户编辑时把新 key 盖在了旧的 Gemini 行上（从 Windows 那份找回了 Gemini key）；控制台显示「已开通」后几分钟 API 才认，中间一直 `ModelNotOpen`。用 `{"model":"…"}` 空请求探测不花钱，回 `MissingParameter` 就是通了。
 - **第一段真挂件动画 `assets/anim/idle.webm`**（待机循环 5 秒）：方舟视频模型开通要先充 200，改用**即梦网页版的免费限免次数**（Seedance 2.0 mini、首尾帧、720P、5 秒、0 积分）。编排会话通过 Chrome 扩展操作即梦：首尾帧上传框是 `showOpenFilePicker`，在页面里把它换成返回一个已经 `file_upload` 进临时 input 的文件。即梦的水印在左上和右下角，挂件裁切区外。import 首尾帧 SSIM 0.915 / 0.902、接缝 0.968；开发版挂件里确认在循环播（`roomDemo.anim()` playing idle、sprite 隐藏）。

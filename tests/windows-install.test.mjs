@@ -175,7 +175,7 @@ test('persona.md 用 CRLF 时片段也用 CRLF', t => {
   assert.equal(run(sb, ['--only', 'persona']).status, 0)
   const text = fs.readFileSync(sb.persona, 'utf8')
   assert.ok(!/[^\r]\n/.test(text), '不该混进裸的 \\n')
-  assert.ok(text.includes('<!-- desk-fish:persona-claude-task start -->\r\n# 老大让我装项目时\r\n'))
+  assert.ok(text.includes('<!-- desk-fish:persona-claude-task start -->\r\n# 老大让我研究、装、部署项目时\r\n'))
 })
 
 test('persona.md 不存在：非零退出，不新建文件', t => {

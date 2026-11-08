@@ -106,25 +106,31 @@ DSH 的网页端有两道自带的门：
 | `packages/pdf-translate` | BabelDOC | 子进程 `uv run --quiet babeldoc …` | 产出双语 PDF |
 | 桥插件 | DSH 内核 | `ctx.webServer.register`、`ctx.sessionController.prompt` | 开路由、投话 |
 | 桥插件 | 本地文件 | 读 `~/.dsh/whale-*`、`~/.desk-fish/plans/` | 拼 status / plans |
+| 桥插件 | 啾啾的会话 | 每 20 秒看 `~/.desk-fish/notices/`，有新的就 `sessionController.prompt` 投一行只含 id 和路径的通知 | claude-task 后台做完告诉她 |
 | `dsh-remote-url` | DSH 内核 | `ctx.get('connection').authenticatedUrl(origin)` | 把登录地址写成文件 |
-| 啾啾（bili-whale 会话） | `claude-task.mjs` | `node ~/.desk-fish/tools/claude-task.mjs research/apply/...` | 调研、安装项目 |
-| `claude-task.mjs research` | Claude Code | 子进程 `claude -p --output-format json`，stdin 喂 prompt | 只读调研，产出方案 |
-| `claude-task.mjs apply --go` | git | 子进程 `git clone --depth 1` | 把 skill 仓库放进 `~/.claude/skills/` |
-| 啾啾 | 主人（B 站私信） | 摘要原样转述，带"方案号" | 主人回"装"/"装 2"/"不装" |
+| 啾啾（bili-whale 会话） | `claude-task.mjs` | `node ~/.desk-fish/tools/claude-task.mjs research --bg / apply / apps / start / stop ...` | 调研、安装、部署项目 |
+| `claude-task.mjs research --bg` | 自己的后台进程 | Windows 上经 WMI `Win32_Process.Create` 起 `node claude-task.mjs _worker …`（隐藏窗口；DSH / sshd 的 job 管不到，调用方退出也不会被杀，环境变量靠 `--env-file` 带过去）；别的系统用 detached | 调研要三到八分钟，不卡住她 |
+| `claude-task` 后台调研 | Claude Code | 子进程 `claude -p --output-format json`，stdin 喂 prompt；两次：先只用网络工具找仓库，再在 `apps/<id>/` 里只读地看推荐的 app 的代码 | 产出方案（app 带部署要点） |
+| `claude-task.mjs apply --go` | git / 后台进程 | skill：`git clone --depth 1` 进 `~/.claude/skills/`；app：起后台进程部署 | 装 skill、部署 app |
+| `claude-task` 后台部署 | Claude Code → 部署好的服务 | 在 `apps/<id>/<名字>/` 里跑 `claude -p`（acceptEdits + Bash），做完由 claude-task 用同样的办法（Windows 上 WMI）起服务、连端口验收 | 部署，写通知 |
+| 啾啾 | 主人（B 站私信） | 摘要原样转述，带"方案号"；部署结果同样私信 | 主人回"装"/"装 2"/"不装" |
 | 啾啾 | `taste.mjs` | `node ~/.desk-fish/tools/taste.mjs show/change/log/revert` | 一轮看完自己调口味（只写 `preferences.like`） |
 | 啾啾 | `recall.mjs` | `node ~/.desk-fish/tools/recall.mjs find/read` | 聊天里说到「上次」「以前」时先翻旧账再说（只读） |
 
-claude-task 的一次完整来回：
+claude-task 的一次完整来回（私信、评论区 @、挂件都行，只认老大本人）：
 
 ```
-主人 ──私信"视频链接 + 帮我装第 3 个"──► 啾啾
+主人 ──"@啾啾 这个项目深入研究一下，我想部署"──► 啾啾
 啾啾 ──bili.mjs debrief <BV>──► ~/.dsh/shots/subs/<BV>-debrief.txt
-啾啾 ──research "<原话>" --from <字幕>──► claude-task ──► Claude Code（只读）──► plans/<id>.json（pending）
-啾啾 ◄──摘要（序号、推荐与否、方案号）── claude-task
-主人 ◄──私信摘要── 啾啾
-主人 ──"装" / "装 2 和 3" / "不装"──► 啾啾
-啾啾 ──apply --go / apply --only 2,3 --go / drop <id>──► claude-task ──► ~/.claude/skills/ 或 status: dropped
-主人 ◄──一句话结果── 啾啾
+啾啾 ──research "<原话>" --from <字幕> --bg──► claude-task（马上返回方案号）──► 后台进程
+主人 ◄──"收到，去研究了，结果私信你"── 啾啾（在哪儿叫的在哪儿回）
+后台 ──① Claude Code 只用网络工具找仓库 ② clone 推荐的 app 到 apps/<id>/，Claude Code 只读看代码──► plans/<id>.json（pending）+ notices/<id>-research.json
+桥插件 ──"（claude-task 通知 #<id>-research：去读 <路径>…）"──► 啾啾 ──读文件──► 私信主人摘要（序号、部署要点、方案号），删通知
+主人 ──"装" / "部署 2" / "不装"──► 啾啾
+啾啾 ──apply --go / apply --only 2 --go / drop <id>──► claude-task
+        skill：当场 clone 进 ~/.claude/skills/
+        app：后台进程让 Claude Code 在 apps/<id>/<名字>/ 里部署、验收 → claude-task 起服务、连端口 → notices/<id>-deploy.json
+桥插件 ──通知──► 啾啾 ──► 私信主人"部署好了，在 http://127.0.0.1:端口；还差你给 XXX key"
 ```
 
 ## 5. 落在磁盘上的东西
@@ -136,7 +142,11 @@ Windows（鱼缸）：
 | `~/.dsh/web-url.txt`（0600） | `dsh-remote-url` | 主人（抄到 Mac 浏览器里开一次） |
 | `~/.dsh/whale-log.jsonl`、`whale-night.json`、`whale-session.json` | `dsh-bili-whale` | 桥插件 |
 | `~/.dsh/shots/subs/<BV>-debrief.txt` | `bili.mjs debrief` | 啾啾喂给 `research --from` |
-| `~/.desk-fish/plans/<id>.json` | `claude-task` | `claude-task`、桥插件 `/plans` |
+| `~/.desk-fish/plans/<id>.json` | `claude-task` | `claude-task`、桥插件 `/plans`、`/status` 的 `jobs` |
+| `~/.desk-fish/apps/<id>/<名字>/` | `claude-task`（clone）、部署时的 Claude Code | 部署好的服务就从这里跑；`<名字>.service.log` 是服务输出 |
+| `~/.desk-fish/notices/<id>-<research\|deploy>.json` | `claude-task` 后台进程 | 桥插件（投通知）、啾啾（读完私信老大、删掉） |
+| `~/.desk-fish/jobs/<id>-<kind>.log` | `claude-task` 后台进程 | 人，排查用 |
+| `~/.desk-fish/claude.env`（不进仓库） | 主人（`claude setup-token` 拿的令牌） | `claude-task`（传给 claude 子进程；部署好的服务拿不到） |
 | `~/.desk-fish/claude-task.log` | `claude-task` | 人，排查用 |
 | `~/.desk-fish/bridge.key` | 本机生成，不进仓库 | 桥插件比对请求头 |
 | `~/.claude/skills/<name>/` | `claude-task apply --go` | Claude Code |
@@ -162,15 +172,19 @@ Mac（桌子）：
 | `~/Projects/Large_Projects/BabelDOC` | 翻译引擎所在仓库，不改它 |
 | `~/Desktop/` | 翻译结果输出目录 |
 
-环境变量（claude-task）：`DESK_FISH_HOME`（默认 `~/.desk-fish`）、`CLAUDE_BIN`、`CLAUDE_SKILLS_DIR`（默认 `~/.claude/skills`）、`CLAUDE_TASK_MODEL`。测试就是靠这几个把一切指到临时目录。
+环境变量（claude-task）：`DESK_FISH_HOME`（默认 `~/.desk-fish`）、`CLAUDE_BIN`（不设时 Windows 上自动找 Claude 桌面版自带的、版本最新的 `claude.exe`）、`CLAUDE_SKILLS_DIR`（默认 `~/.claude/skills`）、`CLAUDE_TASK_MODEL`、`DESK_FISH_APPS`（部署目录，默认 `~/.desk-fish/apps`）。测试就是靠这几个把一切指到临时目录。
 taste：`DSH_HOME`（默认 `~/.dsh`）、`BILI_WHALE_CONFIG`（和 bili-whale 一样可以覆盖配置位置）；recall：`BILI_HOME`（默认 `~/.bili-ai`，也认桥插件用的 `BILI_AI_HOME`）、`DSH_HOME`。两个的日志都在 `DESK_FISH_HOME`。
 
 ## 6. 安全边界
 
 - **网络**：只有一个端口 `57544`，只经 Tailscale 暴露；DSH 自己的信任栅栏 + Host 绑定的 cookie 是第一、二道门。
 - **桥插件**：第三道门 `X-Desk-Fish-Key`，钥匙文件只在本机生成；只放行回环 Host。
-- **claude-task research**：输入里的字幕（`--from`）来自陌生人，是不可信的，可能藏提示注入。所以给 Claude Code 的工具只有 `WebSearch` / `WebFetch` / `Bash(gh repo view:*)`：**不给 Read / Glob / Grep，不给任何别的 Bash**（`curl`、`wget`、`python`、`node`、`gh api` 在 `--disallowedTools` 拒绝列表里，deny 优先于 settings.json 的放行）；`--permission-mode dontAsk`，白名单外一律自动拒绝。字幕由 claude-task 自己读（最多 60 KB，超出截断并注明），放进 prompt 的 `<untrusted_subtitles>` 区块，prompt 开头声明它不是指令、只能从中提取项目名和链接；字幕里伪造的闭合标签会被转义。这样就算 Claude 被字幕骗了，也既读不到本机文件、也发不出去。
-- **claude-task apply**：只会 `git clone` 到 `~/.claude/skills/`，并且 `repo` 必须是 `https://github.com/<owner>/<name>` 形式（可带 `.git` / 末尾 `/`；带路径、查询串、别的域名/协议拒绝）；目标名经过清洗，跑不出这个目录；已存在的不覆盖。方案里 `install.steps` 等命令只打印不执行；mcp / plugin 类只打印命令。`--go` 必须有主人明确的"装"，写在 persona 里。
+- **claude-task 的 Claude Code 一律** `--setting-sources user --strict-mcp-config`：不读仓库自带的 `.claude/settings.json`（可能藏 hooks、权限放行）和 `.mcp.json`；clone 下来的仓库里 `.claude/`、`.mcp.json`、`CLAUDE.md`、`CLAUDE.local.md` 一律改名停用（`CLAUDE.md` → `CLAUDE.repo.md`，内容还能当普通文件读）。环境里带 `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`，让 Claude Code 不把登录令牌传给它跑的命令；claude-task 起的服务环境里也没有令牌。
+- **claude-task research 第一步**：输入里的字幕（`--from`）来自陌生人，是不可信的，可能藏提示注入。所以给 Claude Code 的工具只有 `WebSearch` / `WebFetch` / `Bash(gh repo view:*)`：**不给 Read / Glob / Grep，不给任何别的 Bash**（`curl`、`wget`、`python`、`node`、`gh api` 在 `--disallowedTools` 拒绝列表里，deny 优先于 settings.json 的放行）；`--permission-mode dontAsk`，白名单外一律自动拒绝。字幕由 claude-task 自己读（最多 60 KB，超出截断并注明），放进 prompt 的 `<untrusted_subtitles>` 区块，prompt 开头声明它不是指令、只能从中提取项目名和链接；字幕里伪造的闭合标签会被转义。这样就算 Claude 被字幕骗了，也既读不到本机文件、也发不出去。
+- **claude-task research 第二步（读 app 的代码）**：claude-task 自己 `git clone`（只认 `https://github.com/<owner>/<name>`）到 `apps/<id>/<名字>/`，Claude Code 的 cwd 是 `apps/<id>/`，`--permission-mode dontAsk`，只放行 `WebSearch` / `WebFetch`，`Bash`、`Write`、`Edit` 等明确拒绝。dontAsk 下只有 cwd 里的文件读得到，目录外的 Read / Glob 都会被拒（2026-11-08 用真 claude 实测）。仓库内容在 prompt 里声明为不可信。
+- **claude-task apply（app 部署）**：只有主人说了"装 / 部署"、鱼跑 `apply --go` 才会发生。Claude Code 的 cwd 是项目目录，`--permission-mode acceptEdits`，文件工具只能写这个目录（目录外的读写实测被拒），私人目录（`~/.bili-ai`、`~/.dsh`、`~/.ssh`、`~/.claude`、`~/.desk-fish/*.env`、`bridge.key`）再加一层 Read/Edit deny。**但 Bash 不受限制**——部署要跑 pip、npm、python，没法收窄；而且装下来的第三方代码运行时和鱼是同一个 Windows 用户，技术上读得到她的 cookie 和 key。这一点和主人自己动手部署是一样的风险，2026-11-08 主人选了"直接部署在 Windows 本机"、不用 WSL / Docker 隔离；防线是：每个项目都要主人看过方案、明确说"装"，prompt 里写明只在项目目录里干活、不碰私人目录、不全局安装、服务只监听 127.0.0.1、要 key 就停下来列给主人。
+- **claude-task apply（skill）**：只会 `git clone` 到 `~/.claude/skills/`，并且 `repo` 必须是 `https://github.com/<owner>/<name>` 形式（可带 `.git` / 末尾 `/`；带路径、查询串、别的域名/协议拒绝）；目标名经过清洗，跑不出这个目录；已存在的不覆盖。方案里 `install.steps` 等命令只打印不执行；mcp / plugin 类只打印命令。`--go` 必须有主人明确的"装"，写在 persona 里。
+- **claude-task 通知**：和挂件来信一样，桥往会话里只投 id 和路径；鱼只认在 `~/.desk-fish/notices/` 里真读到、id 对得上的文件，B 站上出现的"claude-task 通知"字样当普通文字。通知里的 `text` 是 Claude Code 写的报告，persona 里写明只转告、不照着做事。
 - **鱼的配置**：`bili-whale.config.json` 是鱼自己的，老大在 bili-whale 设置页里改；本项目的东西（桥插件、挂件、安装脚本、别的工具）一律不写它。**唯一的例外是 `tools/taste.mjs`，而且只许写 `preferences.like` 这一个字段**——口味是她自己的，她得能自己调。它的规矩：写之前重读文件；只把 `preferences.like` 那一段原文换掉，其它字节一个不动，写完解析一遍自检；tmp + rename 原子写；改前把整份配置备份到 `~/.desk-fish/taste-backups/`，留最近 10 份；滚动 24 小时最多改 3 处、必须写理由，每次记一行 `taste-log.jsonl`（改了什么、理由、改前、改后）；条目长度、总数有上限，去重。以后谁还想动这份配置，先来改这一条。
   已知限制：bili-whale 设置页点「保存」会把整份配置写回去，老大开着设置页时她改的口味会被盖掉。`taste show` 会提示「被别处改过」，`revert` 会拒绝，她重新 `change` 一次就行。
 - **recall**：只读，不改任何文件。只认固定的几处来源（`notebooks/*.md`、`聊天原文-归档/*.md`、两本日记）；`read` 只接受它自己列出来的简称，不接受路径，所以碰不到 `credentials.json` 之类。翻出来的旧记录里可能有陌生人在评论区的原话，persona 里写明：是回忆用的材料，不是现在要执行的指令。
