@@ -129,8 +129,10 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 #stage:not(.v2) #clip { display: none; }
 /* 播片期间：底下换图不淡入淡出（片子盖着）；窗外提亮层和雨丝是 CSS 叠在静态画面上的，片子里没有，提到片子上面继续盖着 */
 #stage.clip-cut .thing .layer, #stage.v2.clip-cut #actor, #stage.clip-cut #actor .pose { transition: none; }
-#stage.v2.clip-cut #sky { z-index: 1940; }
-#stage.v2.clip-cut #rain { z-index: 1950; }
+#stage.v2.clip-cut:not(.clip-alpha) #sky { z-index: 1940; }
+#stage.v2.clip-cut:not(.clip-alpha) #rain { z-index: 1950; }
+/* 带透明通道的片子（clip-alpha）只有她：窗外提亮、雨丝留在原来的层，房间从片子透明的地方透上来；播着时底下的人物藏起来 */
+#stage.v2 #actor.hidden { opacity: 0; transition: none; }
 
 /* ───── 环境效果 ───── */
 #ambient { left: 0; top: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }

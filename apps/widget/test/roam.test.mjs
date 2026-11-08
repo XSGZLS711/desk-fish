@@ -9,9 +9,9 @@ import {
   parseScene, standPoint, depth, heightAt, onFloor, pointInPolygon, planPath, planFloorPath, roundCorners, randomSpot, withSpot,
   walkDurationMs, walkDistanceAt, walkSpeedAt, walkMotion, roamTargets, createBehavior, behaviorStep, nextWakeAt,
 } from '../room/lib/scene.mjs'
-import { read, roomRenderer } from './harness.mjs'
+import { read, roomRenderer, CLASSIC_SCENE } from './harness.mjs'
 
-const raw2 = () => JSON.parse(read(SCENE_FILE))
+const raw2 = () => JSON.parse(read(CLASSIC_SCENE)) // 旧的整套场景，见 harness 的 CLASSIC_SCENE
 const scene2 = parseScene(raw2())
 const close = (a, b, eps = 1e-6, msg = '') => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} ≠ ${b}`)
 const at = (p) => [p.x, p.y]

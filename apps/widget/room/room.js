@@ -39,7 +39,7 @@ import {
   const api = window.fish ?? null
   const query = new URLSearchParams(typeof location !== 'undefined' ? location.search : '')
   const DEMO = query.get('demo') === '1'
-  // ?scene=scene2-kf.json：换一份场景预览（只认 assets/room2/ 下 scene2*.json；Electron 拿不到时照旧退到 window.fish.sceneConfig()）
+  // ?scene=scene2-xxx.json：换一份场景预览（只认 assets/room2/ 下 scene2*.json；Electron 拿不到时照旧退到 window.fish.sceneConfig()）
   const SCENE_OVERRIDE = /^scene2[\w-]*\.json$/.test(query.get('scene') ?? '') ? query.get('scene') : null
   const SCENE_URL = `../${SCENE_OVERRIDE ? `${SCENE_DIR}/${SCENE_OVERRIDE}` : SCENE_FILE}`
   const RAIN_DROPS = 48
@@ -82,6 +82,7 @@ import {
   let bubbleTimer = null
   let reduced = false
   let loopTimer = null // { anchor, timer }：下一次在这个锚点播原地循环片
+  let hideHer = false // 带透明通道的片子播着：底下不画她（姿势图换成空的、人物隐藏），她只在片子里
   let playing = null // 正在播的过渡片：{ transition, target, phase: 'loading'|'playing'|'ending', switched, timer }
   const failedClips = new Set() // 加载/播放失败过的 clip，这次会话里不再试
   let life = null // 桥插件 /desk-fish/life（normalizeLife 之后）；null = 照旧只跟状态走
@@ -231,7 +232,7 @@ import {
   }
   function renderThings(fade) {
     if (!scene) return
-    const images = componentImages(scene, seated ? place.anchor : null)
+    const images = componentImages(scene, seated && !hideHer ? place.anchor : null)
     for (const [name, view] of Object.entries(images)) setThing(name, view, fade)
     markHer()
   }
@@ -594,7 +595,8 @@ import {
     if (!lampOff()) return failedClips
     const desk = deskRect()
     const out = new Set(failedClips)
-    for (const t of [...(scene?.transitions ?? []), ...Object.values(scene?.loops ?? {})]) if (!t.rect || !desk || rectsOverlap(t.rect, desk)) out.add(t.clip)
+    // 带透明通道的片子只有她，书桌是底下实时画的（压暗照样生效），熄灯也能播
+    for (const t of [...(scene?.transitions ?? []), ...Object.values(scene?.loops ?? {})]) if (!t.alpha && (!t.rect || !desk || rectsOverlap(t.rect, desk))) out.add(t.clip)
     return out
   }
   /** 能不能在当前锚点播原地循环片：坐在有 loops 的姿势图里、目的地就是这里、没在走 / 过渡 / 播片、这段片这次能播。 */
@@ -618,7 +620,7 @@ import {
   function playLoop() {
     const l = loopHere()
     if (!l) return false
-    return startClip({ from: place.anchor, to: place.anchor, clip: l.clip, ms: l.ms, rect: l.rect, holdFrom: true, loop: true }, place.anchor)
+    return startClip({ from: place.anchor, to: place.anchor, clip: l.clip, ms: l.ms, rect: l.rect, holdFrom: true, loop: true, alpha: l.alpha === true }, place.anchor)
   }
   /** 先换成正面站姿（淡入，0.4 秒）再做 next；已经是站姿就直接做。中途目的地变了就交回 applyDestination。 */
   function standThen(next) {
@@ -634,6 +636,8 @@ import {
   function switchUnderClip() {
     if (!playing || playing.switched) return
     playing.switched = true
+    hideHer = false
+    actor.classList.remove('hidden')
     const target = playing.target
     placeAt(target)
     const anchor = scene.anchors[target]
@@ -664,6 +668,7 @@ import {
     renderThings(false) // 所有家具显示 from 的画面（本来就是；保险起见不淡入淡出地对齐一次）
     playing = { transition: t, target, stand, phase: 'loading', switched: false, timer: null }
     stage.dataset.clip = t.clip
+    stage.classList.toggle('clip-alpha', t.alpha === true)
     // 局部片子（rect）只盖她动的那一块；整间房的片铺满舞台
     const [rx, ry, rw, rh] = t.rect ?? [0, 0, scene.width, scene.height]
     clipEl.style?.setProperty?.('--cx', `${(rx / scene.width) * 100}%`)
@@ -688,8 +693,16 @@ import {
     Promise.resolve(started).catch((err) => { if (playing === current) clipFailed(`play() 失败：${err?.message || err}`) })
     // holdFrom: false：淡入完底下就换成 target（片子中途出问题直接露出 target）
     if (!current.transition.holdFrom) setTimeout(() => { if (playing === current && !current.switched) switchUnderClip() }, CLIP_FADE_MS)
+    // 带透明通道的片子：淡入完（首帧和底下的姿势图一模一样，叠着看不出来）就把底下的她藏起来，不然她动起来会看到底下还留着一个静止的她
+    if (current.transition.alpha) setTimeout(() => { if (playing === current && !current.switched) hideUnder() }, CLIP_FADE_MS)
     // 片长 + 余量还没 ended 就当播完（卡住的片不能把她困住）
     current.timer = setTimeout(() => { if (playing === current) finishClip() }, current.transition.ms + CLIP_STALL_MS)
+  }
+  /** 带透明通道的片子播着时：底下的姿势图换成空的、人物藏起来（她只在片子里）。播完 switchUnderClip 再画到目标位置。 */
+  function hideUnder() {
+    hideHer = true
+    actor.classList.add('hidden')
+    renderThings(false)
   }
   function onClipEnded() { if (playing && playing.phase === 'playing') finishClip() }
   function onClipError() {
@@ -705,6 +718,8 @@ import {
     clearClipTimer()
     playing = null
     delete stage.dataset.clip
+    stage.classList.remove('clip-alpha')
+    if (hideHer) { hideHer = false; actor.classList.remove('hidden'); renderThings(false) }
     clipEl.classList.remove('fade', 'show')
     try { clipEl.pause?.() } catch { /* 无所谓 */ }
     cut(false)
@@ -721,6 +736,7 @@ import {
       if (playing !== current) return
       playing = null
       delete stage.dataset.clip
+      stage.classList.remove('clip-alpha')
       try { clipEl.pause?.() } catch { /* 无所谓 */ }
       cut(false)
       applyDestination()
@@ -1009,8 +1025,12 @@ import {
     if (scene) {
       placeAt(HOME)
       showSprite(standingPose(), { fade: false })
-      instant = true // 进场直接坐在床上（合成图），不播过渡
+      // 进场直接坐在床上（姿势图），不播过渡；CSS 的淡入淡出也关掉，不然站着的人物会淡出 0.4 秒，在她身上叠一个半透明的影子
+      cut(true)
+      instant = true
       try { step({ type: 'tick' }) } finally { instant = false }
+      void actor.offsetWidth // 先让样式落定（透明度直接到位），再把过渡还回去
+      setTimeout(() => { if (!playing) cut(false) }, 60)
     }
     const initialState = query.get('state')
     if (initialState && (!api || DEMO)) applyState({ state: initialState, badge: query.get('badge') === '1' })

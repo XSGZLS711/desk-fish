@@ -6,10 +6,10 @@ import {
   SCENE_FILE, SCENE_DIR, FADE_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS, ANY,
   parseScene, transitionFor, sceneClips, clipSrc, missingClips, restingAt, nextSeatAction, standPoint, sampleLife,
 } from '../room/lib/scene.mjs'
-import { here, read, roomRenderer, video } from './harness.mjs'
+import { here, read, roomRenderer, video, CLASSIC_SCENE } from './harness.mjs'
 
 // 过渡片：scene2.json 的 transitions + 房间页的 <video id="clip">。仓库里还没有真片子，页面测试用 harness 的 video() 替身手动触发事件。
-const raw2 = () => JSON.parse(read(SCENE_FILE))
+const raw2 = () => JSON.parse(read(CLASSIC_SCENE)) // 旧的整套场景，见 harness 的 CLASSIC_SCENE
 const exists = (p) => existsSync(path.join(here, p))
 const BED_TO_DESK = { from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', ms: 6000, holdFrom: true, via: 'phone' }
 const withTransitions = (...transitions) => ({ ...raw2(), transitions })
@@ -399,7 +399,7 @@ test('room page clips: index.html has a full-stage muted <video id="clip"> above
   assert.ok(order.every((p, i) => p >= 0 && (i === 0 || p > order[i - 1])))
   assert.match(html, /media-src 'self'/)
   const css = read('room/room.css')
-  for (const token of ['#clip {', 'object-fit: fill', 'z-index: 1900', '#clip.show { opacity: 1; }', 'transition: opacity var(--clip-fade-ms)', '#stage.clip-cut .thing .layer', '#stage.v2.clip-cut #sky', '#stage.v2.clip-cut #rain']) assert.ok(css.includes(token), `room.css 缺 ${token}`)
+  for (const token of ['#clip {', 'object-fit: fill', 'z-index: 1900', '#clip.show { opacity: 1; }', 'transition: opacity var(--clip-fade-ms)', '#stage.clip-cut .thing .layer', '#stage.v2.clip-cut:not(.clip-alpha) #sky', '#stage.v2.clip-cut:not(.clip-alpha) #rain', '#stage.v2 #actor.hidden']) assert.ok(css.includes(token), `room.css 缺 ${token}`)
   assert.equal(CLIP_FADE_MS, 150)
   assert.equal(CLIP_LOAD_TIMEOUT_MS, 2000)
   // 视频在所有物件（z 最多 10 + 1024）之上、台灯/暗蓝层/气泡（2001+）之下

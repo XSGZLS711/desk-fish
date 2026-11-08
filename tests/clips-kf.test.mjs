@@ -25,7 +25,7 @@ test('kf: maskBox finds the outline, evenRectWithin pads/clamps to even numbers 
   assert.equal(mask[0 * 10 + 4], 0.5, '框外 2 像素：一半')
   assert.equal(mask[9 * 10 + 9], 1, '远处不动')
   assert.ok(WATERMARK.w > 0 && WATERMARK.h > 0)
-  assert.match(KF_SCENE_PATH, /scene2-kf\.json$/)
+  assert.match(KF_SCENE_PATH, /assets\/room2\/scene2\.json$/)
 })
 
 test('kf: colorLuts matches the clip background to the still by mean/std per channel; too little background → null', () => {
@@ -70,7 +70,7 @@ test('matte: the clean plate (per-pixel median over frames) drops a moving squar
 })
 
 test('kf: registerLoop edits only the loops block, replaces the same anchor and stays a valid scene', () => {
-  const before = fs.readFileSync(SCENE_PATH, 'utf8')
+  const before = fs.readFileSync(new URL('../apps/widget/test/fixtures/scene2-classic.json', import.meta.url), 'utf8') // 旧场景：还没有 loops
   const pose = { image: 'poses/rug', rect: [558, 460, 406, 440] }
   const text = registerLoop(registerPose(before, 'rug', pose), 'rug', { clip: 'clips/rug-loop.webm', ms: 5000, rect: [490, 426, 506, 506] })
   assert.ok(text.startsWith(before.slice(0, before.indexOf('"transitions"'))), '前面手排的部分原样不动')

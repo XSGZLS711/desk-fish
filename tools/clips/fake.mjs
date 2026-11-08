@@ -50,7 +50,7 @@ function encode(tools, inputs, filter, seconds, out) {
 }
 
 function cmdRoom(args) {
-  const { values, positionals } = parse(args, { seconds: { type: 'string' }, size: { type: 'string' }, shift: { type: 'string' }, zoom: { type: 'string' }, end: { type: 'string' } })
+  const { values, positionals } = parse(args, { seconds: { type: 'string' }, size: { type: 'string' }, shift: { type: 'string' }, zoom: { type: 'string' }, end: { type: 'string' }, scene: { type: 'string' } })
   const [from, to, out] = positionals
   if (!from || !to || !out) throw new Error('用法：node tools/clips/fake.mjs room <from> <to> <out.mp4>')
   const T = number(values.seconds, '--seconds', { min: 1.5, max: 20, fallback: 4 })
@@ -58,7 +58,7 @@ function cmdRoom(args) {
   const { dx, dy } = parseShift(values.shift)
   const zoom = number(values.zoom, '--zoom', { min: 0.5, max: 2, fallback: 1 })
   const tools = requireFfmpeg()
-  const scene = loadScene()
+  const scene = values.scene ? loadScene(path.resolve(values.scene)) : loadScene()
   checkAnchor(scene, from)
   checkAnchor(scene, values.end ?? to)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-fish-fake-'))

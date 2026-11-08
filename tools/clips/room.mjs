@@ -31,7 +31,7 @@ import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs,
 import { fileURLToPath } from 'node:url'
 import { roomPrompt, seqPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
 import { actionRegion, chooseWindow, featherMask, blendMask, FEATHER } from './lib/seq.mjs'
-import { herMatte, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE } from './lib/matte.mjs'
+import { herMatte, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, cutout, withAlpha, mixRgba } from './lib/matte.mjs'
 import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
 
 const say = sayFor('room')
@@ -474,10 +474,10 @@ async function cmdSeqImport(args) {
   return 0
 }
 
-/** 首尾帧片子默认登记进这份预览场景（房间页 ?scene=scene2-kf.json），片子齐了再换掉 scene2.json。 */
 /** kf-import：首帧、尾帧里她的轮廓至少要留下这么多（抠像权重的平均值）。 */
 export const MIN_COVERAGE = 0.97
-export const KF_SCENE_PATH = path.join(WIDGET_DIR, SCENE_DIR, 'scene2-kf.json')
+/** 首尾帧片子默认登记进 scene2.json（2026-11-08 起房间就是这套片子；--scene 可以换一份预览场景，房间页 ?scene=… 看）。 */
+export const KF_SCENE_PATH = SCENE_PATH
 
 /** 即梦在输出画面左上角压的「AI生成」字样占多大（相对视频宽高），kf-import 在这块里不用视频、用底图。 */
 export const WATERMARK = Object.freeze({ w: 0.16, h: 0.12, feather: 16 })
@@ -570,7 +570,7 @@ async function cmdKfImport(args) {
   const ease = number(values.ease, '--ease', { min: 0, max: 2, fallback: DEFAULTS.ease })
   const speed = number(values.speed, '--speed', { min: 0.25, max: 4, fallback: 1 })
   const tools = requireFfmpeg()
-  // 默认登记进预览用的 scene2-kf.json（房间页 ?scene=scene2-kf.json 看）；片子没齐之前不动线上的 scene2.json
+  // 默认登记进 scene2.json；--scene 指定的预览场景还没有时，从 scene2.json 复制一份
   const scenePath = path.resolve(values.scene ?? KF_SCENE_PATH)
   if (!fs.existsSync(scenePath)) { fs.copyFileSync(SCENE_PATH, scenePath); say(`没有 ${rel(scenePath)}，从 scene2.json 复制了一份`) }
   const scene = loadScene(scenePath)
@@ -698,11 +698,14 @@ async function cmdKfImport(args) {
   const out = path.join(WIDGET_DIR, SCENE_DIR, clip)
   const tmp = `${out}.part.webm`
   fs.mkdirSync(path.dirname(out), { recursive: true })
-  say(`只留动作那一块：(${region.x}, ${region.y}) 起 ${RW}×${RH}，每帧按差异抠出她、其余用底图，边缘 ${FEATHER} 像素渐变；头尾各 ${easeFrames} 帧向停留画面渐变；编码 VP9…`)
+  // 两头的停留画面还原成只有她的 rgba（片子头尾向它渐变）
+  const maskRegion = (m) => cropPixels(m, W, H, regionBox, 1).buf
+  const cutA = cutout(regionA, shellRegion, maskRegion(A.mask)), cutB = loop ? cutA : cutout(regionB, shellRegion, maskRegion(B.mask))
+  say(`只留动作那一块：(${region.x}, ${region.y}) 起 ${RW}×${RH}，每帧按差异抠出她，别处透明（带透明通道的 VP9，房间和窗外、雨丝这些效果从底下透上来）；头尾各 ${easeFrames} 帧向停留画面渐变；编码…`)
   const total = await streamFrames(tools, {
     decodeArgs: ['-i', video, '-an', '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
     frameBytes: win.w * win.h * 3,
-    encodeArgs: vp9Args({ input: '-', width: RW, height: RH, fps, crf: 24, fast: values.fast, out: tmp }),
+    encodeArgs: vp9Args({ input: '-', width: RW, height: RH, fps, crf: 24, fast: values.fast, out: tmp, pixFmt: 'rgba', alpha: true }),
     transform: (frame, i) => {
       const part = cropPixels(frame, win.w, win.h, inWin).buf
       if (luts) applyLuts(part, luts)
@@ -712,15 +715,15 @@ async function cmdKfImport(args) {
       for (let j = 0; j < weight.length; j++) weight[j] = mask[j] * her[j]
       if (i === 0) firstHer = Float32Array.from(weight)
       lastHer = weight
-      let f = blendMask(part, shellRegion, weight)
+      let f = withAlpha(part, weight)
       const head = easeWeights(i, Infinity, easeFrames).head
-      if (head > 0) f = mix(f, regionA, head)
+      if (head > 0) f = mixRgba(f, cutA, head)
       queue.push(f)
       return queue.length > easeFrames ? queue.shift() : null
     },
     finish: () => queue.map((f, j) => {
       const tail = easeWeights(j, queue.length, easeFrames).tail
-      return tail > 0 ? mix(f, regionB, tail) : f
+      return tail > 0 ? mixRgba(f, cutB, tail) : f
     }),
   })
   // 首帧、尾帧她在哪是知道的（停留画面的轮廓）：抠像得把她整个留下，留不全就是把她当背景抠掉了（身子和床单叠在一起）
@@ -743,12 +746,14 @@ async function cmdKfImport(args) {
   const ms = Math.round(total / fps * 1000)
   say(`成品 ${rel(out)}：${total} 帧、${(ms / 1000).toFixed(2)} 秒、${(fs.statSync(out).size / 1e6).toFixed(1)} MB`)
 
-  // 两头的停留画面裁成姿势图：她的轮廓框（停留画面在轮廓外就是底图，裁出来边缘和底图接得上）
+  // 两头的停留画面做成姿势图：她的轮廓框里只有她（rgba，轮廓外透明），不带底图——窗外提亮、雨丝这些叠加效果不会被一块矩形盖住
   const poses = []
   for (const [name, K, b] of loop ? [[from, A, boxA]] : [[from, A, boxA], [to, B, boxB]]) {
     const rect = evenRectWithin(b, { x: 0, y: 0, w: W, h: H }, 4)
     const image = `poses/${name}`
-    writePng(tools, path.join(WIDGET_DIR, SCENE_DIR, `${image}.png`), cropPixels(K.rgb, W, H, rectBox(rect)).buf, rect.w, rect.h)
+    const box = rectBox(rect)
+    const rgba = cutout(cropPixels(K.rgb, W, H, box).buf, cropPixels(shell, W, H, box).buf, cropPixels(K.mask, W, H, box, 1).buf)
+    writePng(tools, path.join(WIDGET_DIR, SCENE_DIR, `${image}.png`), rgba, rect.w, rect.h, 'rgba')
     writePng(tools, path.join(WIDGET_DIR, SCENE_DIR, `${image}-empty.png`), Buffer.alloc(rect.w * rect.h * 4), rect.w, rect.h, 'rgba')
     poses.push({ name, image, rect: [rect.x, rect.y, rect.w, rect.h] })
     say(`姿势图 ${image}.png：(${rect.x}, ${rect.y}) ${rect.w}×${rect.h}`)
@@ -760,20 +765,20 @@ async function cmdKfImport(args) {
     const backOut = path.join(WIDGET_DIR, SCENE_DIR, backClip)
     const backTmp = `${backOut}.part.webm`
     await streamFrames(tools, {
-      decodeArgs: ['-i', out, '-an', '-vf', 'reverse,format=rgb24', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
-      frameBytes: RW * RH * 3,
-      encodeArgs: vp9Args({ input: '-', width: RW, height: RH, fps, crf: 24, fast: values.fast, out: backTmp }),
+      decodeArgs: ['-c:v', 'libvpx-vp9', '-i', out, '-an', '-vf', 'reverse,format=rgba', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'],
+      frameBytes: RW * RH * 4,
+      encodeArgs: vp9Args({ input: '-', width: RW, height: RH, fps, crf: 24, fast: values.fast, out: backTmp, pixFmt: 'rgba', alpha: true }),
       transform: (frame) => frame,
       finish: () => [],
     })
     fs.renameSync(backTmp, backOut)
-    back = { from: to, to: from, clip: backClip, ms }
+    back = { from: to, to: from, clip: backClip, ms, alpha: true }
     say(`倒放 ${rel(backOut)}`)
   }
   if (values['no-register']) { say('没登记（--no-register）'); return 0 }
   const rect = [region.x, region.y, RW, RH]
   let text = fs.readFileSync(scenePath, 'utf8')
-  text = loop ? registerLoop(text, from, { clip, ms, rect }) : registerTransition(text, { from, to, clip, ms, rect })
+  text = loop ? registerLoop(text, from, { clip, ms, rect, alpha: true }) : registerTransition(text, { from, to, clip, ms, rect, alpha: true })
   if (back) text = registerTransition(text, { ...back, rect })
   for (const p of poses) text = registerPose(text, p.name, { image: p.image, rect: p.rect })
   parseScene(JSON.parse(text))

@@ -8,11 +8,11 @@ import {
   HOME, FADE_MS, MORNING_SIT_MS, IDLE_ROTATE_MS, LIFE_IDLE_SPOTS, SCENE_FILE, parseScene, clipPolygon, FREE, SPOT, ROAM_DELAY_MS,
   normalizeLife, lifeTarget, lifeWakeAt, lifeAmbience, destinationWithLife, behaviorState, sampleLife, createBehavior, behaviorStep,
 } from '../room/lib/scene.mjs'
-import { read, renderer, main, roomRenderer } from './harness.mjs'
+import { read, renderer, main, roomRenderer, CLASSIC_SCENE } from './harness.mjs'
 
 const NOW = Date.parse('2026-11-06T00:00:00.000Z') // 墙上时间随便取一个；sampleLife 的时间都相对它
 const life = (options) => sampleLife(NOW, options)
-const scene2 = parseScene(JSON.parse(read(SCENE_FILE)))
+const scene2 = parseScene(JSON.parse(read(CLASSIC_SCENE))) // 旧的整套场景，见 harness 的 CLASSIC_SCENE
 const VF = Object.keys(scene2.anchors) // 现在的场景：有 floor，多一个自由走动的 spot
 const V2 = VF.filter((n) => n !== SPOT) // 没有 floor 的场景：发呆时地毯和窗边轮换
 const V1 = ['bed', 'bookshelf', 'desk', 'front', 'phone', 'sleep', 'window'] // 旧版没有地毯

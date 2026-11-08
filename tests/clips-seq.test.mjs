@@ -16,7 +16,8 @@ import { ASPECTS, actionRegion, chooseWindow, featherWeight, featherMask, blendM
 import { seqPrompt } from '../tools/clips/lib/prompts.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const raw = () => JSON.parse(fs.readFileSync(SCENE_PATH, 'utf8'))
+const CLASSIC_SCENE_PATH = path.join(ROOT, 'apps/widget/test/fixtures/scene2-classic.json') // 旧的整套场景
+const raw = () => JSON.parse(fs.readFileSync(CLASSIC_SCENE_PATH, 'utf8'))
 const tools = findFfmpeg()
 const hasVp9 = tools && spawnSync(tools.ffmpeg, ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout?.includes('libvpx-vp9')
 const skip = process.env.DESK_FISH_SKIP_FFMPEG_TESTS ? 'DESK_FISH_SKIP_FFMPEG_TESTS' : !hasVp9 && '没有带 libvpx-vp9 的 ffmpeg'
@@ -65,7 +66,7 @@ test('seq: feather — the outer band fades from video to the empty room, edges 
 
 test('poses: scene2.json poses turn an anchor into a pose component + composite; registerPose edits only the poses block', () => {
   const json = raw()
-  const textBefore = fs.readFileSync(SCENE_PATH, 'utf8')
+  const textBefore = fs.readFileSync(CLASSIC_SCENE_PATH, 'utf8')
   const text = registerPose(textBefore, 'bed', { image: 'poses/bed', rect: [866, 158, 670, 778] })
   assert.ok(text.startsWith(textBefore.slice(0, textBefore.indexOf('"transitions"'))), '前面手排的部分原样不动')
   const sc = parseScene(JSON.parse(text))
@@ -109,7 +110,7 @@ test('seq e2e: fake first-frame clip → seq-import → region clip + reverse + 
   for (const f of touched) if (fs.existsSync(path.join(widgetDir, f))) { fs.mkdirSync(path.dirname(path.join(backup, f)), { recursive: true }); fs.copyFileSync(path.join(widgetDir, f), path.join(backup, f)) }
   try {
     const scenePath = path.join(tmp, 'scene2.json')
-    fs.copyFileSync(SCENE_PATH, scenePath)
+    fs.copyFileSync(CLASSIC_SCENE_PATH, scenePath)
     const work = path.join(tmp, 'work')
     const prep = node('room.mjs', ['seq-prep', 'bed.stand', 'bed', '--scene', scenePath, '--out', work])
     assert.equal(prep.status, 0, prep.stderr)
