@@ -102,6 +102,11 @@ test('seqPrompt: first frame only, furniture stays put, the crop aspect, the end
 
 test('seq e2e: fake first-frame clip → seq-import → region clip + reverse + pose still, registered as transitions and poses', { skip, timeout: 240_000 }, () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-fish-seq-'))
+  // seq-import 写进真的素材目录：同名的真文件（比如首尾帧片子的 poses/bed.png）先备份，测完还原
+  const widgetDir = path.join(ROOT, 'apps/widget/assets/room2')
+  const touched = ['poses/bed.png', 'poses/bed-empty.png', 'clips/bed.stand-to-bed.webm', 'clips/bed-to-bed.stand.webm']
+  const backup = path.join(tmp, 'backup')
+  for (const f of touched) if (fs.existsSync(path.join(widgetDir, f))) { fs.mkdirSync(path.dirname(path.join(backup, f)), { recursive: true }); fs.copyFileSync(path.join(widgetDir, f), path.join(backup, f)) }
   try {
     const scenePath = path.join(tmp, 'scene2.json')
     fs.copyFileSync(SCENE_PATH, scenePath)
@@ -135,10 +140,12 @@ test('seq e2e: fake first-frame clip → seq-import → region clip + reverse + 
       assert.deepEqual([st.codec_name, st.width, st.height], ['vp9', rect[2], rect[3]], clip)
     }
   } finally {
-    // seq-import 写进了真的素材目录：测完删掉，别留在仓库里
-    const widget = path.join(ROOT, 'apps/widget/assets/room2')
-    for (const f of ['poses/bed.png', 'poses/bed-empty.png', 'clips/bed.stand-to-bed.webm', 'clips/bed-to-bed.stand.webm']) fs.rmSync(path.join(widget, f), { force: true })
-    try { fs.rmdirSync(path.join(widget, 'poses')) } catch { /* 不空或不存在 */ }
+    // 测完删掉写进去的，原来就有的还原回去
+    for (const f of touched) {
+      fs.rmSync(path.join(widgetDir, f), { force: true })
+      if (fs.existsSync(path.join(backup, f))) fs.copyFileSync(path.join(backup, f), path.join(widgetDir, f))
+    }
+    try { fs.rmdirSync(path.join(widgetDir, 'poses')) } catch { /* 不空或不存在 */ }
     fs.rmSync(tmp, { recursive: true, force: true })
   }
 })

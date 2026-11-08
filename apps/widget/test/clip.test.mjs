@@ -530,3 +530,81 @@ test('posture clips: the window — arrive, turn to the front, play the turn-to-
   assert.ok(!dark.clip.sources.some((s) => s.includes('desk.stand-to-desk')), '没去加载')
   assert.equal(dark.things().desk.shown, '../assets/room2/desk-sit.png', '照旧坐下帧 + 淡入')
 })
+
+// ───────── 原地循环片（loops） ─────────
+
+const RUG_POSE = { image: 'poses/rug', rect: [558, 460, 406, 440] }
+const RUG_LOOP = { clip: 'clips/rug-loop.webm', ms: 5000, rect: [490, 426, 506, 506] }
+
+test('loops: scene parsing — loops.<anchor> = { clip, ms, rect }; bad entries are named; sceneClips lists loop clips too', async () => {
+  const { LOOP_GAP_MS } = await import('../room/lib/scene.mjs')
+  const sc = parseScene({ ...raw2(), poses: { rug: RUG_POSE }, loops: { rug: RUG_LOOP, comment: '说明' } })
+  assert.deepEqual({ ...sc.loops.rug }, { anchor: 'rug', ...RUG_LOOP })
+  assert.deepEqual(Object.keys(sc.loops), ['rug'])
+  assert.deepEqual(parseScene(raw2()).loops, {}, '省略 = 没有循环片')
+  assert.ok(sceneClips(sc).includes('clips/rug-loop.webm'))
+  assert.throws(() => parseScene({ ...raw2(), loops: { attic: RUG_LOOP } }), /loops\.attic 不是锚点/)
+  assert.throws(() => parseScene({ ...raw2(), loops: { rug: { ...RUG_LOOP, clip: '../x.webm' } } }), /loops\.rug 的 clip/)
+  assert.throws(() => parseScene({ ...raw2(), loops: { rug: { ...RUG_LOOP, ms: 0 } } }), /loops\.rug\.ms/)
+  assert.throws(() => parseScene({ ...raw2(), loops: { rug: { ...RUG_LOOP, rect: [0, 0, 0, 1] } } }), /loops\.rug 的 rect/)
+  assert.ok(LOOP_GAP_MS[0] > 0 && LOOP_GAP_MS[1] > LOOP_GAP_MS[0])
+})
+
+test('loops: sitting still in a pose with a loop plays it now and then; leaving cancels it; a scheduled loop never fires mid-walk', async () => {
+  const { LOOP_GAP_MS } = await import('../room/lib/scene.mjs')
+  const ui = await page({ sceneJson: { ...raw2(), transitions: [], poses: { rug: RUG_POSE }, loops: { rug: RUG_LOOP } }, random: () => 0.5 })
+  ui.demo().roam('rug', 600_000)
+  ui.time.advance(FADE_MS + 1500) // 先从床上起身（淡出合成图），再走
+  walkUntilStopped(ui)
+  ui.time.advance(FADE_MS * 4)
+  assert.equal(ui.demo().place().anchor, 'rug')
+  assert.ok(ui.demo().seated(), '坐进了地毯的姿势图')
+  assert.equal(shown(ui, 'pose-rug'), '../assets/room2/poses/rug.png')
+  assert.deepEqual({ ...ui.demo().nextLoop() }, { anchor: 'rug' }, '排上了下一次循环')
+  assert.equal(clipping(ui), null)
+  ui.time.advance(LOOP_GAP_MS[0] - 100)
+  assert.equal(clipping(ui), null, '最短间隔之前不播')
+  for (let t = 0; t < LOOP_GAP_MS[1] && !clipping(ui); t += 100) ui.time.advance(100)
+  assert.equal(ui.clip.src, '../assets/room2/clips/rug-loop.webm')
+  assert.deepEqual(clipping(ui), { from: 'rug', to: 'rug', clip: 'clips/rug-loop.webm', target: 'rug', phase: 'loading' })
+  playThrough(ui)
+  assert.equal(clipping(ui), null)
+  assert.equal(ui.demo().place().anchor, 'rug', '播完还在原地')
+  assert.ok(ui.demo().seated())
+  assert.deepEqual({ ...ui.demo().nextLoop() }, { anchor: 'rug' }, '播完再排下一次')
+  // 手动马上来一遍
+  assert.equal(ui.demo().loop(), true)
+  playThrough(ui)
+  // 要走了：不再排，排着的那次到点也不播
+  ui.demo().roam('window', 600_000)
+  assert.equal(ui.demo().nextLoop(), null, '目的地变了：不再排')
+  ui.time.advance(LOOP_GAP_MS[1] + 10)
+  assert.equal(clipping(ui), null, '走开了就不播')
+  walkUntilStopped(ui)
+  assert.equal(ui.demo().nextLoop(), null, '窗边没有循环片')
+  assert.equal(ui.demo().loop(), false)
+})
+
+test('hub: no direct clip between two seats — plays the clip back to the bed (HOME), then the bed → target clip', async () => {
+  const sceneJson = {
+    ...raw2(),
+    transitions: [
+      { from: 'rug', to: 'bed', clip: 'clips/rug-to-bed.webm', ms: 4000, rect: [520, 230, 960, 720] },
+      { from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', ms: 4000, rect: [230, 164, 1250, 702] },
+    ],
+  }
+  const ui = await page({ sceneJson, random: () => 0.5 })
+  ui.demo().roam('rug', 600_000)
+  ui.time.advance(FADE_MS + 1500)
+  walkUntilStopped(ui)
+  ui.time.advance(FADE_MS * 4)
+  assert.equal(ui.demo().place().anchor, 'rug')
+  assert.ok(ui.demo().seated())
+  ui.demo().roam('desk', 600_000)
+  assert.deepEqual(clipping(ui), { from: 'rug', to: 'bed', clip: 'clips/rug-to-bed.webm', target: 'bed', phase: 'loading' }, '先回床沿')
+  playThrough(ui)
+  assert.deepEqual(clipping(ui), { from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', target: 'desk', phase: 'loading' }, '接着去书桌')
+  playThrough(ui)
+  assert.equal(ui.demo().place().anchor, 'desk')
+  assert.ok(!ui.demo().walking(), '全程没走路')
+})

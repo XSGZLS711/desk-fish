@@ -23,7 +23,29 @@
 
 具体的模型 ID、首尾帧字段名、价格以官方文档为准。一段 5~10 秒、720p 的片子按次计费，先拿一两段试水。方舟的视频模型开通时可能要求先充值（2026-11-08 Seedance 2.5 要 200 元起），所以挂件动画先用即梦。
 
-## 房间：连续生成（只给首帧，推荐）
+## 房间：首尾帧 = 两张停留画面（2026-11-08 起的做法）
+
+用户要的是：只给空房间 + 她 + 要的动作，A 处停留画面 → B 处停留画面整段直接生成，不拼 sprite、不经过中间画面。
+
+1. **停留画面**（即梦生图，Seedream 5.0 Lite、3:2、2K）：参考图 = 空房间（`shell.png`）+ 她的三视图，提示词在 `tools/clips/keyframes/prompts.md`。原图拿回来后 `tools/clips/keyframes/stitch.py`（浏览器里分两块截的拼回 1536×1024）→ `keyframe.py`（对齐空房间，只按她的轮廓抠出来盖回去，房间别处全是原图）。成品和轮廓放 `tools/clips/work/keyframes/key/`，英文名的一份放 `stage/<锚点>.png`、`stage/<锚点>-mask.png`（不进 git，要 numpy + Pillow）。
+2. **上传素材**：`python3 tools/clips/keyframes/kfclip.py <from> <to>` 按两张图里她的范围裁一块窗口（比例从 16:9 / 4:3 / 1:1 / 3:4 / 9:16 挑面积最小的，左上角给即梦的「AI生成」字样留位置），写 `vid/<from>-to-<to>/` 的 first.png、last.png、prompt.txt、clip.json。from = to 就是原地循环。
+3. **生成**：即梦「视频生成 → 首尾帧」，比例「自动匹配」（按图出），Seedance 2.0 mini、720P、5 秒，提示词贴 prompt.txt。原片下载办法见 `STATUS.md`（不用 Chrome 的多文件下载）。
+4. **导入**：
+
+```bash
+node tools/clips/room.mjs kf-import <下载的.mp4> bed rug --keys tools/clips/work/keyframes/stage --window 520,230,960,720
+node tools/clips/room.mjs kf-import <下载的.mp4> rug rug --keys tools/clips/work/keyframes/stage --window 490,426,507,507   # 原地循环
+```
+
+kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画面）→ 调色（视频里的房间整体偏暗，按背景的均值、标准差对齐）→ **按差异抠她**：视频自己逐像素的时间中位数当干净背景，每帧只取和它明显不一样的地方（她、影子），其余一律用清晰的底图（视频偏糊，整块贴上去会看出一个发雾的方框）。她在一处待了一半以上的帧（比如最后一直趴在床上），中位数在那里就是她，会把她当背景抠掉（身子和床单叠在一起），所以中位数和底图差太多的地方改用底图；导入时还会核对首帧、尾帧里她的轮廓（往里收 12 像素的身体核心）至少留下 97%，不够就报错、不写进素材目录，对比图在 `tools/clips/work/kf-<from>-to-<to>/matte-first.png` / `matte-last.png`（红 = 是她却没留下）；原地循环她一直在，改用停留画面的轮廓外扩 20 像素 → 左上角水印那块换回底图 → 头尾各 0.25 秒向停留画面渐变 → VP9 → 两头的停留画面裁成 `poses/<锚点>.png` → 登记 `transitions` + `poses`（循环登记进 `loops`）。
+
+**默认登记进预览场景 `assets/room2/scene2-kf.json`**（没有就从 scene2.json 复制一份）：片子没齐之前不动线上的 scene2.json。浏览器看：`room/index.html?scene=scene2-kf.json`，开发者工具 `roomDemo.clip('bed', 'rug')`、`roomDemo.loop()`。无头录屏：`node tools/clips/keyframes/record-room.mjs <url> <秒> <输出目录> '<JS>'`；一步步调接口：`probe-room.mjs`。
+
+床上换姿势这种可以倒放的，导入时加 `--reverse`，倒放一份登记成 to → from（走路别倒放，会倒着走）。生成时她容易穿过椅子 / 书桌：提示词写清楚从哪一侧绕进去，再加一句「身体任何部分都不能穿过椅子、椅背和书桌」。
+
+`loops`（scene2.json 新字段）：`{ <锚点>: { clip, ms, rect } }`，她坐在这个锚点的姿势图里、目的地就是这里时，隔 20~60 秒（随机，`LOOP_GAP_MS`）播一遍；目的地一变、开始走、熄灯时片子盖着书桌就不播。
+
+## 房间：连续生成（只给首帧）
 
 2026-11-08 用户指出：床的三张合成图（坐床沿、睡觉、趴着玩手机）是连床带人各画各的，枕头、抱枕、被子的位置都不一样，拿它们当首尾帧，模型只能在两张对不上的床之间硬变。改成**一张空房间 + 她一个角色**：
 

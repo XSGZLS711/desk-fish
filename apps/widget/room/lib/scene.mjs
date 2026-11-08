@@ -70,6 +70,8 @@ export const Z_TOP = 2000
 export const CLIP_FADE_MS = 150
 export const CLIP_LOAD_TIMEOUT_MS = 2000
 export const CLIP_STALL_MS = 2000
+/** 原地循环片（scene2.json 的 loops）：她定格在那个姿势上闲着时，隔这么久（随机）播一遍。 */
+export const LOOP_GAP_MS = Object.freeze([20_000, 60_000])
 /** transitions 的 from/to 通配符。 */
 export const ANY = '*'
 /**
@@ -109,7 +111,7 @@ function same(a, b) { return a[0] === b[0] && a[1] === b[1] }
 /**
  * 校验并整理 scene2.json（去掉 comment），字段不对就抛中文错误。
  * @returns {{ version: 2, shell: string, width: number, height: number, depth: object, baseHeight: number,
- *   components: object[], anchors: object, walk: object, ambient: object, animations: object }}
+ *   components: object[], anchors: object, walk: object, ambient: object, animations: object, loops: object }}
  */
 export function parseScene(json) {
   if (!json || typeof json !== 'object') throw new Error('scene2.json 不是对象')
@@ -196,6 +198,7 @@ export function parseScene(json) {
     anchors[SPOT] = { x: cx, y: cy, flat: false, spot: true } // 坐标由房间页每次出门前改（withSpot）
   }
   const transitions = parseTransitions(json.transitions, anchors)
+  const loops = parseLoops(json.loops, anchors)
   const animations = {}
   for (const [name, anim] of Object.entries(json.animations ?? DEFAULT_ANIMATIONS)) {
     if (name === 'comment') continue
@@ -204,8 +207,36 @@ export function parseScene(json) {
   }
   return {
     version: 2, shell: json.shell, width, height, depth, baseHeight,
-    components, anchors, walk: { corridor, spurs }, floor, poses, ambient, animations, transitions,
+    components, anchors, walk: { corridor, spurs }, floor, poses, ambient, animations, transitions, loops,
   }
+}
+
+/**
+ * 校验 scene2.json 的 loops（可省略）：{ <锚点>: { clip, ms, rect? } }，她定格在这个锚点的姿势图上、闲着时偶尔播一遍的原地小动作
+ * （首帧 = 尾帧 = 姿势图，播完接回静态画面；tools/clips/room.mjs kf-import 登记）。
+ */
+function parseLoops(value, anchors) {
+  const out = {}
+  if (value == null) return out
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error(`loops 要是对象：${JSON.stringify(value)}`)
+  for (const [name, l] of Object.entries(value)) {
+    if (name === 'comment') continue
+    if (!anchors[name] || anchors[name].spot) throw new Error(`loops.${name} 不是锚点`)
+    if (!l || typeof l !== 'object') throw new Error(`loops.${name} 不是对象`)
+    if (typeof l.clip !== 'string' || !/\.webm$/i.test(l.clip) || /^[/\\]|^[a-z][a-z0-9+.-]*:|(^|[/\\])\.\.([/\\]|$)/i.test(l.clip)) {
+      throw new Error(`loops.${name} 的 clip 要是 assets/room2 下的 .webm 相对路径：${JSON.stringify(l.clip ?? null)}`)
+    }
+    const item = { anchor: name, clip: l.clip, ms: positive(l.ms, `loops.${name}.ms`) }
+    if (l.rect != null) {
+      const r = l.rect
+      if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(Number(v))) || !(Number(r[2]) > 0) || !(Number(r[3]) > 0)) {
+        throw new Error(`loops.${name} 的 rect 要是 [x, y, 宽, 高]：${JSON.stringify(r)}`)
+      }
+      item.rect = r.map(Number)
+    }
+    out[name] = item
+  }
+  return out
 }
 
 /**
@@ -310,7 +341,7 @@ export function unseatClip(scene, anchor, skip = null) {
 export function rectsOverlap(a, b) { return a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1] }
 
 /** 场景登记的全部过渡片（相对 assets/room2/），预加载和校验用。 */
-export function sceneClips(scene) { return [...new Set((scene?.transitions ?? []).map((t) => t.clip))] }
+export function sceneClips(scene) { return [...new Set([...(scene?.transitions ?? []).map((t) => t.clip), ...Object.values(scene?.loops ?? {}).map((l) => l.clip)])] }
 /** 过渡片路径（页面在 room/ 下所以 base 是 ../）。 */
 export function clipSrc(clip, base = '../') { return `${base}${SCENE_DIR}/${clip}` }
 /** 查缺的过渡片：返回缺的 clip。 */

@@ -176,6 +176,23 @@ export function registerPose(text, anchor, pose) {
   return `${before},\n  "poses": ${body}\n${text.slice(last)}`
 }
 
+/** 在 scene2.json 文字里登记（或替换）一个锚点的原地循环片 { clip, ms, rect }：只改 "loops" 那一段，没有就在末尾加上。 */
+export function registerLoop(text, anchor, loop) {
+  const json = JSON.parse(text)
+  const loops = { ...(json.loops && typeof json.loops === 'object' ? json.loops : {}), [anchor]: loop }
+  const body = `{\n${Object.entries(loops).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n  }`
+  const key = /"loops"\s*:\s*/.exec(text)
+  if (key) {
+    const open = key.index + key[0].length
+    const end = matchBracket(text, open)
+    if (text[open] !== '{' || end < 0) throw new Error('scene2.json 的 loops 不是对象')
+    return text.slice(0, open) + body + text.slice(end + 1)
+  }
+  const last = text.lastIndexOf('}')
+  const before = text.slice(0, last).replace(/\s*$/, '')
+  return `${before},\n  "loops": ${body}\n${text.slice(last)}`
+}
+
 /** 从 scene2.json 文字里去掉一对 from → to 的登记。 */
 export function unregisterTransition(text, from, to) {
   const json = JSON.parse(text)

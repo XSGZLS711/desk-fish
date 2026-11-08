@@ -1,8 +1,8 @@
 import { normalizeGrowth, growthCountsText, growthNextText, growthNews, celebrationText, sampleGrowth } from '../lib/room.mjs'
 import {
-  WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS,
+  WALK_SPEED, FADE_MS, HOME, READING_MS, REPLY_MS, HANDOFF_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS, LOOP_GAP_MS,
   transitionFor, clipSrc,
-  SCENE_FILE, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkMotion,
+  SCENE_FILE, SCENE_DIR, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkMotion,
   WALK_STEP_PX, SPOT, withSpot, randomSpot, behaviorState, seatClip, unseatClip, rectsOverlap,
   standPoint, zIndexFor, componentImages, nextSeatAction, standingSprite, roamTargets,
   clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
@@ -23,6 +23,8 @@ import {
  *   其余时候去地毯、窗边、书架、床上歇着。作息说她在发呆时也是这样自己逛（lifeTarget 返回 FREE）。
  * - 过渡片（v2）：scene2.json 的 transitions 登记了 A → B 的整间房视频时，nextSeatAction 返回 'clip'：#clip 淡入（150ms）播放，
  *   ended 时底下切成 B 的静态画面，再淡出；播放期间不接新动作，播完按最新目的地继续。减少动态效果、settle()、视频出错或 2 秒没 canplay 时走原流程。
+ * - 原地循环片（scene2.json 的 loops）：她定格在有循环片的姿势图上、目的地就是这里时，隔 LOOP_GAP_MS（随机）播一遍原地的小动作
+ *   （首帧 = 尾帧 = 姿势图，走的还是过渡片那套播放层）；目的地一变、开始走、熄灯盖着书桌时不播。
  * - 行为：behaviorStep 状态机，这里只负责定时 tick、把目的地变成走动、把姿势画出来。
  * - 她的生活（fish:life，主进程每 60 秒推一次桥插件 /desk-fish/life）：每走一步状态机后用 destinationWithLife 改目的地
  *   （作息睡觉 → 床上睡、早上先坐床沿再去书桌、发动态/回评论/写日记 → 书桌、看视频 → 趴床玩手机、发呆 → 地毯/窗边轮换），
@@ -37,7 +39,9 @@ import {
   const api = window.fish ?? null
   const query = new URLSearchParams(typeof location !== 'undefined' ? location.search : '')
   const DEMO = query.get('demo') === '1'
-  const SCENE_URL = `../${SCENE_FILE}`
+  // ?scene=scene2-kf.json：换一份场景预览（只认 assets/room2/ 下 scene2*.json；Electron 拿不到时照旧退到 window.fish.sceneConfig()）
+  const SCENE_OVERRIDE = /^scene2[\w-]*\.json$/.test(query.get('scene') ?? '') ? query.get('scene') : null
+  const SCENE_URL = `../${SCENE_OVERRIDE ? `${SCENE_DIR}/${SCENE_OVERRIDE}` : SCENE_FILE}`
   const RAIN_DROPS = 48
   const PRELOAD_TIMEOUT_MS = 3000
 
@@ -77,6 +81,7 @@ import {
   let handoffTimer = null
   let bubbleTimer = null
   let reduced = false
+  let loopTimer = null // { anchor, timer }：下一次在这个锚点播原地循环片
   let playing = null // 正在播的过渡片：{ transition, target, phase: 'loading'|'playing'|'ending', switched, timer }
   const failedClips = new Set() // 加载/播放失败过的 clip，这次会话里不再试
   let life = null // 桥插件 /desk-fish/life（normalizeLife 之后）；null = 照旧只跟状态走
@@ -514,6 +519,11 @@ import {
     if (target === SPOT && place.anchor === SPOT && !seated && spot && Math.hypot(spot.x - place.x, spot.y - place.y) > 1) action = 'walk'
     const fade = !instant && !reduced
     const posture = clipsEnabled() && !holding()
+    // 没有直达片、但能经过床沿（HOME）接上两段片：先播去床沿那段，播完 applyDestination 再接下一段（首尾帧片子都以床沿为中心）
+    if (action !== 'clip' && posture && seated && place.anchor !== target && place.anchor !== HOME && target !== HOME) {
+      const toHome = transitionFor(scene, place.anchor, HOME, blockedClips())
+      if (toHome && transitionFor(scene, HOME, target, blockedClips())) { cancelLoop(); startClip(toHome, HOME); return }
+    }
     if (action === 'clip') {
       startClip(transitionFor(scene, place.anchor, target, blockedClips()), target)
     } else if (action === 'unseat' && posture && unseatClip(scene, place.anchor, blockedClips())) {
@@ -547,7 +557,10 @@ import {
     } else {
       if (place.anchor !== target) placeAt(target)
       refreshPose()
+      scheduleLoop()
+      return
     }
+    cancelLoop()
   }
   /** 截图/演示用：立刻走完当前这段路。 */
   function settle() {
@@ -581,8 +594,31 @@ import {
     if (!lampOff()) return failedClips
     const desk = deskRect()
     const out = new Set(failedClips)
-    for (const t of scene?.transitions ?? []) if (!t.rect || !desk || rectsOverlap(t.rect, desk)) out.add(t.clip)
+    for (const t of [...(scene?.transitions ?? []), ...Object.values(scene?.loops ?? {})]) if (!t.rect || !desk || rectsOverlap(t.rect, desk)) out.add(t.clip)
     return out
+  }
+  /** 能不能在当前锚点播原地循环片：坐在有 loops 的姿势图里、目的地就是这里、没在走 / 过渡 / 播片、这段片这次能播。 */
+  function loopHere() {
+    const l = scene?.loops?.[place.anchor]
+    if (!l || !seated || walk || transition || playing || !clipsEnabled() || blockedClips().has(l.clip)) return null
+    const target = behavior.destination in scene.anchors ? behavior.destination : HOME
+    return target === place.anchor ? l : null
+  }
+  /** 定格在姿势图上以后排下一次原地循环（同一个锚点已经排着就不重排，免得频繁的 applyDestination 一直往后推）。 */
+  function scheduleLoop() {
+    if (!loopHere()) { cancelLoop(); return }
+    if (loopTimer?.anchor === place.anchor) return
+    cancelLoop()
+    const gap = LOOP_GAP_MS[0] + random() * (LOOP_GAP_MS[1] - LOOP_GAP_MS[0])
+    const anchor = place.anchor
+    loopTimer = { anchor, timer: setTimeout(() => { loopTimer = null; playLoop() }, gap) }
+  }
+  function cancelLoop() { if (loopTimer) { clearTimeout(loopTimer.timer); loopTimer = null } }
+  /** 播一遍当前锚点的原地循环片；播完 applyDestination 会再排下一次。 */
+  function playLoop() {
+    const l = loopHere()
+    if (!l) return false
+    return startClip({ from: place.anchor, to: place.anchor, clip: l.clip, ms: l.ms, rect: l.rect, holdFrom: true, loop: true }, place.anchor)
   }
   /** 先换成正面站姿（淡入，0.4 秒）再做 next；已经是站姿就直接做。中途目的地变了就交回 applyDestination。 */
   function standThen(next) {
@@ -953,6 +989,8 @@ import {
     seated: () => seated, things: () => Object.fromEntries(Object.entries(things).map(([name, t]) => [name, t.image])),
     clip: demoClip, clipping: () => (playing ? { from: playing.transition.from, to: playing.transition.to, clip: playing.transition.clip, target: playing.target, phase: playing.phase } : null),
     failedClips: () => [...failedClips],
+    /** 马上在当前锚点播一遍原地循环片（要坐在有 loops 的姿势图里、开着灯）；返回是否开始了 */
+    loop: playLoop, nextLoop: () => (loopTimer ? { anchor: loopTimer.anchor } : null),
     life: (next) => applyLife(next ?? null), sampleLife: (options) => applyLife(sampleLife(Date.now(), options)),
     lifeTarget: () => (life ? lifeTarget(life, lifeState(), lifeOptions()) : null), currentLife: () => life, wallNow,
     growth: (next) => applyGrowth(next ?? null), currentGrowth: () => growth, celebrate: demoCelebrate,

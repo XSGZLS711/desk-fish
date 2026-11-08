@@ -27,10 +27,11 @@ import path from 'node:path'
 import { ANY, SCENE_DIR, parseScene } from '../../apps/widget/room/lib/scene.mjs'
 import { requireFfmpeg, probe, run, readRaw, writePng, compareRaw, edgeFrames, streamFrames, vp9Args } from './lib/media.mjs'
 import { fitRect, alignTo, refineRect, mix, easeWeights, sideBySide, cropPixels, unionBox } from './lib/frames.mjs'
-import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs, herBox, pad16x9, clipName, registerTransition, unregisterTransition, registerPose } from './lib/room-still.mjs'
+import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs, herBox, pad16x9, clipName, registerTransition, unregisterTransition, registerPose, registerLoop } from './lib/room-still.mjs'
 import { fileURLToPath } from 'node:url'
 import { roomPrompt, seqPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
 import { actionRegion, chooseWindow, featherMask, blendMask, FEATHER } from './lib/seq.mjs'
+import { herMatte, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE } from './lib/matte.mjs'
 import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
 
 const say = sayFor('room')
@@ -61,7 +62,8 @@ const USAGE = `用法：
   node tools/clips/room.mjs import <视频> <from> <to> [--via <锚点>] [--min-ssim ${DEFAULTS.minSsim}] [--min-psnr ${DEFAULTS.minPsnr}] [--ease ${DEFAULTS.ease}] [--fast] [--no-register] [--full] [--reverse] [--speed 1.25]
   node tools/clips/room.mjs remove <from> <to> [--keep-file]
   node tools/clips/room.mjs seq-prep <from> <to>
-  node tools/clips/room.mjs seq-import <视频> <from> <to> [--speed 1.2] [--ease ${DEFAULTS.ease}] [--no-reverse] [--fast] [--no-register]`
+  node tools/clips/room.mjs seq-import <视频> <from> <to> [--speed 1.2] [--ease ${DEFAULTS.ease}] [--no-reverse] [--fast] [--no-register]
+  node tools/clips/room.mjs kf-import <视频> <from> <to> --keys <停留画面目录> --window x,y,w,h [--reverse] [--speed 1.2] [--ease ${DEFAULTS.ease}] [--fast] [--no-register]`
 
 /** 渲染一个锚点的静态画面到 PNG，返回 rgb24。 */
 function renderStill(tools, scene, anchor, file, pad = null) {
@@ -472,8 +474,317 @@ async function cmdSeqImport(args) {
   return 0
 }
 
+/** 首尾帧片子默认登记进这份预览场景（房间页 ?scene=scene2-kf.json），片子齐了再换掉 scene2.json。 */
+/** kf-import：首帧、尾帧里她的轮廓至少要留下这么多（抠像权重的平均值）。 */
+export const MIN_COVERAGE = 0.97
+export const KF_SCENE_PATH = path.join(WIDGET_DIR, SCENE_DIR, 'scene2-kf.json')
+
+/** 即梦在输出画面左上角压的「AI生成」字样占多大（相对视频宽高），kf-import 在这块里不用视频、用底图。 */
+export const WATERMARK = Object.freeze({ w: 0.16, h: 0.12, feather: 16 })
+
+/** 灰度轮廓（白 = 她）里大于 threshold 的像素的框；全空返回 null。 */
+export function maskBox(mask, width, height, threshold = 8) {
+  let x1 = width, y1 = height, x2 = -1, y2 = -1
+  for (let y = 0; y < height; y++) {
+    const row = y * width
+    for (let x = 0; x < width; x++) {
+      if (mask[row + x] > threshold) { if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y }
+    }
+  }
+  return x2 < 0 ? null : { x1, y1, x2, y2 }
+}
+
+/** 框放宽 margin、夹在 bounds（{x,y,w,h}）里，左上角和宽高取偶数（往里收），返回 { x, y, w, h }。 */
+export function evenRectWithin(box, bounds, margin = 0) {
+  const bx2 = bounds.x + bounds.w, by2 = bounds.y + bounds.h
+  const x1 = Math.ceil(Math.max(bounds.x, box.x1 - margin) / 2) * 2, y1 = Math.ceil(Math.max(bounds.y, box.y1 - margin) / 2) * 2
+  const x2 = Math.min(bx2, box.x2 + 1 + margin), y2 = Math.min(by2, box.y2 + 1 + margin)
+  return { x: x1, y: y1, w: Math.floor((x2 - x1) / 2) * 2, h: Math.floor((y2 - y1) / 2) * 2 }
+}
+
+/**
+ * 把权重表里落在水印框（舞台坐标 {x1,y1,x2,y2}）里的像素压成 0，框外 feather 像素内线性回到原权重。region 是权重表在舞台上的位置。
+ * @returns {number} 压掉的像素数
+ */
+export function maskOutBox(mask, region, box, feather = WATERMARK.feather) {
+  let touched = 0
+  for (let y = 0; y < region.h; y++) {
+    const sy = region.y + y
+    const dy = sy < box.y1 ? box.y1 - sy : sy > box.y2 ? sy - box.y2 : 0
+    if (dy >= feather) continue
+    for (let x = 0; x < region.w; x++) {
+      const sx = region.x + x
+      const dx = sx < box.x1 ? box.x1 - sx : sx > box.x2 ? sx - box.x2 : 0
+      const d = Math.max(dx, dy)
+      if (d >= feather) continue
+      const i = y * region.w + x
+      mask[i] *= d / feather
+      touched++
+    }
+  }
+  return touched
+}
+
+/**
+ * 视频里的房间常常整体偏暗 / 偏色：用几对（视频帧, 停留画面, 她的轮廓）里轮廓外的背景像素，按通道把视频的均值、标准差对齐到停留画面
+ * （a = σ停留 / σ视频，b = μ停留 − a·μ视频；不用最小二乘：视频偏糊、差半个像素时最小二乘的斜率会偏小，把她的对比度也压扁），
+ * 返回三张 256 项的查找表。背景太少就返回 null。
+ */
+export function colorLuts(pairs, threshold = 8) {
+  const s = [0, 1, 2].map(() => ({ n: 0, x: 0, y: 0, xx: 0, yy: 0 }))
+  for (const { video, still, mask } of pairs) {
+    for (let i = 0, p = 0; i < mask.length; i++, p += 3) {
+      if (mask[i] > threshold) continue
+      for (let c = 0; c < 3; c++) { const x = video[p + c], y = still[p + c], t = s[c]; t.n++; t.x += x; t.y += y; t.xx += x * x; t.yy += y * y }
+    }
+  }
+  if (s[0].n < 1000) return null
+  return s.map((t) => {
+    const mx = t.x / t.n, my = t.y / t.n
+    const sx = Math.sqrt(Math.max(0, t.xx / t.n - mx * mx)), sy = Math.sqrt(Math.max(0, t.yy / t.n - my * my))
+    const a = sx > 1 ? Math.min(1.25, Math.max(0.8, sy / sx)) : 1
+    const b = my - a * mx
+    const lut = new Uint8Array(256)
+    for (let v = 0; v < 256; v++) lut[v] = Math.max(0, Math.min(255, Math.round(a * v + b)))
+    return { a, b, lut }
+  })
+}
+const applyLuts = (buf, luts) => { for (let p = 0; p < buf.length; p += 3) { buf[p] = luts[0].lut[buf[p]]; buf[p + 1] = luts[1].lut[buf[p + 1]]; buf[p + 2] = luts[2].lut[buf[p + 2]] } return buf }
+
+/**
+ * 首尾帧片子：首帧、尾帧都是我们做好的整间房停留画面（底图 + 她，tools/clips/work/keyframes 那套），上传的是按动作范围裁的一块（--window）。
+ * 对齐 → 核对首帧、尾帧 → 只留动作那一块（左上角水印那块换回底图）、边缘渐变进底图、头尾向停留画面渐变 → VP9
+ * → 两头的停留画面裁成 poses/<锚点>.png → 登记 transitions + poses；from 和 to 相同就是原地循环，登记进 loops。
+ */
+async function cmdKfImport(args) {
+  const { values, positionals } = parse(args, {
+    keys: { type: 'string' }, window: { type: 'string' }, 'min-ssim': { type: 'string' }, 'min-psnr': { type: 'string' }, ease: { type: 'string' }, speed: { type: 'string' },
+    fast: { type: 'boolean' }, 'no-register': { type: 'boolean' }, scene: { type: 'string' }, work: { type: 'string' }, reverse: { type: 'boolean' },
+  })
+  const [video, from, to] = positionals
+  if (!video || !from || !to || !values.keys || !values.window) throw new Error(`kf-import 要视频、from、to、--keys <停留画面目录>、--window x,y,w,h\n${USAGE}`)
+  const limits = {
+    minSsim: number(values['min-ssim'], '--min-ssim', { min: 0, max: 1, fallback: DEFAULTS.minSsim }),
+    minPsnr: number(values['min-psnr'], '--min-psnr', { min: 0, max: 100, fallback: DEFAULTS.minPsnr }),
+  }
+  const ease = number(values.ease, '--ease', { min: 0, max: 2, fallback: DEFAULTS.ease })
+  const speed = number(values.speed, '--speed', { min: 0.25, max: 4, fallback: 1 })
+  const tools = requireFfmpeg()
+  // 默认登记进预览用的 scene2-kf.json（房间页 ?scene=scene2-kf.json 看）；片子没齐之前不动线上的 scene2.json
+  const scenePath = path.resolve(values.scene ?? KF_SCENE_PATH)
+  if (!fs.existsSync(scenePath)) { fs.copyFileSync(SCENE_PATH, scenePath); say(`没有 ${rel(scenePath)}，从 scene2.json 复制了一份`) }
+  const scene = loadScene(scenePath)
+  checkAnchor(scene, from)
+  checkAnchor(scene, to)
+  const loop = from === to
+  const W = scene.width, H = scene.height
+  const wv = values.window.split(',').map(Number)
+  if (wv.length !== 4 || wv.some((v) => !Number.isInteger(v)) || wv[0] < 0 || wv[1] < 0 || wv[2] <= 0 || wv[3] <= 0 || wv[0] + wv[2] > W || wv[1] + wv[3] > H) {
+    throw new Error(`--window 要是舞台里的 x,y,w,h（整数）：${values.window}`)
+  }
+  const win = { x: wv[0], y: wv[1], w: wv[2], h: wv[3] }
+  const keys = path.resolve(values.keys)
+  const keyFile = (a) => {
+    const f = path.join(keys, `${a}.png`), m = path.join(keys, `${a}-mask.png`)
+    if (!fs.existsSync(f) || !fs.existsSync(m)) throw new Error(`${rel(keys)} 里缺 ${a}.png 或 ${a}-mask.png`)
+    return { file: f, rgb: readRaw(tools, f, { vf: `scale=${W}:${H}` }), mask: readRaw(tools, m, { vf: `scale=${W}:${H},format=gray`, pixFmt: 'gray' }) }
+  }
+  const A = keyFile(from), B = loop ? A : keyFile(to)
+  const boxA = maskBox(A.mask, W, H), boxB = maskBox(B.mask, W, H)
+  if (!boxA || !boxB) throw new Error('停留画面的轮廓是空的')
+  const work = path.resolve(values.work ?? path.join(WORK_DIR, `kf-${from}-to-${to}`))
+  fs.mkdirSync(work, { recursive: true })
+  const info = probe(tools, video)
+  const fps = Math.min(info.fps, DEFAULTS.maxFps)
+  say(`视频 ${info.width}×${info.height}、${fmt(info.fps, 2)} fps、${fmt(info.duration ?? NaN, 2)} 秒${info.hasAudio ? '，有音轨（会去掉）' : ''}；窗口 (${win.x}, ${win.y}) ${win.w}×${win.h}`)
+
+  // 对齐：视频里这块房间在哪（模型可能轻微缩放、平移）
+  const aw = ANALYSIS_WIDTH, ah = Math.round(aw * info.height / info.width)
+  const rw = REF.width, rh = Math.round(rw * win.h / win.w)
+  const gray = readRaw(tools, video, { vf: `scale=${aw}:${ah}:flags=area,format=gray`, pixFmt: 'gray' })
+  const ref = readRaw(tools, A.file, { vf: `scale=${W}:${H},crop=${win.w}:${win.h}:${win.x}:${win.y},scale=${rw}:${rh}:flags=area,format=gray`, pixFmt: 'gray' })
+  const best = alignTo(ref, rw, rh, gray, aw, ah, fitRect(aw, ah, win.w / win.h))
+  const k = info.width / aw
+  const rough = { x: best.x * k, y: best.y * k, w: best.w * k, h: best.h * k }
+  const fw = Math.round(rough.w), fh = Math.round(rough.h)
+  const full = readRaw(tools, video, { vf: 'format=gray', pixFmt: 'gray' })
+  const refFull = readRaw(tools, A.file, { vf: `scale=${W}:${H},crop=${win.w}:${win.h}:${win.x}:${win.y},scale=${fw}:${fh}:flags=area,format=gray`, pixFmt: 'gray' })
+  const crop = refineRect(refFull, fw, fh, full, info.width, info.height, rough, fitRect(info.width, info.height, win.w / win.h))
+  say(`对齐：画面在视频的 (${fmt(crop.x, 1)}, ${fmt(crop.y, 1)}) 起、宽 ${fmt(crop.w, 1)}`)
+  const vf = (speed !== 1 ? `setpts=PTS/${speed},` : '') + cropFilter(info, crop, win.w, win.h, fps)
+  if (speed !== 1) say(`加快 ${speed} 倍`)
+
+  // 核对首帧、尾帧（两头都是我们给的停留画面）
+  const edges = edgeFrames(tools, video, { frameBytes: win.w * win.h * 3, vf })
+  const wb = winBox(win)
+  const inWinBox = (b) => ({ x1: Math.max(0, b.x1 - win.x), y1: Math.max(0, b.y1 - win.y), x2: Math.min(win.w - 1, b.x2 - win.x), y2: Math.min(win.h - 1, b.y2 - win.y) })
+  const stillA = cropPixels(A.rgb, W, H, wb).buf, stillB = cropPixels(B.rgb, W, H, wb).buf
+  const checks = [
+    ...compareStill(tools, '首帧', from, edges.first, stillA, inWinBox(boxA), win.w, win.h),
+    ...compareStill(tools, '尾帧', to, edges.last, stillB, inWinBox(boxB), win.w, win.h),
+  ]
+  for (const c of checks) say(`${c.label} vs ${c.anchor}（${c.part}）：SSIM ${fmt(c.ssim)}、PSNR ${fmt(c.psnr, 1)} dB`)
+  const problems = judge(checks, limits)
+  if (problems.length) {
+    writePng(tools, path.join(work, 'check-first.png'), sideBySide(stillA, edges.first, win.w, win.h), win.w * 2, win.h)
+    writePng(tools, path.join(work, 'check-last.png'), sideBySide(stillB, edges.last, win.w, win.h), win.w * 2, win.h)
+    throw new Error(`${problems.join('；')}。\n左边停留画面、右边视频的对比图：${rel(path.join(work, 'check-first.png'))}、${rel(path.join(work, 'check-last.png'))}`)
+  }
+
+  // 调色：视频里的房间对齐到停留画面的颜色（她和水印那块不算）
+  const wmWin = { x1: 0, y1: 0, x2: Math.ceil(win.w * WATERMARK.w) + WATERMARK.feather, y2: Math.ceil(win.h * WATERMARK.h) + WATERMARK.feather }
+  const fitMask = (m) => {
+    const out = Buffer.from(cropPixels(m, W, H, wb, 1).buf)
+    for (let y = 0; y <= wmWin.y2 && y < win.h; y++) out.fill(255, y * win.w, y * win.w + Math.min(win.w, wmWin.x2 + 1))
+    return out
+  }
+  const luts = colorLuts([
+    { video: edges.first, still: stillA, mask: fitMask(A.mask) },
+    { video: edges.last, still: stillB, mask: fitMask(B.mask) },
+  ])
+  if (luts) say(`调色：${luts.map((l, c) => `${'RGB'[c]} ×${fmt(l.a, 2)}${l.b >= 0 ? '+' : ''}${fmt(l.b, 1)}`).join('、')}`)
+
+  // 只留动作那一块：两头她的框并起来放宽 REGION_MARGIN，夹在窗口里；左上角水印那块用底图
+  const region = evenRectWithin(unionBox(boxA, boxB), win, REGION_MARGIN)
+  const RW = region.w, RH = region.h
+  const inWin = { x1: region.x - win.x, y1: region.y - win.y, x2: region.x - win.x + RW - 1, y2: region.y - win.y + RH - 1 }
+  const shell = readRaw(tools, path.join(WIDGET_DIR, SCENE_DIR, scene.shell), { vf: `scale=${W}:${H}` })
+  const regionBox = rectBox(region)
+  const shellRegion = cropPixels(shell, W, H, regionBox).buf
+  const regionA = cropPixels(A.rgb, W, H, regionBox).buf, regionB = cropPixels(B.rgb, W, H, regionBox).buf
+  const open = { left: region.x <= 0, top: region.y <= 0, right: region.x + RW >= W, bottom: region.y + RH >= H }
+  const mask = featherMask(RW, RH, FEATHER, open)
+  const wm = { x1: win.x, y1: win.y, x2: win.x + Math.ceil(win.w * WATERMARK.w), y2: win.y + Math.ceil(win.h * WATERMARK.h) }
+  const covered = maskOutBox(mask, region, wm)
+  if (covered) say(`左上角水印那块（${wm.x2 - wm.x1}×${wm.y2 - wm.y1}）换回底图`)
+  for (const [name, K] of loop ? [[from, A]] : [[from, A], [to, B]]) {
+    let hit = 0
+    for (let y = wm.y1; y <= wm.y2 + WATERMARK.feather; y++) for (let x = wm.x1; x <= wm.x2 + WATERMARK.feather; x++) if (K.mask[y * W + x] > 8) hit++
+    if (hit) say(`注意：${name} 的轮廓有 ${hit} 个像素落在水印那块，那里会换成底图，看一眼她身上有没有缺`)
+  }
+  const easeFrames = Math.round(ease * fps)
+  const queue = []
+  const weight = new Float32Array(RW * RH)
+  let prevHalf = null
+  // 抠她用的背景：走动的片用视频自己的时间中位数（和视频一样糊、一样偏色，差异只剩她）；原地循环她一直在，改用停留画面的轮廓（外扩、羽化）
+  let plate = null, staticWeight = null
+  const hw = RW >> 1, hh = RH >> 1
+  if (loop) {
+    const m = cropPixels(A.mask, W, H, regionBox, 1).buf
+    const halfBin = new Uint8Array(hw * hh)
+    for (let y = 0; y < hh; y++) for (let x = 0; x < hw; x++) halfBin[y * hw + x] = m[(2 * y) * RW + 2 * x] > 8 ? 1 : 0
+    staticWeight = upsample(boxBlur(Float32Array.from(morph(halfBin, hw, hh, 10)), hw, hh, 6), hw, hh, RW, RH)
+    say('原地循环：按停留画面的轮廓（外扩 20 像素）取视频')
+  } else {
+    const all = run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', video, '-an', '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout
+    const fb = win.w * win.h * 3, halves = []
+    for (let o = 0, k = 0; o + fb <= all.length; o += fb, k++) {
+      if (k % 2) continue
+      const part = cropPixels(all.subarray(o, o + fb), win.w, win.h, inWin).buf
+      if (luts) applyLuts(part, luts)
+      halves.push(halfGray3(part, RW, RH).map((ch) => Uint8Array.from(ch, (v) => Math.round(v))))
+    }
+    plate = cleanPlate(halves, hw, hh)
+    // 她待得久的地方（比如最后趴在床上）中位数就是她：那里改用底图，不然会把她当背景抠掉
+    const ref = halfGray3(shellRegion, RW, RH).map((ch) => boxBlur(ch, hw, hh, MATTE.blur))
+    const filled = fillPlate(plate, ref)
+    say(`干净背景：${halves.length} 帧逐像素取中位数，其中 ${(filled / (hw * hh) * 100).toFixed(1)}% 是她待得久的地方，换成底图`)
+  }
+  // 轮廓往里收 12 像素当“身体核心”来查：停留画面的轮廓边上会带一点床单边之类不是她的细条，收一下就不算了
+  const core = (m) => { const crop = cropPixels(m, W, H, regionBox, 1).buf; const bin = Uint8Array.from(crop, (v) => (v > 128 ? 1 : 0)); return Uint8Array.from(morph(bin, RW, RH, -12), (v) => v * 255) }
+  const maskInA = core(A.mask), maskInB = core(B.mask)
+  let firstHer = null, lastHer = null
+  const clip = loop ? `clips/${from}-loop.webm` : clipName(from, to)
+  const out = path.join(WIDGET_DIR, SCENE_DIR, clip)
+  const tmp = `${out}.part.webm`
+  fs.mkdirSync(path.dirname(out), { recursive: true })
+  say(`只留动作那一块：(${region.x}, ${region.y}) 起 ${RW}×${RH}，每帧按差异抠出她、其余用底图，边缘 ${FEATHER} 像素渐变；头尾各 ${easeFrames} 帧向停留画面渐变；编码 VP9…`)
+  const total = await streamFrames(tools, {
+    decodeArgs: ['-i', video, '-an', '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+    frameBytes: win.w * win.h * 3,
+    encodeArgs: vp9Args({ input: '-', width: RW, height: RH, fps, crf: 24, fast: values.fast, out: tmp }),
+    transform: (frame, i) => {
+      const part = cropPixels(frame, win.w, win.h, inWin).buf
+      if (luts) applyLuts(part, luts)
+      // 按差异抠她：和背景明显不一样的地方用视频，其余用底图（视频偏糊，整块贴会看出方框）
+      let her = staticWeight
+      if (plate) { const m = herMatte(part, plate, RW, RH, prevHalf); prevHalf = m.half; her = m.weight }
+      for (let j = 0; j < weight.length; j++) weight[j] = mask[j] * her[j]
+      if (i === 0) firstHer = Float32Array.from(weight)
+      lastHer = weight
+      let f = blendMask(part, shellRegion, weight)
+      const head = easeWeights(i, Infinity, easeFrames).head
+      if (head > 0) f = mix(f, regionA, head)
+      queue.push(f)
+      return queue.length > easeFrames ? queue.shift() : null
+    },
+    finish: () => queue.map((f, j) => {
+      const tail = easeWeights(j, queue.length, easeFrames).tail
+      return tail > 0 ? mix(f, regionB, tail) : f
+    }),
+  })
+  // 首帧、尾帧她在哪是知道的（停留画面的轮廓）：抠像得把她整个留下，留不全就是把她当背景抠掉了（身子和床单叠在一起）
+  const covFirst = coverage(firstHer, maskInA), covLast = coverage(lastHer, maskInB)
+  // 对比图：白 = 用视频、黑 = 用底图，红 = 停留画面里是她、却没被留下的地方
+  for (const [name, wgt, mk] of [['first', firstHer, maskInA], ['last', lastHer, maskInB]]) {
+    const img = Buffer.alloc(RW * RH * 3)
+    for (let j = 0; j < wgt.length; j++) {
+      const v = Math.round(wgt[j] * 255), miss = mk[j] > 128 && wgt[j] < 0.5
+      img[j * 3] = miss ? 255 : v; img[j * 3 + 1] = miss ? 0 : v; img[j * 3 + 2] = miss ? 0 : v
+    }
+    writePng(tools, path.join(work, `matte-${name}.png`), img, RW, RH)
+  }
+  say(`她的身子留下了：首帧 ${(covFirst * 100).toFixed(1)}%、尾帧 ${(covLast * 100).toFixed(1)}%`)
+  if (Math.min(covFirst, covLast) < MIN_COVERAGE) {
+    fs.rmSync(tmp, { force: true })
+    throw new Error(`抠像没把她留全（要 ≥ ${MIN_COVERAGE * 100}%）：首帧 ${(covFirst * 100).toFixed(1)}%、尾帧 ${(covLast * 100).toFixed(1)}%，没编进素材目录`)
+  }
+  fs.renameSync(tmp, out)
+  const ms = Math.round(total / fps * 1000)
+  say(`成品 ${rel(out)}：${total} 帧、${(ms / 1000).toFixed(2)} 秒、${(fs.statSync(out).size / 1e6).toFixed(1)} MB`)
+
+  // 两头的停留画面裁成姿势图：她的轮廓框（停留画面在轮廓外就是底图，裁出来边缘和底图接得上）
+  const poses = []
+  for (const [name, K, b] of loop ? [[from, A, boxA]] : [[from, A, boxA], [to, B, boxB]]) {
+    const rect = evenRectWithin(b, { x: 0, y: 0, w: W, h: H }, 4)
+    const image = `poses/${name}`
+    writePng(tools, path.join(WIDGET_DIR, SCENE_DIR, `${image}.png`), cropPixels(K.rgb, W, H, rectBox(rect)).buf, rect.w, rect.h)
+    writePng(tools, path.join(WIDGET_DIR, SCENE_DIR, `${image}-empty.png`), Buffer.alloc(rect.w * rect.h * 4), rect.w, rect.h, 'rgba')
+    poses.push({ name, image, rect: [rect.x, rect.y, rect.w, rect.h] })
+    say(`姿势图 ${image}.png：(${rect.x}, ${rect.y}) ${rect.w}×${rect.h}`)
+  }
+  // --reverse：倒放一份登记成 to → from（床上换姿势这种可以倒着放；走路倒放会倒着走，别用）
+  let back = null
+  if (values.reverse && !loop) {
+    const backClip = clipName(to, from)
+    const backOut = path.join(WIDGET_DIR, SCENE_DIR, backClip)
+    const backTmp = `${backOut}.part.webm`
+    await streamFrames(tools, {
+      decodeArgs: ['-i', out, '-an', '-vf', 'reverse,format=rgb24', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+      frameBytes: RW * RH * 3,
+      encodeArgs: vp9Args({ input: '-', width: RW, height: RH, fps, crf: 24, fast: values.fast, out: backTmp }),
+      transform: (frame) => frame,
+      finish: () => [],
+    })
+    fs.renameSync(backTmp, backOut)
+    back = { from: to, to: from, clip: backClip, ms }
+    say(`倒放 ${rel(backOut)}`)
+  }
+  if (values['no-register']) { say('没登记（--no-register）'); return 0 }
+  const rect = [region.x, region.y, RW, RH]
+  let text = fs.readFileSync(scenePath, 'utf8')
+  text = loop ? registerLoop(text, from, { clip, ms, rect }) : registerTransition(text, { from, to, clip, ms, rect })
+  if (back) text = registerTransition(text, { ...back, rect })
+  for (const p of poses) text = registerPose(text, p.name, { image: p.image, rect: p.rect })
+  parseScene(JSON.parse(text))
+  fs.writeFileSync(scenePath, text)
+  say(`登记进 ${rel(scenePath)}：${loop ? `${from} 的原地循环` : `${from} → ${to}`}，姿势图 ${poses.map((p) => p.name).join('、')}`)
+  return 0
+}
+
 export async function main(argv) {
   const [command, ...rest] = argv
+  if (command === 'kf-import') return cmdKfImport(rest)
   if (command === 'seq-prep') return cmdSeqPrep(rest)
   if (command === 'seq-import') return cmdSeqImport(rest)
   if (command === 'import') return cmdImport(rest)

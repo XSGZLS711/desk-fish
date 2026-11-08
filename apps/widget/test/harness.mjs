@@ -207,7 +207,7 @@ export function main(ui, argv = ['electron', '.']) {
  *   sceneJson：fetch 返回的 scene2.json 内容（null = fetch 失败）；fish：window.fish 替身（null = 浏览器直接打开）；search：location.search；
  *   withClip：页面上有没有过渡片 <video id="clip">（video() 替身，ui.clip）。
  */
-export function roomRenderer({ search = '', sceneJson = JSON.parse(read(scene.SCENE_FILE)), fetchOk = true, fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true, withClip = true } = {}) {
+export function roomRenderer({ search = '', sceneJson = JSON.parse(read(scene.SCENE_FILE)), fetchOk = true, fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true, withClip = true, random = null } = {}) {
   const time = clock()
   const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'rain', 'lamp', 'steam', 'bubble', 'growth']
   const els = Object.fromEntries(ids.map((id) => [id, element()]))
@@ -229,7 +229,7 @@ export function roomRenderer({ search = '', sceneJson = JSON.parse(read(scene.SC
   const windowListeners = {}
   const fetched = []
   const context = vm.createContext({
-    ...scene, ...room, Date, Math, JSON, URLSearchParams, console,
+    ...scene, ...room, Date, Math: random ? Object.create(Math, { random: { value: random } }) : Math, JSON, URLSearchParams, console, // random：固定随机数（走路弯度、循环间隔……）
     setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, requestAnimationFrame: (fn) => time.requestAnimationFrame(fn), cancelAnimationFrame: (id) => time.cancelAnimationFrame(id),
     performance: { now: time.now },
     location: { search },
