@@ -1,0 +1,332 @@
+{
+  "comment": "预览用（片子没齐之前不动 scene2.json）：房间动画全是首尾帧生成的片子，床沿是中心——别的停留处之间没有直达片时先回床沿。去掉了自由走动的 floor 和没有姿势图的锚点（书架、前面），免得出现旧的 sprite。 原说明：组件化房间（机位 E：左前高俯视）。底图 shell.png 已是摆好家具的完整卧室（床沿右墙、床头靠后墙；书桌在窗左下靠后墙；书架左后角；地毯中央；床尾有脚凳）。组件是“盖在底图家具上的空家具图”，与各自的合成图同一张表生成，切换时形状一致。四张床图已按底图床的四角做了透视变形并裁到同一 bbox，scale 1 原位贴上即可 对齐底图的床。锚点带 composite 时她到位就把该组件换成合成图；不带时单独画她。坐标是底图像素（1536×1024），组件/人物用底边中点定位，按底边 y 排前后，flat 的永远垫底。预览：python3 tools/compose-room2.py [--each]",
+  "shell": "shell.png",
+  "width": 1536,
+  "height": 1024,
+  "floorTop": 480,
+  "depth": {
+    "floorFar": 480,
+    "floorNear": 1000,
+    "far": 0.7,
+    "near": 1.0
+  },
+  "baseHeight": 440,
+  "components": [
+    {
+      "name": "rug",
+      "image": "rug-empty",
+      "x": 741,
+      "y": 843,
+      "scale": 1,
+      "flat": true,
+      "comment": "盖住底图地毯（bbox 415–1035 × 560–940）；rug-empty 是透明的（地毯画在底图里），rug-read 是她坐在地毯上看书（2026-11-08 换成 sit-read 的完整坐姿，原来那张头顶被裁掉了），两张都是 339×400"
+    },
+    {
+      "name": "desk",
+      "image": "desk-empty",
+      "x": 455,
+      "y": 630,
+      "scale": 1,
+      "comment": "盖住底图书桌 + 椅子（bbox 330–680 × 240–590）"
+    },
+    {
+      "name": "bed",
+      "image": "bed-empty",
+      "x": 1229,
+      "y": 824,
+      "scale": 1,
+      "comment": "已变形到位，bbox (1003, 214, 1491, 759)"
+    }
+  ],
+  "anchors": {
+    "bed": {
+      "component": "bed",
+      "composite": "bed-sit",
+      "compositeScale": 1,
+      "x": 1229,
+      "y": 824,
+      "comment": "坐床沿朝向房间（默认待机）"
+    },
+    "sleep": {
+      "component": "bed",
+      "composite": "bed-sleep",
+      "compositeScale": 1,
+      "x": 1229,
+      "y": 824
+    },
+    "phone": {
+      "component": "bed",
+      "composite": "bed-phone",
+      "compositeScale": 1,
+      "x": 1229,
+      "y": 824,
+      "comment": "趴床上举手机"
+    },
+    "desk": {
+      "component": "desk",
+      "composite": "desk-sit",
+      "compositeScale": 1,
+      "x": 455,
+      "y": 630,
+      "comment": "坐椅子面向笔记本，从后上方看她"
+    },
+    "rug": {
+      "component": "rug",
+      "composite": "rug-read",
+      "compositeScale": 1,
+      "x": 741,
+      "y": 843,
+      "flat": true,
+      "comment": "盘坐地毯看书"
+    },
+    "window": {
+      "x": 800,
+      "y": 640,
+      "sprite": "stand-back-up",
+      "comment": "站在床头柜旁抬头看窗外的雨"
+    }
+  },
+  "walk": {
+    "corridor": [
+      [
+        380,
+        650
+      ],
+      [
+        380,
+        900
+      ],
+      [
+        700,
+        985
+      ],
+      [
+        1080,
+        965
+      ]
+    ],
+    "spurs": {
+      "desk": [
+        [
+          380,
+          650
+        ],
+        [
+          660,
+          628
+        ]
+      ],
+      "window": [
+        [
+          380,
+          650
+        ],
+        [
+          800,
+          640
+        ]
+      ],
+      "rug": [
+        [
+          700,
+          985
+        ],
+        [
+          725,
+          900
+        ]
+      ],
+      "bed": [
+        [
+          1080,
+          965
+        ],
+        [
+          1150,
+          880
+        ]
+      ],
+      "sleep": [
+        [
+          1080,
+          965
+        ],
+        [
+          1150,
+          880
+        ]
+      ],
+      "phone": [
+        [
+          1080,
+          965
+        ],
+        [
+          1150,
+          880
+        ]
+      ]
+    }
+  },
+  "ambient": {
+    "window": {
+      "polygon": [
+        [
+          560,
+          20
+        ],
+        [
+          1040,
+          20
+        ],
+        [
+          1040,
+          230
+        ],
+        [
+          560,
+          230
+        ]
+      ],
+      "effect": "rain"
+    },
+    "sky": {
+      "polygon": [
+        [
+          605,
+          4
+        ],
+        [
+          922,
+          4
+        ],
+        [
+          942,
+          50
+        ],
+        [
+          956,
+          100
+        ],
+        [
+          962,
+          150
+        ],
+        [
+          960,
+          200
+        ],
+        [
+          562,
+          238
+        ],
+        [
+          562,
+          200
+        ],
+        [
+          570,
+          150
+        ],
+        [
+          580,
+          100
+        ],
+        [
+          595,
+          50
+        ]
+      ],
+      "comment": "窗玻璃（两边窗帘之间）：晴天提亮窗外时只盖这块，不碰窗帘（room.js 的 buildSky）"
+    },
+    "lamp": {
+      "x": 375,
+      "y": 290,
+      "radius": 120,
+      "effect": "glow",
+      "comment": "书桌左边的台灯"
+    }
+  },
+  "transitions": [
+    {"from":"bed","to":"rug","clip":"clips/bed-to-rug.webm","ms":5017,"rect":[520,230,960,720]},
+    {"from":"rug","to":"bed","clip":"clips/rug-to-bed.webm","ms":5017,"rect":[520,230,960,720]},
+    {"from":"bed","to":"sleep","clip":"clips/bed-to-sleep.webm","ms":5017,"rect":[846,196,632,670]},
+    {"from":"sleep","to":"bed","clip":"clips/sleep-to-bed.webm","ms":5017,"rect":[846,196,632,670]},
+    {"from":"bed","to":"phone","clip":"clips/bed-to-phone.webm","ms":5017,"rect":[876,264,602,602]},
+    {"from":"phone","to":"bed","clip":"clips/phone-to-bed.webm","ms":5017,"rect":[876,264,602,602]},
+    {"from":"bed","to":"desk","clip":"clips/bed-to-desk.webm","ms":5017,"rect":[308,164,1170,702]},
+    {"from":"desk","to":"bed","clip":"clips/desk-to-bed.webm","ms":5017,"rect":[308,164,1170,702]},
+    {"from":"bed","to":"window","clip":"clips/bed-to-window.webm","ms":5017,"rect":[568,114,910,752]},
+    {"from":"window","to":"bed","clip":"clips/window-to-bed.webm","ms":5017,"rect":[568,114,910,752]}
+  ],
+  "poses": {
+    "bed": {"image":"poses/bed","rect":[926,298,520,536]},
+    "rug": {"image":"poses/rug","rect":[558,460,406,440]},
+    "sleep": {"image":"poses/sleep","rect":[914,230,442,496]},
+    "phone": {"image":"poses/phone","rect":[940,330,436,416]},
+    "desk": {"image":"poses/desk","rect":[376,212,316,392]},
+    "window": {"image":"poses/window","rect":[636,148,208,410]}
+  },
+  "loops": {
+    "rug": {
+      "clip": "clips/rug-loop.webm",
+      "ms": 5017,
+      "rect": [
+        490,
+        426,
+        506,
+        506
+      ]
+    },
+    "bed": {
+      "clip": "clips/bed-loop.webm",
+      "ms": 5017,
+      "rect": [
+        876,
+        264,
+        602,
+        602
+      ]
+    },
+    "sleep": {
+      "clip": "clips/sleep-loop.webm",
+      "ms": 5017,
+      "rect": [
+        846,
+        196,
+        542,
+        562
+      ]
+    },
+    "phone": {
+      "clip": "clips/phone-loop.webm",
+      "ms": 5017,
+      "rect": [
+        906,
+        276,
+        502,
+        502
+      ]
+    },
+    "window": {
+      "clip": "clips/window-loop.webm",
+      "ms": 5017,
+      "rect": [
+        602,
+        100,
+        274,
+        490
+      ]
+    },
+    "desk": {
+      "clip": "clips/desk-loop.webm",
+      "ms": 5017,
+      "rect": [
+        342,
+        144,
+        382,
+        494
+      ]
+    }
+  }
+}
