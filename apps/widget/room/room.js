@@ -39,7 +39,7 @@ import {
   const api = window.fish ?? null
   const query = new URLSearchParams(typeof location !== 'undefined' ? location.search : '')
   const DEMO = query.get('demo') === '1'
-  // ?scene=scene2-kf.json：换一份场景预览（只认 assets/room2/ 下 scene2*.json；Electron 拿不到时照旧退到 window.fish.sceneConfig()）
+  // ?scene=scene2-xxx.json：换一份场景预览（只认 assets/room2/ 下 scene2*.json；Electron 拿不到时照旧退到 window.fish.sceneConfig()）
   const SCENE_OVERRIDE = /^scene2[\w-]*\.json$/.test(query.get('scene') ?? '') ? query.get('scene') : null
   const SCENE_URL = `../${SCENE_OVERRIDE ? `${SCENE_DIR}/${SCENE_OVERRIDE}` : SCENE_FILE}`
   const RAIN_DROPS = 48

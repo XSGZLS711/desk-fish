@@ -13,6 +13,8 @@ import * as scene from '../room/lib/scene.mjs'
 
 export const here = fileURLToPath(new URL('..', import.meta.url))
 export const read = (name) => readFileSync(path.join(here, name), 'utf8')
+/** 旧的整套场景（自由走动、合成图、sprite 走路，2026-11-08 首尾帧片子换上之前的 scene2.json）：房间页的走路 / 坐下 / 作息这些机制都还在（熄灯时、没登记片子时照样用），测试拿它测。 */
+export const CLASSIC_SCENE = 'test/fixtures/scene2-classic.json'
 
 export function clock() {
   let now = 0
@@ -207,7 +209,7 @@ export function main(ui, argv = ['electron', '.']) {
  *   sceneJson：fetch 返回的 scene2.json 内容（null = fetch 失败）；fish：window.fish 替身（null = 浏览器直接打开）；search：location.search；
  *   withClip：页面上有没有过渡片 <video id="clip">（video() 替身，ui.clip）。
  */
-export function roomRenderer({ search = '', sceneJson = JSON.parse(read(scene.SCENE_FILE)), fetchOk = true, fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true, withClip = true, random = null } = {}) {
+export function roomRenderer({ search = '', sceneJson = JSON.parse(read(CLASSIC_SCENE)), fetchOk = true, fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true, withClip = true, random = null } = {}) {
   const time = clock()
   const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'rain', 'lamp', 'steam', 'bubble', 'growth']
   const els = Object.fromEntries(ids.map((id) => [id, element()]))

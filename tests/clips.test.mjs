@@ -23,7 +23,9 @@ import { mediaFiles } from '../apps/widget/scripts/dist.mjs'
 // 动画素材链（tools/clips/）：纯函数直接测；最后一段在有 ffmpeg（带 libvpx-vp9）时用假片子把两条链各跑一遍。
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
-const scene = () => loadScene()
+const CLASSIC_SCENE_PATH = path.join(ROOT, 'apps/widget/test/fixtures/scene2-classic.json') // 旧的整套场景（合成图、sprite），工具链测试拿它测
+const scene = () => loadScene(CLASSIC_SCENE_PATH)
+const committed = () => loadScene()
 
 // ───────── ffmpeg 输出解析、编码参数 ─────────
 
@@ -205,7 +207,7 @@ test('clips room: 16:9 padding is exactly 16:9, clip names, crop filter scales f
 })
 
 test('clips room: registering a transition only rewrites the transitions array, replaces the same pair and stays a valid scene', () => {
-  const text = fs.readFileSync(SCENE_PATH, 'utf8')
+  const text = fs.readFileSync(CLASSIC_SCENE_PATH, 'utf8')
   const entry = { from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', ms: 6000, via: 'phone' }
   const once = registerTransition(text, entry)
   const head = text.slice(0, text.indexOf('"transitions"'))
@@ -327,9 +329,9 @@ test('clips dist: media files are the .webm in assets/anim and assets/room2/clip
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
   // 仓库里提交的片子（真片子才提交，假片子别提交）：挂件动画得是认得的名字，房间过渡片得登记在 scene2.json
   const known = new Set(animNames())
-  // 首尾帧片子先登记在预览场景 scene2-kf.json（有的话），原地循环片登记在 loops
+  // 首尾帧片子登记在 scene2.json（或者还在试的预览场景 scene2-kf.json，有的话），原地循环片登记在 loops
   const kfFile = path.join(ROOT, 'apps/widget/assets/room2/scene2-kf.json')
-  const scenes = [scene(), ...(fs.existsSync(kfFile) ? [loadScene(kfFile)] : [])]
+  const scenes = [committed(), ...(fs.existsSync(kfFile) ? [loadScene(kfFile)] : [])]
   const registered = new Set(scenes.flatMap((s) => [...(s.transitions ?? []), ...Object.values(s.loops ?? {})]).map((t) => t.clip).filter(Boolean).map((f) => path.basename(f)))
   for (const f of mediaFiles()) {
     const m = f.match(/^assets\/anim\/([a-z-]+)\.webm$/)
@@ -371,9 +373,9 @@ test('clips e2e: fake room clip → import (aligned, checked, VP9, registered); 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-fish-clips-e2e-'))
   try {
     const scenePath = path.join(tmp, 'scene2.json')
-    fs.copyFileSync(SCENE_PATH, scenePath)
+    fs.copyFileSync(CLASSIC_SCENE_PATH, scenePath)
     const mp4 = path.join(tmp, 'bed-desk.mp4')
-    assert.equal(node('fake.mjs', ['room', 'bed', 'desk', mp4, '--seconds', '2', '--shift', '6,-4', '--zoom', '1.01']).status, 0)
+    assert.equal(node('fake.mjs', ['room', 'bed', 'desk', mp4, '--seconds', '2', '--shift', '6,-4', '--zoom', '1.01', '--scene', scenePath]).status, 0)
     const out = path.join(tmp, 'clips', 'bed-to-desk.webm')
     const r = node('room.mjs', ['import', mp4, 'bed', 'desk', '--via', 'phone', '--fast', '--full', '--scene', scenePath, '--out', out, '--work', path.join(tmp, 'work')])
     assert.equal(r.status, 0, r.stderr)
@@ -386,7 +388,7 @@ test('clips e2e: fake room clip → import (aligned, checked, VP9, registered); 
     assert.deepEqual(registered, [{ from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', ms: 2000, holdFrom: true, via: 'phone' }])
     // 尾帧换成窗边：报“尾帧对不上 desk”，留对比图，不登记
     const wrong = path.join(tmp, 'wrong.mp4')
-    assert.equal(node('fake.mjs', ['room', 'bed', 'desk', wrong, '--seconds', '2', '--end', 'window']).status, 0)
+    assert.equal(node('fake.mjs', ['room', 'bed', 'desk', wrong, '--seconds', '2', '--end', 'window', '--scene', scenePath]).status, 0)
     const bad = node('room.mjs', ['import', wrong, 'bed', 'desk', '--fast', '--scene', scenePath, '--out', path.join(tmp, 'clips', 'w.webm'), '--work', path.join(tmp, 'work-w')])
     assert.equal(bad.status, 1)
     assert.match(bad.stderr, /尾帧对不上 desk 的静态画面（她那一块）/)
@@ -396,7 +398,7 @@ test('clips e2e: fake room clip → import (aligned, checked, VP9, registered); 
     assert.equal(parseScene(JSON.parse(fs.readFileSync(scenePath, 'utf8'))).transitions.length, 1)
     // 坐下的片：desk.stand → desk，默认只留她动的那一块（rect），--reverse 倒放一份登记成起身，--speed 加快
     const sit = path.join(tmp, 'sit.mp4')
-    assert.equal(node('fake.mjs', ['room', 'desk.stand', 'desk', sit, '--seconds', '2']).status, 0)
+    assert.equal(node('fake.mjs', ['room', 'desk.stand', 'desk', sit, '--seconds', '2', '--scene', scenePath]).status, 0)
     const sitOut = path.join(tmp, 'clips', 'desk.stand-to-desk.webm')
     const rs = node('room.mjs', ['import', sit, 'desk.stand', 'desk', '--fast', '--reverse', '--speed', '1.25', '--scene', scenePath, '--out', sitOut, '--work', path.join(tmp, 'work-sit')])
     assert.equal(rs.status, 0, rs.stderr)

@@ -474,10 +474,10 @@ async function cmdSeqImport(args) {
   return 0
 }
 
-/** 首尾帧片子默认登记进这份预览场景（房间页 ?scene=scene2-kf.json），片子齐了再换掉 scene2.json。 */
 /** kf-import：首帧、尾帧里她的轮廓至少要留下这么多（抠像权重的平均值）。 */
 export const MIN_COVERAGE = 0.97
-export const KF_SCENE_PATH = path.join(WIDGET_DIR, SCENE_DIR, 'scene2-kf.json')
+/** 首尾帧片子默认登记进 scene2.json（2026-11-08 起房间就是这套片子；--scene 可以换一份预览场景，房间页 ?scene=… 看）。 */
+export const KF_SCENE_PATH = SCENE_PATH
 
 /** 即梦在输出画面左上角压的「AI生成」字样占多大（相对视频宽高），kf-import 在这块里不用视频、用底图。 */
 export const WATERMARK = Object.freeze({ w: 0.16, h: 0.12, feather: 16 })
@@ -570,7 +570,7 @@ async function cmdKfImport(args) {
   const ease = number(values.ease, '--ease', { min: 0, max: 2, fallback: DEFAULTS.ease })
   const speed = number(values.speed, '--speed', { min: 0.25, max: 4, fallback: 1 })
   const tools = requireFfmpeg()
-  // 默认登记进预览用的 scene2-kf.json（房间页 ?scene=scene2-kf.json 看）；片子没齐之前不动线上的 scene2.json
+  // 默认登记进 scene2.json；--scene 指定的预览场景还没有时，从 scene2.json 复制一份
   const scenePath = path.resolve(values.scene ?? KF_SCENE_PATH)
   if (!fs.existsSync(scenePath)) { fs.copyFileSync(SCENE_PATH, scenePath); say(`没有 ${rel(scenePath)}，从 scene2.json 复制了一份`) }
   const scene = loadScene(scenePath)

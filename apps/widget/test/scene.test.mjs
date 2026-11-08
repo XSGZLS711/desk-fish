@@ -13,10 +13,10 @@ import {
   SPOT, WALK_RAMP_MS, WANDER_STAY_MS, FLOOR_CLEARANCE, onFloor, pointInPolygon, planFloorPath, randomSpot, withSpot, roundCorners,
   walkDistanceAt, walkSpeedAt, walkMotion,
 } from '../room/lib/scene.mjs'
-import { here, read, renderer, main, roomRenderer } from './harness.mjs'
+import { here, read, renderer, main, roomRenderer, CLASSIC_SCENE } from './harness.mjs'
 
 // 房间场景只有一种：组件化的 assets/room2/scene2.json。前半测纯函数，后面是房间页（room/room.js 在替身里跑）和主进程。
-const raw2 = () => JSON.parse(read(SCENE_FILE))
+const raw2 = () => JSON.parse(read(CLASSIC_SCENE)) // 旧的整套场景，见 harness 的 CLASSIC_SCENE
 const scene2 = parseScene(raw2())
 // 没有 floor 的同一个场景：走廊寻路、出门只去那几个地方（旧场景的行为，代码还留着）
 const corridor2 = parseScene((() => { const j = raw2(); delete j.floor; return j })())
@@ -302,7 +302,7 @@ test('main: send() reaches both windows after room:ready, scene-config serves th
   const config = await app.handlers['fish:scene-config']()
   assert.equal(config.scene.width, 1536)
   assert.equal(config.scene.version, 2, '给 scene2.json')
-  assert.equal(config.scene.anchors.bed.composite, 'bed-sit')
+  assert.equal(config.scene.anchors.bed.composite, 'poses/bed', '提交的场景：床沿是首尾帧片子的姿势图')
   assert.equal(config.error, null)
   assert.equal(config.sprites['sit-edge'], 'assets/sprites-room2/sit-edge.png')
   assert.equal(config.sprites['walk-1'], 'assets/sprites-anim/walk-1.png')

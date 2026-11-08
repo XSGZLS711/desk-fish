@@ -6,10 +6,10 @@ import {
   SCENE_FILE, SCENE_DIR, FADE_MS, CLIP_FADE_MS, CLIP_LOAD_TIMEOUT_MS, CLIP_STALL_MS, ANY,
   parseScene, transitionFor, sceneClips, clipSrc, missingClips, restingAt, nextSeatAction, standPoint, sampleLife,
 } from '../room/lib/scene.mjs'
-import { here, read, roomRenderer, video } from './harness.mjs'
+import { here, read, roomRenderer, video, CLASSIC_SCENE } from './harness.mjs'
 
 // 过渡片：scene2.json 的 transitions + 房间页的 <video id="clip">。仓库里还没有真片子，页面测试用 harness 的 video() 替身手动触发事件。
-const raw2 = () => JSON.parse(read(SCENE_FILE))
+const raw2 = () => JSON.parse(read(CLASSIC_SCENE)) // 旧的整套场景，见 harness 的 CLASSIC_SCENE
 const exists = (p) => existsSync(path.join(here, p))
 const BED_TO_DESK = { from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', ms: 6000, holdFrom: true, via: 'phone' }
 const withTransitions = (...transitions) => ({ ...raw2(), transitions })

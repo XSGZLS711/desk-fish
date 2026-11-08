@@ -39,7 +39,7 @@ node tools/clips/room.mjs kf-import <下载的.mp4> rug rug --keys tools/clips/w
 
 kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画面）→ 调色（视频里的房间整体偏暗，按背景的均值、标准差对齐）→ **按差异抠她**：视频自己逐像素的时间中位数当干净背景，每帧只取和它明显不一样的地方（她、影子），其余一律用清晰的底图（视频偏糊，整块贴上去会看出一个发雾的方框）。她在一处待了一半以上的帧（比如最后一直趴在床上），中位数在那里就是她，会把她当背景抠掉（身子和床单叠在一起），所以中位数和底图差太多的地方改用底图；导入时还会核对首帧、尾帧里她的轮廓（往里收 12 像素的身体核心）至少留下 97%，不够就报错、不写进素材目录，对比图在 `tools/clips/work/kf-<from>-to-<to>/matte-first.png` / `matte-last.png`（红 = 是她却没留下）；原地循环她一直在，改用停留画面的轮廓外扩 20 像素 → 左上角水印那块换回底图 → 头尾各 0.25 秒向停留画面渐变 → VP9 → 两头的停留画面裁成 `poses/<锚点>.png` → 登记 `transitions` + `poses`（循环登记进 `loops`）。
 
-**默认登记进预览场景 `assets/room2/scene2-kf.json`**（没有就从 scene2.json 复制一份）：片子没齐之前不动线上的 scene2.json。浏览器看：`room/index.html?scene=scene2-kf.json`，开发者工具 `roomDemo.clip('bed', 'rug')`、`roomDemo.loop()`。无头录屏：`node tools/clips/keyframes/record-room.mjs <url> <秒> <输出目录> '<JS>'`；一步步调接口：`probe-room.mjs`。
+**默认登记进 `assets/room2/scene2.json`**（2026-11-08 起房间就是这套片子）。想先试不动线上的，加 `--scene apps/widget/assets/room2/scene2-<名字>.json`（没有就从 scene2.json 复制一份），浏览器看 `room/index.html?scene=scene2-<名字>.json`。开发者工具 `roomDemo.clip('bed', 'rug')`、`roomDemo.loop()`。无头录屏：`node tools/clips/keyframes/record-room.mjs <url> <秒> <输出目录> '<JS>'`；一步步调接口：`probe-room.mjs`。
 
 床上换姿势这种可以倒放的，导入时加 `--reverse`，倒放一份登记成 to → from（走路别倒放，会倒着走）。生成时她容易穿过椅子 / 书桌：提示词写清楚从哪一侧绕进去，再加一句「身体任何部分都不能穿过椅子、椅背和书桌」。
 
