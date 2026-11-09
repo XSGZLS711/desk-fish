@@ -21,7 +21,10 @@ const TOOL = path.resolve(HERE, '..', 'tools', 'backup.mjs')
 const FAKE_TS = path.join(HERE, 'fixtures', 'fake-tailscale.mjs')
 const CHAT = fs.readFileSync(path.join(HERE, 'fixtures', 'chat-notebook.md'), 'utf8')
 const WIN = process.platform === 'win32'
-const HAS_UNZIP = spawnSync('unzip', ['-v'], { encoding: 'utf8' }).status === 0
+const UNZIP_V = spawnSync('unzip', ['-v'], { encoding: 'utf8' })
+const HAS_UNZIP = UNZIP_V.status === 0
+// macOS 自带的 unzip 没编 UNICODE_SUPPORT，-l 会把非 ASCII 名字打成 ?；那种机器上中文名只靠自己的读取器核对
+const UNZIP_UNICODE = HAS_UNZIP && /UNICODE_SUPPORT/.test(UNZIP_V.stdout)
 
 /** 每一个都不许出现在包里、也不许出现在任何输出里 */
 const SECRETS = {
@@ -376,7 +379,11 @@ test('pack：产出 啾啾-日期-时间.zip；自己的读取器和 unzip 都�
     // Debian 的 unzip 在 UTF-8 locale 下会把 UTF-8 名字再转一次码；C locale 原字节输出，正好是 UTF-8
     const ll = spawnSync('unzip', ['-l', zip], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', LANG: 'C' } })
     assert.equal(ll.status, 0, ll.stdout + ll.stderr)
-    for (const n of ['bili-ai/notebooks/聊天原文.md', 'bili-ai/notebooks/聊天原文-归档/2026-10.md', '说明.txt', 'manifest.json']) assert.ok(ll.stdout.includes(n), `unzip -l 里该有 ${n}\n${ll.stdout}`)
+    const names = UNZIP_UNICODE
+      ? ['bili-ai/notebooks/聊天原文.md', 'bili-ai/notebooks/聊天原文-归档/2026-10.md', '说明.txt', 'manifest.json']
+      : ['manifest.json', 'bili-ai/persona.md']
+    if (!UNZIP_UNICODE) t.diagnostic('这台机器的 unzip 没编 UNICODE_SUPPORT（macOS 自带的那个），unzip -l 只核对 ASCII 名字')
+    for (const n of names) assert.ok(ll.stdout.includes(n), `unzip -l 里该有 ${n}\n${ll.stdout}`)
   } else t.diagnostic('没有 unzip，跳过 unzip -t / -l')
 })
 
