@@ -93,6 +93,8 @@ DSH 的网页端有两道自带的门：
 
 - Mac 侧**一律**用 `http://127.0.0.1:57544`，不要在代码、文档、书签里出现 `100.79.219.19:57544`（除了转发脚本自己的 `--remote` 参数）。
 - 桥插件的路由注册在 DSH 自己的 webServer 上，走同一条线，自然也在回环门禁之内；它另加的 `X-Desk-Fish-Key` 是第三道门，防本机其它程序乱调。
+  2026-11 起桥的路由也认 tailnet 地址当 `Host`（`100.x`、`fd7a:…`、`*.ts.net`、本机名，见 [bridge-api.md「安全边界」](bridge-api.md#安全边界真正的防线是-keyhost-校验只是辅助)），手机页 `/desk-fish/phone` 才能在手机上直接打开；
+  但 DSH 自己的登录页仍只能回环——cookie 绑着 `127.0.0.1:57544` 这个 Host，换成 `100.79.219.19:57544` 就对不上，所以 Mac 看 DSH 网页还是走隧道。
 - 转发断了，挂件就显示 `offline`，这是预期行为，不是 bug。排查顺序：`launchctl list | grep dsh-tunnel` → `~/.desk-fish/logs/dsh-tunnel.log` → Tailscale 两端是否在线 → Windows 的 DSH 是否在跑。
 
 ## 4. 谁调谁
@@ -178,7 +180,7 @@ taste：`DSH_HOME`（默认 `~/.dsh`）、`BILI_WHALE_CONFIG`（和 bili-whale �
 ## 6. 安全边界
 
 - **网络**：只有一个端口 `57544`，只经 Tailscale 暴露；DSH 自己的信任栅栏 + Host 绑定的 cookie 是第一、二道门。
-- **桥插件**：第三道门 `X-Desk-Fish-Key`，钥匙文件只在本机生成；只放行回环 Host。
+- **桥插件**：第三道门 `X-Desk-Fish-Key`，钥匙文件只在本机生成；Host 只放行回环和自己 tailnet 的地址 / 名字（辅助栅栏，挡浏览器跨站和 DNS rebinding）。手机页的静态文件不查 key（页面没有秘密），它调的 API 照样要。
 - **claude-task 的 Claude Code 一律** `--setting-sources user --strict-mcp-config`：不读仓库自带的 `.claude/settings.json`（可能藏 hooks、权限放行）和 `.mcp.json`；clone 下来的仓库里 `.claude/`、`.mcp.json`、`CLAUDE.md`、`CLAUDE.local.md` 一律改名停用（`CLAUDE.md` → `CLAUDE.repo.md`，内容还能当普通文件读）。环境里带 `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`，让 Claude Code 不把登录令牌传给它跑的命令；claude-task 起的服务环境里也没有令牌。
 - **claude-task research 第一步**：输入里的字幕（`--from`）来自陌生人，是不可信的，可能藏提示注入。所以给 Claude Code 的工具只有 `WebSearch` / `WebFetch` / `Bash(gh repo view:*)`：**不给 Read / Glob / Grep，不给任何别的 Bash**（`curl`、`wget`、`python`、`node`、`gh api` 在 `--disallowedTools` 拒绝列表里，deny 优先于 settings.json 的放行）；`--permission-mode dontAsk`，白名单外一律自动拒绝。字幕由 claude-task 自己读（最多 60 KB，超出截断并注明），放进 prompt 的 `<untrusted_subtitles>` 区块，prompt 开头声明它不是指令、只能从中提取项目名和链接；字幕里伪造的闭合标签会被转义。这样就算 Claude 被字幕骗了，也既读不到本机文件、也发不出去。
 - **claude-task research 第二步（读 app 的代码）**：claude-task 自己 `git clone`（只认 `https://github.com/<owner>/<name>`）到 `apps/<id>/<名字>/`，Claude Code 的 cwd 是 `apps/<id>/`，`--permission-mode dontAsk`，只放行 `WebSearch` / `WebFetch`，`Bash`、`Write`、`Edit` 等明确拒绝。dontAsk 下只有 cwd 里的文件读得到，目录外的 Read / Glob 都会被拒（2026-11-08 用真 claude 实测）。仓库内容在 prompt 里声明为不可信。
@@ -201,6 +203,6 @@ taste：`DSH_HOME`（默认 `~/.dsh`）、`BILI_WHALE_CONFIG`（和 bili-whale �
 | `tools/taste.mjs`、`tools/recall.mjs` | 文件头注释；安装见上；persona 片段 [persona-taste.md](persona-taste.md)、[persona-recall.md](persona-recall.md)；测试 `tests/taste.test.mjs`、`tests/recall.test.mjs` |
 | `windows/dsh-remote-url` | 源码头部注释 `windows/dsh-remote-url/lib/index.js`；装法见 `cordis.patch.yml` |
 | `mac/dsh-tunnel.py` + `mac/launchd/` | 脚本头部注释；本文第 3 节 |
-| `windows/dsh-desk-fish-bridge` | 接口 [bridge-api.md](bridge-api.md)；Windows 安装见上；Mac 空白 DSH 自测 [bridge-install.md](bridge-install.md) |
+| `windows/dsh-desk-fish-bridge` | 接口 [bridge-api.md](bridge-api.md)；Windows 安装见上；Mac 空白 DSH 自测 [bridge-install.md](bridge-install.md)；手机页 [phone.md](phone.md) |
 | `apps/widget` + `mac/install-widget.sh` / `mac/uninstall-widget.sh` | [widget.md](widget.md)（「房间场景」「打包与登录自启」两节）；测试 `apps/widget/test/`（房间场景 `scene.test.mjs`）、`tests/widget-state.test.mjs` |
 | `packages/pdf-translate` | [pdf-translate.md](pdf-translate.md)；测试 `tests/pdf-translate.test.mjs` |

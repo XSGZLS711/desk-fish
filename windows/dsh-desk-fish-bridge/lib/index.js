@@ -15,10 +15,13 @@
  *                            最高水位记在 $DESK_FISH_HOME/growth.json），见 lib/growth.js
  *   GET|POST|DELETE /desk-fish/restart  远程重启 DSH：等 DSH 空下来，在用户桌面会话里起 restart-dsh.ps1，正常退出再重新打开；
  *                            GET 看进度和上一次的 restart.log，DELETE 取消还在等的那次。见 lib/restart.js
+ *   GET  /desk-fish/phone    手机页（还有 /desk-fish/phone/app.js、view.js、img/<名字>.png）：手机在 tailnet 里打开就能看她在干嘛、
+ *                            给她发话。静态文件不查 key（页面本身没有秘密，key 存在手机里、由页面带着去调上面的 API）。见 lib/phone.js
  * 不是路由：每 20 秒看一眼 $DESK_FISH_HOME/notices/，claude-task 后台调研 / 部署做完写的通知，往鱼的会话里投一行
  *                            只含 id 和路径的话，鱼自己读文件、私信老大、删文件。见 lib/notices.js
- * 每个请求：请求头 X-Desk-Fish-Key 必须等于 $DESK_FISH_HOME/bridge.key 的内容（否则 401），这是真正的防线；
- * Host 必须是回环（否则 403）只是辅助栅栏，Host 头可伪造。key 文件启动时不存在就生成。
+ * 每个 API 请求：请求头 X-Desk-Fish-Key 必须等于 $DESK_FISH_HOME/bridge.key 的内容（否则 401），这是真正的防线；
+ * Host 必须可信（回环，或自己 tailnet 的地址 / MagicDNS 名，见 lib/state.js 的 isTrustedHost；否则 403）只是辅助栅栏，Host 头可伪造。
+ * key 文件启动时不存在就生成。
  * 启动时顺手删掉 inbox/ 里超过 24 小时的来信、notices/ 里超过 3 天的通知。
  * 不走 DSH 的登录 cookie（挂件拿不到），所以不调 connection.requestRejection。
  * 详见 docs/bridge-api.md。
@@ -31,8 +34,9 @@ import {
   deriveState, readLastLogLine, parseNight, parseSession,
   listPlans, summarizePlan, keyMatches, readTextSafe,
   defaultBiliHome, clampChatLimit, readChat, readLastIncoming,
-  sayMessage, writeInbox, countInbox, cleanInbox, makeRateLimiter, isLoopbackHost,
+  sayMessage, writeInbox, countInbox, cleanInbox, makeRateLimiter, isTrustedHost,
 } from './state.js'
+import { registerPhone } from './phone.js'
 import { readLife, makeWeather } from './life.js'
 import { makeGrowthReader, emptyGrowth } from './growth.js'
 import { makeLiveWatcher, DEFAULT_FISH_SESSION } from './live.js'
@@ -83,9 +87,12 @@ function ensureKey(keyFile) {
   return 'created'
 }
 
-/** 辅助栅栏：Host 头可伪造，挡的是浏览器/DNS rebinding，不是人。真正的防线是 key。 */
-function isLoopbackReq(req) {
-  return isLoopbackHost(req.headers?.host)
+/**
+ * 辅助栅栏：Host 是回环，或自己 tailnet 的地址 / 名字（手机直接打开 http://100.x:57544/… 时浏览器填的就是它）。
+ * Host 头可伪造，挡的是浏览器里的跨站请求 / DNS rebinding，不是人。真正的防线是 key。
+ */
+function isTrustedReq(req) {
+  return isTrustedHost(req.headers?.host)
 }
 
 function json(res, code, obj) {
@@ -254,7 +261,7 @@ export default {
         path: pathname,
         handler: async (req, res) => {
           try {
-            if (!isLoopbackReq(req)) { json(res, 403, { ok: false, error: '不受信任的来源' }); return }
+            if (!isTrustedReq(req)) { json(res, 403, { ok: false, error: '不受信任的来源' }); return }
             const key = readTextSafe(H.keyFile)
             if (!keyMatches(key, req.headers['x-desk-fish-key'])) { json(res, 401, { ok: false, error: 'key 不对' }); return }
             await handler(req, res)
@@ -421,6 +428,13 @@ export default {
       json(res, 202, { ok: true, restart: restartView() })
     })
 
+    // 手机页：几个静态文件，不查 key，Host 仍要可信（见 lib/phone.js）
+    try {
+      disposers.push(...registerPhone(ctx, { isTrusted: isTrustedReq }))
+    } catch (e) {
+      console.warn(`${TAG} 手机页没挂上（别的路由照常）：${e?.message ?? e}`)
+    }
+
     // claude-task 后台做完写的通知：投进鱼的会话（和 /say 一样只给 id 和路径；8 秒内没报错就算投进去了）
     const courier = makeNoticeCourier({
       dir: H.noticesDir,
@@ -486,6 +500,6 @@ export default {
       })
     }
 
-    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat /desk-fish/life /desk-fish/growth /desk-fish/restart`)
+    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat /desk-fish/life /desk-fish/growth /desk-fish/restart /desk-fish/phone`)
   },
 }

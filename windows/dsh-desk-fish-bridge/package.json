@@ -1,7 +1,7 @@
 {
   "name": "dsh-desk-fish-bridge",
   "version": "0.1.0",
-  "description": "desk-fish 的桥：在 DSH 自己的网页服务上注册 /desk-fish/status、/desk-fish/say、/desk-fish/plans、/desk-fish/chat、/desk-fish/life、/desk-fish/restart，给 Mac 桌面挂件看鱼的状态、给鱼投一句话，并让 Mac 远程重启 DSH。",
+  "description": "desk-fish 的桥：在 DSH 自己的网页服务上注册 /desk-fish/status、/desk-fish/say、/desk-fish/plans、/desk-fish/chat、/desk-fish/life、/desk-fish/growth、/desk-fish/restart，给 Mac 桌面挂件看鱼的状态、给鱼投一句话，让 Mac 远程重启 DSH；还有一张手机页 /desk-fish/phone，手机在 tailnet 里打开就能看她、给她发话。",
   "keywords": ["dsh", "dsh-plugin", "deepseek-harness"],
   "type": "module",
   "main": "lib/index.js",
@@ -11,9 +11,11 @@
     "./life": "./lib/life.js",
     "./restart": "./lib/restart.js",
     "./notices": "./lib/notices.js",
+    "./phone": "./lib/phone.js",
+    "./phone-view": "./lib/phone-view.js",
     "./package.json": "./package.json"
   },
-  "files": ["lib", "cordis.patch.yml"],
+  "files": ["lib", "assets", "cordis.patch.yml"],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
