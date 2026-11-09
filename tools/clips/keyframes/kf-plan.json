@@ -95,7 +95,7 @@
       "roi": "580,130,920,600",
       "prompt": "动作：她还背对镜头站在窗户下面原来的位置，踮起脚尖，右手高高举起，指尖贴在窗玻璃最下面一格上，左手还背在身后，仰头看着窗外的雨。",
       "done": "stage/window-touch.png",
-      "source": "inbox/window-touch-v2.png（v1 三只手）"
+      "source": "inbox/window-touch-v3.png（v1 三只手；v2 背后仍是两只手交握 + 举起一只 = 三只，我漏数了，用户指出；v3 左手垂在身侧）"
     }
   ]
 }
