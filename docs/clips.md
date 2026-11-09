@@ -51,7 +51,37 @@ kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画
 
 床上换姿势这种可以倒放的，导入时加 `--reverse`，倒放一份登记成 to → from（走路别倒放，会倒着走）。生成时她容易穿过椅子 / 书桌：提示词写清楚从哪一侧绕进去，再加一句「身体任何部分都不能穿过椅子、椅背和书桌」。
 
-`loops`（scene2.json 新字段）：`{ <锚点>: { clip, ms, rect } }`，她坐在这个锚点的姿势图里、目的地就是这里时，隔 20~60 秒（随机，`LOOP_GAP_MS`）播一遍；目的地一变、开始走、熄灯时片子盖着书桌就不播。
+`loops`（scene2.json 字段）：`{ <锚点>: { clip, ms, rect, alpha } }`，她坐在这个锚点的姿势图里、目的地就是这里时，隔 15~45 秒（随机，`LOOP_GAP_MS`，2026-11-09 从 20~60 秒改短）播一遍；目的地一变、开始走、熄灯时片子盖着书桌就不播。
+
+### 登记格式：反应片、小动作、按灯片、点击区域（2026-11-09，鼠标互动）
+
+房间页的鼠标互动（[widget.md「鼠标互动」](widget.md#鼠标互动2026-11-09)、[room-interaction-plan.md](room-interaction-plan.md)）又加了几类片子，都和 `loops` 同形（`{ clip, ms, rect, alpha }`，带透明通道、按差异抠、只留她，和原地循环一样用 `kf-import` 那套导），只是多几个字段。**代码先于片子**：这些字段一个都不登记时，戳她 / 她看一眼 / 小动作都退回 `loops`，按灯只换灯的状态。
+
+| 字段 | 形状 | 片子 | 说明 |
+|---|---|---|---|
+| `reactions` | `{ <锚点>: { clip, ms, rect, alpha, peakMs } }` | `clips/<锚点>-poke.webm`（6 段：bed、sleep、phone、desk、rug、window） | 「姿势 → 高点 → 倒回姿势」：高点 = 转头看向镜头那一帧，`peakMs` 是它在片子里的时刻；倒回那半是导入时把前半倒过来烘进片子的（`ms` ≈ 2 × `peakMs`），不用另拍回程。房间页正放到 `peakMs` 停 0.5 秒再接着顺放到片尾，速度 0.8~1.2 随机、三成只播前半（停完跳到镜像位置再放）。首帧必须是这一处的姿势图（和 `loops` 一样）；即梦只要做到高点，后面不用 |
+| `actions` | `{ <锚点>: [ { clip, ms, rect, alpha, name? }, … ] }` | `clips/<锚点>-<动作>.webm`（9 段：床沿 `bed-stretch` 伸懒腰揉眼睛、`bed-leg` 晃腿、`bed-whale` 捏鲸鱼；书桌转椅子、伸懒腰；睡觉蹬被子；玩手机笑出声翻面；地毯翻页；窗边 `window-touch` 摸玻璃） | 每处多段小动作，房间页随机轮换、不连播同一段，有 `actions` 的锚点不再播 `loops`。首帧 = 尾帧 = 姿势图（和循环一样）。`name` 省略就是文件名；叫醒后播的是 `actions.bed` 里叫 `bed-stretch` 的那段 |
+| `lamp` | `{ clip, ms, rect, alpha, toggleMs, anchor? }` | `clips/desk-lamp.webm` | 她坐在书桌前伸手按台灯再收回（首帧 = 尾帧 = 书桌姿势图），按一下就是开 / 关、同一段两用。`toggleMs` 是手碰到灯的那一帧（导入时看着登记），房间页在那一刻切光晕；`anchor` 默认 `desk` |
+| `hotspots` | `{ lamp \| phone \| laptop \| window: { rect: [x, y, 宽, 高] } \| { polygon } }` | — | 家具的点击区域（舞台像素），不是片子；正式场景已登记 |
+
+关键帧（ChatGPT 出图 → `keyframe.py` 对齐抠像）放 `tools/clips/work/keyframes/stage/`：`<锚点>-poke.png`、`desk-lamp.png`、`bed-stretch.png`、`bed-whale.png`、`window-touch.png`，各带 `-mask.png`，全部基于现有停留画面做局部修改。`kf-import` 暂时还是按 `loops` 登记（from = to），这几类要手动挪到对应字段并补 `peakMs` / `toggleMs` / `name`；`npm test` 会校验字段、锚点、片子文件都在。
+
+无头验证（Chrome）：`node tools/clips/keyframes/probe-room.mjs 'http://127.0.0.1:8765/room/index.html' '[[0,"roomDemo.click(1186,566)"],[2000,"roomDemo.clipping()"],[0,"roomDemo.tap(\\"lamp\\")"]]'`（先 `node tools/clips/keyframes/serve-room.mjs apps/widget 8765`；别用 python 的 http.server，它不支持 Range，webm 不能 seek，反应片「只播一半」要跳的镜像位置会跳不过去），`roomDemo` 的互动接口见 widget.md。
+
+### 被戳反应、按台灯、小动作（2026-11-10）
+
+同一条 `kf-import`，`to` 换成关键帧名（`stage/<名>.png` + `-mask.png`，ChatGPT 出的图经 `keyframe.py` 抠回空房间），加 `--as`：
+
+```bash
+node tools/clips/room.mjs kf-import <mp4> bed bed-poke --keys tools/clips/work/keyframes/stage --window 870,260,609,609 --as reaction      # → clips/bed-poke.webm，登记 reactions.bed（peakMs 自动找「到位」那一帧，--peak <秒> 可指定）
+node tools/clips/room.mjs kf-import <mp4> desk desk-lamp --keys … --window 258,154,425,425 --as lamp                                     # → clips/desk-lamp.webm，登记 lamp（toggleMs = 手碰到灯那一帧，--toggle <秒> 可指定）
+node tools/clips/room.mjs kf-import <mp4> bed bed-stretch --keys … --window … --as action [--name stretch]                               # → clips/bed-stretch.webm，登记进 actions.bed[]
+```
+
+片子烘成 姿势 → 高点 → 倒回姿势（高点之后原片剩下的不要，前半倒过来接上；2026-11-10 起这么做——之前只到高点、让房间页一格格往回拨 currentTime，VP9 只有开头一个关键帧，每次 seek 都从头重解，机器一慢画面就定住、最后跳回首帧；老片用 `kf-rebake <锚点>` 重烘），房间页正放到 peakMs 停半秒再顺着放完，所以不用 `--reverse`；`to` 不是锚点，不写 `poses/<to>.png`。「到位」= 每帧和最后一帧的距离降到编码噪声地板之后的第一帧（`settleIndex`）。
+按灯那张关键帧的轮廓要**只有她**（手臂伸到台灯上那块按肤色留）：轮廓里要是把台灯、笔记本也算进去，视频里那块不动，核对会报「抠像没把她留全」。
+拍片前的首尾帧和提示词：`python3 tools/clips/keyframes/kfclip.py bed bed-poke`（kfclip 认识这 10 个关键帧名）；下载回来的 mp4 用 `python3 tools/clips/keyframes/identify.py <目录> --pairs a,b,…` 按首尾帧认出是哪段。
+即梦操作上的坑：换不同比例的首尾帧要先把两张都删掉（`[class*=remove-button-container]`）再传；上传槽的位置随提示词长短上下漂，按文字「首帧」「尾帧」找；原片从页面 `<video>` 的 `vlabvod` 地址 fetch 成 blob 再自建 `<a download>`，不用点页面的下载按钮；Chrome 把这个站的下载拦了、什么都落不了盘时（11-10 早上遇到，用户手点下载也没文件），本机 `node tools/clips/keyframes/recv.mjs <目录>` 起个收文件的小服务，页面里把 blob `fetch('http://127.0.0.1:8899/up?name=xx.mp4', { method: 'POST', body: blob })` 过去，第一次 Chrome 弹「允许访问本地网络」要用户点允许。
 
 ## 房间：连续生成（只给首帧）
 

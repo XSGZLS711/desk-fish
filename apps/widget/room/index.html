@@ -13,7 +13,8 @@
     舞台固定 1536×1024，按窗口等比缩放。组件化场景，布局在 ../assets/room2/scene2.json。
     层次：壳子 #bg（shell.png）→ 物件（#things 里每件家具一个 .thing，加上人物 #actor；按底边 y 排 z-index，地毯这种 flat 的垫底；
     每件家具两张 <img> 交替做 0.4 秒交叉淡入淡出，她坐进家具时整块换成“家具 + 她”的合成图、人物隐藏）→ 环境层（窗外的雨在家具后面，
-    台灯光晕在上面）→ 睡觉时的暗蓝层 → 气泡 → 养成状态条（底部居中，悬停 / 点她时出来）。
+    台灯光晕在上面）→ 睡觉时的暗蓝层 → 气泡 → 亮屏卡片（点手机 / 笔记本）→ 养成状态条（底部居中，右键她时出来）。
+    鼠标互动（悬停描边、戳她、点家具）都在 room.js 里按舞台坐标自己判断命中（她按姿势图的不透明像素，家具按 scene2.json 的 hotspots），不靠元素的 pointer-events。
     过渡片 #clip（v2）：铺满舞台的整间房视频，z 在所有家具和人物之上、台灯/暗蓝层/气泡之下；平时透明，
     scene2.json 的 transitions 登记了 A → B 的片时淡入播放，播完底下已经换成 B 的静态画面，再淡出。
     家具、雨丝、光晕、热气都由 room.js 按场景文件生成；页面上不显示调试文字。
@@ -33,7 +34,13 @@
     </div>
     <div id="night"></div>
     <div id="bubble" role="status" aria-live="polite"><span class="text"></span></div>
-    <!-- 养成状态条：悬停 / 点她时出来（等级、称号、进度、几项计数、最近一条回忆），内容由 room.js 按 fish:growth 填 -->
+    <!-- 点家具的亮屏（room.js 按 scene2.json 的 hotspots 定位，5 秒后收起）：床头柜手机 = 时间 + 老大最近一条消息；笔记本 = 她当前任务一句话，闲着是桌面 -->
+    <div id="phone-screen" class="screen" aria-hidden="true" hidden><div class="time"></div><div class="msg" hidden></div></div>
+    <div id="laptop-screen" class="screen" aria-hidden="true" hidden>
+      <div class="wallpaper"><svg viewBox="0 0 120 60" aria-hidden="true"><path d="M12 36c10-18 34-22 52-14 8 4 14 2 22-6-2 12-8 18-16 20-18 8-40 8-58 0z" fill="#8fc3ff"/><circle cx="30" cy="30" r="2.2" fill="#1d2b44"/><path d="M90 16c4-6 10-8 16-6-4 2-8 6-10 12" fill="#8fc3ff"/><path d="M34 44c6 3 14 3 20 0" stroke="#dbeafe" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
+      <div class="task"></div>
+    </div>
+    <!-- 养成状态条：右键她时出来（等级、称号、进度、几项计数、最近一条回忆），内容由 room.js 按 fish:growth 填 -->
     <div id="growth" role="status" aria-label="啾啾的成长" hidden></div>
   </div>
 </body>

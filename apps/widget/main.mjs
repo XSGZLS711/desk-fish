@@ -17,7 +17,10 @@
  * - 她此刻在干什么：status 的 fish.live（桥订阅 DSH 会话事件）新鲜时 mapStatus 优先用它选表情、拿 detail 弹气泡（最近弹过的同一句不再弹）；
  *   刚开始回话（replying）就接上看手机（fish:chat-incoming），她的回复照旧从 chat.latest 来；
  *   live 并进 fish:life 一起推给房间页（life.live，变了才推），房间按它去书桌 / 拿手机。旧桥插件没有 live 时一切照旧。
- * - 养成：每 5 分钟 GET /desk-fish/growth（等级、称号、进度、计数、最近的回忆），normalizeGrowth 后推给房间页 fish:growth（悬停 / 点她显示状态条）；
+ * - 养成：每 5 分钟 GET /desk-fish/growth（等级、称号、进度、计数、最近的回忆），normalizeGrowth 后推给房间页 fish:growth（右键她显示状态条）；
+ * - 房间互动（2026-11-09）：房间页 room:interact 报上来的戳她 / 点家具攒着，去抖 3 秒后 POST /desk-fish/interact 给桥插件（成长 + 当日汇总记忆）；
+ *   桥不在线就留着每分钟重试，退出前写进 widget.json 的 interact。托盘「房间音效」开关记在 widget.json 的 sound，推给房间页 fish:room-sound；
+ *   status 里老大最近一条消息（chat.latest）变了就推 fish:chat-latest（房间里点床头柜手机亮屏用）。
  *   新升一级、新得称号时她开心一下（happy + 气泡，两个窗口都看得到），庆祝过的记在 widget.json 的 growth（{ level, titles }），同一个只庆祝一次；
  *   第一次拿到只记下来不庆祝。拿不到（旧桥插件 404、离线）就推 null，房间不显示状态条。
  */
@@ -29,6 +32,7 @@ import { fileURLToPath } from 'node:url'
 import { mapStatus, extractNote, statusLive, STATES } from './lib/state.mjs'
 import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS, READING_MS } from './lib/room.mjs'
 import { normalizeGrowth, normalizeGrowthRecord, growthNews, celebrationText, growthNextText, sampleGrowth, GROWTH_POLL_MS } from './lib/room.mjs'
+import { normalizeInteractions, addInteraction, mergeInteractions, hasInteractions, INTERACT_DEBOUNCE_MS, INTERACT_RETRY_MS } from './lib/room.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 import { resolveTranslatorUrl } from './lib/translator-path.mjs'
 import { SCENE_FILE, SCENE_SPRITE_DIRS, parseScene } from './room/lib/scene.mjs'
@@ -88,6 +92,11 @@ let saveTimer = null
 let activityTimer = null
 let floating = { x: 0, y: 0 } // 挂件窗口的位置（widget.json 的 x/y）
 let growthSeen = null // widget.json 的 growth：庆祝过的 { level, titles: [id] }；null = 还没记过（第一次拿到只记不庆祝）
+let soundEnabled = true // widget.json 的 sound.enabled：托盘「房间音效」，默认开
+let interactPending = {} // widget.json 的 interact：还没报给桥插件的互动 { poke: 3, … }
+let interactTimer = null
+let interactSending = false
+let chatLatestKey = null // 上次推给房间页的 chat.latest
 let chatSeeded = false // 第一次拿到 chat 只记下来，不把启动前的旧消息/旧回复演一遍
 let lastIncomingSeen = null
 let lastReplySeen = null // replyKey(chat.latest)
@@ -171,6 +180,7 @@ const fish = {
   liveKey: null, // 上一次推给房间页的 live（phase|since|detail），变了才推
   liveSeen: [], // 最近弹过的 live 气泡：[{ text, at }]，LIVE_SEEN_MS 内同一句不再弹
   liveReplySince: null, // 已经为哪一次回话（replying 的 since）接过看手机
+  chatLatest: null, // 老大最近一条消息 { at, owner, fish }（推给房间页 fish:chat-latest）
 }
 const LIVE_SEEN_MS = 10 * 60_000
 const LIVE_SEEN_MAX = 8
@@ -297,6 +307,7 @@ async function poll() {
     pushState()
     const replyStarted = !CHAT_DEMO && startLiveReply(live)
     const chatChanged = !CHAT_DEMO && view.state !== 'offline' && processChat(json.chat)
+    if (view.state !== 'offline') pushChatLatest(json.chat?.latest ?? null)
     if (liveChanged && life) pushLife() // 没有 life（旧桥插件、拉不到）时房间只跟状态走，不单独推 live
     console.log(`[poll] state=${view.state}${view.badge ? ' badge' : ''}${live ? ' live=' + live.phase : ''}${fish.lastError ? ' error=' + fish.lastError : ''}`)
     const reading = localReadingSince || (live && phoneReading) // 看手机时不插 live 的气泡，回复气泡会来
@@ -465,6 +476,65 @@ function lifeText() {
   return parts.join(' · ')
 }
 
+// ───────────────────────── 房间互动：音效开关、老大最近一条消息、上报桥插件 ─────────────────────────
+
+function pushRoomSound() { send('fish:room-sound', { enabled: soundEnabled }) }
+function setRoomSound(enabled) {
+  soundEnabled = Boolean(enabled)
+  saveWidgetState()
+  pushRoomSound()
+  refreshTray()
+}
+/** 老大最近一条消息（status 的 chat.latest）变了才推给房间页；force 时（房间刚开）照推。 */
+function pushChatLatest(latest, force = false) {
+  const value = latest && typeof latest === 'object' ? { at: latest.at ?? null, owner: typeof latest.owner === 'string' ? latest.owner : '', fish: typeof latest.fish === 'string' ? latest.fish : '' } : null
+  const key = value ? replyKey(value) : null
+  fish.chatLatest = value
+  if (!force && key === chatLatestKey) return
+  chatLatestKey = key
+  send('fish:chat-latest', value)
+}
+const INTERACT_URL = `${DSH_URL}desk-fish/interact`
+/** 房间页报上来一下互动：攒着，去抖后一起报。 */
+function queueInteraction(kind) {
+  const next = addInteraction(interactPending, kind)
+  if (next[kind] === interactPending[kind]) return // 不认识的种类
+  interactPending = next
+  clearTimeout(interactTimer)
+  interactTimer = setTimeout(flushInteractions, INTERACT_DEBOUNCE_MS)
+}
+/** 把攒着的报给桥插件；失败就并回来，一分钟后再试（桥不在线时一直留着，退出前写进 widget.json）。 */
+async function flushInteractions() {
+  clearTimeout(interactTimer)
+  interactTimer = null
+  if (!hasInteractions(interactPending)) return
+  if (interactSending) { interactTimer = setTimeout(flushInteractions, INTERACT_DEBOUNCE_MS); return } // 上一批还在路上：等它回来再报
+  const batch = interactPending
+  interactPending = {}
+  interactSending = true
+  let ok = false
+  try {
+    const headers = { Accept: 'application/json', 'Content-Type': 'application/json' }
+    const key = readBridgeKey()
+    if (key) headers['X-Desk-Fish-Key'] = key
+    const res = await fetch(INTERACT_URL, { method: 'POST', headers, body: JSON.stringify({ counts: batch, at: new Date().toISOString() }), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+    const json = await res.json().catch(() => null)
+    ok = res.ok && json?.ok === true
+    if (ok) console.log(`[interact] 报了 ${Object.entries(batch).map(([k, n]) => `${k}×${n}`).join(' ')}（今天第 ${json.total ?? '?'} 次，计成长 ${json.credited ?? '?'}）`)
+    else console.log(`[interact] 没报出去：HTTP ${res.status}${res.status === 404 ? '（桥插件还是旧版？Windows 上重启 DSH 才会加载 /desk-fish/interact）' : ''}${json?.error ? ` ${json.error}` : ''}`)
+  } catch (err) {
+    console.log(`[interact] 没报出去：${describeFetchError(err)}`)
+  } finally {
+    interactSending = false
+  }
+  if (!ok) {
+    interactPending = mergeInteractions(batch, interactPending)
+    saveWidgetState()
+    interactTimer = setTimeout(flushInteractions, INTERACT_RETRY_MS)
+  } else if (hasInteractions(interactPending)) interactTimer = setTimeout(flushInteractions, INTERACT_DEBOUNCE_MS)
+  else saveWidgetState()
+}
+
 // ───────────────────────── 翻译 ─────────────────────────
 
 function fakeTranslatePdf(filePath, { onProgress } = {}) {
@@ -578,6 +648,8 @@ function initialPosition() {
   try {
     const saved = JSON.parse(fs.readFileSync(POSITION_FILE, 'utf8'))
     growthSeen = normalizeGrowthRecord(saved?.growth)
+    soundEnabled = saved?.sound?.enabled !== false // 没写过就是开
+    interactPending = normalizeInteractions(saved?.interact)
     const r = saved?.room
     if (['x', 'y', 'width', 'height'].every((k) => Number.isFinite(r?.[k])) && r.width >= 320 && r.height >= 240) roomBounds = { x: r.x, y: r.y, width: r.width, height: r.height }
     if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y) && onSomeDisplay(saved.x, saved.y)) return { x: saved.x, y: saved.y }
@@ -588,7 +660,7 @@ function initialPosition() {
   return { x: a.x + a.width - floatingSize().width - 24, y: a.y + a.height - floatingSize().height - 24 }
 }
 
-/** 把挂件位置、房间大小位置、庆祝过的成长一起写进 widget.json（演示、截图、smoke 不写）。 */
+/** 把挂件位置、房间大小位置、庆祝过的成长、音效开关、没报出去的互动一起写进 widget.json（演示、截图、smoke 不写）。 */
 function saveWidgetState() {
   if (SMOKE || CAPTURE_DIR || CHAT_DEMO || ROOM_DEMO) return
   try {
@@ -596,6 +668,8 @@ function saveWidgetState() {
     const saved = { x: floating.x, y: floating.y }
     if (roomBounds) saved.room = { x: roomBounds.x, y: roomBounds.y, width: roomBounds.width, height: roomBounds.height }
     if (growthSeen) saved.growth = { level: growthSeen.level, titles: [...growthSeen.titles] }
+    saved.sound = { enabled: soundEnabled }
+    if (hasInteractions(interactPending)) saved.interact = normalizeInteractions(interactPending)
     fs.writeFileSync(POSITION_FILE, `${JSON.stringify(saved)}\n`)
   } catch (err) {
     console.warn(`[widget] 写不进 widget.json：${err.message}`)
@@ -777,6 +851,7 @@ function buildMenu() {
     { label: win?.isVisible() ? '隐藏啾啾' : '显示啾啾', click: toggleWindow },
     { label: '跟她说话…', click: openChat },
     { label: '打开房间', click: () => openRoom() },
+    { label: '房间音效', type: 'checkbox', checked: soundEnabled, click: (item) => setRoomSound(item.checked) },
     { type: 'separator' },
     { label: '打开 DSH', click: openDsh },
     { label: '翻译 PDF…', click: pickPdf },
@@ -846,6 +921,7 @@ ipcMain.handle('fish:say', (_event, text) => say(text))
 ipcMain.on('fish:open-dsh', openDsh)
 ipcMain.on('fish:open-room', () => openRoom())
 ipcMain.handle('fish:scene-config', () => sceneConfig())
+ipcMain.on('room:interact', (_event, kind) => queueInteraction(String(kind ?? '')))
 let roomReadyInfo = null
 const roomReadyWaiters = []
 ipcMain.on('room:ready', (_event, info) => {
@@ -853,6 +929,8 @@ ipcMain.on('room:ready', (_event, info) => {
   roomReadyInfo = info ?? {}
   console.log(`[room] 房间页就绪：scene=${info?.hasScene ? `有（${info?.scene ?? 'v2'}）` : '没读到场景文件'}，sprite=${info?.hasSprites ? '有' : '无'}`)
   pushState() // 让新开的房间窗口拿到当前状态
+  pushRoomSound()
+  pushChatLatest(fish.chatLatest ?? null, true)
   pushGrowth()
   pushLife()
   for (const resolve of roomReadyWaiters.splice(0)) resolve(roomReadyInfo)
@@ -1031,7 +1109,7 @@ if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !ROOM_DEMO && !app.requestSingleInst
   app.on('window-all-closed', () => {
     // 挂件常驻托盘，窗口没了也不退出
   })
-  app.on('before-quit', () => { quitting = true }) // 退出时房间窗口才真的关
+  app.on('before-quit', () => { quitting = true; if (hasInteractions(interactPending)) saveWidgetState() }) // 退出时房间窗口才真的关；没报出去的互动留到下次
   app.whenReady().then(() => {
     app.dock?.hide()
     createWindow()

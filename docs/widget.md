@@ -2,7 +2,7 @@
 
 挂件分两块：**挂件 = 紧凑版的她**（250×310 透明置顶小窗，只有人物、状态、气泡、说话），**房间 = 独立的分层动画场景**（点她打开一个普通窗口，她在夜景房间里走动、坐下、躺着看手机，见下文「房间场景」）。两边共用主进程推的状态。
 
-挂件只有紧凑模式。挂件窗口的位置、房间窗口的大小位置、庆祝过的等级和称号保存在 `~/.desk-fish/widget.json`（`{ x, y, room: { x, y, width, height }, growth: { level, titles } }`，`growth` 见下文「养成状态条」）。
+挂件只有紧凑模式。挂件窗口的位置、房间窗口的大小位置、庆祝过的等级和称号、房间音效开关、还没报给桥的互动保存在 `~/.desk-fish/widget.json`（`{ x, y, room: { x, y, width, height }, growth: { level, titles }, sound: { enabled }, interact?: { poke: 3, … } }`，`growth` 见下文「养成状态条」，`sound` / `interact` 见「鼠标互动」）。
 旧版本还在里面写过 `mode` 字段（紧凑、SVG 小屋、壁纸三种模式的名字）：2026-11-06 删掉小屋模式、壁纸模式和房间 v1 之后，读到任何 `mode` 都当紧凑模式，下次保存时不再写这个字段；只有 `{ x, y }` 的更老的文件照样能读。
 
 人物是 AI 生成的 8 张 PNG sprite（`apps/widget/assets/sprites-v2/`，透明底，约 330×410），按状态换图；气泡、zzz、角标、断线插头这些叠加层是 Inline SVG（内联矢量图）和 CSS animation（样式动画），没有远程图片或新增依赖。
@@ -118,7 +118,13 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 | `walk.corridor` / `walk.spurs.<锚点>` | 地板走廊路点、从走廊到锚点（站位）的支路；支路第一个点必须正好是走廊上的点。有 `floor` 时走廊只剩“站位在哪”的作用（合成图锚点的站位 = 支路末端），路线按地板寻 |
 | `ambient.window.polygon` / `ambient.lamp` | 下雨范围；台灯光晕中心和半径 |
 | `animations`（可省略） | 走路/坐下帧；省略时用 `walk-1..4`（6 fps）和 `sit-1..4`（8 fps），`sit-1` 也是站姿 |
-| `transitions`（可省略） | 过渡片登记表，见下面「过渡片」；现在是空数组 |
+| `transitions`（可省略） | 过渡片登记表，见下面「过渡片」 |
+| `poses`（可省略） | 首尾帧片子两头的姿势图 `{ <锚点>: { image, rect } }`，见 [clips.md](clips.md)「首尾帧」 |
+| `loops`（可省略） | 原地循环片 `{ <锚点>: { clip, ms, rect?, alpha? } }`：坐在这个姿势里闲着时隔 15~45 秒播一遍（`LOOP_GAP_MS`）。登记了 `actions` 的锚点不用它 |
+| `actions`（可省略） | 每处的小动作 `{ <锚点>: [ { clip, ms, rect?, alpha?, name? }, … ] }`，和 `loops` 同形但是数组：随机轮换、不连播同一段；`name` 省略就是文件名（`clips/bed-stretch.webm` → `bed-stretch`，叫醒后按这个名字找），同一处不能重名 |
+| `reactions`（可省略） | 被戳的反应片 `{ <锚点>: { clip, ms, rect?, alpha?, peakMs } }`：片子是导入时烘好的「姿势 → 高点 → 倒回姿势」，`peakMs` 是高点那一帧；房间页正放到高点停半秒再接着顺放到片尾（三成只播前半：停完跳到镜像位置 `ms − end` 再放），不一格格往回拨 currentTime（那样每步都从关键帧重解，慢机器上会定住再跳回）。没登记的锚点被戳时播 `loops` / `actions` 顶着 |
+| `lamp`（可省略） | 她坐在书桌前伸手按台灯的片 `{ clip, ms, rect?, alpha?, toggleMs, anchor? }`：`toggleMs` 是手碰到灯那一帧，那一刻切灯；`anchor` 默认 `desk`。没登记就只换灯状态 |
+| `hotspots`（可省略） | 家具的点击区域 `{ lamp \| phone \| laptop \| window: { rect: [x, y, 宽, 高] } \| { polygon: [[x, y], …] } }`，只认这四个名字，坐标是舞台像素，见下面「鼠标互动」 |
 
 挂件用到的锚点名：`bed`（待机）、`sleep`、`desk`、`phone`，偶尔去的 `front` / `window` / `bookshelf` / `rug` 按场景里有哪些来（`roamTargets(scene)`），有 `floor` 时再加 `spot`（地板上随便一个点）。
 
@@ -197,7 +203,7 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
 有 `floor` 时她闲着会自己在房间里逛：
 
 - 出门时 60% 去地板上随便一个点（`spot`：`randomSpot` 挑，离边缘够远、离她至少 220 像素），站 5–15 秒；其余去地毯、窗边、书架、床前这些有事可做的地方，待 40–100 秒。
-- 逛完一处 75% 接着逛下一处，不然回床上歇 45 秒–2 分钟再出门。
+- 逛完一处 75% 接着逛下一处，不然回床上歇 30–90 秒再出门。
 - 目的地一直是 `spot` 时靠 `behavior.spotId` 区分“又一块空地”：页面挑个新点、把 `spot` 挪过去（`withSpot`），从她真正站的地方走过去；走到一半又换了空地就从当前位置改道，不会瞬移。
 - 开发者工具里 `roomDemo.wander()` 马上去一块空地。
 
@@ -207,7 +213,7 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
 
 | 情况 | 目的地 | 样子 |
 |---|---|---|
-| idle / wait / offline | `bed` 歇 45 秒–2 分钟，然后出门逛（见上面「自由走动」；没有 `floor` 时只去 `front` / `window` / `bookshelf` / `rug`，待 40–100 秒再回床），不连续去同一处；刚回到 idle 重新计时 | 坐床沿 `bed-sit`；空地上站着 `sit-1`；出门时 `hug-knees` / `stand-back-up` / `sit-read` / 坐地毯看书 `rug-read` |
+| idle / wait / offline | `bed` 歇 30–90 秒（`ROAM_DELAY_MS`，2026-11-09 从 45 秒–2 分钟改短），然后出门逛（见上面「自由走动」；没有 `floor` 时只去 `front` / `window` / `bookshelf` / `rug`，待 40–100 秒再回床），不连续去同一处；三成多的出门只是「路过」：去窗边站约 20 秒就回（`PASSBY_SHARE` / `PASSBY_STAY_MS`，`behavior.passby`）；刚回到 idle 重新计时 | 坐床沿 `bed-sit`；空地上站着 `sit-1`；出门时 `hug-knees` / `stand-back-up` / `sit-read` / 坐地毯看书 `rug-read` |
 | sleep | `sleep` | 睡被窝 `bed-sleep`，熄灯、书桌压暗、暗蓝 |
 | watch / translate | `desk` | 坐椅子背对镜头 `desk-sit` |
 | 收到消息（`fish:chat-incoming`） | `phone`，最多等 60 秒 | 趴床玩手机 `bed-phone` |
@@ -249,7 +255,7 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
 
 她的成长只来自她真实做过的事：主进程每 5 分钟拉一次桥插件的 `GET /desk-fish/growth`（等级、称号、进度、来了几天 / 看了几条 / 分享几次 / 日记几天 / 回了几句 / 画了几张 / 装了几个 skill / 改过几次口味、最近的回忆，怎么数见 [bridge-api.md](bridge-api.md)「GET /desk-fish/growth」），`lib/room.mjs` 的 `normalizeGrowth` 规整后推给房间页 `fish:growth`。没有喂食、清洁、生病，也不会倒退。拿不到（Windows 上还没重启 DSH 时是 404、离线）就推 `null`，房间不显示状态条。
 
-- **什么时候出来**：指针停在她身上（站着的人物，或者她坐进去的那件家具——合成图那一整块），或者点她（显示 8 秒）。指针离开 1.2 秒后收起；从她移到状态条上不算离开；点状态条收起。她和家具平时都是 `pointer-events: none`，只给当前那张图开（`#actor:not(.away) .pose.active`、`.thing.her .layer.active`），她坐进哪件家具，`room.js` 就给哪件加 `.her`。
+- **什么时候出来**：**右键她**（站着的人物，或者她坐进去的那件家具；命中按姿势图的不透明像素，见下面「鼠标互动」），显示 8 秒。指针停在状态条上不收，离开 1.2 秒后收起；点状态条收起。2026-11-09 起悬停、左键都不再出状态条（悬停只有手型 + 描边，左键是戳她）。
 - **内容**（舞台底部居中，只用 `textContent` 填，桥那边来的字不当 HTML）：第一行 `Lv.4` + 「称号」（还没有就是「刚搬进来」）+ 「还差 71 升级」；一条进度条（`progress`）；计数里不是 0 的按固定顺序、最多 6 项（`growthCountsText`：「来了 11 天 · 看了 37 条 · …」）；「最近：」+ 最近一条回忆（日记或聊天里她的话，桥那边已经截短、抹掉路径）。
 - **庆祝**：主进程拿到成长后用 `growthNews(growth, 记录)` 比 `widget.json` 的 `growth`（`{ level, titles: [称号 id] }`）：等级比记着的高、或者有没记过的称号，就让她**开心一下**——`happy` 3 秒 + 气泡一句（`celebrationText`：「人家升到 Lv.5 啦！」「拿到新称号「第一次画自己」啦！」「升到 Lv.6 啦，还拿到「看满 100 条」！」），挂件和房间两个窗口都看得到；推给房间页的那份带 `celebrate: { text }`，状态条亮 6 秒、金边弹两下（同一句只亮一次）。然后把新的等级和称号并进记录写回 `widget.json`：**同一个里程碑只庆祝一次**，重启挂件也不会再来。
   - 第一次（`widget.json` 里还没有 `growth`）只把现在的记下来，**不庆祝**——不然一装上她会把以前拿到的都庆祝一遍。
@@ -259,12 +265,49 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
 - `widget.json` 每次保存（挪挂件、改房间大小、记庆祝）都把 `x` / `y` / `room` / `growth` 一起写。
 - 演示：浏览器直接打开（没有 `window.fish`）或 `?demo=1` 时用 `sampleGrowth` 的假数据；`?demo=1` 开头状态条亮 5 秒，睡醒（44.6 秒）时升一级：开心、气泡、状态条金边，每演示一轮升一级。开发者工具里 `roomDemo.growth(sampleGrowth数据)`、`roomDemo.currentGrowth()`、`roomDemo.growthBar(true/false)`（一直显示 / 收起，截图用）、`roomDemo.celebrate()`。
 
+### 鼠标互动（2026-11-09）
+
+计划和共识见 [room-interaction-plan.md](room-interaction-plan.md)。纯逻辑在 `room/lib/interact.mjs`（戳的计数、叫醒、反应片播法、台灯状态机、差事、亮屏文字、命中）和 `room/lib/sound.mjs`（音效），`test/interact.test.mjs` 直接测；`room.js` 只负责接指针事件、播片、画亮屏。硬约束：她不是实时骨骼动画，**所有反应都是提前做好的片子 + 气泡**，没有片子时一律退回现有循环 / 姿势图，功能照样能用。
+
+![戳她：没有被戳片时播循环顶着，气泡「嘿嘿」](img/room-interact/poke.png)
+
+- **命中**：`room.js` 在 `#stage` 上接 `pointermove` / `click` / `contextmenu`，把页面坐标换成舞台坐标（舞台是 `transform: scale`，按它在页面上的框换算），自己判断指到了什么：她 > 家具 > 没有。她按**当前姿势图的不透明像素**判断（第一次用到时把那张 `poses/<锚点>.png` 画到 canvas 取透明通道，缓存；取不到像素就退回矩形），家具按 `scene2.json` 的 `hotspots`。走路 / 过渡片播放中点她不理会、光标不变手型。元素本身都不接指针事件。
+- **悬停**：手型光标 + 她身上 1 像素柔光描边（`#stage.hover-her` 下 `drop-shadow`，沿着透明通道就是她的轮廓）；指到家具的点击区域也是手型（`#stage.hover-spot`，`data-hover` 是哪件）。
+- **左键她 = 戳**：播这一处的被戳片（`reactions`）——正放到 `peakMs` 停 0.5 秒再一格一格把 `currentTime` 拨回 0（Chromium 不支持负的 `playbackRate`），速度 0.8~1.2 随机，三成的机会只播前半（到一半就回去）；没登记就播 `actions` / `loops` 顶着。气泡按连戳次数「嘿嘿」→「痒」→「别戳啦」（两下相隔不到 8 秒算一串），单日超过 30 次换成不耐烦的（轮着说，不扣成长）。**反应片播放中再点完全忽略**：不计数、不换台词、不重播。躺着看手机（`wake`）时戳她：重播看手机的循环 +「等下，在回你消息呢」。
+- **叫醒**：睡着时 10 秒内连戳 3 下才醒。前两下播睡觉处的被戳片（翻身拉被子；没有就睡觉循环）+「唔……」，翻身播着的那几下也算数（不重播）；第三下收掉片子走现有「睡觉 → 坐床沿」，到床沿播小动作 `bed-stretch`（`actions.bed` 里叫这个名字的，没有就跳过）、气泡「……叫我干嘛」、坐约 30 秒、「坐床沿 → 睡觉」躺回去，然后作息接管。这是一桩「差事」（`wakeErrand`）：一串临时压过作息的目的地，`room.js` 的 `step()` 用它覆盖 `behavior.destination`，到一处办完一步的事（说一句 / 小动作 / 按灯 / 坐一会）再去下一处；来消息时差事作罢。
+- **右键她**：成长状态条 8 秒（见上一节）。
+- **点家具**（`hotspots`，正式场景：台灯 `[332, 232, 86, 125]`、床头柜上的手机 `[838, 305, 60, 75]`、笔记本 `[420, 255, 150, 125]`、窗户用下雨的那块玻璃）：
+
+  | 东西 | 反应 |
+  |---|---|
+  | 台灯 | 开 / 关：现有光晕 + 书桌压暗（`#stage.lamp-off`），「咔哒」。灯的状态机在 `interact.mjs`（`createLamp` / `lampRoutine` / `lampUserToggle` / `lampPress` / `lampTick`）：作息定的（睡觉 / 离线熄灯）+ 用户点的，**作息一切换（她入睡 / 醒来）用户设的就失效**——她在别处时你设的灯保持到下一次作息切换 |
+  | 床头柜上的手机 | 亮 5 秒：时间 + 老大最近一条消息的前 20 字（主进程把 status 的 `chat.latest` 推成 `fish:chat-latest`；没有消息只显示时间），轻「叮」。她躺着看手机时手机在她手里，这块不响应 |
+  | 笔记本 | 屏幕放大 5 秒：她当前任务的一句话（`life.live.detail` > 状态 watch「在忙呢」/ translate「在写译稿」），闲着显示一张「桌面」（CSS + 内联 SVG 的小鲸鱼壁纸）。无声 |
+  | 窗户 | 切换窗外雨声（循环的滤波噪声），只在下雨（`data-rain="on"`）时有；天晴了雨声自动停 |
+  | 书架、床、脚凳 | 这轮不做 |
+
+  亮屏卡片是 `#phone-screen` / `#laptop-screen`（CSS / SVG 画，不用 AI 图），只在房间里显示，不进聊天记录。
+
+  ![点床头柜手机：时间 + 老大最近一条消息；她看一眼](img/room-interact/phone-screen.png)
+  ![点笔记本：她当前任务的一句话](img/room-interact/laptop-task.png)
+
+- **她对你动家具的反应**：醒着时你开 / 关灯、点手机：播这一处的被戳片「看一眼」（没有就循环）+ 一句（`LAMP_LINES` / `PHONE_LINES`）。**她在书桌干活时你关灯**：气泡「黑着怎么干活」，伸手把灯按回来——有 `scene2.json` 的 `lamp` 片就播它、在 `toggleMs` 那一刻切灯，没有就等 0.6 秒直接亮。
+- **「开灯干嘛」小剧情**（她睡着时你点亮台灯）：等 20~60 秒（随机）→ 现有「睡觉 → 坐床沿」→ 气泡「开灯干嘛？」→「床沿 → 书桌」→ 按灭（`lamp` 片 / 等一下）→「书桌 → 床沿」→「床沿 → 睡觉」。也是一桩差事（`lampErrand`）。10 分钟内再开灯她不起来：播翻身那段 + 气泡「……」，灯留着亮到她自然醒（作息切换时收回）；10 分钟后再开才重新演一遍。等着的时候你把灯关掉，小剧情取消。
+
+  ![在书桌干活时被关灯：「黑着怎么干活」，马上按回来](img/room-interact/desk-lamp-off.png)
+
+- **音效**（`room/lib/sound.mjs`，Web Audio 现场合成，零素材）：戳她「啾」（正弦上滑）、台灯「咔哒」（她自己按也响）、手机「叮」、窗户的雨声（循环低通噪声）。托盘菜单「房间音效」开关（`fish:room-sound`，记在 `widget.json` 的 `sound.enabled`，默认开），音量约 0.3，她睡着的作息时段减半，房间窗口不在前台（`blur` / `visibilitychange`）不出声；`prefers-reduced-motion` 不影响声音。AudioContext 在第一次点击里懒建（自动播放策略）。
+- **留痕**：每次互动房间页调 `window.fish.interact(kind)`（`room:interact`），主进程攒着、去抖 3 秒后 `POST /desk-fish/interact`（见 [bridge-api.md](bridge-api.md)）；桥不在线就留着每分钟重试，退出前写进 `widget.json` 的 `interact`。桥那边每天前 10 次各计一点成长、每天汇总一句写进她的小本本。
+- **动画优化**（B 线）：`LOOP_GAP_MS` 15~45 秒；`actions` 每处多段小动作随机轮换、不连播同一段，没登记照旧 `loops`；`ROAM_DELAY_MS` 30~90 秒；路过型事件见「行为」。
+- **开发者工具**：`roomDemo.click(x, y)` / `rightClick(x, y)` / `hover(x, y)`（舞台坐标；`hovering()` 看现在指着什么，`at(x, y)` 看那一点是什么，`her()` 看她的命中框）、`roomDemo.poke()`、`roomDemo.tap('lamp' | 'phone' | 'laptop' | 'window')`、`roomDemo.lamp()` / `pokes()` / `errand()`、`roomDemo.sound(true/false)`、`roomDemo.chatLatest({ owner: '…' })`、`roomDemo.focused(false)`。无头验证用 `tools/clips/keyframes/probe-room.mjs` 调这些接口（见 [clips.md](clips.md)）。
+- **还缺的片子**（代码都接好了，没有时退回循环）：6 段被戳 `clips/<锚点>-poke.webm`（`reactions`）、按台灯 `clips/desk-lamp.webm`（`lamp`）、9 段小动作（`actions`，含叫醒要的 `bed-stretch`），登记格式见 [clips.md](clips.md)。
+
 ### 浏览器直接打开（演示）
 
 没有 `window.fish` 时由查询串驱动：`?state=sleep`、`?bubble=你好`、`?demo=1`（自动循环：去窗边 → 回床 → 收到消息 → 回复 → 睡觉 → 书架 → 书桌 → 地毯；然后按一天作息走一遍：下雨夜里睡觉 → 起床坐床沿、窗外亮 → 书桌 → 趴床看视频 → 地毯发呆 → 下雨了去窗边 → 晚上回评论 → 睡觉，每段约 12 秒，用 `sampleLife` 造的 life 走真实的推送路径）。Chrome 不允许 `file://` 页面加载 ES module 和 fetch，所以起个静态服务：
 
 ```bash
-cd apps/widget && python3 -m http.server 8765
+node tools/clips/keyframes/serve-room.mjs apps/widget 8765   # 带 Range 的静态服务器；python http.server 不支持 Range，webm 不能 seek，反应片「只播一半」要跳的镜像位置会跳不过去
 open 'http://localhost:8765/room/index.html?demo=1'
 ```
 
@@ -273,7 +316,7 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 ### Electron 侧
 
 - `openRoom()`：`BrowserWindow`（普通窗口，`minWidth` 320）加载 `room/index.html`，同一份 `preload.cjs`；关闭 `preventDefault` + `hide()`，退出时才真关；`resize` / `moved` 存进 `widget.json` 的 `room`。
-- `send()` 同时推给挂件窗口和房间窗口（各自报过 ready 之后）：`fish:state`、`fish:bubble`、`fish:chat-incoming`、`fish:chat-reply`、`fish:writing-phase`、`fish:translate-done`、`fish:life`、`fish:growth`（`preload.cjs` 的 `onGrowth`，只有房间页订阅）。房间页报 `room:ready`（`{ hasScene, hasSprites, demo, scene: 'v2' }`）后主进程立刻再推一次状态、成长和 life。
+- `send()` 同时推给挂件窗口和房间窗口（各自报过 ready 之后）：`fish:state`、`fish:bubble`、`fish:chat-incoming`、`fish:chat-reply`、`fish:writing-phase`、`fish:translate-done`、`fish:life`、`fish:growth`（`preload.cjs` 的 `onGrowth`，只有房间页订阅）、`fish:chat-latest`（老大最近一条消息，变了才推）、`fish:room-sound`（托盘音效开关）。房间页报 `room:ready`（`{ hasScene, hasSprites, demo, scene: 'v2' }`）后主进程立刻再推一次状态、音效开关、最近消息、成长和 life。房间页的互动走 `room:interact`（`window.fish.interact(kind)`）。
 - 点挂件里的她 → `fish:open-room` → `openRoom()`；托盘「打开房间」；「打开 DSH」留在托盘。
 - 页面先 `fetch('../assets/room2/scene2.json')`，不行再 `window.fish.sceneConfig()` 让主进程读；主进程还顺便给各 sprite 目录的清单，页面预加载就不用逐个目录试。
 - `--smoke` 要房间页报 `hasScene` 且 `scene` 是 `v2`；`--capture` 截十张 `widget-room-{bed,desk,sleep,phone,reply,walking,rug,morning,rain-off,growth}.png`（morning、rain-off 推 `sampleLife`：早上刚起床坐床沿、晴天窗外亮；白天多云在窗边发呆、没有雨丝；growth 推 `sampleGrowth` 并让状态条一直亮着）。
@@ -336,7 +379,8 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 新增的 IPC（进程间通信）接口为：
 
 - 主 → 渲染：`fish:chat-incoming` / `onChatIncoming(cb)`、`fish:chat-reply` / `onChatReply(cb)`、`fish:open-chat` / `onOpenChat(cb)`。订阅均可取消。
-- 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:open-room` / `openRoom()` 打开房间窗口；`fish:scene-config` / `sceneConfig()` 返回校验过的 `scene2.json` 和 sprite 清单；`room:ready` / `roomReady({ hasScene, hasSprites })` 房间页的握手。
+- 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:open-room` / `openRoom()` 打开房间窗口；`fish:scene-config` / `sceneConfig()` 返回校验过的 `scene2.json` 和 sprite 清单；`room:ready` / `roomReady({ hasScene, hasSprites })` 房间页的握手；`room:interact` / `interact(kind)` 房间里的一次互动（主进程去抖后上报桥插件）。
+- 主 → 房间页（2026-11-09）：`fish:chat-latest` / `onChatLatest(cb)` 老大最近一条消息 `{ at, owner, fish }` 或 `null`；`fish:room-sound` / `onRoomSound(cb)` 音效开关 `{ enabled }`。
 
 原有的 `fish:state`、`fish:bubble`、`fish:progress`、`fish:writing-phase`、`fish:translate-done`、打开 DSH、放 PDF、菜单、调试和拖动接口保留。状态仍由调试锁定 > 本地翻译临时状态 > 桥轮询结果决定。
 

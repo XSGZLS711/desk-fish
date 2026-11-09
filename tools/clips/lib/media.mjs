@@ -192,6 +192,17 @@ export function vp9Args({ input, width, height, fps, pixFmt = 'rgb24', alpha = f
   ]
 }
 
+/**
+ * 反应片「姿势 → 高点 → 倒回姿势」的滤镜：留到第 peak 帧（含），再把前 peak 帧倒过来接上，高点之后原片剩下的不要。
+ * 烘成一段顺着放的片子，房间页就不用一格格把 currentTime 往回拨（VP9 只有开头一个关键帧，每次往回 seek 都要从头重解，机器一慢画面就定住、最后跳回首帧）。
+ */
+export function mirrorFilter(peak) {
+  if (!Number.isInteger(peak) || peak < 1) throw new Error(`高点帧要是 ≥ 1 的整数：${peak}`)
+  return `trim=end_frame=${peak + 1},setpts=PTS-STARTPTS,split[a][b];[b]reverse,trim=start_frame=1,setpts=PTS-STARTPTS[r];[a][r]concat=n=2:v=1:a=0,format=rgba`
+}
+/** mirrorFilter 烘出来的帧数：去（含高点）peak + 1 帧，回 peak 帧。 */
+export const mirrorFrames = (peak) => 2 * peak + 1
+
 /** 编好的视频的首帧和尾帧（alpha 时用 libvpx 解码才保留透明通道）。尾帧：从最后一秒开始解，取最后一整帧。 */
 export function edgeFrames(tools, file, { frameBytes, vf, pixFmt = 'rgb24', alpha = false } = {}) {
   const decoder = alpha ? ['-c:v', 'libvpx-vp9'] : []

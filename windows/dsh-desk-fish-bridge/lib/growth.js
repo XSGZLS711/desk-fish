@@ -18,11 +18,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { readTailLines, parseLogLine } from './state.js'
 import { DEBRIEF_FILE, diaryEvents } from './life.js'
+import { parseInteractLedger, creditedEvents, interactMemories, LEDGER_FILE as INTERACT_LEDGER } from './interact.js'
 
 // ───────────────────────── 曲线和称号（要调就改这里） ─────────────────────────
 
 /** 计数项，顺序就是输出 counts 的顺序。 */
-export const COUNT_KEYS = Object.freeze(['days', 'videos', 'shares', 'diaryDays', 'replies', 'draws', 'skills', 'tastes'])
+export const COUNT_KEYS = Object.freeze(['days', 'videos', 'shares', 'diaryDays', 'replies', 'draws', 'skills', 'tastes', 'interactions'])
 
 /**
  * 等级曲线和称号表。
@@ -31,7 +32,7 @@ export const COUNT_KEYS = Object.freeze(['days', 'videos', 'shares', 'diaryDays'
  * - titles：她的口吻；count 那一项满 need 就得到，拿到就不会掉。表里的顺序 = 同一时刻得到几个时的先后。
  */
 export const GROWTH = Object.freeze({
-  xp: Object.freeze({ days: 10, videos: 3, shares: 8, diaryDays: 6, replies: 2, draws: 10, skills: 15, tastes: 5 }),
+  xp: Object.freeze({ days: 10, videos: 3, shares: 8, diaryDays: 6, replies: 2, draws: 10, skills: 15, tastes: 5, interactions: 2 }),
   levelStep: 50,
   titles: Object.freeze([
     { id: 'first-day', title: '搬进老大的电脑', count: 'days', need: 1 },
@@ -42,6 +43,7 @@ export const GROWTH = Object.freeze({
     { id: 'first-draw', title: '第一次画自己', count: 'draws', need: 1 },
     { id: 'first-skill', title: '学会第一个新本事', count: 'skills', need: 1 },
     { id: 'first-taste', title: '第一次自己改口味', count: 'tastes', need: 1 },
+    { id: 'first-poke', title: '第一次被老大戳', count: 'interactions', need: 1 },
     { id: 'week', title: '陪老大一周', count: 'days', need: 7 },
     { id: 'shares-10', title: '叼回 10 条好视频', count: 'shares', need: 10 },
     { id: 'draws-10', title: '画满 10 张', count: 'draws', need: 10 },
@@ -51,6 +53,7 @@ export const GROWTH = Object.freeze({
     { id: 'replies-100', title: '回了老大 100 句', count: 'replies', need: 100 },
     { id: 'skills-5', title: '会 5 个新本事啦', count: 'skills', need: 5 },
     { id: 'tastes-10', title: '口味是自己的', count: 'tastes', need: 10 },
+    { id: 'interactions-100', title: '老大的玩伴', count: 'interactions', need: 100 },
     { id: 'shares-50', title: '老大的私人推荐官', count: 'shares', need: 50 },
     { id: 'draws-50', title: '小画家', count: 'draws', need: 50 },
     { id: 'hundred-days', title: '陪老大一百天', count: 'days', need: 100 },
@@ -448,7 +451,7 @@ export function makeGrowthReader({ dshHome, biliHome, fishHome, workDir = () => 
   function collect() {
     const sigs = []
     const take = (file, parse, fallback) => { const r = parsed(file, parse, fallback); sigs.push(r.sig); return r.value }
-    const events = { videos: [], shares: [], diaryDays: [], replies: [], draws: [], skills: [], tastes: [] }
+    const events = { videos: [], shares: [], diaryDays: [], replies: [], draws: [], skills: [], tastes: [], interactions: [] }
     const memories = []
 
     // 日志：开头 64KB 找最早那条，全文找 BV
@@ -508,6 +511,12 @@ export function makeGrowthReader({ dshHome, biliHome, fishHome, workDir = () => 
     const plansDir = path.join(fishHome, 'plans')
     for (const name of listDir(plansDir, (n) => n.endsWith('.json'))) {
       events.skills.push(...take(path.join(plansDir, name), (f) => planSkills(JSON.parse(stripBom(fs.readFileSync(f, 'utf8')))), []))
+    }
+    // 房间互动（POST /desk-fish/interact 记的账本）：每天前几次计成长，每天一条汇总当回忆
+    const interact = take(path.join(fishHome, INTERACT_LEDGER), (f) => parseInteractLedger(fs.readFileSync(f, 'utf8')), null)
+    if (interact) {
+      events.interactions.push(...creditedEvents(interact))
+      memories.push(...interactMemories(interact))
     }
     sigs.push(`work:${work ?? '-'}`)
     return { collected: { firstAt: logInfo.firstAt, events, memories }, sig: sigs.join('|') }

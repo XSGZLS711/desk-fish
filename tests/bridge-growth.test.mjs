@@ -171,7 +171,7 @@ test('computeGrowth：什么都没有 → Lv.1、计数全 0、没有称号；�
   const { growth, changed } = G.computeGrowth({ firstAt: null, events: {}, memories: [] }, G.emptyLedger(), { now: local(2026, 11, 7) })
   assert.deepEqual(growth, {
     level: 1, title: null, xp: 0, nextLevelAt: 50, progress: 0, since: null,
-    counts: { days: 0, videos: 0, shares: 0, diaryDays: 0, replies: 0, draws: 0, skills: 0, tastes: 0 },
+    counts: { days: 0, videos: 0, shares: 0, diaryDays: 0, replies: 0, draws: 0, skills: 0, tastes: 0, interactions: 0 },
     titles: [], recent: [], milestones: [],
   })
   assert.equal(changed, false)
@@ -196,7 +196,7 @@ test('computeGrowth：按 id 去重；称号的时间是第 need 件事的时间
     ],
   }
   const { growth, ledger, changed } = G.computeGrowth(collected, null, { now })
-  assert.deepEqual(growth.counts, { days: 11, videos: 2, shares: 1, diaryDays: 0, replies: 0, draws: 1, skills: 1, tastes: 1 })
+  assert.deepEqual(growth.counts, { days: 11, videos: 2, shares: 1, diaryDays: 0, replies: 0, draws: 1, skills: 1, tastes: 1, interactions: 0 })
   assert.equal(growth.xp, 110 + 6 + 8 + 10 + 15 + 5)
   assert.equal(growth.level, 3)
   assert.equal(growth.nextLevelAt, 300)
@@ -319,7 +319,7 @@ test('makeGrowthReader：读她的文件算出计数、等级、称号、回忆�
   const H = seed(tmpdir(t), local(2026, 10, 28))
   const now = local(2026, 11, 7, 12)
   const g = reader(H).read(now)
-  assert.deepEqual(g.counts, { days: 11, videos: 5, shares: 2, diaryDays: 3, replies: 3, draws: 2, skills: 1, tastes: 2 })
+  assert.deepEqual(g.counts, { days: 11, videos: 5, shares: 2, diaryDays: 3, replies: 3, draws: 2, skills: 1, tastes: 2, interactions: 0 })
   assert.equal(g.xp, 210)
   assert.equal(g.level, 3)
   assert.equal(g.nextLevelAt, 300)

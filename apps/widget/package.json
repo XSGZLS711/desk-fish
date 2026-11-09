@@ -8,6 +8,7 @@
   "scripts": {
     "start": "electron .",
     "smoke": "electron . --smoke",
+    "test": "node --test test/*.test.mjs",
     "dist": "node scripts/dist.mjs"
   },
   "devDependencies": {

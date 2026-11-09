@@ -1,6 +1,35 @@
 # 进度报告 / 交接
 
-更新时间：2026-11-09 凌晨 03:30
+更新时间：2026-11-10 早上
+
+## 2026-11-10 早上：睡觉被戳定稿；反应片改成烘好的「姿势 → 高点 → 倒回姿势」（feat/room-interact-code，PR #42）
+- **睡觉被戳翻身**：即梦前四版都翻一整圈或中途回荡（5 秒片里只有 1 秒动作时模型会用空余时间乱翻；关键帧换成「侧卧朝床尾」、提示词拖满 1~4 秒都只是减轻）。用户用同一提示词点「重新生成」的第五版一个方向一次到位（逐帧 vs 尾帧距离从 1.75 秒起单调下降、3.5 秒到位），已导入：`sleep-poke.webm` 高点 3083 毫秒。原片 `tools/clips/work/keyframes/vid/sleep-to-sleep-poke/v5-regen.mp4`（v1~v4 也留着，便于对照）。
+- **倒放的 bug（录屏发现）**：原来反应片只做到高点，房间页每 33 毫秒把 `currentTime` 往回拨一格当倒放。VP9 整段只有开头一个关键帧，每次 seek 都从头重解几十帧，82 次 seek 只完成 51 次、画面根本不刷新——她定在高点，最后啪一下跳回首帧。多打关键帧体积 3.4~12 倍，不取。改成 **导入时就把前半倒过来接在高点后面烘进片子**（`lib/media.mjs` 的 `mirrorFilter`，`kf-import --as reaction` 自动做；老片 `kf-rebake <锚点>` 原地重烘，六段都重烘了，0.5~1.2 MB），房间页正放到高点停半秒再顺着放完、靠 `ended` 收尾，只播一半时停完跳到镜像位置（`ms − end`）再放。无头录屏：正放 2.6 秒 → 停 0.5 秒 → 倒回 2.5 秒，每帧都在变。
+- **即梦下载落不了盘**（Chrome 拦了该站的自动下载，`<a download>` 连用户手点都没文件）：新加 `tools/clips/keyframes/recv.mjs`，本机起个收文件的小服务，页面里把 fetch 到的 blob POST 过去；第一次会弹「允许访问本地网络」要用户点允许。
+- 测试 450 全过（反应片那条改成「停完接着放」，新加「只播一半跳镜像位置」和 `mirrorFilter`）。**Electron 里还没看**。还欠：9 段小动作（余额约 190）、6 号窗边被戳只转脖子、巡检表重做旧片。
+
+## 2026-11-10 凌晨：互动片第一批 11 段出完并登记（feat/room-interact-code，PR #42）
+- **关键帧**：10 张用 ChatGPT 桌面 App 出（computer-use 全屏控制），全部基于现有停留画面局部修改；用户逐张审，7 张重做（娇羞 → 俏皮、三只手、只转头不转身、笔记本/鲸鱼抱枕被画没、符号擦坏耳朵）。玩手机那张床头柜手机的问题牵出 `phone.png` 停留画面本身床头柜上有手机：充电座那块改用 GPT 直接画的空座，`poses/phone.png` 重做。
+- **即梦（会员号，740 → 290 积分）**：6 段被戳反应（姿势 → 高点）、按台灯 1 段、床沿 ⇄ 玩手机重拍（从充电座拿 / 放手机）、床沿 ⇄ 地毯重拍（10 秒，去书架拿书 / 还书，用户说书不该从围裙里掏）。床沿被戳、玩手机被戳各多点了一次提交（各多一份 -b，没用上）。
+- **`kf-import` 加 `--as reaction|lamp|action`**（`to` 是关键帧名不是锚点）：登记进 `reactions.<锚点>`（`peakMs` 自动 = 「到位」那一帧，`settleIndex`）、`lamp`（`toggleMs`）、`actions.<锚点>[]`；`room-still.mjs` 新增 `registerReaction / registerAction / registerLamp`，按顶层字段找位置（`ambient.lamp`、`hotspots.lamp` 不会被误改）。按灯那张的轮廓只能是她（原来并进了台灯 + 笔记本那块，核对报「没留全 83%」）。
+- **认片**：`tools/clips/keyframes/identify.py` 按首尾帧认出下载的 mp4 是哪段；`kfclip.py` 认识 10 个关键帧名。即梦坑：换比例要先删两张图（`[class*=remove-button-container]`）；上传槽位置随提示词长短漂；原片直接 fetch 页面 `<video>` 的 vlabvod 地址再自建 `<a download>`。
+- **验证**：`npm test` 448 全过（互动测试里「没登记时用循环顶着」那些改用去掉 reactions / lamp 的裸场景，另加一条正式场景戳她播 `bed-poke.webm`）；无头 Chrome 里戳床沿播 `bed-poke`、点灯「看一眼」复用它。**Electron 里还没看**，等用户合 PR 后装 Windows。
+- **还欠**：9 段小动作（预算约 270~405，积分剩 290，要等回积分或再充）；6 号窗边被戳现在是侧身回头（用户想要只转脖子，ChatGPT 那次没出图）；巡检表 → 重做 2~3 段旧片。
+
+## 2026-11-09 晚：房间鼠标互动 + 动画优化的代码部分（feat/room-interact-code，PR 待用户合）
+- **按 [docs/room-interaction-plan.md](docs/room-interaction-plan.md) 做了 A、B 两条线的全部代码**，片子一段都还没有，所有反应都先退回现有循环 / 姿势图顶着。细节见 [docs/widget.md「鼠标互动」](docs/widget.md#鼠标互动2026-11-09)、[docs/clips.md「登记格式」](docs/clips.md)、[docs/bridge-api.md `POST /desk-fish/interact`](docs/bridge-api.md)。
+- **房间页**（`room.js` + 新的纯逻辑模块 `room/lib/interact.mjs`、音效 `room/lib/sound.mjs`）：
+  - 命中按她当前姿势图的不透明像素（canvas 取透明通道，取不到退回矩形）；悬停 = 手型 + 1 像素柔光描边；左键 = 戳；**右键 = 成长条**（原来悬停 / 左键弹成长条取消了）。
+  - 戳她：播 `reactions`（正放到 `peakMs` 停 0.5 秒再一格格倒放、0.8~1.2 变速、三成只播前半），没登记播循环；台词「嘿嘿」→「痒」→「别戳啦」，单日超 30 次换不耐烦的；播放中再点完全忽略；走路 / 过渡片中不理会；`wake` 处重播看手机 +「等下，在回你消息呢」。
+  - 叫醒：睡着 10 秒内连戳 3 下（翻身播着的几下也算数），第三下走「睡觉 → 坐床沿」→ `bed-stretch`（有就播）→「……叫我干嘛」→ 坐 30 秒 → 躺回去。用「差事」（errand）这一层临时压过作息的目的地。
+  - 家具（`scene2.json` 新字段 `hotspots`，已登记四件）：台灯开 / 关（状态机：作息 + 用户，作息切换收回用户设的；醒着看一眼 + 一句；在书桌干活时被关灯「黑着怎么干活」伸手按回来，有 `lamp` 片就在 `toggleMs` 那一刻切灯；睡着时被开灯 20~60 秒后演「开灯干嘛」——坐起、走到书桌按灭、回去睡，10 分钟内再开只翻身「……」）、床头柜手机亮 5 秒（时间 + 老大最近一条消息前 20 字，走新推送 `fish:chat-latest`）、笔记本屏幕放大 5 秒（`life.live.detail` 一句话 / 桌面）、窗户切雨声（只在下雨时）。亮屏是 CSS / SVG。
+  - 音效 Web Audio 现场合成（啾 / 咔哒 / 叮 / 雨声），托盘「房间音效」开关记 `widget.json` 的 `sound.enabled`，默认开、0.3，睡着减半，窗口不在前台不出声。
+  - 小动作：新字段 `actions`（每处多段，随机轮换不连播同一段，没登记照旧 `loops`），`LOOP_GAP_MS` 15~45 秒，`ROAM_DELAY_MS` 30~90 秒，加路过型事件（三成多的出门只去窗边站约 20 秒就回）。
+- **主进程**：`room:interact` 攒着、去抖 3 秒 `POST /desk-fish/interact`，桥不在线每分钟重试、退出前写进 `widget.json` 的 `interact`；`fish:chat-latest`、`fish:room-sound` 两条新推送。
+- **桥插件**：新路由 `POST /desk-fish/interact`（`lib/interact.js`）：按天记 `interact.json`，每天前 10 次计成长（`growth` 新计数 `interactions`，一次 2 经验，称号「第一次被老大戳」「老大的玩伴」），每天汇总一句写进她的小本本 `notebooks/房间互动.md`（一天一段，recall 翻得到），`/growth` 的 `recent` 也带这句。**Windows 上要重装桥插件并重启 DSH 才有**，在那之前挂件攒着不丢。
+- **测试** 446 个全过（新加 `apps/widget/test/interact.test.mjs` 23 个、`tests/bridge-interact.test.mjs` 5 个；`cd apps/widget && npm test` 也能跑了）。无头 Chrome 里用 `roomDemo` 真跑过：透明角不算命中、身上算；戳 → 循环 + 气泡；右键 → 成长条；点灯 → 压暗 + 台词；手机 / 笔记本亮屏；窗户切雨声；在书桌被关灯 0.6 秒后按回来。截图在 `docs/img/room-interact/`。**Electron 里还没看**（云端 / 无头没法开窗口）。
+- **还缺的片子**（主对话用即梦生成后按 docs/clips.md 的格式登记，代码不用改）：6 段被戳 `clips/<锚点>-poke.webm`（`reactions`，要登记 `peakMs`）、按台灯 `clips/desk-lamp.webm`（`lamp`，要登记 `toggleMs`）、9 段小动作（`actions`，叫醒要用的叫 `bed-stretch`）。
+- **已知取舍**：反应片的「随机只播后半」没做（从中间开始播首帧对不上姿势图，会跳一下），改成全段 / 前半两种；手机在她手里（`wake`）时点床头柜没反应；来消息时差事（叫醒 / 开灯小剧情）作罢先顾消息。
 
 ## 2026-11-09：修了静止 / 播放的色差；睡着时来消息改成在床上拿手机看（feat/room-wake-phone）
 - **用户的两条反馈**：① 静止状态和播放动画时有色差，很突兀；② 床头柜上就放着手机，睡着时收到消息应该睁眼拿起来看，是老大发的就打字回、放回去接着睡；要用电脑就放回手机走到电脑前。

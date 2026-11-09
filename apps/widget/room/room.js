@@ -7,8 +7,15 @@ import {
   standPoint, zIndexFor, componentImages, nextSeatAction, standingSprite, roamTargets,
   clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
   normalizeLife, lifeTarget, lifeWakeAt, lifeAmbience, destinationWithLife, sampleLife, MORNING_SIT_MS, IDLE_ROTATE_MS,
-  WAKE, WAKE_LOOP_GAP_MS, wakeDestination,
+  WAKE, WAKE_LOOP_GAP_MS, wakeDestination, sceneClipEntries, restingAt,
 } from './lib/scene.mjs'
+import {
+  WAKE_PHONE_LINE, PHONE_LINES, PHONE_SCREEN_MS, LAPTOP_SCREEN_MS, LAMP_LINES, LAMP_DESK_LINE, LAMP_GRUMBLE_LINE, LAMP_PRESS_FALLBACK_MS,
+  hotspotAt, polygonBox, inRect, maskHit, alphaMask, pickLine, createPokes, pokeStep, reactionPlan, pickAction, dayKey,
+  createLamp, lampIsOn, lampRoutine, lampUserToggle, lampPress, lampTick, lampStoryDone, lampNextAt,
+  wakeErrand, lampErrand, errandStep, errandArrive, errandAdvance, phoneScreen, laptopText,
+} from './lib/interact.mjs'
+import { createSoundPlayer, soundGain } from './lib/sound.mjs'
 /*
  * 独立房间场景的页面逻辑。纯网页：Electron 的房间窗口（有 window.fish，preload.cjs）和浏览器（没有 window.fish，?state=sleep&demo=1 驱动）都能开。
  *
@@ -34,9 +41,17 @@ import {
  *   （作息睡觉 → 床上睡、早上先坐床沿再去书桌、发动态/回评论/写日记 → 书桌、看视频 → 趴床玩手机、发呆 → 地毯/窗边轮换），
  *   灯和窗外跟 lifeAmbience 走（睡了熄灯、下雨才有雨丝、晴天窗外提亮）。watch/translate/看手机/happy/offline 短期覆盖它。
  *   没收到 life（旧桥插件）时一切照旧。
- * - 养成（fish:growth，主进程每 5 分钟推一次桥插件 /desk-fish/growth）：悬停 / 点她（站着的人物，或她坐进去的那件家具）时舞台底部出一条状态条：
+ * - 养成（fish:growth，主进程每 5 分钟推一次桥插件 /desk-fish/growth）：右键她（站着的人物，或她坐进去的那件家具）时舞台底部出一条状态条：
  *   等级、称号、进度、几项计数、最近一条回忆；推来的带 celebrate（刚升级 / 拿到称号）时亮 6 秒、金边弹两下。开心和气泡由主进程推（fish:state / fish:bubble）。
  *   没有 window.fish（浏览器直接打开）或 ?demo=1 时用 sampleGrowth 的假数据，演示里还会升一次级。
+ * - 鼠标互动（2026-11-09，docs/room-interaction-plan.md；纯逻辑在 lib/interact.mjs）：命中按她当前姿势图的不透明像素（canvas 取透明通道，取不到退回矩形）。
+ *   悬停 = 手型光标 + 1 像素柔光描边；左键 = 戳：播这一处的反应片（scene2.json 的 reactions，正放到高点停半秒再倒放、随机变速 / 只播前半），
+ *   没登记就播原地循环顶着，气泡「嘿嘿」→「痒」→「别戳啦」（单日超 30 次换不耐烦的）；躺着看手机时重播循环 +「等下，在回你消息呢」。
+ *   走路 / 过渡片播放中点她不理会；反应片播放中再点完全忽略。睡着时 10 秒内连戳 3 下才醒：前两下翻身，第三下坐到床沿（差事 wakeErrand）播 bed-stretch、「……叫我干嘛」、坐 30 秒躺回去。
+ *   家具（scene2.json 的 hotspots）：台灯开 / 关（她醒着看一眼；在书桌干活时被关灯伸手按回来，用 scene2.json 的 lamp 片；睡着时被开灯 20~60 秒后起来演「开灯干嘛」，
+ *   10 分钟内再开只翻身「……」；她在别处时灯保持你设的到下一次作息切换）、床头柜手机亮 5 秒（时间 + 老大最近一条消息前 20 字）、
+ *   笔记本屏幕放大 5 秒（她当前任务一句话 / 桌面）、窗户切换雨声（只在下雨时）。音效 Web Audio 现场合成（lib/sound.mjs），托盘开关 fish:room-sound。
+ *   每次互动经 window.fish.interact(kind) 报给主进程，由它去抖后上报桥插件（成长 + 当日汇总记忆）。
  * - 页面上不显示任何调试文字；开发者工具里可用 window.roomDemo。
  */
 ;(() => {
@@ -62,6 +77,8 @@ import {
   const clipEl = $('clip') // 过渡片 <video>；没有就不播片
   const bubbleText = bubbleEl.querySelector('.text')
   const growthEl = $('growth') // 养成状态条；没有就不显示
+  const phoneScreenEl = $('phone-screen') // 床头柜手机亮屏（没有就不显示）
+  const laptopScreenEl = $('laptop-screen') // 笔记本屏幕放大
 
   const now = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
   const random = () => Math.random() // 不缓存引用，测试可以换
@@ -99,6 +116,21 @@ import {
   let growthShowUntil = 0 // 不悬停时显示到什么时候（now() 的钟）；Infinity = 一直显示（截图）
   let growthTimer = null
   let lastCelebrated = null
+  // 鼠标互动
+  let pokes = createPokes()
+  let lamp = createLamp()
+  let lampTimer = null // 「开灯干嘛」等她醒的定时
+  let errand = null // 临时压过作息的差事（叫醒后坐一会、起床按灯）
+  let errandTimer = null
+  let hover = null // 指针停在哪：'her' | 'lamp' | 'phone' | 'laptop' | 'window' | null
+  const masks = {} // 姿势图名 → { width, height, alpha } | false（取不到像素：退回矩形）
+  const lastAction = {} // 锚点 → 上一次播的小动作名（不连播同一段）
+  let lastOwnerMessage = null // 主进程推的老大最近一条消息（fish:chat-latest）
+  let soundEnabled = true // 托盘「房间音效」（fish:room-sound）
+  let rainSound = false // 点窗户切开的雨声
+  let focused = true // 房间窗口在不在前台（不在前台不出声）
+  let screenTimer = null
+  const sound = createSoundPlayer()
 
   // ───────── 舞台缩放 ─────────
   function layout() {
@@ -285,7 +317,23 @@ import {
       steamEl.style.setProperty('--my', `${mug.y}px`)
       steamEl.hidden = false
     } else steamEl.hidden = true
+    buildScreens()
     updateMood()
+  }
+  /** 手机 / 笔记本的亮屏卡片放在各自点击区域的上方（scene2.json 的 hotspots）。 */
+  function buildScreens() {
+    const spots = scene.hotspots ?? {}
+    for (const [el, name] of [[phoneScreenEl, 'phone'], [laptopScreenEl, 'laptop']]) {
+      if (!el) continue
+      const h = spots[name]
+      if (!h) { el.hidden = true; continue }
+      const [x, y, w, hh] = polygonBox(h.polygon)
+      el.style.setProperty('--sx', `${Math.round(x + w / 2)}px`)
+      el.style.setProperty('--sy', `${Math.round(y)}px`) // 顶边（手机卡片浮在上方）
+      el.style.setProperty('--sb', `${Math.round(y + hh)}px`) // 底边（笔记本在舞台顶上，卡片放下方）
+      el.hidden = false
+      el.classList.remove('show')
+    }
   }
   /** 灯、暗蓝层、灰度跟状态走：sleep 熄灯 + 暗蓝，offline 熄灯 + 灰度。有 life 时睡不睡看作息，窗外看天气（lifeAmbience）。 */
   function updateMood() {
@@ -295,10 +343,23 @@ import {
     stage.classList.toggle('sleep', mood.asleep)
     stage.classList.toggle('offline', state === 'offline')
     stage.classList.toggle('reduced', reduced)
-    const off = mood.asleep || state === 'offline'
+    // 灯：作息定的（睡觉 / 离线熄灯）+ 用户点的；作息一切换用户设的就失效（lampRoutine）
+    lamp = lampRoutine(lamp, mood.asleep || state === 'offline')
+    applyLamp()
+    updateWeather(mood)
+    updateSound(mood)
+  }
+  function applyLamp() {
+    const off = !lampIsOn(lamp)
     lampEl.classList.toggle('off', off)
     stage.classList.toggle('lamp-off', off) // v2：台灯熄了，书桌组件压暗一点
-    updateWeather(mood)
+    stage.dataset.lamp = off ? 'off' : 'on'
+    syncLampTimer()
+  }
+  /** 音量：托盘关了 / 窗口不在前台 → 0；她睡着的时段减半。窗外不下雨了雨声也停。 */
+  function updateSound(mood) {
+    sound.setGain(soundGain({ enabled: soundEnabled, asleep: Boolean(mood?.asleep), focused }))
+    if (rainSound && mood && mood.rain === false) { rainSound = false; sound.rain(false) }
   }
 
   // ───────── 她的生活 ─────────
@@ -322,6 +383,7 @@ import {
   }
   /** 窗外：rain=false 关掉雨丝；sky 'day'/'night' 用一张提亮的壳子图按窗户多边形裁出来盖上（只在要用时建）。 */
   function updateWeather(mood) {
+    stage.dataset.rain = mood.rain === false ? 'off' : 'on'
     stage.classList.toggle('no-rain', mood.rain === false)
     if (mood.sky && !skyEl) buildSky()
     stage.dataset.sky = mood.sky ?? ''
@@ -563,6 +625,7 @@ import {
       if (place.anchor !== target) placeAt(target)
       refreshPose()
       scheduleLoop()
+      checkErrand()
       return
     }
     cancelLoop()
@@ -600,19 +663,42 @@ import {
     const desk = deskRect()
     const out = new Set(failedClips)
     // 带透明通道的片子只有她，书桌是底下实时画的（压暗照样生效），熄灯也能播
-    for (const t of [...(scene?.transitions ?? []), ...Object.values(scene?.loops ?? {})]) if (!t.alpha && (!t.rect || !desk || rectsOverlap(t.rect, desk))) out.add(t.clip)
+    for (const t of sceneClipEntries(scene)) if (!t.alpha && (!t.rect || !desk || rectsOverlap(t.rect, desk))) out.add(t.clip)
     return out
   }
-  /** 能不能在当前锚点播原地循环片：坐在有 loops 的姿势图里、目的地就是这里、没在走 / 过渡 / 播片、这段片这次能播。 */
-  function loopHere() {
-    const l = scene?.loops?.[place.anchor]
-    if (!l || !seated || walk || transition || playing || !clipsEnabled() || blockedClips().has(l.clip)) return null
+  /** 能不能在当前锚点播原地的片（循环 / 小动作 / 反应）：坐在姿势图里、目的地就是这里、没在走 / 过渡 / 播片。 */
+  function idleHere() {
+    if (!scene || !seated || walk || transition || playing || !clipsEnabled()) return false
     const target = behavior.destination in scene.anchors ? behavior.destination : HOME
-    return target === place.anchor ? l : null
+    return target === place.anchor
+  }
+  /**
+   * 这一处闲着时该播哪段：登记了小动作（actions）就在里面随机轮换、不连播同一段；没有就播原地循环（loops）。
+   * 这次不能播的片（熄灯盖着书桌、失败过）跳过；都没有 → null。pick 为 false 时只看有没有（排时间用），不挑、不记。
+   */
+  function loopHere({ pick = true } = {}) {
+    if (!idleHere()) return null
+    const blocked = blockedClips()
+    const acts = (scene.actions?.[place.anchor] ?? []).filter((a) => !blocked.has(a.clip))
+    if (acts.length) {
+      if (!pick) return acts[0]
+      const a = pickAction(acts, lastAction[place.anchor] ?? null, random)
+      lastAction[place.anchor] = a.name
+      return a
+    }
+    const l = scene.loops?.[place.anchor]
+    return l && !blocked.has(l.clip) ? l : null
+  }
+  /** 按名字播这一处的某段小动作（叫醒后的 bed-stretch）；没登记 / 现在不能播 → false。 */
+  function playActionNamed(name) {
+    const a = (scene?.actions?.[place.anchor] ?? []).find((x) => x.name === name)
+    if (!a || !idleHere() || blockedClips().has(a.clip)) return false
+    lastAction[place.anchor] = a.name
+    return startClip({ from: place.anchor, to: place.anchor, clip: a.clip, ms: a.ms, rect: a.rect, holdFrom: true, loop: true, alpha: a.alpha === true }, place.anchor)
   }
   /** 定格在姿势图上以后排下一次原地循环（同一个锚点已经排着就不重排，免得频繁的 applyDestination 一直往后推）。 */
   function scheduleLoop() {
-    if (!loopHere()) { cancelLoop(); return }
+    if (!loopHere({ pick: false })) { cancelLoop(); return }
     if (loopTimer?.anchor === place.anchor) return
     cancelLoop()
     const [g0, g1] = place.anchor === WAKE ? WAKE_LOOP_GAP_MS : LOOP_GAP_MS // 拿着手机时一直在看、打字
@@ -661,7 +747,12 @@ import {
     Promise.all(jobs).then(once)
     setTimeout(once, 300)
   }
-  function clearClipTimer() { if (playing?.timer != null) { clearTimeout(playing.timer); playing.timer = null } }
+  function clearClipTimer() {
+    if (!playing) return
+    if (playing.timer != null) { clearTimeout(playing.timer); playing.timer = null }
+    for (const t of playing.extraTimers ?? []) clearTimeout(t)
+    playing.extraTimers = []
+  }
   /**
    * 播一段过渡片：底下保持 from 的画面 → 等 canplay（最多 CLIP_LOAD_TIMEOUT_MS）→ 视频淡入并播放 → ended 时底下换成 target → 视频淡出 → 按最新目的地继续。
    * 返回是否开始了（没 <video>、片子失败过就 false，调用方走原流程）。
@@ -671,8 +762,9 @@ import {
     cancelTransition()
     cut(true)
     renderThings(false) // 所有家具显示 from 的画面（本来就是；保险起见不淡入淡出地对齐一次）
-    playing = { transition: t, target, stand, phase: 'loading', switched: false, timer: null }
+    playing = { transition: t, target, stand, phase: 'loading', switched: false, timer: null, extraTimers: [], onDone: t.onDone ?? null }
     stage.dataset.clip = t.clip
+    stage.dataset.clipKind = t.reaction ? 'reaction' : t.loop ? 'loop' : 'transition'
     stage.classList.toggle('clip-alpha', t.alpha === true)
     // 局部片子（rect）只盖她动的那一块；整间房的片铺满舞台
     const [rx, ry, rw, rh] = t.rect ?? [0, 0, scene.width, scene.height]
@@ -702,6 +794,35 @@ import {
     if (current.transition.alpha) setTimeout(() => { if (playing === current && !current.switched) hideUnder() }, CLIP_FADE_MS)
     // 片长 + 余量还没 ended 就当播完（卡住的片不能把她困住）
     current.timer = setTimeout(() => { if (playing === current) finishClip() }, current.transition.ms + CLIP_STALL_MS)
+    // 片子里的「时刻」：按灯的那一帧（lamp.toggleMs）切灯；按墙上时间算，不靠 timeupdate
+    if (Number.isFinite(current.transition.cueMs) && typeof current.transition.onCue === 'function') {
+      current.extraTimers.push(setTimeout(() => { if (playing === current) current.transition.onCue() }, current.transition.cueMs / (current.transition.reaction?.speed ?? 1)))
+    }
+    if (current.transition.reaction) runReaction(current)
+  }
+  /**
+   * 反应片是导入时烘好的「姿势 → 高点 → 倒回姿势」一整段（tools/clips/room.mjs kf-import --as reaction）。播法（lib/interact.mjs 的 reactionPlan）：
+   * 按 speed 正放到 end 毫秒处停 holdMs，再接着往下放到片尾、靠 ended 收尾；只播一半时停完先跳到镜像位置（片长 − end，那一帧和停住的这帧一样）。
+   * 不一格格把 currentTime 往回拨：VP9 只有开头一个关键帧，每次往回 seek 都要从头重解，机器一慢画面就定住、最后啪一下跳回首帧（2026-11-10 录屏见到）。
+   * 卡住的兜底还是 ms + CLIP_STALL_MS。
+   */
+  function runReaction(current) {
+    const { speed, end, holdMs, half } = current.transition.reaction
+    try { clipEl.playbackRate = speed } catch { /* 替身没有也行 */ }
+    const seek = (ms) => { try { clipEl.currentTime = Math.max(0, ms) / 1000 } catch { /* 无所谓 */ } }
+    current.extraTimers.push(setTimeout(() => {
+      if (playing !== current) return
+      try { clipEl.pause?.() } catch { /* 无所谓 */ }
+      // 定时器和视频时钟差不多同步时就不 seek（seek 要从关键帧重解）；差得多（替身、掉帧）才对齐到高点
+      if (!(Math.abs(Number(clipEl.currentTime) * 1000 - end) < 40)) seek(end)
+      current.extraTimers.push(setTimeout(() => {
+        if (playing !== current) return
+        if (half) seek(Math.max(end, (current.transition.clipMs ?? end * 2) - end))
+        let resumed
+        try { resumed = clipEl.play() } catch (err) { resumed = Promise.reject(err) }
+        Promise.resolve(resumed).catch(() => { if (playing === current) finishClip() })
+      }, holdMs))
+    }, end / speed))
   }
   /** 带透明通道的片子播着时：底下的姿势图换成空的、人物藏起来（她只在片子里）。播完 switchUnderClip 再画到目标位置。 */
   function hideUnder() {
@@ -721,9 +842,12 @@ import {
     console.warn(`[room] 过渡片 ${playing.transition.clip} 用不了（${reason}），改走原流程`)
     failedClips.add(playing.transition.clip)
     clearClipTimer()
+    const failedDone = playing.onDone
     playing = null
     delete stage.dataset.clip
+    delete stage.dataset.clipKind
     stage.classList.remove('clip-alpha')
+    if (typeof failedDone === 'function') failedDone()
     if (hideHer) { hideHer = false; actor.classList.remove('hidden'); renderThings(false) }
     clipEl.classList.remove('fade', 'show')
     try { clipEl.pause?.() } catch { /* 无所谓 */ }
@@ -741,9 +865,11 @@ import {
       if (playing !== current) return
       playing = null
       delete stage.dataset.clip
+      delete stage.dataset.clipKind
       stage.classList.remove('clip-alpha')
-      try { clipEl.pause?.() } catch { /* 无所谓 */ }
+      try { clipEl.pause?.(); clipEl.playbackRate = 1 } catch { /* 无所谓 */ }
       cut(false)
+      if (typeof current.onDone === 'function') current.onDone()
       applyDestination()
     }
     if (instant) { clipEl.classList.remove('fade', 'show'); done(); return }
@@ -791,6 +917,9 @@ import {
     behavior = behaviorStep(behavior, event, now(), random)
     behavior = destinationWithLife(behavior, life, lifeOptions()) // 没有 life 时原样
     behavior = wakeDestination(behavior, life, { at: now(), ...lifeOptions() }) // 睡着时来消息：床上拿手机看
+    // 差事（被叫醒坐一会、起床按灯）压过作息：目的地按差事这一步
+    const chore = errandStep(errand)
+    if (chore && scene?.anchors?.[chore.target] && behavior.destination !== chore.target) behavior = { ...behavior, destination: chore.target }
     clearTimeout(wakeTimer)
     const at = nextWakeAt(behavior, now())
     if (at != null) wakeTimer = setTimeout(() => step({ type: 'tick' }), Math.max(0, at - now()))
@@ -808,6 +937,7 @@ import {
   }
   function incoming() {
     hideBubble()
+    cancelErrand() // 来消息了：先顾消息，差事作罢
     step({ type: 'incoming' })
   }
   function reply(exchange) {
@@ -883,31 +1013,293 @@ import {
     growthShowUntil = Math.max(growthShowUntil, now() + ms)
     updateGrowthBar()
   }
-  /** 指针下面是不是她（站着的人物、她坐进去的那件家具）或者状态条本身 */
-  function onHer(target) {
-    try { return Boolean(target?.closest?.('#actor:not(.away), .thing.her')) } catch { return false }
-  }
   function onBar(target) {
     try { return Boolean(target?.closest?.('#growth')) } catch { return false }
   }
-  function onPointerOver(event) {
-    if (!onHer(event?.target) && !onBar(event?.target)) return
-    growthHover = true
-    updateGrowthBar()
-  }
+  // 状态条本身：指针停在上面不收起；点它收起。她身上的悬停 / 左键 / 右键在下面「鼠标互动」里
+  function onPointerOver(event) { if (onBar(event?.target)) { growthHover = true; updateGrowthBar() } }
   function onPointerOut(event) {
-    if (!onHer(event?.target) && !onBar(event?.target)) return
-    if (onHer(event?.relatedTarget) || onBar(event?.relatedTarget)) return
+    if (!onBar(event?.target) || onBar(event?.relatedTarget)) return
     growthHover = false
     showGrowthFor(GROWTH_LINGER_MS)
   }
   function onStageClick(event) {
     if (onBar(event?.target)) { growthHover = false; growthShowUntil = 0; updateGrowthBar(); return } // 点状态条收起
-    if (onHer(event?.target)) showGrowthFor(GROWTH_CLICK_MS)
+    const p = stagePoint(event)
+    if (p) clickAt(p.x, p.y)
   }
   stage.addEventListener?.('pointerover', onPointerOver)
   stage.addEventListener?.('pointerout', onPointerOut)
   stage.addEventListener?.('click', onStageClick)
+
+  // ───────── 鼠标互动（lib/interact.mjs） ─────────
+  /** 事件的坐标 → 舞台坐标（舞台用 transform: scale 缩放，按它在页面上的框换算）；拿不到框（替身）→ null。 */
+  function stagePoint(event) {
+    if (!scene || typeof stage.getBoundingClientRect !== 'function') return null
+    const box = stage.getBoundingClientRect()
+    if (!box?.width || !box?.height || !Number.isFinite(event?.clientX)) return null
+    return { x: ((event.clientX - box.left) / box.width) * scene.width, y: ((event.clientY - box.top) / box.height) * scene.height }
+  }
+  /** 一张姿势图的透明通道（canvas 取像素，按需建、建一次）；取不到（没有 canvas、跨域被拒）→ false，命中退回矩形。 */
+  function maskFor(image) {
+    if (image in masks) return masks[image]
+    masks[image] = false
+    try {
+      const thing = Object.values(things).find((t) => t.image === image) ?? null // 这张图正显示在哪件组件里（src 是绝对地址，按组件记的图名找）
+      const img = thing ? thing.layers[thing.active] : null
+      const width = img?.naturalWidth || 0, height = img?.naturalHeight || 0
+      const canvas = document.createElement('canvas')
+      if (!img || !width || !height || typeof canvas.getContext !== 'function') return false
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
+      ctx.drawImage(img, 0, 0)
+      masks[image] = alphaMask(width, height, ctx.getImageData(0, 0, width, height).data)
+    } catch (err) {
+      console.warn(`[room] 取不到 ${image} 的像素（${err?.message || err}），点她按矩形判断`)
+    }
+    return masks[image]
+  }
+  /** 她现在铺在舞台上的框 [x, y, 宽, 高] 和那张图的名字；走路 / 过渡片播放中 → null（点她不理会）。 */
+  function herBox() {
+    if (!scene || walk) return null
+    if (playing && stage.dataset.clipKind === 'transition') return null
+    const anchor = currentAnchor()
+    if (seated && anchor?.pose) return { rect: scene.poses[place.anchor].rect, image: anchor.composite }
+    if (seated && anchor?.composite) {
+      const comp = scene.components.find((c) => c.name === anchor.component)
+      const n = comp ? natural[anchor.composite] : null
+      if (!comp || !n?.width) return null
+      const w = n.width * anchor.compositeScale, h = (n.height || 400) * anchor.compositeScale
+      return { rect: [comp.x - w / 2, comp.y - h, w, h], image: null }
+    }
+    if (!seated && !actor.classList.contains('hidden')) return { rect: [place.x - place.height * 0.3, place.y - place.height, place.height * 0.6, place.height], image: null }
+    return null
+  }
+  /** 点 (x, y) 在不在她身上：按姿势图的不透明像素，取不到像素按矩形。 */
+  function herAt(x, y) {
+    const box = herBox()
+    if (!box || !inRect(box.rect, x, y)) return false
+    return maskHit(box.image ? maskFor(box.image) : null, box.rect, x, y)
+  }
+  /** 指针下面是什么：'her' | 家具名 | null。手机在她手里（躺着看手机）时床头柜上没有手机可点。 */
+  function targetAt(x, y) {
+    if (herAt(x, y)) return 'her'
+    const spot = hotspotAt(scene, x, y)
+    if (spot === 'phone' && place.anchor === WAKE) return null
+    return spot
+  }
+  function setHover(next) {
+    if (hover === next) return
+    hover = next
+    stage.classList.toggle('hover-her', next === 'her')
+    stage.classList.toggle('hover-spot', Boolean(next) && next !== 'her')
+    if (next) stage.dataset.hover = next
+    else delete stage.dataset.hover
+  }
+  function hoverAt(x, y) { setHover(scene ? targetAt(x, y) : null) }
+  function onPointerMove(event) {
+    const p = stagePoint(event)
+    if (p) hoverAt(p.x, p.y)
+  }
+  function onPointerLeave() { setHover(null) }
+  function onContextMenu(event) {
+    const p = stagePoint(event)
+    if (!p) return
+    event.preventDefault?.()
+    rightClickAt(p.x, p.y)
+  }
+  stage.addEventListener?.('pointermove', onPointerMove)
+  stage.addEventListener?.('pointerleave', onPointerLeave)
+  stage.addEventListener?.('contextmenu', onContextMenu)
+  /** 左键：戳她 / 点家具。返回做了什么（调试和测试看）。 */
+  function clickAt(x, y) {
+    const what = targetAt(x, y)
+    if (what === 'her') return pokeHer()
+    if (what === 'lamp') return clickLamp()
+    if (what === 'phone') return clickPhone()
+    if (what === 'laptop') return clickLaptop()
+    if (what === 'window') return clickWindow()
+    return null
+  }
+  /** 右键她：成长条。 */
+  function rightClickAt(x, y) {
+    if (targetAt(x, y) !== 'her') return false
+    showGrowthFor(GROWTH_CLICK_MS)
+    return true
+  }
+  /** 互动报给主进程（它去抖后上报桥插件：成长 + 当日汇总记忆）。 */
+  function report(kind) {
+    try { api?.interact?.(kind) } catch { /* 无所谓 */ }
+  }
+  function sleeping() { return place.anchor === 'sleep' && seated && !walk }
+  function atDesk() { return place.anchor === 'desk' && seated && !walk }
+  /**
+   * 播这一处的反应：登记了反应片（reactions）就按 reactionPlan 播（倒放回来、变速、只播一半），没有就播原地循环顶着。
+   * 正在播片 / 在走 → false。
+   */
+  function playReactionHere() {
+    if (!idleHere()) return false
+    const r = scene.reactions?.[place.anchor]
+    if (r && !blockedClips().has(r.clip)) {
+      const plan = reactionPlan(r, random)
+      return startClip({ from: place.anchor, to: place.anchor, clip: r.clip, ms: plan.totalMs, clipMs: r.ms, rect: r.rect, holdFrom: true, loop: true, alpha: r.alpha === true, reaction: plan }, place.anchor)
+    }
+    return playLoop()
+  }
+  /**
+   * 戳她：反应片播放中再点完全忽略（不计数、不换台词、不重播）；走路 / 过渡片中也不理会。
+   * 例外是她睡着时：翻身那段播着的几下也算数（不重播），不然 10 秒内连戳 3 下永远凑不齐；第三下把片子收掉、坐起来。
+   */
+  function pokeHer() {
+    const asleep = sleeping()
+    const busyClip = playing && stage.dataset.clipKind !== 'transition'
+    if (walk || transition || (playing && !(asleep && busyClip))) return 'ignored'
+    const t = now()
+    if (place.anchor === WAKE && seated) {
+      sound.play('poke')
+      showBubble(WAKE_PHONE_LINE, 3000)
+      playLoop()
+      report('poke')
+      return 'phone-busy'
+    }
+    const { pokes: next, line, wake } = pokeStep(pokes, { now: t, day: dayKey(Date.now()), asleep })
+    pokes = next
+    sound.play('poke')
+    report('poke')
+    if (wake) {
+      if (playing) finishClip() // 翻身翻到一半：先收回姿势图，再坐起来
+      startErrand(wakeErrand(t))
+      return 'wake'
+    }
+    if (line) showBubble(line, 2500)
+    if (!playing) playReactionHere()
+    return asleep ? 'stir' : 'poke'
+  }
+  // ── 台灯 ──
+  function syncLampTimer() {
+    clearTimeout(lampTimer)
+    lampTimer = null
+    const at = lampNextAt(lamp)
+    if (at == null) return
+    lampTimer = setTimeout(() => {
+      const r = lampTick(lamp, now())
+      lamp = r.lamp
+      if (r.start) startErrand(lampErrand(now(), scene.lamp?.anchor ?? 'desk'))
+    }, Math.max(0, at - now()))
+  }
+  function clickLamp() {
+    const r = lampUserToggle(lamp, { now: now(), sleeping: sleeping(), atDesk: atDesk(), random })
+    lamp = r.lamp
+    applyLamp()
+    sound.play('click')
+    report('lamp')
+    if (r.reaction === 'glance') { showBubble(pickLine(LAMP_LINES[r.on ? 'on' : 'off'], random), 2500); playReactionHere() }
+    else if (r.reaction === 'press-back') { showBubble(LAMP_DESK_LINE, 2500); pressLamp() }
+    else if (r.reaction === 'grumble') { showBubble(LAMP_GRUMBLE_LINE, 2000); playReactionHere() }
+    return r.reaction ?? 'toggled'
+  }
+  /** 她伸手按一下灯：有按灯的片（scene2.json 的 lamp）就播，在 toggleMs 那一刻切灯；没有就等一下再切。播完 / 切完调 done。 */
+  function pressLamp(done = null) {
+    const press = () => { lamp = lampPress(lamp); applyLamp(); sound.play('click') }
+    const l = scene?.lamp
+    if (l && place.anchor === l.anchor && idleHere() && !blockedClips().has(l.clip)) {
+      const started = startClip({ from: l.anchor, to: l.anchor, clip: l.clip, ms: l.ms, rect: l.rect, holdFrom: true, loop: true, alpha: l.alpha === true, cueMs: l.toggleMs, onCue: press, onDone: done }, l.anchor)
+      if (started) return true
+    }
+    cancelTransition()
+    transition = { timer: setTimeout(() => { transition = null; press(); if (done) done(); else applyDestination() }, LAMP_PRESS_FALLBACK_MS) }
+    return false
+  }
+  // ── 手机、笔记本、窗户 ──
+  function showScreen(el, ms) {
+    if (!el || el.hidden) return false
+    el.classList.add('show')
+    clearTimeout(screenTimer)
+    screenTimer = setTimeout(() => el.classList.remove('show'), ms)
+    return true
+  }
+  function clickPhone() {
+    const { time, text } = phoneScreen(Date.now(), lastOwnerMessage?.owner ?? null)
+    if (phoneScreenEl) {
+      const t = phoneScreenEl.querySelector?.('.time'), m = phoneScreenEl.querySelector?.('.msg')
+      if (t) t.textContent = time
+      if (m) { m.textContent = text ?? ''; m.hidden = !text }
+      if (laptopScreenEl) laptopScreenEl.classList.remove('show')
+      showScreen(phoneScreenEl, PHONE_SCREEN_MS)
+    }
+    sound.play('ding')
+    report('phone')
+    if (!sleeping()) { showBubble(pickLine(PHONE_LINES, random), 2500); playReactionHere() }
+    return 'phone'
+  }
+  function clickLaptop() {
+    const text = laptopText({ live: life?.live ?? null, state: view.state })
+    if (laptopScreenEl) {
+      const task = laptopScreenEl.querySelector?.('.task')
+      if (task) { task.textContent = text ?? ''; task.hidden = !text }
+      laptopScreenEl.classList.toggle('desktop', !text)
+      if (phoneScreenEl) phoneScreenEl.classList.remove('show')
+      showScreen(laptopScreenEl, LAPTOP_SCREEN_MS)
+    }
+    report('laptop')
+    return text ? 'laptop-task' : 'laptop-desktop'
+  }
+  function clickWindow() {
+    if (stage.dataset.rain === 'off') return 'no-rain' // 不下雨：没有雨声可切
+    rainSound = !rainSound
+    rainSound = sound.rain(rainSound) || (rainSound && !sound.hasContext())
+    stage.classList.toggle('rain-sound', rainSound)
+    report('window')
+    return rainSound ? 'rain-on' : 'rain-off'
+  }
+  // ── 差事 ──
+  function startErrand(e) {
+    clearTimeout(errandTimer)
+    errandTimer = null
+    errand = e
+    step({ type: 'tick' })
+  }
+  function cancelErrand() {
+    if (!errand) return
+    clearTimeout(errandTimer)
+    errandTimer = null
+    const wasLamp = errand.kind === 'lamp'
+    errand = null
+    if (wasLamp) lamp = lampStoryDone(lamp)
+  }
+  function advanceErrand() {
+    clearTimeout(errandTimer)
+    errandTimer = null
+    errand = errandAdvance(errand)
+    if (!errand) lamp = lampStoryDone(lamp)
+    step({ type: 'tick' })
+  }
+  /** 定格下来以后看差事：到了这一步的目的地就办事（说一句 / 小动作 / 按灯 / 坐一会），办完下一步。 */
+  function checkErrand() {
+    const chore = errandStep(errand)
+    if (!chore || errand.arrivedAt != null) return
+    if (place.anchor !== chore.target || !restingAt(scene, { anchor: place.anchor, seated }) || walk || transition || playing) return
+    errand = errandArrive(errand, now())
+    if (chore.line) showBubble(chore.line, 4000)
+    if (chore.lamp) { pressLamp(advanceErrand); return }
+    if (chore.action) playActionNamed(chore.action) // 没登记就跳过
+    if (chore.stayMs > 0) { errandTimer = setTimeout(advanceErrand, chore.stayMs); return }
+    advanceErrand()
+  }
+  // ── 音效开关、前台 ──
+  function applyRoomSound(next) {
+    soundEnabled = next == null ? true : Boolean(typeof next === 'object' ? next.enabled : next)
+    updateSound(life ? lifeAmbience(life, lifeState(), lifeOptions()) : { asleep: view.state === 'sleep', rain: null })
+  }
+  function setFocused(on) {
+    focused = Boolean(on)
+    updateSound(life ? lifeAmbience(life, lifeState(), lifeOptions()) : { asleep: view.state === 'sleep', rain: null })
+  }
+  window.addEventListener?.('focus', () => setFocused(true))
+  window.addEventListener?.('blur', () => setFocused(false))
+  document.addEventListener?.('visibilitychange', () => setFocused(document.visibilityState !== 'hidden' && (typeof document.hasFocus !== 'function' || document.hasFocus())))
+
   /** 主进程推来的成长（null = 没有）；带 celebrate 的（刚庆祝）亮一下，同一句只亮一次。 */
   function applyGrowth(next) {
     growth = next && typeof next === 'object' ? normalizeGrowth({ ...next, ok: true }) : null
@@ -993,6 +1385,8 @@ import {
     api.onTranslateDone?.(translateDone)
     api.onLife?.(applyLife)
     api.onGrowth?.(applyGrowth)
+    api.onChatLatest?.((latest) => { lastOwnerMessage = latest && typeof latest === 'object' ? latest : null })
+    api.onRoomSound?.(applyRoomSound)
   }
   window.addEventListener?.('resize', layout)
   try {
@@ -1019,7 +1413,12 @@ import {
     /** 截图用：true 一直显示状态条，false 收起 */
     growthBar: (on) => { growthHover = false; growthShowUntil = on ? Infinity : 0; updateGrowthBar(); return Boolean(growthEl?.classList.contains('show')) },
     growthVisible: () => Boolean(growthEl?.classList.contains('show')),
-    hover: (on) => (on ? onPointerOver : onPointerOut)({ target: { closest: (sel) => (sel.includes('#actor') ? actor : null) }, relatedTarget: null }),
+    // 鼠标互动（坐标是舞台像素）：click 左键、rightClick 右键、hover 悬停；poke 直接戳她、tap 点某件家具；lamp / pokes / errand 看状态
+    click: clickAt, rightClick: rightClickAt, hover: (x, y) => { hoverAt(x, y); return hover }, hovering: () => hover,
+    her: () => herBox(), at: targetAt, poke: pokeHer, tap: (name) => ({ lamp: clickLamp, phone: clickPhone, laptop: clickLaptop, window: clickWindow })[name]?.() ?? null,
+    lamp: () => ({ ...lamp, on: lampIsOn(lamp) }), pokes: () => ({ ...pokes }), errand: () => (errand ? { kind: errand.kind, index: errand.index, target: errandStep(errand)?.target ?? null } : null),
+    sound: (enabled) => { if (enabled != null) applyRoomSound(enabled); return { enabled: soundEnabled, gain: sound.gain(), rain: rainSound } },
+    chatLatest: (latest) => { lastOwnerMessage = latest ?? null }, focused: setFocused,
   }
   window.showBubble = showBubble
   window.hideBubble = hideBubble
@@ -1037,6 +1436,7 @@ import {
       try { step({ type: 'tick' }) } finally { instant = false }
       void actor.offsetWidth // 先让样式落定（透明度直接到位），再把过渡还回去
       setTimeout(() => { if (!playing) cut(false) }, 60)
+      scheduleLoop() // 进场是一步到位（不播片），坐定以后才排第一次小动作
     }
     const initialState = query.get('state')
     if (initialState && (!api || DEMO)) applyState({ state: initialState, badge: query.get('badge') === '1' })

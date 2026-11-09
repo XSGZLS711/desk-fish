@@ -13,6 +13,8 @@
  *                            动态/debrief 文件里最新一条）、天气（$DESK_FISH_HOME/weather.json 配城市，Open-Meteo），见 lib/life.js
  *   GET  /desk-fish/growth   养成：从她真实做过的事数出来的等级、称号、进度、几项计数、最近的回忆（只增不减，
  *                            最高水位记在 $DESK_FISH_HOME/growth.json），见 lib/growth.js
+ *   POST /desk-fish/interact { counts: { poke, lamp, phone, laptop, window } } 老大在房间里和她玩了：记进 $DESK_FISH_HOME/interact.json，
+ *                            每天前 10 次计成长，每天汇总一句写进她的小本本 notebooks/房间互动.md。见 lib/interact.js
  *   GET|POST|DELETE /desk-fish/restart  远程重启 DSH：等 DSH 空下来，在用户桌面会话里起 restart-dsh.ps1，正常退出再重新打开；
  *                            GET 看进度和上一次的 restart.log，DELETE 取消还在等的那次。见 lib/restart.js
  * 不是路由：每 20 秒看一眼 $DESK_FISH_HOME/notices/，claude-task 后台调研 / 部署做完写的通知，往鱼的会话里投一行
@@ -35,6 +37,7 @@ import {
 } from './state.js'
 import { readLife, makeWeather } from './life.js'
 import { makeGrowthReader, emptyGrowth } from './growth.js'
+import { makeInteractStore, parseInteractBody } from './interact.js'
 import { makeLiveWatcher, DEFAULT_FISH_SESSION } from './live.js'
 import { makeNoticeCourier, noticeMessage, cleanNotices, countNotices, NOTICE_POLL_MS } from './notices.js'
 import {
@@ -343,6 +346,22 @@ export default {
       json(res, 200, { ok: true, at: new Date(now).toISOString(), ...body })
     })
 
+    // 房间互动：记账 + 当日汇总记忆；成长那边下一次 /growth 会读到（interact.json 的 mtime 变了，缓存失效）
+    const interact = makeInteractStore({ fishHome: H.fishHome, biliHome: H.biliHome, log: (msg) => console.warn(`${TAG} ${msg}`) })
+    route('/desk-fish/interact', async (req, res) => {
+      if (req.method !== 'POST') { json(res, 405, { ok: false, error: '只支持 POST' }); return }
+      const raw = await readBody(req)
+      if (raw === null) { json(res, 400, { ok: false, error: '请求体太大' }); return }
+      let body
+      try { body = JSON.parse(raw || '{}') } catch { json(res, 400, { ok: false, error: '请求体不是合法 JSON' }); return }
+      const { counts, error } = parseInteractBody(body)
+      if (error) { json(res, 400, { ok: false, error }); return }
+      let today
+      try { today = interact.record(counts) } catch (e) { json(res, 500, { ok: false, error: '互动记不进去：' + String(e?.message ?? e) }); return }
+      growth.reset?.()
+      json(res, 200, { ok: true, at: new Date().toISOString(), ...today })
+    })
+
     route('/desk-fish/plans', async (req, res) => {
       if (!onlyGet(req, res)) return
       json(res, 200, { ok: true, plans: listPlans(H.plansDir) })
@@ -486,6 +505,6 @@ export default {
       })
     }
 
-    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat /desk-fish/life /desk-fish/growth /desk-fish/restart`)
+    console.log(`${TAG} 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat /desk-fish/life /desk-fish/growth /desk-fish/interact /desk-fish/restart`)
   },
 }
