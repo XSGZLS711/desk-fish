@@ -170,7 +170,11 @@ def main():
         act = f'原地循环：{LOOP[a]}。全程不离开原来的位置，动作很小很自然，最后回到和第一帧一模一样的姿势。'
     else:
         act = ACTION.get((a, b), f'她从「{POSE[a]}」自然地起身走过去，最后变成「{POSE[b]}」。')
-    prompt = rules(a, b) + f'【画幅】画面是从房间里裁出来的一块（{ratio}）：原样保持取景，不要往外扩。动作：{act}最后定格成尾帧的样子。动作连贯、速度自然，不要慢动作、不要跳切。'
+    tail = '最后定格成尾帧的样子。动作连贯、速度自然，不要慢动作、不要跳切。'
+    # 2026-11-10 睡觉被戳：5 秒里只有 1 秒的动作，模型会用剩下的时间乱翻（三版都翻回去又翻过来）；让它把翻身拖满、慢慢翻，没有空闲时间可以乱动
+    if (a, b) == ('sleep', 'sleep-poke'):
+        tail = '整个翻身非常慢、非常轻、一气呵成，从第 1 秒开始一直翻到第 4 秒才翻到位，像睡梦里无意识地翻个身，中途不停顿、不改方向；最后约 1 秒完全定格成尾帧。不要跳切。'
+    prompt = rules(a, b) + f'【画幅】画面是从房间里裁出来的一块（{ratio}）：原样保持取景，不要往外扩。动作：{act}{tail}'
     open(os.path.join(out, 'prompt.txt'), 'w').write(prompt)
     json.dump({'from': a, 'to': b, 'window': [x, y, w, h], 'ratio': ratio, 'upload_scale': s}, open(os.path.join(out, 'clip.json'), 'w'), ensure_ascii=False)
     print(f'{a}->{b} 窗口 {x},{y} {w}x{h}（{ratio}）上传 {round(w * s)}x{round(h * s)}  提示词 {len(prompt)} 字')
