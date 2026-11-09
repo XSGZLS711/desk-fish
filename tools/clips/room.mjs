@@ -25,7 +25,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { ANY, SCENE_DIR, parseScene } from '../../apps/widget/room/lib/scene.mjs'
-import { requireFfmpeg, probe, run, readRaw, writePng, compareRaw, edgeFrames, streamFrames, vp9Args } from './lib/media.mjs'
+import { requireFfmpeg, probe, run, readRaw, writePng, compareRaw, edgeFrames, streamFrames, vp9Args, mirrorFilter, mirrorFrames } from './lib/media.mjs'
 import { fitRect, alignTo, refineRect, mix, easeWeights, sideBySide, cropPixels, unionBox } from './lib/frames.mjs'
 import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs, herBox, pad16x9, clipName, registerTransition, unregisterTransition, registerPose, registerLoop, registerReaction, registerAction, registerLamp } from './lib/room-still.mjs'
 import { fileURLToPath } from 'node:url'
@@ -67,7 +67,8 @@ const USAGE = `用法：
   node tools/clips/room.mjs seq-prep <from> <to>
   node tools/clips/room.mjs seq-import <视频> <from> <to> [--speed 1.2] [--ease ${DEFAULTS.ease}] [--no-reverse] [--fast] [--no-register]
   node tools/clips/room.mjs kf-import <视频> <from> <to> --keys <停留画面目录> --window x,y,w,h [--reverse] [--speed 1.2] [--ease ${KF_EASE}] [--fast] [--no-register]
-      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--name <片名>]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧）、按台灯（lamp，toggleMs）、小动作（actions.<from>[]）`
+      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--name <片名>]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，toggleMs）、小动作（actions.<from>[]）
+  node tools/clips/room.mjs kf-rebake <锚点> [--scene <场景文件>] [--fast]   ← 把已登记的反应片重烘成「姿势 → 高点 → 倒回姿势」（2026-11-10 之前导入的只到高点、靠房间页往回拨）`
 
 /** 渲染一个锚点的静态画面到 PNG，返回 rgb24。 */
 function renderStill(tools, scene, anchor, file, pad = null) {
@@ -599,7 +600,7 @@ async function cmdKfImport(args) {
   const mode = values.as ?? 'transition'
   if (!['transition', 'reaction', 'lamp', 'action'].includes(mode)) throw new Error(`--as 只能是 reaction / lamp / action：${values.as}`)
   const special = mode !== 'transition' // to 是关键帧名（stage/<to>.png），不是锚点；片子登记进 reactions / lamp / actions，不写 poses/<to>
-  if (special && values.reverse) throw new Error('--as 的片子不用 --reverse（反应片由房间页倒放）')
+  if (special && values.reverse) throw new Error('--as 的片子不用 --reverse（反应片导入时就把倒回姿势那半烘进片子里）')
   const peakOpt = values.peak == null ? null : number(values.peak, '--peak', { min: 0, max: 60 })
   const toggleOpt = values.toggle == null ? null : number(values.toggle, '--toggle', { min: 0, max: 60 })
   const limits = {
@@ -764,7 +765,7 @@ async function cmdKfImport(args) {
   const maskRegion = (m) => cropPixels(m, W, H, regionBox, 1).buf
   const cutA = cutout(regionA, shellRegion, maskRegion(A.mask)), cutB = loop ? cutA : cutout(regionB, shellRegion, maskRegion(B.mask))
   say(`只留动作那一块：(${region.x}, ${region.y}) 起 ${RW}×${RH}，每帧按差异抠出她，别处透明（带透明通道的 VP9，房间和窗外、雨丝这些效果从底下透上来）；头尾各 ${easeFrames} 帧向停留画面渐变；编码…`)
-  const total = await streamFrames(tools, {
+  let total = await streamFrames(tools, {
     decodeArgs: ['-i', video, '-an', '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
     frameBytes: win.w * win.h * 3,
     encodeArgs: vp9Args({ input: '-', width: RW, height: RH, fps, crf: 24, fast: values.fast, out: tmp, pixFmt: 'rgba', alpha: true }),
@@ -810,6 +811,14 @@ async function cmdKfImport(args) {
     fs.rmSync(tmp, { force: true })
     throw new Error(`抠像没把她留全（要 ≥ ${MIN_COVERAGE * 100}%）：首帧 ${(covFirst * 100).toFixed(1)}%、尾帧 ${(covLast * 100).toFixed(1)}%，没编进素材目录`)
   }
+  // 反应片：烘成「姿势 → 高点 → 倒回姿势」，高点 = --peak 或自动找到的「到位」那一帧；房间页顺着放，不用往回拨
+  let peakFrame = null
+  if (mode === 'reaction') {
+    peakFrame = Math.max(1, Math.min(total - 1, Math.round((peakOpt ?? settleSec ?? total / fps) * fps)))
+    const before = total
+    total = await bakeReaction(tools, { src: tmp, out: tmp, width: RW, height: RH, fps, peakFrame, fast: values.fast })
+    say(`反应片烘成「姿势 → 高点 → 倒回姿势」：高点第 ${peakFrame} 帧（${fmt(peakFrame / fps, 2)} 秒），前面 ${peakFrame} 帧倒过来接上，共 ${total} 帧；高点之后原片剩下的 ${before - 1 - peakFrame} 帧不要`)
+  }
   fs.renameSync(tmp, out)
   const ms = Math.round(total / fps * 1000)
   say(`成品 ${rel(out)}：${total} 帧、${(ms / 1000).toFixed(2)} 秒、${(fs.statSync(out).size / 1e6).toFixed(1)} MB`)
@@ -851,7 +860,7 @@ async function cmdKfImport(args) {
     const entry = { clip, ms, rect, alpha: true }
     const atMs = (sec) => Math.max(1, Math.min(ms, Math.round(sec * 1000)))
     if (mode === 'reaction') {
-      entry.peakMs = atMs(peakOpt ?? settleSec ?? ms / 1000)
+      entry.peakMs = atMs(peakFrame / fps)
       text = registerReaction(text, from, entry)
       what = `${from} 被戳的反应（高点 ${entry.peakMs} 毫秒）`
     } else if (mode === 'lamp') {
@@ -876,9 +885,59 @@ async function cmdKfImport(args) {
   return 0
 }
 
+/**
+ * 把反应片烘成「姿势 → 高点 → 倒回姿势」：留到第 peakFrame 帧（含），再把前 peakFrame 帧倒过来接上，高点之后原片剩下的不要（lib/media.mjs 的 mirrorFilter）。
+ * src 和 out 可以是同一个文件（原地重烘）。
+ * @returns {Promise<number>} 烘好的帧数（= 2·peakFrame + 1）
+ */
+async function bakeReaction(tools, { src, out, width, height, fps, peakFrame, fast }) {
+  const tmp = `${out}.bake.webm`
+  const total = await streamFrames(tools, {
+    decodeArgs: ['-c:v', 'libvpx-vp9', '-i', src, '-an', '-vf', mirrorFilter(peakFrame), '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'],
+    frameBytes: width * height * 4,
+    encodeArgs: vp9Args({ input: '-', width, height, fps, crf: 24, fast, out: tmp, pixFmt: 'rgba', alpha: true }),
+    transform: (frame) => frame,
+    finish: () => [],
+  })
+  if (total !== mirrorFrames(peakFrame)) {
+    fs.rmSync(tmp, { force: true })
+    throw new Error(`反应片烘出来 ${total} 帧，应该是 ${mirrorFrames(peakFrame)} 帧（高点第 ${peakFrame} 帧超出片长？）`)
+  }
+  fs.renameSync(tmp, out)
+  return total
+}
+
+/**
+ * kf-rebake <锚点>：把已登记的反应片重烘成「姿势 → 高点 → 倒回姿势」，ms 跟着改、peakMs 对齐到帧。
+ * 2026-11-10 之前导入的 6 段是「姿势 → 高点 → 静止到片尾」，靠房间页一格格往回拨 currentTime；换成顺着放之后要用它改一遍。
+ */
+async function cmdKfRebake(args) {
+  const { values, positionals } = parse(args, { scene: { type: 'string' }, fast: { type: 'boolean' } })
+  const [anchor] = positionals
+  if (!anchor) throw new Error(`kf-rebake 要锚点名\n${USAGE}`)
+  const tools = requireFfmpeg()
+  const scenePath = path.resolve(values.scene ?? KF_SCENE_PATH)
+  const scene = loadScene(scenePath)
+  const r = scene.reactions?.[anchor]
+  if (!r) throw new Error(`${rel(scenePath)} 里 ${anchor} 没登记反应片`)
+  const out = path.join(WIDGET_DIR, SCENE_DIR, r.clip)
+  const info = probe(tools, out)
+  const peakFrame = Math.max(1, Math.round(r.peakMs / 1000 * info.fps))
+  const total = await bakeReaction(tools, { src: out, out, width: info.width, height: info.height, fps: info.fps, peakFrame, fast: values.fast })
+  const ms = Math.round(total / info.fps * 1000)
+  const entry = { clip: r.clip, ms, rect: r.rect, alpha: true, peakMs: Math.round(peakFrame / info.fps * 1000) }
+  let text = fs.readFileSync(scenePath, 'utf8')
+  text = registerReaction(text, anchor, entry)
+  parseScene(JSON.parse(text))
+  fs.writeFileSync(scenePath, text)
+  say(`${rel(out)} 重烘：高点第 ${peakFrame} 帧（${entry.peakMs} 毫秒），共 ${total} 帧、${(ms / 1000).toFixed(2)} 秒、${(fs.statSync(out).size / 1e6).toFixed(1)} MB；${rel(scenePath)} 里 ${anchor} 的 ms ${r.ms} → ${ms}`)
+  return 0
+}
+
 export async function main(argv) {
   const [command, ...rest] = argv
   if (command === 'kf-import') return cmdKfImport(rest)
+  if (command === 'kf-rebake') return cmdKfRebake(rest)
   if (command === 'seq-prep') return cmdSeqPrep(rest)
   if (command === 'seq-import') return cmdSeqImport(rest)
   if (command === 'import') return cmdImport(rest)

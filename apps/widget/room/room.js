@@ -10,7 +10,7 @@ import {
   WAKE, WAKE_LOOP_GAP_MS, wakeDestination, sceneClipEntries, restingAt,
 } from './lib/scene.mjs'
 import {
-  WAKE_PHONE_LINE, PHONE_LINES, PHONE_SCREEN_MS, LAPTOP_SCREEN_MS, LAMP_LINES, LAMP_DESK_LINE, LAMP_GRUMBLE_LINE, LAMP_PRESS_FALLBACK_MS, REVERSE_STEP_MS,
+  WAKE_PHONE_LINE, PHONE_LINES, PHONE_SCREEN_MS, LAPTOP_SCREEN_MS, LAMP_LINES, LAMP_DESK_LINE, LAMP_GRUMBLE_LINE, LAMP_PRESS_FALLBACK_MS,
   hotspotAt, polygonBox, inRect, maskHit, alphaMask, pickLine, createPokes, pokeStep, reactionPlan, pickAction, dayKey,
   createLamp, lampIsOn, lampRoutine, lampUserToggle, lampPress, lampTick, lampStoryDone, lampNextAt,
   wakeErrand, lampErrand, errandStep, errandArrive, errandAdvance, phoneScreen, laptopText,
@@ -801,28 +801,26 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     if (current.transition.reaction) runReaction(current)
   }
   /**
-   * 反应片的播法（lib/interact.mjs 的 reactionPlan）：按 speed 正放到 end 毫秒处停 holdMs，再一格一格把 currentTime 往回拨到 0（倒放），然后收尾。
-   * 过程里片子不会自己 ended；卡住的兜底还是 ms + CLIP_STALL_MS。
+   * 反应片是导入时烘好的「姿势 → 高点 → 倒回姿势」一整段（tools/clips/room.mjs kf-import --as reaction）。播法（lib/interact.mjs 的 reactionPlan）：
+   * 按 speed 正放到 end 毫秒处停 holdMs，再接着往下放到片尾、靠 ended 收尾；只播一半时停完先跳到镜像位置（片长 − end，那一帧和停住的这帧一样）。
+   * 不一格格把 currentTime 往回拨：VP9 只有开头一个关键帧，每次往回 seek 都要从头重解，机器一慢画面就定住、最后啪一下跳回首帧（2026-11-10 录屏见到）。
+   * 卡住的兜底还是 ms + CLIP_STALL_MS。
    */
   function runReaction(current) {
-    const { speed, end, holdMs } = current.transition.reaction
+    const { speed, end, holdMs, half } = current.transition.reaction
     try { clipEl.playbackRate = speed } catch { /* 替身没有也行 */ }
     const seek = (ms) => { try { clipEl.currentTime = Math.max(0, ms) / 1000 } catch { /* 无所谓 */ } }
     current.extraTimers.push(setTimeout(() => {
       if (playing !== current) return
       try { clipEl.pause?.() } catch { /* 无所谓 */ }
-      seek(end)
+      // 定时器和视频时钟差不多同步时就不 seek（seek 要从关键帧重解）；差得多（替身、掉帧）才对齐到高点
+      if (!(Math.abs(Number(clipEl.currentTime) * 1000 - end) < 40)) seek(end)
       current.extraTimers.push(setTimeout(() => {
         if (playing !== current) return
-        let at = end
-        const back = () => {
-          if (playing !== current) return
-          at -= REVERSE_STEP_MS * speed
-          if (at <= 0) { seek(0); finishClip(); return }
-          seek(at)
-          current.extraTimers.push(setTimeout(back, REVERSE_STEP_MS))
-        }
-        back()
+        if (half) seek(Math.max(end, (current.transition.clipMs ?? end * 2) - end))
+        let resumed
+        try { resumed = clipEl.play() } catch (err) { resumed = Promise.reject(err) }
+        Promise.resolve(resumed).catch(() => { if (playing === current) finishClip() })
       }, holdMs))
     }, end / speed))
   }
@@ -1145,7 +1143,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     const r = scene.reactions?.[place.anchor]
     if (r && !blockedClips().has(r.clip)) {
       const plan = reactionPlan(r, random)
-      return startClip({ from: place.anchor, to: place.anchor, clip: r.clip, ms: plan.totalMs, rect: r.rect, holdFrom: true, loop: true, alpha: r.alpha === true, reaction: plan }, place.anchor)
+      return startClip({ from: place.anchor, to: place.anchor, clip: r.clip, ms: plan.totalMs, clipMs: r.ms, rect: r.rect, holdFrom: true, loop: true, alpha: r.alpha === true, reaction: plan }, place.anchor)
     }
     return playLoop()
   }

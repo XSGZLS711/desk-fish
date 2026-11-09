@@ -27,12 +27,13 @@ export const WAKE_SIT_MS = 30_000
 export const WAKE_ACTION = 'bed-stretch'
 
 // ───────────────────────── 反应片怎么播 ─────────────────────────
-/** 正放到高点停这么久再倒放；速度在这个范围里随机；有这么大的机会只播前半（到一半就回去，像没看清就低头了）。 */
+/**
+ * 正放到高点停这么久，再接着放片子里烘好的「倒回姿势」那半（kf-import --as reaction 烘的；不一格格往回拨 currentTime，那样每步都要从关键帧重解，机器一慢就定住）；
+ * 速度在这个范围里随机；有这么大的机会只播前半（到一半就跳到镜像位置回去，像没看清就低头了）。
+ */
 export const REACTION_HOLD_MS = 500
 export const REACTION_SPEED = Object.freeze([0.8, 1.2])
 export const REACTION_HALF_SHARE = 0.3
-/** 倒放时每隔这么久把 currentTime 往回拨一格（Chromium 不支持负的 playbackRate）。 */
-export const REVERSE_STEP_MS = 33
 
 // ───────────────────────── 台灯 ─────────────────────────
 /** 她睡着时你开灯：等这么久（随机）她醒来演「开灯干嘛」；演完 10 分钟内再开只翻身「……」。 */

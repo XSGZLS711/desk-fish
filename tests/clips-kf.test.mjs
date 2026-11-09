@@ -11,6 +11,7 @@ import { parseScene } from '../apps/widget/room/lib/scene.mjs'
 import { SCENE_PATH, registerLoop, registerPose, registerReaction, registerAction, registerLamp, topLevelValue } from '../tools/clips/lib/room-still.mjs'
 import { maskBox, evenRectWithin, maskOutBox, colorLuts, WATERMARK, KF_SCENE_PATH, validRect, cropFilter, settleIndex } from '../tools/clips/room.mjs'
 import { maskedStats, statFix, herColorPlan, applyFix, HER_FIX } from '../tools/clips/lib/her-color.mjs'
+import { mirrorFilter, mirrorFrames } from '../tools/clips/lib/media.mjs'
 import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage } from '../tools/clips/lib/matte.mjs'
 
 test('kf: maskBox finds the outline, evenRectWithin pads/clamps to even numbers inside the window, maskOutBox zeroes the watermark corner with a ramp', () => {
@@ -186,4 +187,16 @@ test('kf: registerReaction / registerAction / registerLamp edit only their top-l
   const dists = Array.from({ length: 120 }, (_, i) => (i < 40 ? 12 - i * 0.2 : 2 + (i % 3) * 0.3))
   assert.equal(settleIndex(dists), 40)
   assert.equal(settleIndex([5, 5]), 0, '两帧以内没得找')
+})
+
+test('mirrorFilter / mirrorFrames: a reaction clip is baked as pose → peak → back to pose (2·peak + 1 frames); the peak frame must be an integer ≥ 1', () => {
+  assert.equal(mirrorFrames(74), 149)
+  assert.equal(mirrorFrames(1), 3)
+  const f = mirrorFilter(74)
+  assert.match(f, /^trim=end_frame=75,setpts=PTS-STARTPTS,split\[a\]\[b\];/, '去：到第 74 帧（含）')
+  assert.match(f, /\[b\]reverse,trim=start_frame=1,setpts=PTS-STARTPTS\[r\]/, '回：倒过来、去掉重复的高点帧')
+  assert.match(f, /\[a\]\[r\]concat=n=2:v=1:a=0,format=rgba$/)
+  assert.throws(() => mirrorFilter(0), /高点帧/)
+  assert.throws(() => mirrorFilter(2.5), /高点帧/)
+  assert.throws(() => mirrorFilter('3'), /高点帧/)
 })

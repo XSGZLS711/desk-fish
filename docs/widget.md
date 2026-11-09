@@ -122,7 +122,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 | `poses`（可省略） | 首尾帧片子两头的姿势图 `{ <锚点>: { image, rect } }`，见 [clips.md](clips.md)「首尾帧」 |
 | `loops`（可省略） | 原地循环片 `{ <锚点>: { clip, ms, rect?, alpha? } }`：坐在这个姿势里闲着时隔 15~45 秒播一遍（`LOOP_GAP_MS`）。登记了 `actions` 的锚点不用它 |
 | `actions`（可省略） | 每处的小动作 `{ <锚点>: [ { clip, ms, rect?, alpha?, name? }, … ] }`，和 `loops` 同形但是数组：随机轮换、不连播同一段；`name` 省略就是文件名（`clips/bed-stretch.webm` → `bed-stretch`，叫醒后按这个名字找），同一处不能重名 |
-| `reactions`（可省略） | 被戳的反应片 `{ <锚点>: { clip, ms, rect?, alpha?, peakMs } }`：片子是「姿势 → 高点」，`peakMs` 是高点那一帧；房间页正放到高点停半秒再倒放回来。没登记的锚点被戳时播 `loops` / `actions` 顶着 |
+| `reactions`（可省略） | 被戳的反应片 `{ <锚点>: { clip, ms, rect?, alpha?, peakMs } }`：片子是导入时烘好的「姿势 → 高点 → 倒回姿势」，`peakMs` 是高点那一帧；房间页正放到高点停半秒再接着顺放到片尾（三成只播前半：停完跳到镜像位置 `ms − end` 再放），不一格格往回拨 currentTime（那样每步都从关键帧重解，慢机器上会定住再跳回）。没登记的锚点被戳时播 `loops` / `actions` 顶着 |
 | `lamp`（可省略） | 她坐在书桌前伸手按台灯的片 `{ clip, ms, rect?, alpha?, toggleMs, anchor? }`：`toggleMs` 是手碰到灯那一帧，那一刻切灯；`anchor` 默认 `desk`。没登记就只换灯状态 |
 | `hotspots`（可省略） | 家具的点击区域 `{ lamp \| phone \| laptop \| window: { rect: [x, y, 宽, 高] } \| { polygon: [[x, y], …] } }`，只认这四个名字，坐标是舞台像素，见下面「鼠标互动」 |
 
@@ -307,7 +307,7 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
 没有 `window.fish` 时由查询串驱动：`?state=sleep`、`?bubble=你好`、`?demo=1`（自动循环：去窗边 → 回床 → 收到消息 → 回复 → 睡觉 → 书架 → 书桌 → 地毯；然后按一天作息走一遍：下雨夜里睡觉 → 起床坐床沿、窗外亮 → 书桌 → 趴床看视频 → 地毯发呆 → 下雨了去窗边 → 晚上回评论 → 睡觉，每段约 12 秒，用 `sampleLife` 造的 life 走真实的推送路径）。Chrome 不允许 `file://` 页面加载 ES module 和 fetch，所以起个静态服务：
 
 ```bash
-node tools/clips/keyframes/serve-room.mjs apps/widget 8765   # 带 Range 的静态服务器；python http.server 不支持 Range，webm 不能 seek，反应片的倒放会失效
+node tools/clips/keyframes/serve-room.mjs apps/widget 8765   # 带 Range 的静态服务器；python http.server 不支持 Range，webm 不能 seek，反应片「只播一半」要跳的镜像位置会跳不过去
 open 'http://localhost:8765/room/index.html?demo=1'
 ```
 

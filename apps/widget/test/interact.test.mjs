@@ -343,7 +343,7 @@ test('room page: hovering marks her and the hotspots; poking plays the loop as a
   assert.equal(ui.interactions.length, 3)
 })
 
-test('room page: a registered reaction clip plays forward to the peak at a random speed, holds, then scrubs back to the first frame; walking / transition clips ignore clicks', async () => {
+test('room page: a registered reaction clip plays forward to the peak at a random speed, holds, then plays on through the baked reverse half (no scrubbing); walking / transition clips ignore clicks', async () => {
   const ui = await page({ sceneJson: { ...raw(), reactions: { bed: BED_POKE } } })
   const [cx, cy] = center(ui)
   assert.equal(ui.demo().click(cx, cy), 'poke')
@@ -354,12 +354,13 @@ test('room page: a registered reaction clip plays forward to the peak at a rando
   assert.equal(ui.clip.plays, 1)
   ui.time.advance(BED_POKE.peakMs + 5)
   assert.equal(ui.clip.pauses, 1, '到高点停住')
-  assert.equal(Math.round(ui.clip.currentTime * 1000), BED_POKE.peakMs)
+  assert.equal(Math.round(ui.clip.currentTime * 1000), BED_POKE.peakMs, '替身的时钟不走，对齐到高点')
   ui.time.advance(REACTION_HOLD_MS)
+  assert.equal(ui.clip.plays, 2, '停完接着往下放：倒回姿势那半烘在片子里，不一格格往回拨')
+  assert.equal(Math.round(ui.clip.currentTime * 1000), BED_POKE.peakMs, '整段：从高点接着放，不跳')
   ui.time.advance(500)
-  assert.ok(ui.clip.currentTime * 1000 < BED_POKE.peakMs - 400, '倒着拨回去')
-  ui.time.advance(BED_POKE.peakMs + 200)
-  assert.equal(ui.clip.currentTime, 0, '回到首帧')
+  assert.equal(clipping(ui)?.kind, 'reaction', '放到片尾前不收')
+  ui.clip.fire('ended')
   ui.time.advance(CLIP_FADE_MS + FADE_MS)
   assert.equal(clipping(ui), null, '收尾')
   assert.equal(ui.demo().place().anchor, HOME)
@@ -369,6 +370,24 @@ test('room page: a registered reaction clip plays forward to the peak at a rando
   assert.equal(ui.demo().hover(cx, cy), null)
   assert.equal(ui.demo().click(cx, cy), null)
   assert.deepEqual(ui.interactions, ['poke'])
+})
+
+test('room page: the "half" draw pauses at half the peak, then jumps to the mirrored frame (clip length − end) and plays on', async () => {
+  const ui = await page({ sceneJson: { ...raw(), reactions: { bed: BED_POKE } }, random: () => 0 })
+  const [cx, cy] = center(ui)
+  assert.equal(ui.demo().click(cx, cy), 'poke')
+  ui.clip.fire('canplay')
+  assert.equal(ui.clip.playbackRate, 0.8, 'random 0 → 最慢')
+  const end = BED_POKE.peakMs / 2
+  ui.time.advance(end / 0.8 + 5)
+  assert.equal(ui.clip.pauses, 1)
+  assert.equal(Math.round(ui.clip.currentTime * 1000), end, '只到一半就停')
+  ui.time.advance(REACTION_HOLD_MS)
+  assert.equal(Math.round(ui.clip.currentTime * 1000), BED_POKE.ms - end, '跳到镜像位置（那一帧和停住的一样）再接着放')
+  assert.equal(ui.clip.plays, 2)
+  ui.clip.fire('ended')
+  ui.time.advance(CLIP_FADE_MS + FADE_MS)
+  assert.equal(clipping(ui), null)
 })
 
 test('room page (real scene, 2026-11-10): poking her on the bed plays the registered reaction clip, marked as a reaction', async () => {
