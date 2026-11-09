@@ -1,5 +1,5 @@
 {
-  "comment": "2026-11-09 关键帧计划（docs/room-interaction-plan.md）。每张都是拿现有停留画面（stage/<base>.png）让 ChatGPT 做局部修改，不从零画；需要她正脸时附 character.png。取回后 python3 keyframe.py shell.png <候选> stage/<name>.png <roi>，再数手脚。common 接在每条 prompt 前面。 2026-11-10 凌晨：10 张全部用 ChatGPT 桌面 App 出完（computer-use 全屏控制：⌘V 贴底图、右键「复制图像」取回 1536×1024 原图），stage/ 里有成品和轮廓；每张的来源和修补见 keyframes[].source。GPT 常把她手边/头边的东西画没（笔记本、鲸鱼抱枕），抠像后要和原图对比家具。",
+  "comment": "2026-11-09 关键帧计划（docs/room-interaction-plan.md）。每张都是拿现有停留画面（stage/<base>.png）让 ChatGPT 做局部修改，不从零画；需要她正脸时附 character.png。取回后 python3 keyframe.py shell.png <候选> stage/<name>.png <roi>，再数手脚。common 接在每条 prompt 前面。 2026-11-10 凌晨：10 张全部用 ChatGPT 桌面 App 出完（computer-use 全屏控制：⌘V 贴底图、右键「复制图像」取回 1536×1024 原图），stage/ 里有成品和轮廓；每张的来源和修补见 keyframes[].source。GPT 常把她手边/头边的东西画没（笔记本、鲸鱼抱枕），抠像后要和原图对比家具。 11-10 用户逐张审完：7 张重做（见 source），ChatGPT 里 10 个对话已按编号改名「1 床沿被戳」…「10 窗边摸玻璃」，改图去对应对话里改。",
   "common": "把这张图里的女孩改一个动作（见下）。除了她本人，画面里其它所有东西都保持和原图一模一样：机位和俯视角度、构图和裁切、所有家具摆设的位置和形状、床上的枕头、鲸鱼抱枕、星星抱枕、被子、台灯的光、窗外的夜景和雨，一个像素都不要改。她的画风、脸型、深蓝渐变浅蓝的长卷发、呆毛、头两侧的鲸鱼鳍、女仆头饰、深蓝女仆裙和白围裙、白长袜、黑皮鞋都和原图一致。她全程只有两只手、两条腿。输出和原图同样大小的 3:2 横版图。表情可以惊讶、俏皮、无语、好笑，但不要害羞脸红、不要捂嘴偷笑、不要撩人的姿态（2026-11-09 用户看了第一张「捂嘴偷笑脸红」说太娇羞）。不要画任何漫画符号（感叹号、汗滴、效果线、音符）。",
   "keyframes": [
     {
@@ -9,7 +9,7 @@
       "roi": "880,230,1420,860",
       "prompt": "动作：她还坐在床沿原来的位置，被人从旁边戳了一下、吓了一小跳：眼睛瞪得圆圆的看着镜头，嘴巴张成小小的 O 形，一边肩膀往上缩，两只手举到胸前像被挠痒痒一样护着，表情是又惊又好笑、有点无语的俏皮感。",
       "done": "stage/bed-poke.png",
-      "source": "inbox/bed-poke-v2.png（v1 捂嘴偷笑太娇羞，用户否了）；头旁的「!!」符号被抠进来，按颜色换回底图"
+      "source": "inbox/bed-poke-v3.png（v2 的「!!」符号手工擦掉后把耳朵擦坏了，v3 让 GPT 不画符号）"
     },
     {
       "name": "sleep-poke",
@@ -27,7 +27,7 @@
       "roi": "880,280,1480,740",
       "prompt": "动作：她还趴在原来的位置，双手举着手机，但把手机稍微放低一点，从手机上方探出整张脸看向镜头，眼睛睁得大大的，一脸「干嘛？」的无语表情，两只脚还翘着。",
       "done": "stage/phone-poke.png",
-      "source": "inbox/phone-poke-v1.png"
+      "source": "inbox/phone-poke-v2.png（v1 太凶）；底图换 room-nophone.png，轮廓并上充电座那块 835-902×305-376（她手里有手机时床头柜上不该有）"
     },
     {
       "name": "desk-poke",
@@ -38,7 +38,7 @@
       "roi": "380,190,740,640",
       "prompt": "动作：她还坐在椅子上，双手还放在键盘上，但扭头从右肩膀上方回头看向镜头（镜头在她右后上方），能看到她的侧脸和一只眼睛，表情是被叫到的那种好奇的微笑。身体和椅子、书桌、笔记本、台灯都不动。参考第二张图里她的脸。",
       "done": "stage/desk-poke.png",
-      "source": "inbox/desk-poke-v1.png"
+      "source": "inbox/desk-poke-v2.png（v1 只转头不转身，诡异）"
     },
     {
       "name": "rug-poke",
@@ -58,7 +58,7 @@
       "roi": "580,150,920,600",
       "prompt": "动作：她从背对镜头转过身来正面朝向镜头，还站在窗户下面原来的位置，一只手举到肩膀旁边朝镜头挥手，另一只手自然垂在身侧，开心地笑。参考第二张图里她的正面。",
       "done": "stage/window-poke.png",
-      "source": "inbox/window-poke-v1.png"
+      "source": "inbox/window-poke-v2.png（v1 整个人转过来了；v2 是侧身回头，用户要的是只转头，待定）"
     },
     {
       "name": "desk-lamp",
@@ -67,7 +67,7 @@
       "roi": "320,190,740,640",
       "prompt": "动作：她还坐在椅子上，身体朝左侧微微前倾，左手伸向书桌左边的台灯、手指按在台灯底座的开关上，右手还放在键盘上，头转向台灯。台灯本身的位置、形状和亮着的光保持原样不变。",
       "done": "stage/desk-lamp.png",
-      "source": "inbox/desk-lamp-v2.png（v1 把笔记本画没了、袖子变长袖）；手臂从笔记本前伸过去，抠像在笔记本框里只留肤色，笔记本用底图"
+      "source": "inbox/desk-lamp-v3.png；桌面上台灯+笔记本那块 330-565×235-400 整体用 GPT 的（只抠她会拼花）"
     },
     {
       "name": "bed-stretch",
@@ -76,7 +76,7 @@
       "roi": "880,160,1420,860",
       "prompt": "动作：她还坐在床沿原来的位置，刚睡醒的样子——两只手臂伸直高高举过头顶伸懒腰，十指交叉，眼睛闭着，嘴巴张开打哈欠，身体微微向后仰，双脚还垂在床边。",
       "done": "stage/bed-stretch.png",
-      "source": "inbox/bed-stretch-v1.png；GPT 把床头鲸鱼抱枕画没了，在那块只留肤色/白边/深色头发，抱枕用底图"
+      "source": "inbox/bed-stretch-v2.png（v1 鲸鱼抱枕被画没，手工补的不像；v2 让 GPT 留着）"
     },
     {
       "name": "bed-whale",
@@ -95,7 +95,7 @@
       "roi": "580,130,920,600",
       "prompt": "动作：她还背对镜头站在窗户下面原来的位置，踮起脚尖，右手高高举起，指尖贴在窗玻璃最下面一格上，左手还背在身后，仰头看着窗外的雨。",
       "done": "stage/window-touch.png",
-      "source": "inbox/window-touch-v1.png"
+      "source": "inbox/window-touch-v2.png（v1 三只手）"
     }
   ]
 }
