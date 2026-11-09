@@ -140,6 +140,29 @@ STATUS.md                      给验收用的进度报告，每个阶段更新
 **O. 养成（等 J 合并或叠在 J 的分支上再开）**（参考 [vlln/whale-girl](https://github.com/vlln/whale-girl) 的 `docs/state-machine.md` 和资历等级，MIT）
 - 桥从她的真实生活算成长：来了几天、看了几条、分享几次、写了几篇日记、回了老大几句、画了几张、装了几个 skill → 资历等级、称号、最近的回忆；房间悬停看状态条，升级、得称号时开心冒气泡。和 STATUS 里"QQ 宠物四维养成"那条是同一件事。
 
+### 阶段 8：她的人生更稳 + 第二个入口（2026-11-09 用户选的；生态调研见 [docs/community-2026-11-09.md](docs/community-2026-11-09.md)）
+11-09 再扫一遍 GitHub 上的养鱼 / 桌宠生态（二十来个仓库，上游 bili-whale 10-25 后没动、改版在动；dsh-pet 每天发版、它的素材规格成了事实标准；桌宠开始用 ACP 接 CLI agent；dsh-fish-memory 成了主流记忆插件；生态默认目标 DSH 0.2.2）。列了四条备选线：A 动画做完整、B 她的人生更稳、C 第二个入口、D 和 Claude 的接口。用户先选 B 里的备份包和 C 的手机页，派云端各自开分支、开 PR；动画（A）另开会话改，改之前先把现状审一遍（[docs/animation-review-2026-11-09.md](docs/animation-review-2026-11-09.md)），等用户看完提意见再定方向。
+规矩同阶段 7：各自分支、各自 PR、带测试和文档；MIT 的改写注明出处、许可证不明的只学做法；PR 只开不合（用户合）；没合的不往 Windows 上装；PLAN / STATUS 只由编排会话改。
+
+**P. `feat/backup` 备份包**（云会话；参考 [juicy-kinoko/dayufish](https://github.com/juicy-kinoko/dayufish) 可携带记忆包的思路、[HaireXe-d/HaireXe-dsh-bili-whale](https://github.com/HaireXe-d/HaireXe-dsh-bili-whale)（MIT）的「白名单拷贝、恢复不覆盖」，都只学做法）
+- `tools/backup.mjs`：把 `~/.bili-ai`（persona、小本本、账本）、`~/.dsh`（两本日记、日志、作息、脱敏过的配置、debrief 文字）、`~/.desk-fish`（养成、方案、口味日志）按白名单打成一个 zip（自己写 zip，零依赖）；`credentials.json`、`*.key`、`*.env`、名字像凭据的一律排除，配置 JSON 里 cookie / token 类字段脱敏，排除和脱敏都记进 manifest。`pack`（默认 `$DESK_FISH_HOME/backups/啾啾-日期.zip`，留最近 14 份）/ `list` / `verify` / `restore`（默认演练，`--go` 只写不存在的、永远不覆盖）/ `send`（Taildrop 到 Mac）/ `schedule`（Windows 计划任务，默认只打印）/ `doctor`。
+- 接 `windows/install.mjs` 的 TOOLS、`docs/backup.md`、README 表、ARCHITECTURE 第 5 节。
+- 验收：`npm test` 全绿（含中文文件名往返、zip 里 grep 不到秘密、verify 能查出篡改、restore 不覆盖）；合并后编排会话装到 Windows 跑 `doctor`、`pack`，Taildrop 一份到 Mac。
+
+**Q. `feat/phone` 手机页**（云会话；参考 [regrevia/pocket-harness](https://github.com/regrevia/pocket-harness) 只学做法，不做 APK）
+- 桥的 Host 校验从「只回环」放宽到自己的 tailnet（100.64.0.0/10、fd7a:115c:a1e0::/48、`*.ts.net`、本机名），仍挡 DNS rebinding，真防线还是 key。
+- `GET /desk-fish/phone` 及静态文件不查 key（页面没秘密）、逐个 exact 注册；API 路由照旧查 key。页面零依赖：key 从 `#k=` 进 localStorage、她的图（取图规则和挂件一致，`lib/phone-view.js` 纯函数）、一句她在干嘛、作息天气、养成一行、最近 8 次来回、发话；轮询 status 15 秒 / chat 30 秒 / life、growth 60 秒，页面不可见时停。底部输入区给以后的录音键留位置。
+- `mac/phone-link.mjs` 打印带 key 的链接（提醒别发聊天软件）；`windows/dsh-desk-fish-bridge/scripts/phone-dev.mjs` 本地假数据预览。
+- 验收：`npm test` 全绿（isTrustedHost 表、静态路由、API 在 tailnet Host 下带 key 200）；编排会话在 Mac 浏览器里用 phone-dev 过目；合并后装桥、`reload-bridge.mjs`、手机经 Tailscale 打开。
+
+**R. 挂件让位**（本会话，[#38](https://github.com/XSGZLS711/desk-fish/pull/38)）：房间显示出来挂件藏起来，关掉房间再出来；托盘手动显示过就不再替用户做主。合并后 `bash mac/install-widget.sh` 重装。
+
+**S. 动画重做**（另开会话；等用户看完 [animation-review](docs/animation-review-2026-11-09.md) 提意见再定）
+- 审出来决定架构的四条：① 每处要常驻的微动循环，不能「定格 → 偶尔动 5 秒」；② 枢纽从「坐床沿」换成「站在房间中央的站姿」，所有片子首尾帧统一站姿，去哪儿不用先回床坐一下；③ 和家具互动的继续用整间房首尾帧片，自由活动改用绿幕透明小片（和挂件动画同一条链），一段片全屋复用；④ 挂件形象向房间里的她统一。其余是素材补全（走动片抠像碎片、5 秒节奏、白天窗外、挂件 watch / write / sleep-in / out）。
+- 规矩：生成前先列步骤、首尾帧预览、积分，等用户点头；挑图数手。
+
+长期（用户 11-09 定）：越来越仿真的电子宠物——跟她打视频 / 语音电话、给她发语音她回语音、房间里的生活不止预设几个动作。一步步来；手机页是以后语音 / 视频的入口。
+
 ## 约定
 
 - 分支 `feat/<部件>`、`chore/<事>`；PR 到 main；CI 绿了由编排会话合并（squash）。
