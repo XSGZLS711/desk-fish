@@ -90,10 +90,11 @@ test('完整跑一遍：插件复制 + dsh add、claude-task 复制 + doctor、p
   assert.equal(fs.readFileSync(sb.task, 'utf8'), fs.readFileSync(path.join(REPO, 'tools', 'claude-task.mjs'), 'utf8'))
   assert.equal(fs.readFileSync(path.join(sb.home, '.desk-fish', 'tools', 'draw.mjs'), 'utf8'), fs.readFileSync(path.join(REPO, 'tools', 'draw.mjs'), 'utf8'), 'draw.mjs 也要复制过去')
   assert.deepEqual(fs.readFileSync(path.join(sb.home, '.desk-fish', 'tools', 'draw-ref.png')), fs.readFileSync(path.join(REPO, 'apps', 'widget', 'assets', 'sprites-v2', 'idle.png')), '形象参考图也要复制过去')
-  for (const f of ['taste.mjs', 'recall.mjs']) {
+  for (const f of ['taste.mjs', 'recall.mjs', 'backup.mjs']) {
     assert.equal(fs.readFileSync(path.join(sb.home, '.desk-fish', 'tools', f), 'utf8'), fs.readFileSync(path.join(REPO, 'tools', f), 'utf8'), f + ' 也要复制过去')
   }
-  assert.match(r.stdout, /\[2\/3\] 鱼的手：claude-task \+ draw \+ taste \+ recall/)
+  assert.match(r.stdout, /\[2\/3\] 鱼的手：claude-task \+ draw \+ taste \+ recall \+ backup/)
+  assert.match(r.stdout, /备份她的记忆：node .*backup\.mjs.* pack/)
   assert.match(r.stdout, /doctor：/)
   assert.match(r.stdout, /claude：fake-claude 0\.0\.0/, 'doctor 的输出要原样打印')
   assert.ok(r.stdout.includes(`方案目录：${path.join(sb.home, '.desk-fish', 'plans')}`), 'doctor 应指向 --home 下的 .desk-fish')
