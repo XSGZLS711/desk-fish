@@ -8,7 +8,7 @@
 - **用户新定的长期目标**：越来越仿真的电子宠物——视频 / 语音电话、语音互发、房间生活不止预设动作；一步步来。手机页的输入区给录音键留了位置。
 - **挂件让位 [#38](https://github.com/XSGZLS711/desk-fish/pull/38)**（用户要的「点开房间挂件藏起来、关房间再出现」）：`lib/room.mjs` 的纯函数 `roomCompanion` + 主进程 `companion()`，只还原房间自己藏的那次，托盘手动显示过就不管，smoke / capture 不动挂件。420 个测试全过、Electron smoke 过；**没在真桌面看**，合并后 `bash mac/install-widget.sh` 重装再看。
 - **动画现状审完**（[docs/animation-review-2026-11-09.md](docs/animation-review-2026-11-09.md)，只看不改）：每段片抽 8 帧两份拼图（原样 / 品红底看抠像），房间页在浏览器里逐段看。房间：大部分时间是静止 PNG（循环片 5 秒、20–60 秒一次）；去哪儿都先回床沿坐一下（枢纽是 bed）；全部 5 秒节奏一样；走动片的差异抠像带进台灯 / 笔筒 / 手机 / 窗帘碎片和一圈暗边；手机凭空出现、背影糊、熄灯后台灯还亮；只有 7 处、每加一处成本线性；房间永远是夜里。挂件：只有 2 段动画，watch / write 完全静止；idle-look 像打瞌睡；sleep 站着睡双手合十；挂件的她和房间的她不是一套。建议先定架构（站姿枢纽 + 互动片 / 自由片分开 + 常驻微动 + 形象统一）再重生成。**等用户提意见，动画另开会话改。**
-- **接下来**：① 云会话的两个 PR 到了：拉下来跑 `npm test`，手机页在 Mac 浏览器里用 `scripts/phone-dev.mjs` 过目，请用户合；② 合并后 Windows 装 `backup.mjs` 跑 `doctor` / `pack`、Taildrop 到 Mac；装桥 + `reload-bridge.mjs`，手机经 Tailscale 打开手机页；③ #38 合并后重装 Mac 挂件；④ 用户看完动画审视提意见 → 开动画会话。
+- **接下来**：① 云会话的两个 PR 到了：拉下来跑 `npm test`，手机页在 Mac 浏览器里用 `scripts/phone-dev.mjs` 过目，请用户合；② 合并后 Windows 装 `backup.mjs` 跑 `doctor` / `pack`、Taildrop 到 Mac；装桥 + `reload-bridge.mjs`，手机经 Tailscale 打开手机页；③ #38 合并后重装 Mac 挂件；④ 用户已对动画审视表态（常驻微动要；**不要任何枢纽**，每一对直达各生成一段；互动 / 自由片分开有道理；挂件和房间形象不统一）→ 计划写在 docs/animation-plan.md（39 段约 1170 积分，第一批 8 段 240 积分现有积分够）→ 用户点头第一批后开动画会话。
 
 
 ## 2026-11-09：修了静止 / 播放的色差；睡着时来消息改成在床上拿手机看（feat/room-wake-phone）
