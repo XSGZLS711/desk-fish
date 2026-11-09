@@ -68,7 +68,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 
 上图是 Mac 上 `npx electron . --capture=/tmp/shots` 截的七张 `widget-room-*.png`（坐床沿待机、睡被窝、趴床玩手机、回复气泡、坐桌前、坐地毯看书、走到一半），目标效果是 [room2-preview.png](img/room2-preview.png)（`python3 tools/compose-room2.py --each` 拼的）。
 
-房间是一个**纯网页**（零依赖，不用打包）：`room/index.html` + `room/room.css` + `room/room.js`（ESM）+ `room/lib/scene.mjs`（纯函数，`test/scene.test.mjs` 直接测）。Electron 的房间窗口（`main.mjs` 的 `openRoom()`，普通窗口、有标题栏、可缩放、默认 960×640、关闭只是隐藏）和浏览器都能打开。
+房间是一个**纯网页**（零依赖，不用打包）：`room/index.html` + `room/room.css` + `room/room.js`（ESM）+ `room/lib/scene.mjs`（纯函数，`test/scene.test.mjs` 直接测）。Electron 的房间窗口（`main.mjs` 的 `openRoom()`，普通窗口、有标题栏、可缩放、默认 960×640、关闭只是隐藏）和浏览器都能打开。房间显示出来时桌面上的挂件自动藏起来，关掉（或藏起）房间挂件再出来；托盘里手动「显示啾啾」过，关房间就不再替你显示（`lib/room.mjs` 的 `roomCompanion`）。
 
 场景是 **v2 组件化**（旅かえる / 猫咪后院的做法）：同一画风的房间底图 + 一件件“空家具”组件 + “家具 + 她”的合成图，她坐到某件家具上时整块换掉那件家具，人和家具的互动是画出来的，不是贴上去的。布局全在 `assets/room2/scene2.json`。旧版 v1（写实夜景画 + 遮挡多边形 + 贴纸人物）已在 2026-11-06 删掉，见 git 历史。
 
@@ -274,7 +274,7 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 
 - `openRoom()`：`BrowserWindow`（普通窗口，`minWidth` 320）加载 `room/index.html`，同一份 `preload.cjs`；关闭 `preventDefault` + `hide()`，退出时才真关；`resize` / `moved` 存进 `widget.json` 的 `room`。
 - `send()` 同时推给挂件窗口和房间窗口（各自报过 ready 之后）：`fish:state`、`fish:bubble`、`fish:chat-incoming`、`fish:chat-reply`、`fish:writing-phase`、`fish:translate-done`、`fish:life`、`fish:growth`（`preload.cjs` 的 `onGrowth`，只有房间页订阅）。房间页报 `room:ready`（`{ hasScene, hasSprites, demo, scene: 'v2' }`）后主进程立刻再推一次状态、成长和 life。
-- 点挂件里的她 → `fish:open-room` → `openRoom()`；托盘「打开房间」；「打开 DSH」留在托盘。
+- 点挂件里的她 → `fish:open-room` → `openRoom()`；托盘「打开房间」；「打开 DSH」留在托盘。房间窗口 `show` 时挂件 `hide()`、`hide` / `closed` 时挂件 `showInactive()`（只还原房间自己藏的那次；smoke / 截图时不动挂件）。
 - 页面先 `fetch('../assets/room2/scene2.json')`，不行再 `window.fish.sceneConfig()` 让主进程读；主进程还顺便给各 sprite 目录的清单，页面预加载就不用逐个目录试。
 - `--smoke` 要房间页报 `hasScene` 且 `scene` 是 `v2`；`--capture` 截十张 `widget-room-{bed,desk,sleep,phone,reply,walking,rug,morning,rain-off,growth}.png`（morning、rain-off 推 `sampleLife`：早上刚起床坐床沿、晴天窗外亮；白天多云在窗边发呆、没有雨丝；growth 推 `sampleGrowth` 并让状态条一直亮着）。
 

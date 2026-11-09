@@ -27,7 +27,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mapStatus, extractNote, statusLive, STATES } from './lib/state.mjs'
-import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS, READING_MS } from './lib/room.mjs'
+import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, roomCompanion, CHAT_CLOCK_SLACK_MS, READING_MS } from './lib/room.mjs'
 import { normalizeGrowth, normalizeGrowthRecord, growthNews, celebrationText, growthNextText, sampleGrowth, GROWTH_POLL_MS } from './lib/room.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 import { resolveTranslatorUrl } from './lib/translator-path.mjs'
@@ -74,6 +74,7 @@ const LABELS = {
 let win = null
 /** @type {BrowserWindow|null} 独立房间场景窗口（room/index.html），关了只是隐藏 */
 let roomWin = null
+let hiddenForRoom = false // 房间显示出来时把挂件藏起来了：关房间再放出来（只还原自己藏的那次，托盘里手动显示 / 隐藏过就不管了）
 let roomReady = false
 let roomBounds = null // widget.json 的 room 字段：{ x, y, width, height }
 let quitting = false
@@ -618,6 +619,7 @@ function toggleWindow() {
   if (!win) return
   if (win.isVisible()) win.hide()
   else win.showInactive()
+  hiddenForRoom = false // 用户自己动了手，关房间时就别替他做主
   refreshTray()
 }
 
@@ -681,8 +683,20 @@ function initialRoomBounds() {
 }
 
 /**
+ * 房间和挂件只留一个在桌面上：房间显示出来 → 挂件藏起来；房间藏起来 / 关掉 → 挂件回来（lib/room.mjs 的 roomCompanion 决定，
+ * 只还原自己藏的那次）。smoke / 截图时不动挂件（截图要先截挂件）。
+ */
+function companion(roomEvent) {
+  if (SMOKE || CAPTURE_DIR || !win || win.isDestroyed() || typeof win.isVisible !== 'function') return
+  const plan = roomCompanion(roomEvent, { widgetVisible: win.isVisible(), hiddenForRoom })
+  hiddenForRoom = plan.hiddenForRoom
+  if (plan.action === 'hide') win.hide()
+  else if (plan.action === 'show') win.showInactive()
+}
+
+/**
  * 打开独立房间场景：普通窗口（有标题栏、可缩放），加载 room/index.html，同一份 preload。
- * 已经有就直接显示（关闭只是隐藏，再开秒出）。demo 时带 ?demo=1 自动演示。
+ * 已经有就直接显示（关闭只是隐藏，再开秒出）。demo 时带 ?demo=1 自动演示。房间显示时挂件让位（companion）。
  */
 function openRoom({ show = true, demo = false } = {}) {
   if (roomWin && !roomWin.isDestroyed()) {
@@ -722,11 +736,11 @@ function openRoom({ show = true, demo = false } = {}) {
     roomWin.hide()
     refreshTray()
   })
-  roomWin.on('closed', () => { roomWin = null; roomReady = false })
+  roomWin.on('closed', () => { roomWin = null; roomReady = false; companion('hide') })
   roomWin.on('resize', savePositionSoon)
   roomWin.on('moved', savePositionSoon)
-  roomWin.on('show', refreshTray)
-  roomWin.on('hide', refreshTray)
+  roomWin.on('show', () => { companion('show'); refreshTray() })
+  roomWin.on('hide', () => { companion('hide'); refreshTray() })
   roomWin.once('ready-to-show', () => { if (show) roomWin.show() })
   roomWin.loadFile(path.join(HERE, 'room', 'index.html'), demo ? { query: { demo: '1' } } : undefined)
   console.log(`[room] 房间窗口 ${bounds.width}x${bounds.height} @ ${bounds.x},${bounds.y}${demo ? '（演示）' : ''}`)

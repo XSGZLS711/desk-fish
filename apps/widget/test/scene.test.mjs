@@ -280,6 +280,45 @@ test('main: clicking her opens the room window, which remembers its bounds and o
   assert.deepEqual(JSON.parse(JSON.stringify(app.run('initialRoomBounds()'))), { x: 160, y: 109, width: 960, height: 640 })
 })
 
+test('main: 房间显示时挂件藏起来，关房间再出来；手动显示过就不再替用户做主', () => {
+  const ui = renderer(), app = mainWithRoom(ui)
+  app.run(`
+    win.visible = true
+    win.isVisible = () => win.visible
+    win.hide = () => { win.visible = false }
+    win.showInactive = () => { win.visible = true }
+  `)
+  app.handlers['fish:open-room']()
+  const room = app.windows[0]
+  room.emit('show')
+  assert.equal(app.run('win.visible'), false, '房间一显示，挂件藏起来')
+  assert.equal(app.run('hiddenForRoom'), true)
+  room.emit('hide')
+  assert.equal(app.run('win.visible'), true, '房间藏起来（关闭就是藏），挂件回来')
+  assert.equal(app.run('hiddenForRoom'), false)
+  // 房间开着时用户在托盘里手动显示了挂件：关房间不再动它
+  room.emit('show')
+  assert.equal(app.run('win.visible'), false)
+  app.run('toggleWindow()')
+  assert.equal(app.run('win.visible'), true)
+  assert.equal(app.run('hiddenForRoom'), false)
+  room.emit('hide')
+  assert.equal(app.run('win.visible'), true)
+  // 用户本来就把挂件藏着：开房间、关房间都不碰它
+  app.run('win.visible = false')
+  room.emit('show')
+  assert.equal(app.run('hiddenForRoom'), false)
+  room.emit('hide')
+  assert.equal(app.run('win.visible'), false, '不是房间藏的，不替用户显示')
+  // 真关掉（退出时）也按藏起来算
+  app.run('win.visible = true')
+  room.emit('show')
+  assert.equal(app.run('win.visible'), false)
+  app.appHandlers['before-quit']()
+  room.close()
+  assert.equal(app.run('win.visible'), true)
+})
+
 test('main: send() reaches both windows after room:ready, scene-config serves the validated scene, tray has 打开房间', async () => {
   const ui = renderer(), app = mainWithRoom(ui)
   app.handlers['fish:open-room']()
