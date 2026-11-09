@@ -291,7 +291,7 @@
     "bed": {"image":"poses/bed","rect":[926,298,520,536]},
     "rug": {"image":"poses/rug","rect":[558,460,406,440]},
     "sleep": {"image":"poses/sleep","rect":[914,230,442,496]},
-    "phone": {"image":"poses/phone","rect":[830, 300, 548, 448]},
+    "phone": {"image":"poses/phone","rect":[824, 294, 554, 454]},
     "desk": {"image":"poses/desk","rect":[376,212,316,392]},
     "window": {"image":"poses/window","rect":[636,148,208,410]},
     "wake": {"image":"poses/wake","rect":[830,218,616,508]}
