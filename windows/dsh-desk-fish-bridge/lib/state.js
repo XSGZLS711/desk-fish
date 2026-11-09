@@ -1,6 +1,6 @@
 /**
  * dsh-desk-fish-bridge 的纯逻辑：状态推导、状态文件解析、聊天原文解析、方案列表、key 比较、
- * 挂件来信（inbox）文件、/say 限速。
+ * 挂件来信（inbox）文件、/say 限速、Host 头校验（回环 / 自己的 tailnet）。
  * 不依赖 DSH，单元测试直接 import（tests/bridge-state.test.mjs、tests/bridge-chat.test.mjs、tests/bridge-inbox.test.mjs）。
  * 读文件的几个函数遇到缺失/损坏一律返回 null 或跳过，不抛错 —— status 路由要永远 200。
  */
@@ -109,6 +109,74 @@ export function isLoopbackHost(hostHeader) {
   const host = String(hostHeader ?? '').trim().toLowerCase()
   const h = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.split(':')[0]
   return h === '127.0.0.1' || h === 'localhost' || h === '[::1]' || h === '::1'
+}
+
+/** Tailscale 的地址段：IPv4 CGNAT 100.64.0.0/10，IPv6 fd7a:115c:a1e0::/48；MagicDNS 全名以 .ts.net 结尾 */
+export const TAILSCALE_V4 = Object.freeze({ first: 100, secondMin: 64, secondMax: 127 })
+export const TAILSCALE_V6_PREFIX = Object.freeze([0xfd7a, 0x115c, 0xa1e0])
+export const TAILSCALE_SUFFIX = '.ts.net'
+
+/**
+ * Host 头拆成 { name, port }：`[v6]:port`、`[v6]`、`v4:port`、`名字:port`、裸 `::1`。
+ * 端口不是纯数字、中括号没配对 → null。name 已经小写、去掉中括号。
+ */
+export function splitHost(hostHeader) {
+  const host = String(hostHeader ?? '').trim().toLowerCase()
+  if (!host) return null
+  if (host.startsWith('[')) {
+    const end = host.indexOf(']')
+    if (end < 0) return null
+    const rest = host.slice(end + 1)
+    if (rest && !/^:\d{1,5}$/.test(rest)) return null
+    return { name: host.slice(1, end), port: rest ? Number(rest.slice(1)) : null }
+  }
+  const parts = host.split(':')
+  if (parts.length > 2) return { name: host, port: null } // 没加中括号的 IPv6
+  if (parts.length === 2 && !/^\d{1,5}$/.test(parts[1])) return null
+  return { name: parts[0], port: parts.length === 2 ? Number(parts[1]) : null }
+}
+
+/** 'a.b.c.d' → [a,b,c,d]（每段 0–255 的十进制）；不是 → null */
+export function parseIPv4(name) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(name ?? ''))
+  if (!m) return null
+  const octets = m.slice(1).map(Number)
+  return octets.every((n) => n <= 255) ? octets : null
+}
+
+/** IPv6 文本 → 8 个 16 位数；带 ::、大小写都认；不是合法 IPv6（含 IPv4 结尾的写法也不认）→ null */
+export function parseIPv6(name) {
+  const s = String(name ?? '').toLowerCase()
+  if (!/^[0-9a-f:]+$/.test(s) || s.indexOf('::') !== s.lastIndexOf('::')) return null
+  const [head, tail] = s.split('::')
+  const toHextets = (part) => (part ? part.split(':') : [])
+  const a = toHextets(head), b = tail === undefined ? [] : toHextets(tail)
+  if (a.concat(b).some((h) => !/^[0-9a-f]{1,4}$/.test(h))) return null
+  if (tail === undefined) return a.length === 8 ? a.map((h) => parseInt(h, 16)) : null
+  if (a.length + b.length > 7) return null
+  return [...a, ...new Array(8 - a.length - b.length).fill('0'), ...b].map((h) => parseInt(h, 16))
+}
+
+/**
+ * Host 头是不是自己人：回环（isLoopbackHost）、Tailscale 的 IPv4（100.64.0.0/10）、IPv6（fd7a:115c:a1e0::/48）、
+ * MagicDNS 全名（*.ts.net）、或等于本机的主机名（MagicDNS 短名，不分大小写）；端口可有可无。
+ * 手机在 tailnet 里直接打开 http://100.x.y.z:57544/desk-fish/phone，浏览器填的 Host 就是这几类之一。
+ * DNS rebinding 时浏览器填的是攻击者的域名，不在这几类里（.ts.net 的解析由 Tailscale 管，攻击者改不了）。
+ * 和 isLoopbackHost 一样只是辅助栅栏，真正的防线是 X-Desk-Fish-Key。见 docs/bridge-api.md「安全边界」。
+ * @param {{ hostname?: string }} [options] 本机主机名，默认 os.hostname()（测试时注入）
+ */
+export function isTrustedHost(hostHeader, { hostname = os.hostname() } = {}) {
+  if (isLoopbackHost(hostHeader)) return true
+  const parsed = splitHost(hostHeader)
+  if (!parsed || !parsed.name) return false
+  const { name } = parsed
+  const v4 = parseIPv4(name)
+  if (v4) return v4[0] === TAILSCALE_V4.first && v4[1] >= TAILSCALE_V4.secondMin && v4[1] <= TAILSCALE_V4.secondMax
+  const v6 = parseIPv6(name)
+  if (v6) return TAILSCALE_V6_PREFIX.every((h, i) => v6[i] === h)
+  if (name.endsWith(TAILSCALE_SUFFIX) && /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(name.slice(0, -TAILSCALE_SUFFIX.length))) return true
+  const mine = String(hostname ?? '').trim().toLowerCase()
+  return Boolean(mine) && name === mine
 }
 
 /**

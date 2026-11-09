@@ -1,15 +1,16 @@
 # 桥插件 API（dsh-desk-fish-bridge）
 
-DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注册六条路由（status / say / plans / chat / life / restart），给 Mac 桌面挂件用、让 Mac 远程重启 DSH，不开新端口。
-地址就是 DSH 网页的地址：Windows 桌面版默认 `http://127.0.0.1:57544`，Mac 经隧道访问同一个端口。
+DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注册七条 API 路由（status / say / plans / chat / life / growth / restart），给 Mac 桌面挂件用、让 Mac 远程重启 DSH，不开新端口；
+另有一张手机页 `/desk-fish/phone`（和它的几个静态文件），手机在自己的 tailnet 里打开就能看她在干嘛、给她发话（见下「`/desk-fish/phone` 及静态文件」、[phone.md](phone.md)）。
+地址就是 DSH 网页的地址：Windows 桌面版默认 `http://127.0.0.1:57544`，Mac 经隧道访问同一个端口，手机直接用 Windows 在 tailnet 里的地址 `http://100.79.219.19:57544`。
 
 安装见 [bridge-install.md](bridge-install.md)。
 
-## 访问控制（六条路由都一样，按顺序检查）
+## 访问控制（七条 API 路由都一样，按顺序检查）
 
 | 检查 | 不通过 |
 |---|---|
-| 请求的 `Host` 是回环：`127.0.0.1`、`localhost`、`[::1]`（端口随意） | `403 {"ok":false,"error":"不受信任的来源"}` |
+| 请求的 `Host` 可信（`lib/state.js` 的 `isTrustedHost`，端口可有可无）：回环 `127.0.0.1` / `localhost` / `[::1]`；Tailscale 的 IPv4 `100.64.0.0/10`；Tailscale 的 IPv6 `fd7a:115c:a1e0::/48`；以 `.ts.net` 结尾的 MagicDNS 全名；等于本机 `os.hostname()`（MagicDNS 短名，不分大小写） | `403 {"ok":false,"error":"不受信任的来源"}` |
 | 请求头 `X-Desk-Fish-Key` 等于 key 文件内容（两边都去首尾空白，空值算不匹配） | `401 {"ok":false,"error":"key 不对"}` |
 | HTTP 方法 | `405 {"ok":false,"error":"只支持 GET"}`（或 `只支持 POST`） |
 | `/say` 每 60 秒最多 6 次（见下） | `429 {"ok":false,"error":"说太快了，等一下"}` |
@@ -21,7 +22,13 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 - **`Host` 头是客户端自己填的，可伪造。** 它只能挡浏览器里的跨站请求和 DNS rebinding（浏览器不让页面改 `Host`）。
   经 `tailscale serve`、ssh 转发、反向代理进来的请求，谁都能把 `Host` 写成 `127.0.0.1`，所以 403 挡不住拿着 curl 的人。
-  `isLoopbackReq` 保留着是因为便宜、对浏览器有效，不是因为它可靠。
+  `isTrustedReq` 保留着是因为便宜、对浏览器有效，不是因为它可靠。
+- **Host 放宽到自己的 tailnet 以后，DNS rebinding 仍然挡得住。** 手机页要在手机浏览器里直接打开 `http://100.79.219.19:57544/…`，
+  所以 2026-11 起 Host 除了回环还认 Tailscale 的地址段（`100.64.0.0/10`、`fd7a:115c:a1e0::/48`）、`*.ts.net` 和本机主机名（`isTrustedHost`）。
+  DNS rebinding 的套路是：攻击者让自己的域名先解析到他的服务器、再改成解析到这台机器，受害者浏览器里的页面就能往这台机器发请求——
+  但浏览器发出去的 `Host` 永远是**攻击者的域名**（`evil.com`），不是 `100.x`、不是 `.ts.net`、也不是本机名，照样 403。
+  攻击者也伪造不出这几类名字：`100.64.0.0/10` 是 IP 不是域名；`*.ts.net` 的解析由 Tailscale 管，别人的 tailnet 里的名字解析到的是别人的节点、
+  到不了这台机器；本机主机名没有后缀，不是能注册的域名。还得记住 Host 本来就是辅助栅栏——真防线还是 key，拿不到 key 的请求过了 Host 也是 401。
 - **真正的防线是 `X-Desk-Fish-Key`**：比较的是 sha256 的 `timingSafeEqual`，key 是 32 字节随机数。谁拿到 key 谁就能看状态、给鱼捎话；所以 key 只在 Windows 本机生成、手动带到 Mac，不经聊天软件、不进仓库（见 [bridge-install.md](bridge-install.md)）。
 - 自定义请求头本身也挡浏览器跨站请求（带它会触发 CORS 预检，本插件不回 CORS 头）。
 - **转发只暴露给自己的设备。** 用 Tailscale 时 `tailscale serve` 默认只对自己 tailnet 内的设备开放，不要用 `tailscale funnel`（那是公网）；用 ssh 隧道时只绑回环（`-L 127.0.0.1:57544:127.0.0.1:57544`）。DSH 自己的端口也不要开到局域网。
@@ -520,13 +527,33 @@ claude-task 的调研（`research --bg`）和 app 部署（`apply --go`）在后
 - 兜底：桥启动时删掉超过 3 天还没人处理的（按 `at`，没有就看 mtime）；persona 里也让她醒来时看一眼这个目录，桥没开时靠这个。
 - `requestId` 是 `desk-fish-notice-<id>-<mtime>`。
 
+## `/desk-fish/phone` 及静态文件
+
+手机页：手机装了 Tailscale、登在同一个 tailnet 里，浏览器打开 `http://100.79.219.19:57544/desk-fish/phone` 就能看她的图、一句话、作息、养成、最近 8 次来回，底部给她发话。
+怎么拿链接、加到主屏幕、安全说明见 [phone.md](phone.md)。代码在 `lib/phone.js`（路由）、`lib/phone-view.js`（纯函数）、`assets/phone/`（页面），测试 `tests/bridge-phone.test.mjs`。
+
+| 路径 | 文件 | `Content-Type` | `Cache-Control` |
+|---|---|---|---|
+| `GET /desk-fish/phone` | `assets/phone/index.html` | `text/html; charset=utf-8` | `no-cache` |
+| `GET /desk-fish/phone/app.js` | `assets/phone/app.js` | `text/javascript; charset=utf-8` | `no-cache` |
+| `GET /desk-fish/phone/view.js` | `lib/phone-view.js`（直接送这个文件，页面和测试用同一份纯函数） | `text/javascript; charset=utf-8` | `no-cache` |
+| `GET /desk-fish/phone/img/<名字>.png` | `assets/phone/img/<名字>.png`，名字只有 `idle` / `sleep` / `watch` / `phone` / `happy`（从 `apps/widget/assets/sprites-v2/` 原样复制） | `image/png` | `public, max-age=86400` |
+
+- **不查 key**：页面本身没有秘密；key 存在手机浏览器的 `localStorage` 里，由 `app.js` 带在 `X-Desk-Fish-Key` 里去调上面的 API，API 的门禁一个没少。
+- **Host 仍要可信**（同上表第一行），不然 `403`；`GET` / `HEAD` 以外 `405`；文件不在 `404 {"ok":false,"error":"文件不存在"}`。
+- **只认表里这 8 条路径**：每条用 `register({ kind: 'exact' })` 单独注册，不做前缀匹配、不拼用户给的路径，`img/../../lib/state.js` 这种根本没有路由。
+- 响应都带 `X-Content-Type-Options: nosniff`；HTML 另带 `Content-Security-Policy: default-src 'self'; …`（页面只用自己的脚本、样式、图和接口，没有第三方）和 `Referrer-Policy: no-referrer`。
+- 页面怎么选图、一句话怎么来（和挂件同一套口径：`fish.live` 新鲜时优先，否则 `fish.state`，醒着时 `life.activity` 在看视频就趴床玩手机）见 `lib/phone-view.js` 头部注释和 [phone.md](phone.md)。
+- 上线和别的路由一样：Windows 上更新桥插件后 `reload-bridge.mjs` 热替换或重启 DSH，在那之前 `/desk-fish/phone` 是 DSH 自己的 404。
+
 ## 错误码总表
 
 | 码 | 含义 |
 |---|---|
 | 400 | 请求体不对（`/say`） |
 | 401 | key 不对 / 没带 / key 文件不存在 |
-| 403 | Host 不是回环 |
+| 403 | Host 不可信（不是回环，也不是自己 tailnet 的地址 / 名字） |
+| 404 | `/desk-fish/phone/…` 的静态文件不在 |
 | 405 | 方法不对 |
 | 409 | `/restart` 已经在进行 |
 | 429 | `/say` 说太快了（每 60 秒最多 6 次） |
@@ -534,4 +561,4 @@ claude-task 的调研（`research --bg`）和 app 部署（`apply --go`）在后
 | 501 | `/restart` 不在 Windows 上（只有 Windows 的 DSH 能这样重启） |
 | 503 | 鱼的会话还没建立（`/say`） |
 
-所有响应都是 `application/json; charset=utf-8`、`Cache-Control: no-store`。
+API 的响应都是 `application/json; charset=utf-8`、`Cache-Control: no-store`；`/desk-fish/phone` 的静态文件见上一节。

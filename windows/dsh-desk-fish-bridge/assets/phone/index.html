@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="啾啾">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f1ea">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#15171c">
+<title>啾啾</title>
+<link rel="icon" href="/desk-fish/phone/img/idle.png">
+<link rel="apple-touch-icon" href="/desk-fish/phone/img/happy.png">
+<style>
+/* 手机页：390 宽设计，桌面也能看。零依赖，不引外部资源；样式只在这一个文件里。 */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f1ea;
+  --card: #fffdf9;
+  --ink: #2b2622;
+  --muted: #8a7f74;
+  --line: #e7dfd4;
+  --accent: #e9875c;
+  --accent-ink: #ffffff;
+  --fish: #f1e9df;
+  --ok: #58a66a;
+  --bad: #d9534f;
+  --bar: #efe4d6;
+  --shadow: 0 6px 24px rgba(60, 40, 20, .08);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171c;
+    --card: #1f2229;
+    --ink: #ece7e1;
+    --muted: #8e8a84;
+    --line: #2c3038;
+    --accent: #e9875c;
+    --accent-ink: #1a120d;
+    --fish: #272b33;
+    --bar: #2a2e37;
+    --shadow: 0 6px 24px rgba(0, 0, 0, .35);
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.wrap { width: 100%; max-width: 520px; margin: 0 auto; padding: 0 16px; }
+
+/* 顶栏 */
+.top {
+  position: sticky; top: 0; z-index: 2;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  padding-top: env(safe-area-inset-top);
+}
+.top .wrap { display: flex; align-items: center; justify-content: space-between; height: 52px; }
+.name { font-weight: 700; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
+body.offline .dot { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 20%, transparent); }
+.gear {
+  appearance: none; border: 0; background: transparent; color: var(--muted);
+  font-size: 20px; line-height: 1; width: 40px; height: 40px; border-radius: 50%; cursor: pointer;
+}
+.gear:active { background: var(--line); }
+
+/* 舞台：她的图 + 一句话 + 作息 + 养成 */
+.stage { text-align: center; padding: 8px 0 4px; }
+.pic {
+  display: block; margin: 0 auto;
+  height: min(38vh, 300px); width: auto; max-width: 80%;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .14));
+  transition: filter .4s, opacity .4s;
+}
+body.offline .pic { filter: grayscale(1) opacity(.55); }
+.headline { margin: 10px 0 2px; font-size: 17px; font-weight: 600; min-height: 1.5em; word-break: break-word; }
+.life { margin: 0; color: var(--muted); font-size: 13px; min-height: 1.4em; }
+.growth {
+  margin: 12px auto 0; padding: 10px 12px; max-width: 360px;
+  background: var(--card); border-radius: 14px; box-shadow: var(--shadow);
+  font-size: 13px; text-align: left;
+}
+.growth[hidden] { display: none; }
+.growth .row { display: flex; align-items: baseline; gap: 8px; }
+.growth .lv { font-weight: 700; color: var(--accent); }
+.growth .title { color: var(--ink); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { height: 6px; background: var(--bar); border-radius: 3px; margin: 7px 0 6px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width .6s; }
+.growth .counts { color: var(--muted); font-size: 12px; }
+
+/* 聊天流：老大靠右、她靠左 */
+.chat { padding: 14px 0 8px; display: flex; flex-direction: column; gap: 10px; }
+.empty { color: var(--muted); text-align: center; font-size: 13px; padding: 18px 0; }
+.msg { display: flex; flex-direction: column; max-width: 82%; }
+.msg.owner { align-self: flex-end; align-items: flex-end; }
+.msg.fish { align-self: flex-start; align-items: flex-start; }
+.bubble {
+  padding: 9px 13px; border-radius: 18px; word-break: break-word; white-space: pre-wrap;
+  font-size: 15px; line-height: 1.45;
+}
+.msg.owner .bubble { background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 6px; }
+.msg.fish .bubble { background: var(--fish); color: var(--ink); border-bottom-left-radius: 6px; }
+.msg.pending .bubble { opacity: .6; }
+.meta { color: var(--muted); font-size: 11px; margin: 3px 6px 0; }
+
+/* 底部输入区：留了一个放录音键的位置（.slot），现在宽度 0 */
+main { flex: 1; padding-bottom: 96px; }
+.compose {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.compose form { display: flex; align-items: center; gap: 8px; padding: 10px 0 6px; }
+.slot { flex: 0 0 0; width: 0; height: 40px; } /* 以后的录音键放这里：宽度改成 40px，里面放一个 <button> */
+.compose input {
+  flex: 1; min-width: 0; height: 40px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 20px;
+  background: var(--card); color: var(--ink); font: inherit; font-size: 16px;
+}
+.compose input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 0; }
+.compose button[type=submit] {
+  height: 40px; padding: 0 16px; border: 0; border-radius: 20px;
+  background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer;
+}
+.compose button[type=submit]:disabled { opacity: .5; }
+.hint { margin: 0; min-height: 18px; padding: 0 4px 6px; font-size: 12px; color: var(--muted); }
+.hint.bad { color: var(--bad); }
+
+/* key 的小表单 */
+.sheet {
+  position: fixed; inset: 0; z-index: 5;
+  background: rgba(0, 0, 0, .45);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.sheet[hidden] { display: none; }
+.sheet .card {
+  width: 100%; max-width: 520px; background: var(--card); color: var(--ink);
+  border-radius: 18px 18px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+  box-shadow: var(--shadow);
+}
+.sheet h2 { margin: 0 0 6px; font-size: 17px; }
+.sheet p { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+.sheet textarea {
+  width: 100%; min-height: 64px; padding: 10px 12px; resize: vertical;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink);
+  font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.sheet .err { color: var(--bad); font-size: 13px; min-height: 18px; margin: 6px 0 8px; }
+.sheet .actions { display: flex; gap: 10px; justify-content: flex-end; }
+.sheet button {
+  height: 38px; padding: 0 16px; border-radius: 19px; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink); font: inherit; cursor: pointer;
+}
+.sheet button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+.sheet button:disabled { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="name">啾啾 <span class="dot" id="dot" aria-hidden="true"></span></div>
+    <button class="gear" id="gear" type="button" aria-label="换 key" title="换 key">⚙</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="stage">
+    <img class="pic" id="pic" src="/desk-fish/phone/img/idle.png" alt="啾啾" decoding="async">
+    <p class="headline" id="headline">…</p>
+    <p class="life" id="life"></p>
+    <div class="growth" id="growth" hidden>
+      <div class="row"><span class="lv" id="lv"></span><span class="title" id="title"></span></div>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="counts" id="counts"></div>
+    </div>
+  </section>
+  <section class="chat" id="chat" aria-live="polite"></section>
+</main>
+
+<footer class="compose">
+  <form class="wrap" id="form" autocomplete="off">
+    <div class="slot" id="voice-slot" aria-hidden="true"></div>
+    <input id="text" type="text" maxlength="500" placeholder="跟她说一句" enterkeyhint="send" autocapitalize="off" autocorrect="off">
+    <button id="send" type="submit">发送</button>
+  </form>
+  <p class="hint wrap" id="hint"></p>
+</footer>
+
+<div class="sheet" id="sheet" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <h2 id="sheet-title">把 bridge.key 的内容贴到这里</h2>
+    <p>在 Windows 上是 <code>%USERPROFILE%\.desk-fish\bridge.key</code>，Mac 上是 <code>~/.desk-fish/bridge.key</code>。只存在这台手机的浏览器里，不发给别人。</p>
+    <textarea id="key-input" rows="2" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="43 个字符的一串"></textarea>
+    <div class="err" id="key-err"></div>
+    <div class="actions">
+      <button type="button" id="key-cancel">取消</button>
+      <button type="button" class="primary" id="key-save">保存</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/desk-fish/phone/app.js"></script>
+</body>
+</html>
