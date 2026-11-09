@@ -66,7 +66,7 @@ kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画
 
 关键帧（ChatGPT 出图 → `keyframe.py` 对齐抠像）放 `tools/clips/work/keyframes/stage/`：`<锚点>-poke.png`、`desk-lamp.png`、`bed-stretch.png`、`bed-whale.png`、`window-touch.png`，各带 `-mask.png`，全部基于现有停留画面做局部修改。`kf-import` 暂时还是按 `loops` 登记（from = to），这几类要手动挪到对应字段并补 `peakMs` / `toggleMs` / `name`；`npm test` 会校验字段、锚点、片子文件都在。
 
-无头验证（Chrome）：`node tools/clips/keyframes/probe-room.mjs 'http://127.0.0.1:8765/room/index.html' '[[0,"roomDemo.click(1186,566)"],[2000,"roomDemo.clipping()"],[0,"roomDemo.tap(\\"lamp\\")"]]'`（先 `cd apps/widget && python3 -m http.server 8765`），`roomDemo` 的互动接口见 widget.md。
+无头验证（Chrome）：`node tools/clips/keyframes/probe-room.mjs 'http://127.0.0.1:8765/room/index.html' '[[0,"roomDemo.click(1186,566)"],[2000,"roomDemo.clipping()"],[0,"roomDemo.tap(\\"lamp\\")"]]'`（先 `node tools/clips/keyframes/serve-room.mjs apps/widget 8765`；别用 python 的 http.server，它不支持 Range，webm 不能 seek，反应片倒放会失效），`roomDemo` 的互动接口见 widget.md。
 
 ### 被戳反应、按台灯、小动作（2026-11-10）
 

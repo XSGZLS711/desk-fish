@@ -307,7 +307,7 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
 没有 `window.fish` 时由查询串驱动：`?state=sleep`、`?bubble=你好`、`?demo=1`（自动循环：去窗边 → 回床 → 收到消息 → 回复 → 睡觉 → 书架 → 书桌 → 地毯；然后按一天作息走一遍：下雨夜里睡觉 → 起床坐床沿、窗外亮 → 书桌 → 趴床看视频 → 地毯发呆 → 下雨了去窗边 → 晚上回评论 → 睡觉，每段约 12 秒，用 `sampleLife` 造的 life 走真实的推送路径）。Chrome 不允许 `file://` 页面加载 ES module 和 fetch，所以起个静态服务：
 
 ```bash
-cd apps/widget && python3 -m http.server 8765
+node tools/clips/keyframes/serve-room.mjs apps/widget 8765   # 带 Range 的静态服务器；python http.server 不支持 Range，webm 不能 seek，反应片的倒放会失效
 open 'http://localhost:8765/room/index.html?demo=1'
 ```
 
