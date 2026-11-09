@@ -27,7 +27,7 @@ import path from 'node:path'
 import { ANY, SCENE_DIR, parseScene } from '../../apps/widget/room/lib/scene.mjs'
 import { requireFfmpeg, probe, run, readRaw, writePng, compareRaw, edgeFrames, streamFrames, vp9Args } from './lib/media.mjs'
 import { fitRect, alignTo, refineRect, mix, easeWeights, sideBySide, cropPixels, unionBox } from './lib/frames.mjs'
-import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs, herBox, pad16x9, clipName, registerTransition, unregisterTransition, registerPose, registerLoop } from './lib/room-still.mjs'
+import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs, herBox, pad16x9, clipName, registerTransition, unregisterTransition, registerPose, registerLoop, registerReaction, registerAction, registerLamp } from './lib/room-still.mjs'
 import { fileURLToPath } from 'node:url'
 import { roomPrompt, seqPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
 import { actionRegion, chooseWindow, featherMask, blendMask, FEATHER } from './lib/seq.mjs'
@@ -66,7 +66,8 @@ const USAGE = `用法：
   node tools/clips/room.mjs remove <from> <to> [--keep-file]
   node tools/clips/room.mjs seq-prep <from> <to>
   node tools/clips/room.mjs seq-import <视频> <from> <to> [--speed 1.2] [--ease ${DEFAULTS.ease}] [--no-reverse] [--fast] [--no-register]
-  node tools/clips/room.mjs kf-import <视频> <from> <to> --keys <停留画面目录> --window x,y,w,h [--reverse] [--speed 1.2] [--ease ${KF_EASE}] [--fast] [--no-register]`
+  node tools/clips/room.mjs kf-import <视频> <from> <to> --keys <停留画面目录> --window x,y,w,h [--reverse] [--speed 1.2] [--ease ${KF_EASE}] [--fast] [--no-register]
+      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--name <片名>]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧）、按台灯（lamp，toggleMs）、小动作（actions.<from>[]）`
 
 /** 渲染一个锚点的静态画面到 PNG，返回 rgb24。 */
 function renderStill(tools, scene, anchor, file, pad = null) {
@@ -566,6 +567,23 @@ export function colorLuts(pairs, threshold = 8) {
 const applyLuts = (buf, luts) => { for (let p = 0; p < buf.length; p += 3) { buf[p] = luts[0].lut[buf[p]]; buf[p + 1] = luts[1].lut[buf[p + 1]]; buf[p + 2] = luts[2].lut[buf[p + 2]] } return buf }
 
 /**
+ * 反应片 / 按灯片「到位」的那一帧：dists 是每帧和最后一帧的距离。噪声地板 = 最后 tail 那段的中位数，门槛 = 地板 + frac × (最大 − 地板)，
+ * 最后一个超过门槛的帧的下一帧就是到位（之后只剩编码噪声）。返回帧号（0 起）。
+ */
+export function settleIndex(dists, { tail = 0.2, frac = 0.15 } = {}) {
+  const n = dists.length
+  if (n < 2) return 0
+  const tailPart = Array.from(dists.slice(Math.floor(n * (1 - tail)))).sort((a, b) => a - b)
+  const plateau = tailPart[tailPart.length >> 1]
+  let max = -Infinity
+  for (const d of dists) if (d > max) max = d
+  const thr = plateau + frac * (max - plateau)
+  let last = -1
+  for (let i = 0; i < n; i++) if (dists[i] > thr) last = i
+  return Math.min(n - 1, last + 1)
+}
+
+/**
  * 首尾帧片子：首帧、尾帧都是我们做好的整间房停留画面（底图 + 她，tools/clips/work/keyframes 那套），上传的是按动作范围裁的一块（--window）。
  * 对齐 → 核对首帧、尾帧 → 只留动作那一块（左上角水印那块换回底图）、边缘渐变进底图、头尾向停留画面渐变 → VP9
  * → 两头的停留画面裁成 poses/<锚点>.png → 登记 transitions + poses；from 和 to 相同就是原地循环，登记进 loops。
@@ -574,9 +592,16 @@ async function cmdKfImport(args) {
   const { values, positionals } = parse(args, {
     keys: { type: 'string' }, window: { type: 'string' }, 'min-ssim': { type: 'string' }, 'min-psnr': { type: 'string' }, ease: { type: 'string' }, speed: { type: 'string' },
     fast: { type: 'boolean' }, 'no-register': { type: 'boolean' }, scene: { type: 'string' }, work: { type: 'string' }, reverse: { type: 'boolean' },
+    as: { type: 'string' }, peak: { type: 'string' }, toggle: { type: 'string' }, name: { type: 'string' },
   })
   const [video, from, to] = positionals
   if (!video || !from || !to || !values.keys || !values.window) throw new Error(`kf-import 要视频、from、to、--keys <停留画面目录>、--window x,y,w,h\n${USAGE}`)
+  const mode = values.as ?? 'transition'
+  if (!['transition', 'reaction', 'lamp', 'action'].includes(mode)) throw new Error(`--as 只能是 reaction / lamp / action：${values.as}`)
+  const special = mode !== 'transition' // to 是关键帧名（stage/<to>.png），不是锚点；片子登记进 reactions / lamp / actions，不写 poses/<to>
+  if (special && values.reverse) throw new Error('--as 的片子不用 --reverse（反应片由房间页倒放）')
+  const peakOpt = values.peak == null ? null : number(values.peak, '--peak', { min: 0, max: 60 })
+  const toggleOpt = values.toggle == null ? null : number(values.toggle, '--toggle', { min: 0, max: 60 })
   const limits = {
     minSsim: number(values['min-ssim'], '--min-ssim', { min: 0, max: 1, fallback: DEFAULTS.minSsim }),
     minPsnr: number(values['min-psnr'], '--min-psnr', { min: 0, max: 100, fallback: DEFAULTS.minPsnr }),
@@ -589,8 +614,8 @@ async function cmdKfImport(args) {
   if (!fs.existsSync(scenePath)) { fs.copyFileSync(SCENE_PATH, scenePath); say(`没有 ${rel(scenePath)}，从 scene2.json 复制了一份`) }
   const scene = loadScene(scenePath)
   checkAnchor(scene, from)
-  checkAnchor(scene, to)
-  const loop = from === to
+  if (!special) checkAnchor(scene, to)
+  const loop = !special && from === to
   const W = scene.width, H = scene.height
   const wv = values.window.split(',').map(Number)
   if (wv.length !== 4 || wv.some((v) => !Number.isInteger(v)) || wv[0] < 0 || wv[1] < 0 || wv[2] <= 0 || wv[3] <= 0 || wv[0] + wv[2] > W || wv[1] + wv[3] > H) {
@@ -702,6 +727,14 @@ async function cmdKfImport(args) {
   const halves = []
   for (let k = 0; k < frameCount; k += 2) halves.push(halfGray3(regionFrame(k), RW, RH).map((ch) => Uint8Array.from(ch, (v) => Math.round(v))))
   const plate = cleanPlate(halves, hw, hh)
+  // 反应片 / 按灯片：她「到位」的那一帧（每隔一帧比一次和最后一帧的距离）
+  let settleSec = null
+  if (special && halves.length > 2) {
+    const lastH = halves[halves.length - 1]
+    const dists = halves.map((h) => { let sum = 0; for (let c = 0; c < 3; c++) for (let j = 0; j < hw * hh; j++) sum += Math.abs(h[c][j] - lastH[c][j]); return sum / (3 * hw * hh) })
+    settleSec = settleIndex(dists) * 2 / fps
+    say(`到位：${fmt(settleSec, 2)} 秒（之后画面不再变）`)
+  }
   const shellHalf = halfGray3(shellRegion, RW, RH).map((ch) => boxBlur(ch, hw, hh, MATTE.blur))
   const filled = fillPlate(plate, shellHalf)
   say(`干净背景：${halves.length} 帧逐像素取中位数，其中 ${(filled / (hw * hh) * 100).toFixed(1)}% 是她待得久的地方，换成底图`)
@@ -723,7 +756,7 @@ async function cmdKfImport(args) {
   if (herPlan.length) say(`她的颜色：开头 ${describeFix(herPlan[Math.min(1, herPlan.length - 1)])}${loop ? `；中间 ${describeFix(herPlan[herPlan.length >> 1])}` : ''}；结尾 ${describeFix(herPlan[Math.max(0, herPlan.length - 2)])}`)
   let firstHer = null, lastHer = null, midHer = null
   const midIndex = Math.round((info.duration ?? 5) / speed * fps / 2)
-  const clip = loop ? `clips/${from}-loop.webm` : clipName(from, to)
+  const clip = special ? `clips/${values.name ?? (mode === 'reaction' ? `${from}-poke` : mode === 'lamp' ? 'desk-lamp' : to)}.webm` : loop ? `clips/${from}-loop.webm` : clipName(from, to)
   const out = path.join(WIDGET_DIR, SCENE_DIR, clip)
   const tmp = `${out}.part.webm`
   fs.mkdirSync(path.dirname(out), { recursive: true })
@@ -783,7 +816,7 @@ async function cmdKfImport(args) {
 
   // 两头的停留画面做成姿势图：她的轮廓框里只有她（rgba，轮廓外透明），不带底图——窗外提亮、雨丝这些叠加效果不会被一块矩形盖住
   const poses = []
-  for (const [name, K, b] of loop ? [[from, A, boxA]] : [[from, A, boxA], [to, B, boxB]]) {
+  for (const [name, K, b] of loop || special ? [[from, A, boxA]] : [[from, A, boxA], [to, B, boxB]]) {
     const rect = evenRectWithin(b, { x: 0, y: 0, w: W, h: H }, 4)
     const image = `poses/${name}`
     const box = rectBox(rect)
@@ -813,12 +846,33 @@ async function cmdKfImport(args) {
   if (values['no-register']) { say('没登记（--no-register）'); return 0 }
   const rect = [region.x, region.y, RW, RH]
   let text = fs.readFileSync(scenePath, 'utf8')
-  text = loop ? registerLoop(text, from, { clip, ms, rect, alpha: true }) : registerTransition(text, { from, to, clip, ms, rect, alpha: true })
-  if (back) text = registerTransition(text, { ...back, rect })
+  let what
+  if (special) {
+    const entry = { clip, ms, rect, alpha: true }
+    const atMs = (sec) => Math.max(1, Math.min(ms, Math.round(sec * 1000)))
+    if (mode === 'reaction') {
+      entry.peakMs = atMs(peakOpt ?? settleSec ?? ms / 1000)
+      text = registerReaction(text, from, entry)
+      what = `${from} 被戳的反应（高点 ${entry.peakMs} 毫秒）`
+    } else if (mode === 'lamp') {
+      entry.toggleMs = atMs(toggleOpt ?? settleSec ?? ms / 1000)
+      if (from !== 'desk') entry.anchor = from
+      text = registerLamp(text, entry)
+      what = `按台灯（灯在 ${entry.toggleMs} 毫秒切换）`
+    } else {
+      if (values.name) entry.name = values.name
+      text = registerAction(text, from, entry)
+      what = `${from} 的小动作 ${values.name ?? to}`
+    }
+  } else {
+    text = loop ? registerLoop(text, from, { clip, ms, rect, alpha: true }) : registerTransition(text, { from, to, clip, ms, rect, alpha: true })
+    if (back) text = registerTransition(text, { ...back, rect })
+    what = loop ? `${from} 的原地循环` : `${from} → ${to}`
+  }
   for (const p of poses) text = registerPose(text, p.name, { image: p.image, rect: p.rect })
   parseScene(JSON.parse(text))
   fs.writeFileSync(scenePath, text)
-  say(`登记进 ${rel(scenePath)}：${loop ? `${from} 的原地循环` : `${from} → ${to}`}，姿势图 ${poses.map((p) => p.name).join('、')}`)
+  say(`登记进 ${rel(scenePath)}：${what}，姿势图 ${poses.map((p) => p.name).join('、')}`)
   return 0
 }
 

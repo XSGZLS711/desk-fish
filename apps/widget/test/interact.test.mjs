@@ -27,6 +27,8 @@ import { mapStatus, extractNote, statusLive } from '../lib/state.mjs'
 import { read, roomRenderer, renderer, main } from './harness.mjs'
 
 const raw = () => JSON.parse(read(SCENE_FILE))
+/** 正式场景去掉 reactions / actions / lamp（2026-11-10 起正式场景里登记了被戳片和按灯片）：测「没登记时用循环顶着」那条路用它。 */
+const bare = () => { const { reactions, actions, lamp, ...rest } = raw(); return rest }
 const scene = parseScene(raw())
 const rnd = () => 0.5
 const plain = (v) => JSON.parse(JSON.stringify(v))
@@ -46,8 +48,11 @@ test('scene: hotspots / reactions / actions / lamp parse; names and shapes are c
   assert.deepEqual(Object.keys(sc.hotspots), ['lamp', 'phone', 'laptop', 'window'])
   assert.equal(sc.hotspots.lamp.polygon.length, 4, 'rect 展开成四个点')
   assert.ok(sceneClips(sc).includes('clips/bed-poke.webm') && sceneClips(sc).includes('clips/bed-whale.webm') && sceneClips(sc).includes('clips/desk-lamp.webm'))
-  const empty = parseScene(raw())
+  const empty = parseScene(bare())
   assert.deepEqual([empty.reactions, empty.actions, empty.lamp], [{}, {}, null], '省略 = 没有')
+  const real = parseScene(raw())
+  assert.deepEqual(Object.keys(real.reactions).sort(), ['bed', 'desk', 'phone', 'rug', 'sleep', 'window'], '正式场景：六处都有被戳片（2026-11-10）')
+  assert.ok(real.lamp && real.lamp.toggleMs > 0 && real.lamp.toggleMs < real.lamp.ms, '正式场景：按灯片')
   const bad = (patch, pattern) => assert.throws(() => parseScene({ ...raw(), ...patch }), pattern)
   bad({ reactions: { attic: BED_POKE } }, /reactions\.attic 不是锚点/)
   bad({ reactions: { bed: { ...BED_POKE, peakMs: undefined } } }, /reactions\.bed\.peakMs/)
@@ -304,7 +309,7 @@ const advanceWithLoops = (ui, ms, step = 500) => {
 }
 
 test('room page: hovering marks her and the hotspots; poking plays the loop as a stand-in, a second click mid-clip is ignored, the lines change, every poke is reported', async () => {
-  const ui = await page()
+  const ui = await page({ sceneJson: bare() })
   assert.equal(ui.demo().place().anchor, HOME)
   const [cx, cy] = center(ui)
   assert.equal(ui.demo().hover(cx, cy), 'her')
@@ -366,8 +371,17 @@ test('room page: a registered reaction clip plays forward to the peak at a rando
   assert.deepEqual(ui.interactions, ['poke'])
 })
 
+test('room page (real scene, 2026-11-10): poking her on the bed plays the registered reaction clip, marked as a reaction', async () => {
+  const ui = await page()
+  const [cx, cy] = center(ui)
+  assert.equal(ui.demo().click(cx, cy), 'poke')
+  const c = clipping(ui)
+  assert.deepEqual([c.clip, c.kind, c.from, c.to], ['clips/bed-poke.webm', 'reaction', HOME, HOME])
+  assert.equal(ui.demo().click(cx, cy), 'ignored', '反应片播放中再点忽略')
+})
+
 test('room page: three taps within 10 s wake her — sleep → bed, stretch if registered, 「……叫我干嘛」, 30 s, then back to sleep; taps during the stir clip still count', async () => {
-  const ui = await page({ sceneJson: { ...raw(), actions: { bed: [STRETCH] } } })
+  const ui = await page({ sceneJson: { ...bare(), actions: { bed: [STRETCH] } } })
   settleTo(ui, sampleLife(Date.now(), { phase: 'sleep' }))
   assert.equal(ui.demo().place().anchor, 'sleep')
   const [cx, cy] = center(ui)
@@ -411,7 +425,7 @@ test('room page: poking her while she reads in bed replays the phone loop and sa
 })
 
 test('room page lamp: clicking toggles the glow and the desk dimming; awake she glances with a line; the user setting survives until the routine switches', async () => {
-  const ui = await page()
+  const ui = await page({ sceneJson: bare() })
   const lampPt = spot('lamp')
   assert.ok(!ui.stage.classList.contains('lamp-off'))
   assert.equal(ui.demo().click(...lampPt), 'glance')
@@ -436,7 +450,7 @@ test('room page lamp: clicking toggles the glow and the desk dimming; awake she 
 })
 
 test('room page lamp: switched off while she works at the desk → 「黑着怎么干活」 and she presses it back on (lamp clip when registered, with the toggle at toggleMs)', async () => {
-  const ui = await page({ sceneJson: { ...raw(), lamp: DESK_LAMP } })
+  const ui = await page({ sceneJson: { ...bare(), lamp: DESK_LAMP } })
   settleTo(ui, sampleLife(Date.now(), { phase: 'day', kind: 'reply' }))
   assert.equal(ui.demo().place().anchor, 'desk')
   assert.equal(ui.demo().click(...spot('lamp')), 'press-back')
@@ -453,16 +467,16 @@ test('room page lamp: switched off while she works at the desk → 「黑着怎�
   assert.equal(clipping(ui), null)
   assert.equal(ui.demo().place().anchor, 'desk')
   // 没登记按灯片：等一下直接亮
-  const bare = await page()
-  settleTo(bare, sampleLife(Date.now(), { phase: 'day', kind: 'reply' }))
-  assert.equal(bare.demo().click(...spot('lamp')), 'press-back')
-  assert.ok(bare.stage.classList.contains('lamp-off'))
-  bare.time.advance(LAMP_PRESS_FALLBACK_MS + 10)
-  assert.ok(!bare.stage.classList.contains('lamp-off'))
+  const plainUi = await page({ sceneJson: bare() })
+  settleTo(plainUi, sampleLife(Date.now(), { phase: 'day', kind: 'reply' }))
+  assert.equal(plainUi.demo().click(...spot('lamp')), 'press-back')
+  assert.ok(plainUi.stage.classList.contains('lamp-off'))
+  plainUi.time.advance(LAMP_PRESS_FALLBACK_MS + 10)
+  assert.ok(!plainUi.stage.classList.contains('lamp-off'))
 })
 
 test('room page lamp story: lit while she sleeps → 20–60 s later she sits up (「开灯干嘛？」), walks to the desk, switches it off, walks back and lies down; lit again within 10 min → only a grumble', async () => {
-  const ui = await page()
+  const ui = await page({ sceneJson: bare() })
   settleTo(ui, sampleLife(Date.now(), { phase: 'sleep' }))
   assert.ok(ui.stage.classList.contains('lamp-off'))
   const lampPt = spot('lamp')
@@ -505,7 +519,7 @@ test('room page lamp story: lit while she sleeps → 20–60 s later she sits up
 })
 
 test('room page: the phone lights up for 5 s with the time and the latest message; the laptop shows her task or the desktop; the window toggles the rain sound only while it rains', async () => {
-  const ui = await page()
+  const ui = await page({ sceneJson: bare() })
   ui.send('ChatLatest', { at: '2026-11-09T01:00:00.000Z', owner: '啾啾，在房间里干嘛呢', fish: '在书桌前看平板呢' })
   assert.equal(ui.demo().click(...spot('phone')), 'phone')
   assert.ok(ui.els['phone-screen'].classList.contains('show'))

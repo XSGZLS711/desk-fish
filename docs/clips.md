@@ -68,6 +68,21 @@ kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画
 
 无头验证（Chrome）：`node tools/clips/keyframes/probe-room.mjs 'http://127.0.0.1:8765/room/index.html' '[[0,"roomDemo.click(1186,566)"],[2000,"roomDemo.clipping()"],[0,"roomDemo.tap(\\"lamp\\")"]]'`（先 `cd apps/widget && python3 -m http.server 8765`），`roomDemo` 的互动接口见 widget.md。
 
+### 被戳反应、按台灯、小动作（2026-11-10）
+
+同一条 `kf-import`，`to` 换成关键帧名（`stage/<名>.png` + `-mask.png`，ChatGPT 出的图经 `keyframe.py` 抠回空房间），加 `--as`：
+
+```bash
+node tools/clips/room.mjs kf-import <mp4> bed bed-poke --keys tools/clips/work/keyframes/stage --window 870,260,609,609 --as reaction      # → clips/bed-poke.webm，登记 reactions.bed（peakMs 自动找「到位」那一帧，--peak <秒> 可指定）
+node tools/clips/room.mjs kf-import <mp4> desk desk-lamp --keys … --window 258,154,425,425 --as lamp                                     # → clips/desk-lamp.webm，登记 lamp（toggleMs = 手碰到灯那一帧，--toggle <秒> 可指定）
+node tools/clips/room.mjs kf-import <mp4> bed bed-stretch --keys … --window … --as action [--name stretch]                               # → clips/bed-stretch.webm，登记进 actions.bed[]
+```
+
+片子是 姿势 → 高点，房间页正放到 peakMs 停半秒再倒放回来，所以不用 `--reverse`；`to` 不是锚点，不写 `poses/<to>.png`。「到位」= 每帧和最后一帧的距离降到编码噪声地板之后的第一帧（`settleIndex`）。
+按灯那张关键帧的轮廓要**只有她**（手臂伸到台灯上那块按肤色留）：轮廓里要是把台灯、笔记本也算进去，视频里那块不动，核对会报「抠像没把她留全」。
+拍片前的首尾帧和提示词：`python3 tools/clips/keyframes/kfclip.py bed bed-poke`（kfclip 认识这 10 个关键帧名）；下载回来的 mp4 用 `python3 tools/clips/keyframes/identify.py <目录> --pairs a,b,…` 按首尾帧认出是哪段。
+即梦操作上的坑：换不同比例的首尾帧要先把两张都删掉（`[class*=remove-button-container]`）再传；上传槽的位置随提示词长短上下漂，按文字「首帧」「尾帧」找；原片从页面 `<video>` 的 `vlabvod` 地址 fetch 成 blob 再自建 `<a download>`，不用点页面的下载按钮。
+
 ## 房间：连续生成（只给首帧）
 
 2026-11-08 用户指出：床的三张合成图（坐床沿、睡觉、趴着玩手机）是连床带人各画各的，枕头、抱枕、被子的位置都不一样，拿它们当首尾帧，模型只能在两张对不上的床之间硬变。改成**一张空房间 + 她一个角色**：

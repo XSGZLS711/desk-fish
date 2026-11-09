@@ -193,6 +193,74 @@ export function registerLoop(text, anchor, loop) {
   return `${before},\n  "loops": ${body}\n${text.slice(last)}`
 }
 
+/** 从 i（一个 JSON 值的第一个字符）起找这个值的最后一个字符：对象 / 数组用括号配对，字符串跳过转义，数字和 true/false/null 读到分隔符。 */
+function scanValueEnd(text, i) {
+  const c = text[i]
+  if (c === '{' || c === '[') return matchBracket(text, i)
+  if (c === '"') { for (let j = i + 1; j < text.length; j++) { if (text[j] === '\\') { j++; continue } if (text[j] === '"') return j } return -1 }
+  let j = i
+  while (j < text.length && !/[,\]}\s]/.test(text[j])) j++
+  return j - 1
+}
+/** scene2.json 文字里顶层字段 field 的值在哪（{ start, end }，end 是最后一个字符）；没有这个字段 → null。只看顶层，ambient.lamp / hotspots.lamp 这些嵌套的同名键不算。 */
+export function topLevelValue(text, field) {
+  const root = text.indexOf('{')
+  if (root < 0) throw new Error('不是 JSON 对象')
+  let i = root + 1
+  while (i < text.length) {
+    while (i < text.length && /[\s,]/.test(text[i])) i++
+    if (text[i] === '}' || i >= text.length) return null
+    if (text[i] !== '"') throw new Error(`顶层第 ${i} 个字符不是键：${JSON.stringify(text.slice(i, i + 20))}`)
+    const keyEnd = scanValueEnd(text, i)
+    const key = JSON.parse(text.slice(i, keyEnd + 1))
+    i = keyEnd + 1
+    while (/\s/.test(text[i])) i++
+    if (text[i] !== ':') throw new Error(`键 ${key} 后面不是冒号`)
+    i++
+    while (/\s/.test(text[i])) i++
+    const start = i, end = scanValueEnd(text, i)
+    if (end < 0) throw new Error(`键 ${key} 的值没结束`)
+    if (key === field) return { start, end }
+    i = end + 1
+  }
+  return null
+}
+/** 把顶层字段 field 的值整个换成 body（已经是 JSON 文字）；没有这个字段就加在最后一个字段后面。别的地方一个字不动。 */
+function replaceTopLevel(text, field, body) {
+  const at = topLevelValue(text, field)
+  if (at) return text.slice(0, at.start) + body + text.slice(at.end + 1)
+  const last = text.lastIndexOf('}')
+  const before = text.slice(0, last).replace(/\s*$/, '')
+  return `${before},\n  ${JSON.stringify(field)}: ${body}\n${text.slice(last)}`
+}
+const keyedBody = (obj) => `{\n${Object.entries(obj).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n  }`
+/**
+ * 登记（或替换）被戳的反应片：scene2.json 顶层 "reactions" 里 <锚点>: { clip, ms, rect, alpha, peakMs }（2026-11-10）。
+ * 片子是 姿势 → 高点，房间页正放到 peakMs 停半秒再倒放回来。
+ */
+export function registerReaction(text, anchor, entry) {
+  const json = JSON.parse(text)
+  const cur = json.reactions && typeof json.reactions === 'object' && !Array.isArray(json.reactions) ? json.reactions : {}
+  return replaceTopLevel(text, 'reactions', keyedBody({ ...cur, [anchor]: entry }))
+}
+/**
+ * 登记（或替换）一处的小动作：顶层 "actions" 里 <锚点>: [ { clip, ms, rect, alpha, name? }, … ]，同名（name 或文件名）的换掉，其余保留顺序。
+ */
+export function registerAction(text, anchor, entry) {
+  const json = JSON.parse(text)
+  const cur = json.actions && typeof json.actions === 'object' && !Array.isArray(json.actions) ? json.actions : {}
+  const nameOf = (e) => (typeof e?.name === 'string' && e.name.trim() ? e.name.trim() : String(e?.clip ?? '').replace(/^.*[/\\]/, '').replace(/\.webm$/i, ''))
+  const list = (Array.isArray(cur[anchor]) ? cur[anchor] : []).filter((e) => nameOf(e) !== nameOf(entry))
+  list.push(entry)
+  const actions = { ...cur, [anchor]: list }
+  const body = `{\n${Object.entries(actions).map(([k, v]) => `    ${JSON.stringify(k)}: [\n${v.map((e) => `      ${JSON.stringify(e)}`).join(',\n')}\n    ]`).join(',\n')}\n  }`
+  return replaceTopLevel(text, 'actions', body)
+}
+/** 登记（替换）按台灯的片：顶层 "lamp": { clip, ms, rect, alpha, toggleMs, anchor? }。只动顶层那个 lamp，ambient.lamp / hotspots.lamp 不碰。 */
+export function registerLamp(text, entry) {
+  return replaceTopLevel(text, 'lamp', JSON.stringify(entry))
+}
+
 /** 从 scene2.json 文字里去掉一对 from → to 的登记。 */
 export function unregisterTransition(text, from, to) {
   const json = JSON.parse(text)

@@ -8,8 +8,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { parseScene } from '../apps/widget/room/lib/scene.mjs'
-import { SCENE_PATH, registerLoop, registerPose } from '../tools/clips/lib/room-still.mjs'
-import { maskBox, evenRectWithin, maskOutBox, colorLuts, WATERMARK, KF_SCENE_PATH, validRect, cropFilter } from '../tools/clips/room.mjs'
+import { SCENE_PATH, registerLoop, registerPose, registerReaction, registerAction, registerLamp, topLevelValue } from '../tools/clips/lib/room-still.mjs'
+import { maskBox, evenRectWithin, maskOutBox, colorLuts, WATERMARK, KF_SCENE_PATH, validRect, cropFilter, settleIndex } from '../tools/clips/room.mjs'
 import { maskedStats, statFix, herColorPlan, applyFix, HER_FIX } from '../tools/clips/lib/her-color.mjs'
 import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage } from '../tools/clips/lib/matte.mjs'
 
@@ -157,4 +157,33 @@ test('her colour: statFix matches mean/std within limits; the plan interpolates 
   const buf = Buffer.from([110, 110, 110])
   applyFix(buf, f)
   assert.equal(buf[0], 100)
+})
+
+test('kf: registerReaction / registerAction / registerLamp edit only their top-level block; lamp ignores ambient.lamp and hotspots.lamp; settleIndex finds where motion stops', () => {
+  const before = fs.readFileSync(SCENE_PATH, 'utf8')
+  const json = JSON.parse(before)
+  const r = { clip: 'clips/rug-poke.webm', ms: 5000, rect: [490, 426, 506, 506], alpha: true, peakMs: 3000 }
+  let text = registerReaction(before, 'rug', r)
+  let sc = parseScene(JSON.parse(text))
+  assert.deepEqual(JSON.parse(JSON.stringify(sc.reactions.rug)), { anchor: 'rug', ...r })
+  assert.deepEqual(JSON.parse(text).ambient, json.ambient, '别的字段原样')
+  text = registerReaction(text, 'rug', { ...r, peakMs: 2000 })
+  assert.equal(parseScene(JSON.parse(text)).reactions.rug.peakMs, 2000, '同一处替换')
+  text = registerAction(text, 'bed', { clip: 'clips/bed-stretch.webm', ms: 5000, rect: [876, 264, 602, 602], alpha: true })
+  text = registerAction(text, 'bed', { clip: 'clips/bed-whale.webm', ms: 5000, rect: [876, 264, 602, 602], alpha: true })
+  text = registerAction(text, 'bed', { clip: 'clips/bed-stretch.webm', ms: 4000, rect: [876, 264, 602, 602], alpha: true })
+  sc = parseScene(JSON.parse(text))
+  assert.deepEqual(sc.actions.bed.map((a) => [a.name, a.ms]), [['bed-whale', 5000], ['bed-stretch', 4000]], '同名换掉、其余保留')
+  const lamp = { clip: 'clips/desk-lamp.webm', ms: 5000, rect: [294, 154, 388, 424], alpha: true, toggleMs: 3250 }
+  text = registerLamp(text, lamp)
+  sc = parseScene(JSON.parse(text))
+  assert.deepEqual(JSON.parse(JSON.stringify(sc.lamp)), { anchor: 'desk', ...lamp })
+  assert.deepEqual(JSON.parse(text).ambient.lamp, json.ambient.lamp, 'ambient.lamp 没被当成顶层 lamp 改掉')
+  assert.deepEqual(JSON.parse(text).hotspots, json.hotspots, 'hotspots.lamp 也没动')
+  assert.ok(topLevelValue(text, 'lamp').start > topLevelValue(text, 'ambient').start, '顶层 lamp 在 ambient 后面')
+  assert.equal(topLevelValue(text, 'nope'), null)
+  // 到位：前 40 帧在动（距离大），之后只剩噪声
+  const dists = Array.from({ length: 120 }, (_, i) => (i < 40 ? 12 - i * 0.2 : 2 + (i % 3) * 0.3))
+  assert.equal(settleIndex(dists), 40)
+  assert.equal(settleIndex([5, 5]), 0, '两帧以内没得找')
 })

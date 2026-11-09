@@ -332,12 +332,13 @@ test('clips dist: media files are the .webm in assets/anim and assets/room2/clip
   // 首尾帧片子登记在 scene2.json（或者还在试的预览场景 scene2-kf.json，有的话），原地循环片登记在 loops
   const kfFile = path.join(ROOT, 'apps/widget/assets/room2/scene2-kf.json')
   const scenes = [committed(), ...(fs.existsSync(kfFile) ? [loadScene(kfFile)] : [])]
-  const registered = new Set(scenes.flatMap((s) => [...(s.transitions ?? []), ...Object.values(s.loops ?? {})]).map((t) => t.clip).filter(Boolean).map((f) => path.basename(f)))
+  // 2026-11-10 起还有被戳反应（reactions）、小动作（actions）、按台灯（lamp）
+  const registered = new Set(scenes.flatMap((s) => [...(s.transitions ?? []), ...Object.values(s.loops ?? {}), ...Object.values(s.reactions ?? {}), ...Object.values(s.actions ?? {}).flat(), ...(s.lamp ? [s.lamp] : [])]).map((t) => t.clip).filter(Boolean).map((f) => path.basename(f)))
   for (const f of mediaFiles()) {
     const m = f.match(/^assets\/anim\/([a-z-]+)\.webm$/)
     if (m) { assert.ok(known.has(m[1]), `${f}：不认得的动画名`); continue }
-    assert.match(f, /^assets\/room2\/clips\/[a-z]+-(to-[a-z]+|loop)\.webm$/, `${f}：不该在这`)
-    assert.ok(registered.has(path.basename(f)), `${f}：没登记进 scene2.json / scene2-kf.json 的 transitions 或 loops`)
+    assert.match(f, /^assets\/room2\/clips\/[a-z]+-(to-[a-z]+|loop|poke|[a-z]+)\.webm$/, `${f}：不该在这`)
+    assert.ok(registered.has(path.basename(f)), `${f}：没登记进 scene2.json 的 transitions / loops / reactions / actions / lamp`)
   }
 })
 

@@ -2,6 +2,14 @@
 
 更新时间：2026-11-09 晚上
 
+## 2026-11-10 凌晨：互动片第一批 11 段出完并登记（feat/room-interact-code，PR #42）
+- **关键帧**：10 张用 ChatGPT 桌面 App 出（computer-use 全屏控制），全部基于现有停留画面局部修改；用户逐张审，7 张重做（娇羞 → 俏皮、三只手、只转头不转身、笔记本/鲸鱼抱枕被画没、符号擦坏耳朵）。玩手机那张床头柜手机的问题牵出 `phone.png` 停留画面本身床头柜上有手机：充电座那块改用 GPT 直接画的空座，`poses/phone.png` 重做。
+- **即梦（会员号，740 → 290 积分）**：6 段被戳反应（姿势 → 高点）、按台灯 1 段、床沿 ⇄ 玩手机重拍（从充电座拿 / 放手机）、床沿 ⇄ 地毯重拍（10 秒，去书架拿书 / 还书，用户说书不该从围裙里掏）。床沿被戳、玩手机被戳各多点了一次提交（各多一份 -b，没用上）。
+- **`kf-import` 加 `--as reaction|lamp|action`**（`to` 是关键帧名不是锚点）：登记进 `reactions.<锚点>`（`peakMs` 自动 = 「到位」那一帧，`settleIndex`）、`lamp`（`toggleMs`）、`actions.<锚点>[]`；`room-still.mjs` 新增 `registerReaction / registerAction / registerLamp`，按顶层字段找位置（`ambient.lamp`、`hotspots.lamp` 不会被误改）。按灯那张的轮廓只能是她（原来并进了台灯 + 笔记本那块，核对报「没留全 83%」）。
+- **认片**：`tools/clips/keyframes/identify.py` 按首尾帧认出下载的 mp4 是哪段；`kfclip.py` 认识 10 个关键帧名。即梦坑：换比例要先删两张图（`[class*=remove-button-container]`）；上传槽位置随提示词长短漂；原片直接 fetch 页面 `<video>` 的 vlabvod 地址再自建 `<a download>`。
+- **验证**：`npm test` 448 全过（互动测试里「没登记时用循环顶着」那些改用去掉 reactions / lamp 的裸场景，另加一条正式场景戳她播 `bed-poke.webm`）；无头 Chrome 里戳床沿播 `bed-poke`、点灯「看一眼」复用它。**Electron 里还没看**，等用户合 PR 后装 Windows。
+- **还欠**：9 段小动作（预算约 270~405，积分剩 290，要等回积分或再充）；6 号窗边被戳现在是侧身回头（用户想要只转脖子，ChatGPT 那次没出图）；巡检表 → 重做 2~3 段旧片。
+
 ## 2026-11-09 晚：房间鼠标互动 + 动画优化的代码部分（feat/room-interact-code，PR 待用户合）
 - **按 [docs/room-interaction-plan.md](docs/room-interaction-plan.md) 做了 A、B 两条线的全部代码**，片子一段都还没有，所有反应都先退回现有循环 / 姿势图顶着。细节见 [docs/widget.md「鼠标互动」](docs/widget.md#鼠标互动2026-11-09)、[docs/clips.md「登记格式」](docs/clips.md)、[docs/bridge-api.md `POST /desk-fish/interact`](docs/bridge-api.md)。
 - **房间页**（`room.js` + 新的纯逻辑模块 `room/lib/interact.mjs`、音效 `room/lib/sound.mjs`）：
