@@ -27,6 +27,12 @@ contextBridge.exposeInMainWorld('fish', {
   onLife: (cb) => on('fish:life', cb),
   /** 养成（桥插件 /desk-fish/growth，主进程每 5 分钟推一次）：normalizeGrowth 之后的，或 null（拿不到）；刚庆祝过时带 celebrate: { text } */
   onGrowth: (cb) => on('fish:growth', cb),
+  /** 老大最近一条消息（status 的 chat.latest，变了才推）：{ at, owner, fish } 或 null。房间里点床头柜手机亮屏用 */
+  onChatLatest: (cb) => on('fish:chat-latest', cb),
+  /** 托盘「房间音效」开关：{ enabled } */
+  onRoomSound: (cb) => on('fish:room-sound', cb),
+  /** 房间页：和她互动了一下（poke / lamp / phone / laptop / window），主进程去抖后上报桥插件 */
+  interact: (kind) => ipcRenderer.send('room:interact', String(kind)),
   onOpenChat: (cb) => on('fish:open-chat', cb),
   say: (text) => ipcRenderer.invoke('fish:say', text),
   openDsh: () => ipcRenderer.send('fish:open-dsh'),

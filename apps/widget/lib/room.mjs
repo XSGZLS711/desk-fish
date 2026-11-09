@@ -90,7 +90,7 @@ export const GROWTH_POLL_MS = 5 * 60_000
 /** 状态条里的计数：[前半句, 量词]，顺序就是显示顺序 */
 export const GROWTH_COUNT_LABELS = Object.freeze({
   days: ['来了', '天'], videos: ['看了', '条'], shares: ['分享', '次'], diaryDays: ['日记', '天'],
-  replies: ['回了', '句'], draws: ['画了', '张'], skills: ['学会', '个 skill'], tastes: ['改口味', '次'],
+  replies: ['回了', '句'], draws: ['画了', '张'], skills: ['学会', '个 skill'], tastes: ['改口味', '次'], interactions: ['一起玩了', '次'],
 })
 
 const nonNegInt = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0)
@@ -200,9 +200,41 @@ export function sampleGrowth(now = Date.now(), { level = 4, extraTitle = null } 
   return normalizeGrowth({
     ok: true, at: iso(0), level, xp, nextLevelAt: 50 * (level + 1) * level / 2,
     progress: 129 / (50 * level), since: iso(11 * day), title: titles[titles.length - 1].title,
-    counts: { days: 11, videos: 37, shares: 7, diaryDays: 8, replies: 27, draws: 3, skills: 0, tastes: 0 },
+    counts: { days: 11, videos: 37, shares: 7, diaryDays: 8, replies: 27, draws: 3, skills: 0, tastes: 0, interactions: 0 },
     titles,
     recent: [{ at: iso(40 * 60_000), from: 'diary', text: '老大今天夸人家画得像，偷偷开心了一下午' }],
     milestones: titles.slice(-2).reverse().map((t) => ({ id: `title:${t.id}`, kind: 'title', title: t.title, at: t.at })),
   })
 }
+
+// ───────────────────────── 房间互动的上报（主进程 → 桥插件 POST /desk-fish/interact） ─────────────────────────
+// 房间页每互动一下（戳她、点灯、点手机、点笔记本、点窗户）报给主进程；主进程攒着、去抖几秒后一次报给桥插件，
+// 桥那边累计成长（每天前 10 次各一点）、写当日汇总记忆。桥不在线就留着，下一次再补报；挂件退出前写进 widget.json 的 interact。
+
+export const INTERACT_KINDS = Object.freeze(['poke', 'lamp', 'phone', 'laptop', 'window'])
+export const INTERACT_DEBOUNCE_MS = 3_000
+export const INTERACT_RETRY_MS = 60_000
+/** 攒着的互动：{ poke: 3, lamp: 1 }，只留认识的种类、正整数。坏的 / 没有 → {} */
+export function normalizeInteractions(raw) {
+  const out = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const k of INTERACT_KINDS) {
+    const n = Math.floor(Number(raw[k]))
+    if (Number.isFinite(n) && n > 0) out[k] = Math.min(n, 100_000)
+  }
+  return out
+}
+/** 多一下 kind；不认识的种类原样返回。 */
+export function addInteraction(pending, kind) {
+  if (!INTERACT_KINDS.includes(kind)) return normalizeInteractions(pending)
+  const out = normalizeInteractions(pending)
+  out[kind] = (out[kind] ?? 0) + 1
+  return out
+}
+/** 两份攒着的加起来（上报失败时把没报出去的并回来）。 */
+export function mergeInteractions(a, b) {
+  const out = normalizeInteractions(a)
+  for (const [k, n] of Object.entries(normalizeInteractions(b))) out[k] = (out[k] ?? 0) + n
+  return out
+}
+export function hasInteractions(pending) { return Object.keys(normalizeInteractions(pending)).length > 0 }

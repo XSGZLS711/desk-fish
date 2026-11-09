@@ -265,6 +265,13 @@
       "comment": "书桌左边的台灯"
     }
   },
+  "hotspots": {
+    "comment": "2026-11-09 鼠标互动：家具的点击区域（舞台像素，rect = [x, y, 宽, 高]）。台灯 = 灯罩 + 灯座；手机 = 床头柜充电座上那只（她躺着看手机时在她手里，这块不响应）；笔记本 = 屏幕 + 键盘；窗户 = 下雨范围那块玻璃。反应片 reactions、小动作 actions、按灯片 lamp 等片子做好后由 kf-import 登记",
+    "lamp": { "rect": [332, 232, 86, 125] },
+    "phone": { "rect": [838, 305, 60, 75] },
+    "laptop": { "rect": [420, 255, 150, 125] },
+    "window": { "polygon": [[560, 20], [1040, 20], [1040, 230], [560, 230]] }
+  },
   "transitions": [
     {"from":"bed","to":"rug","clip":"clips/bed-to-rug.webm","ms":5017,"rect":[520,230,960,720],"alpha":true},
     {"from":"rug","to":"bed","clip":"clips/rug-to-bed.webm","ms":5017,"rect":[520,230,960,720],"alpha":true},

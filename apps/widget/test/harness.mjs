@@ -10,6 +10,8 @@ import { resolveTranslatorUrl } from '../lib/translator-path.mjs'
 import * as room from '../lib/room.mjs'
 import * as sprites from '../lib/sprites.mjs'
 import * as scene from '../room/lib/scene.mjs'
+import * as interact from '../room/lib/interact.mjs'
+import * as sound from '../room/lib/sound.mjs'
 
 export const here = fileURLToPath(new URL('..', import.meta.url))
 export const read = (name) => readFileSync(path.join(here, name), 'utf8')
@@ -211,19 +213,25 @@ export function main(ui, argv = ['electron', '.']) {
  */
 export function roomRenderer({ search = '', sceneJson = JSON.parse(read(CLASSIC_SCENE)), fetchOk = true, fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true, withClip = true, random = null } = {}) {
   const time = clock()
-  const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'rain', 'lamp', 'steam', 'bubble', 'growth']
+  const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'rain', 'lamp', 'steam', 'bubble', 'growth', 'phone-screen', 'laptop-screen']
   const els = Object.fromEntries(ids.map((id) => [id, element()]))
   for (const el of Object.values(els)) el.hidden = false
   if (withClip) els.clip = video()
   els['pose-a'].classList.add('active')
   const text = element()
   els.bubble.querySelector = () => text
+  // 亮屏卡片里的几个小元素（时间、消息、任务）
+  const screenParts = { time: element(), msg: element(), task: element() }
+  els['phone-screen'].querySelector = (sel) => screenParts[sel.replace('.', '')] ?? null
+  els['laptop-screen'].querySelector = (sel) => screenParts[sel.replace('.', '')] ?? null
   const callbacks = {}
   const readyInfo = []
+  const interactions = [] // window.fish.interact(kind) 报上来的互动
   const api = fish === null ? null : {
-    ...Object.fromEntries(['State', 'Bubble', 'ChatIncoming', 'ChatReply', 'TranslateDone', 'Growth'].map((name) => [`on${name}`, (cb) => { callbacks[name] = cb }])),
+    ...Object.fromEntries(['State', 'Bubble', 'ChatIncoming', 'ChatReply', 'TranslateDone', 'Growth', 'Life', 'ChatLatest', 'RoomSound'].map((name) => [`on${name}`, (cb) => { callbacks[name] = cb }])),
     roomReady: (info) => readyInfo.push({ ...info }),
     sceneConfig: async () => ({ scene: sceneJson, error: sceneJson ? null : '没有' }),
+    interact: (kind) => interactions.push(kind),
     ...fish,
   }
   const created = []
@@ -231,7 +239,7 @@ export function roomRenderer({ search = '', sceneJson = JSON.parse(read(CLASSIC_
   const windowListeners = {}
   const fetched = []
   const context = vm.createContext({
-    ...scene, ...room, Date, Math: random ? Object.create(Math, { random: { value: random } }) : Math, JSON, URLSearchParams, console, // random：固定随机数（走路弯度、循环间隔……）
+    ...scene, ...room, ...interact, ...sound, Date, Math: random ? Object.create(Math, { random: { value: random } }) : Math, JSON, URLSearchParams, console, Uint8Array, Number, Boolean, String, Object, Array, // random：固定随机数（走路弯度、循环间隔……）
     setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, requestAnimationFrame: (fn) => time.requestAnimationFrame(fn), cancelAnimationFrame: (id) => time.cancelAnimationFrame(id),
     performance: { now: time.now },
     location: { search },
@@ -240,14 +248,14 @@ export function roomRenderer({ search = '', sceneJson = JSON.parse(read(CLASSIC_
     document: {
       readyState: 'complete', documentElement,
       getElementById: (id) => els[id],
-      createElement: (tag) => { const el = element(); el.tag = tag; el.hidden = false; if (tag === 'img') { el.complete = imagesLoad; el.naturalWidth = imagesLoad ? 300 : 0 } created.push(el); return el },
+      createElement: (tag) => { const el = element(); el.tag = tag; el.hidden = false; if (tag === 'img') { el.complete = imagesLoad; el.naturalWidth = imagesLoad ? 300 : 0; el.naturalHeight = imagesLoad ? 400 : 0 } created.push(el); return el },
       addEventListener() {},
     },
   })
-  vm.runInContext(read('room/room.js').replace(/^import [\s\S]*?from '.\/lib\/scene.mjs'\n/m, ''), context)
+  vm.runInContext(read('room/room.js').replace(/^import \{[\s\S]*?\} from '[^']+'\n/gm, ''), context)
   const roomDemo = () => vm.runInContext('window.roomDemo', context)
   return {
-    time, els, text, api, callbacks, readyInfo, created, documentElement, windowListeners, fetched,
+    time, els, text, api, callbacks, readyInfo, created, documentElement, windowListeners, fetched, interactions, screenParts,
     clip: els.clip ?? null, stage: els.stage, actor: els.actor, poses: [els['pose-a'], els['pose-b']], bubble: els.bubble, rain: els.rain, lamp: els.lamp, steam: els.steam, growth: els.growth,
     send: (name, payload) => callbacks[name]?.(payload),
     demo: roomDemo,

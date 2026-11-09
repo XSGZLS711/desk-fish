@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  SCENE_FILE, HOME, FADE_MS, WALK_SPEED, WALK_RAMP_MS, SPOT, FLOOR_CLEARANCE, WANDER_MIN_DIST, WANDER_STAY_MS, WANDER_SHARE, ROAM_STAY_MS,
+  SCENE_FILE, HOME, FADE_MS, WALK_SPEED, WALK_RAMP_MS, SPOT, FLOOR_CLEARANCE, WANDER_MIN_DIST, WANDER_STAY_MS, WANDER_SHARE, ROAM_STAY_MS, PASSBY_TARGET, PASSBY_STAY_MS,
   parseScene, standPoint, depth, heightAt, onFloor, pointInPolygon, planPath, planFloorPath, roundCorners, randomSpot, withSpot,
   walkDurationMs, walkDistanceAt, walkSpeedAt, walkMotion, roamTargets, createBehavior, behaviorStep, nextWakeAt,
 } from '../room/lib/scene.mjs'
@@ -185,7 +185,8 @@ test('behaviour with a floor: wanders to spots most of the time, sometimes to th
         assert.ok(stay >= WANDER_STAY_MS[0] && stay <= WANDER_STAY_MS[1], '空地站一会儿')
         assert.equal(b.spotId, lastSpotId + 1, '每次去空地 spotId +1（页面靠它换个点）')
         lastSpotId = b.spotId
-      } else assert.ok(stay >= ROAM_STAY_MS[0] && stay <= ROAM_STAY_MS[1], `${b.roam} 待久一点`)
+      } else if (b.passby) assert.ok(b.roam === PASSBY_TARGET && stay >= PASSBY_STAY_MS[0] && stay <= PASSBY_STAY_MS[1], '路过型：只去窗边站约 20 秒')
+      else assert.ok(stay >= ROAM_STAY_MS[0] && stay <= ROAM_STAY_MS[1], `${b.roam} 待久一点`)
     } else { assert.equal(b.destination, HOME); homes++ }
   }
   const spots = picks.filter((p) => p === SPOT).length

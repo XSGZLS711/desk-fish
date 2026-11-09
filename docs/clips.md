@@ -51,7 +51,22 @@ kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画
 
 床上换姿势这种可以倒放的，导入时加 `--reverse`，倒放一份登记成 to → from（走路别倒放，会倒着走）。生成时她容易穿过椅子 / 书桌：提示词写清楚从哪一侧绕进去，再加一句「身体任何部分都不能穿过椅子、椅背和书桌」。
 
-`loops`（scene2.json 新字段）：`{ <锚点>: { clip, ms, rect } }`，她坐在这个锚点的姿势图里、目的地就是这里时，隔 20~60 秒（随机，`LOOP_GAP_MS`）播一遍；目的地一变、开始走、熄灯时片子盖着书桌就不播。
+`loops`（scene2.json 字段）：`{ <锚点>: { clip, ms, rect, alpha } }`，她坐在这个锚点的姿势图里、目的地就是这里时，隔 15~45 秒（随机，`LOOP_GAP_MS`，2026-11-09 从 20~60 秒改短）播一遍；目的地一变、开始走、熄灯时片子盖着书桌就不播。
+
+### 登记格式：反应片、小动作、按灯片、点击区域（2026-11-09，鼠标互动）
+
+房间页的鼠标互动（[widget.md「鼠标互动」](widget.md#鼠标互动2026-11-09)、[room-interaction-plan.md](room-interaction-plan.md)）又加了几类片子，都和 `loops` 同形（`{ clip, ms, rect, alpha }`，带透明通道、按差异抠、只留她，和原地循环一样用 `kf-import` 那套导），只是多几个字段。**代码先于片子**：这些字段一个都不登记时，戳她 / 她看一眼 / 小动作都退回 `loops`，按灯只换灯的状态。
+
+| 字段 | 形状 | 片子 | 说明 |
+|---|---|---|---|
+| `reactions` | `{ <锚点>: { clip, ms, rect, alpha, peakMs } }` | `clips/<锚点>-poke.webm`（6 段：bed、sleep、phone、desk、rug、window） | 「姿势 → 高点」：高点 = 转头看向镜头那一帧，`peakMs` 就是它在片子里的时刻。房间页正放到 `peakMs` 停 0.5 秒再倒放回首帧（不用另拍回程；倒放看着假的那段再正着生成一段接上），速度 0.8~1.2 随机、三成只播前半。首帧必须是这一处的姿势图（和 `loops` 一样）；片子只要做到高点，后面不用 |
+| `actions` | `{ <锚点>: [ { clip, ms, rect, alpha, name? }, … ] }` | `clips/<锚点>-<动作>.webm`（9 段：床沿 `bed-stretch` 伸懒腰揉眼睛、`bed-leg` 晃腿、`bed-whale` 捏鲸鱼；书桌转椅子、伸懒腰；睡觉蹬被子；玩手机笑出声翻面；地毯翻页；窗边 `window-touch` 摸玻璃） | 每处多段小动作，房间页随机轮换、不连播同一段，有 `actions` 的锚点不再播 `loops`。首帧 = 尾帧 = 姿势图（和循环一样）。`name` 省略就是文件名；叫醒后播的是 `actions.bed` 里叫 `bed-stretch` 的那段 |
+| `lamp` | `{ clip, ms, rect, alpha, toggleMs, anchor? }` | `clips/desk-lamp.webm` | 她坐在书桌前伸手按台灯再收回（首帧 = 尾帧 = 书桌姿势图），按一下就是开 / 关、同一段两用。`toggleMs` 是手碰到灯的那一帧（导入时看着登记），房间页在那一刻切光晕；`anchor` 默认 `desk` |
+| `hotspots` | `{ lamp \| phone \| laptop \| window: { rect: [x, y, 宽, 高] } \| { polygon } }` | — | 家具的点击区域（舞台像素），不是片子；正式场景已登记 |
+
+关键帧（ChatGPT 出图 → `keyframe.py` 对齐抠像）放 `tools/clips/work/keyframes/stage/`：`<锚点>-poke.png`、`desk-lamp.png`、`bed-stretch.png`、`bed-whale.png`、`window-touch.png`，各带 `-mask.png`，全部基于现有停留画面做局部修改。`kf-import` 暂时还是按 `loops` 登记（from = to），这几类要手动挪到对应字段并补 `peakMs` / `toggleMs` / `name`；`npm test` 会校验字段、锚点、片子文件都在。
+
+无头验证（Chrome）：`node tools/clips/keyframes/probe-room.mjs 'http://127.0.0.1:8765/room/index.html' '[[0,"roomDemo.click(1186,566)"],[2000,"roomDemo.clipping()"],[0,"roomDemo.tap(\\"lamp\\")"]]'`（先 `cd apps/widget && python3 -m http.server 8765`），`roomDemo` 的互动接口见 widget.md。
 
 ## 房间：连续生成（只给首帧）
 

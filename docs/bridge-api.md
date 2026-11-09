@@ -1,11 +1,11 @@
 # 桥插件 API（dsh-desk-fish-bridge）
 
-DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注册六条路由（status / say / plans / chat / life / restart），给 Mac 桌面挂件用、让 Mac 远程重启 DSH，不开新端口。
+DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注册八条路由（status / say / plans / chat / life / growth / interact / restart），给 Mac 桌面挂件用、让 Mac 远程重启 DSH，不开新端口。
 地址就是 DSH 网页的地址：Windows 桌面版默认 `http://127.0.0.1:57544`，Mac 经隧道访问同一个端口。
 
 安装见 [bridge-install.md](bridge-install.md)。
 
-## 访问控制（六条路由都一样，按顺序检查）
+## 访问控制（八条路由都一样，按顺序检查）
 
 | 检查 | 不通过 |
 |---|---|
@@ -40,8 +40,8 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | 变量 | 默认 | 用途 |
 |---|---|---|
 | `DSH_HOME` | `~/.dsh` | 鱼的状态文件：`whale-log.jsonl`、`whale-night.json`、`whale-session.json`、`bili-whale.config.json`（`/life` 的作息）、`whale-diary.md`、`whale-diary-private.md`、`whale-work/`（只读） |
-| `DESK_FISH_HOME` | `~/.desk-fish` | `bridge.key`、`plans/*.json`（claude-task 的方案）、`inbox/<id>.json`（挂件来信，`/say` 写、鱼读完删）、`weather.json`（`/life` 的天气配置，可选） |
-| `BILI_AI_HOME` | `~/.bili-ai` | 鱼的小本本：`dm-await-state.json`、`notebooks/聊天原文.md`、`dynamic-log.json`（只读） |
+| `DESK_FISH_HOME` | `~/.desk-fish` | `bridge.key`、`plans/*.json`（claude-task 的方案）、`inbox/<id>.json`（挂件来信，`/say` 写、鱼读完删）、`weather.json`（`/life` 的天气配置，可选）、`growth.json`（成长最高水位）、`interact.json`（房间互动按天的账本，`/interact` 写） |
+| `BILI_AI_HOME` | `~/.bili-ai` | 鱼的小本本：`dm-await-state.json`、`notebooks/聊天原文.md`、`dynamic-log.json`（只读）；`notebooks/房间互动.md`（`/interact` 写的当日汇总，一天一段） |
 
 ## `GET /desk-fish/status`
 
@@ -381,6 +381,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | `draws` 画了几张 | `$DESK_FISH_HOME/draw.log` 里 `kind` 是 `ok` 的行 | 行数 |
 | `skills` 装了几个 skill | `$DESK_FISH_HOME/plans/*.json` 里 `result.go` 且 `result.ok` 的项目（claude-task 真装上的） | 按名字去重 |
 | `tastes` 改过几次口味 | `$DESK_FISH_HOME/taste-log.jsonl` 里 `kind` 是 `change` 的行（`tools/taste.mjs`，还没装就是 0） | 行数；撤回（`revert`）不扣，也不另算 |
+| `interactions` 老大在房间里和她玩了几次 | `$DESK_FISH_HOME/interact.json`（`POST /desk-fish/interact` 记的，见下） | **每天只算前 10 次**（`DAILY_CREDIT`），之后只有反应不涨；按天累加 |
 
 每个文件最多读末尾 16MB。时间在未来的事件夹到现在。
 
@@ -388,7 +389,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 都在 `lib/growth.js` 顶上的常量 `GROWTH` 里，**要调就改这里**（改完重启 DSH；已经拿到的等级和称号记在账本里，调低门槛不会收回，调高也不会掉）：
 
-- `GROWTH.xp`：来了一天 10、看一条视频 3、分享一次 8、写一天日记 6、回一句 2、画一张 10、装一个 skill 15、改一次口味 5。
+- `GROWTH.xp`：来了一天 10、看一条视频 3、分享一次 8、写一天日记 6、回一句 2、画一张 10、装一个 skill 15、改一次口味 5、房间里一次互动 2（和回一句话相当）。
 - `GROWTH.levelStep`：升到 L 级要累计 `levelStep·L·(L−1)/2` 经验（50 → L2=50、L3=150、L4=300、L5=500、L10=2250，越往后越慢）；`levelFor` 是它的反函数（闭式解）。
 - `GROWTH.titles`：`{ id, title, count, need }`，`count` 那一项满 `need` 就得到。现在是：
 
@@ -402,6 +403,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | `draws` | 第一次画自己（1）、画满 10 张（10）、小画家（50） |
 | `skills` | 学会第一个新本事（1）、会 5 个新本事啦（5） |
 | `tastes` | 第一次自己改口味（1）、口味是自己的（10） |
+| `interactions` | 第一次被老大戳（1）、老大的玩伴（100） |
 
 拿到的时间：称号是第 `need` 件事的时间（`days` 是第 `need` 天的 0 点）；等级是按时间顺序累加经验、过线那件事的时间；推不出来（比如计数来自账本）就是第一次发现的时刻。
 
@@ -419,7 +421,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 ### 回忆 `recent`
 
-- 来源：聊天原文（含归档）里**她回的那句**（`from: "chat"`，时间是她回的时刻）、**给老大看的那本日记**（`whale-diary.md`）里带时间的段落（`from: "diary"`，「看过」表格不算）。不给老大看的那本（`whale-diary-private.md`）**只数日期，不摘原话**。
+- 来源：聊天原文（含归档）里**她回的那句**（`from: "chat"`，时间是她回的时刻）、**给老大看的那本日记**（`whale-diary.md`）里带时间的段落（`from: "diary"`，「看过」表格不算）、房间互动的**当日汇总**（`from: "room"`，「老大戳了我 12 下，按了两次台灯。」，最近三天各一条）。不给老大看的那本（`whale-diary-private.md`）**只数日期，不摘原话**。
 - 每句去掉开头的时间，路径（`C:\…`、`\\…`、`%USERPROFILE%\…`、`~/…`、`/Users/…`）和网址换成 `…`，截到 32 个字。
 
 ### 缓存
@@ -429,6 +431,33 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 ### 上线
 
 和 `/life` 一样：Windows 上更新桥插件以后要**重启一次 DSH**，在那之前 `/desk-fish/growth` 是 404，挂件照常用（房间不显示状态条、也不庆祝）。第一次拉到时挂件只把当前的等级和称号记下来，不把以前拿到的都庆祝一遍。
+
+## `POST /desk-fish/interact`
+
+老大在桌面挂件的房间里和她玩了（戳她、开关台灯、点床头柜的手机、点笔记本、点窗户切雨声），挂件攒几秒报一次（见 [widget.md](widget.md)「鼠标互动」）。代码在 `lib/interact.js`（纯函数 + 读写两个文件），测试 `tests/bridge-interact.test.mjs`。门禁和别的路由一样（回环 Host + `X-Desk-Fish-Key`），只支持 POST。
+
+请求体两种写法都认（`Content-Type` 随意，按 JSON 解析），加起来算：
+
+```json
+{ "counts": { "poke": 3, "lamp": 1 }, "at": "2026-11-09T12:00:00.000Z" }
+{ "kind": "poke", "count": 1 }
+```
+
+- `kind` 只能是 `poke`（戳她）/ `lamp`（台灯）/ `phone`（手机）/ `laptop`（笔记本）/ `window`（窗户）；次数要是正整数，一次请求里一种最多 200；`at` 只做记录（按服务端收到的时间记账）。
+- 做的事：
+  1. 记进 `$DESK_FISH_HOME/interact.json`（按 Windows 本机日历分天：`{ "version": 1, "days": { "2026-11-09": { "poke": 12, "lamp": 2 } } }`，只留最近 90 天；临时文件写好再改名）。
+  2. **成长**：每天前 `DAILY_CREDIT`（10）次各计一点（`/growth` 的 `interactions` 计数，一次 2 经验），之后只有反应不涨。`/growth` 的缓存按文件修改时间失效，下一次拉就看到。称号：「第一次被老大戳」（1）、「老大的玩伴」（100）。
+  3. **记忆**：每天汇总成**一句**（「今天老大戳了我 12 下，按了两次台灯。」）写进她的小本本 `$BILI_AI_HOME/notebooks/房间互动.md`（一天一段 `## 日期`，当天的覆盖重写，不是每戳一下一条），`recall.mjs --in notebooks` 翻得到，她聊天时偶尔能提（[persona-recall.md](persona-recall.md)）；`/growth` 的 `recent` 里也带这句（`from: "room"`）。
+
+| 情况 | 响应 |
+|---|---|
+| 记下了 | `200 {"ok":true,"at":"…","day":"2026-11-09","counts":{"poke":12,"lamp":2},"total":14,"credited":10}`（`counts` 是今天累计的，`credited` 是今天计了几次成长） |
+| 不是 POST | `405 {"ok":false,"error":"只支持 POST"}` |
+| 请求体超过 16KB / 不是 JSON | `400 {"ok":false,"error":"请求体太大"}` / `…不是合法 JSON` |
+| 不认识的种类 / 次数不是正整数 / 一次都没有 | `400 {"ok":false,"error":"不认识的互动 \"sofa\"（只能是 poke / lamp / phone / laptop / window）"}` 等 |
+| 账本写不进去 | `500 {"ok":false,"error":"互动记不进去：<原因>"}`（小本本写不进去只打日志，不影响 200） |
+
+挂件那边：桥不在线（404、连不上）就留着下次补报，退出前写进 `widget.json` 的 `interact`；和别的新路由一样，Windows 上更新桥插件后要**重启一次 DSH**。
 
 ## 远程重启：`/desk-fish/restart`
 

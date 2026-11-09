@@ -48,7 +48,11 @@ export const FADE_MS = 400
 /** 待机位、偶尔去的地方、节奏。 */
 export const HOME = 'bed'
 export const ROAM_TARGETS = Object.freeze(['front', 'window', 'bookshelf', 'rug']) // 场景里没有的锚点会被 roamTargets 去掉
-export const ROAM_DELAY_MS = Object.freeze([45_000, 120_000]) // 在床上歇 45 秒–2 分钟再出去
+export const ROAM_DELAY_MS = Object.freeze([30_000, 90_000]) // 在床上歇 30–90 秒再出去（2026-11-09 从 45 秒–2 分钟改短，动得更勤）
+/** 「路过型」小事件：出门时有这么大的机会只是去窗边站约 20 秒就回床沿（不算一次正经的逛）。 */
+export const PASSBY_TARGET = 'window'
+export const PASSBY_SHARE = 0.35
+export const PASSBY_STAY_MS = Object.freeze([16_000, 24_000])
 export const ROAM_STAY_MS = Object.freeze([40_000, 100_000]) // 在地毯、窗边这些地方待 40 秒–100 秒
 export const READING_MS = 60_000 // 看手机最多等回复这么久
 export const REPLY_MS = 8_000 // 回复气泡
@@ -70,8 +74,12 @@ export const Z_TOP = 2000
 export const CLIP_FADE_MS = 150
 export const CLIP_LOAD_TIMEOUT_MS = 2000
 export const CLIP_STALL_MS = 2000
-/** 原地循环片（scene2.json 的 loops）：她定格在那个姿势上闲着时，隔这么久（随机）播一遍。 */
-export const LOOP_GAP_MS = Object.freeze([20_000, 60_000])
+/** 原地循环片 / 小动作（scene2.json 的 loops / actions）：她定格在那个姿势上闲着时，隔这么久（随机）播一遍。2026-11-09 从 20~60 秒改成 15~45 秒。 */
+export const LOOP_GAP_MS = Object.freeze([15_000, 45_000])
+/** 家具的点击区域（scene2.json 的 hotspots）只认这几个名字：台灯、床头柜上的手机、笔记本、窗户。 */
+export const HOTSPOT_NAMES = Object.freeze(['lamp', 'phone', 'laptop', 'window'])
+/** 按台灯的片（scene2.json 的 lamp）默认在哪个锚点播。 */
+export const LAMP_ANCHOR = 'desk'
 /**
  * 睡着时来消息（2026-11-09 用户要的）：不起床趴着玩手机，而是在床上睁眼、拿床头柜上的手机躺着看（锚点 wake）。
  * 回完话（气泡那几秒）把手机放回去接着睡；看消息时要用电脑了（life.live 在看视频 / 画图 / 调研 / 发东西），
@@ -119,7 +127,8 @@ function same(a, b) { return a[0] === b[0] && a[1] === b[1] }
 /**
  * 校验并整理 scene2.json（去掉 comment），字段不对就抛中文错误。
  * @returns {{ version: 2, shell: string, width: number, height: number, depth: object, baseHeight: number,
- *   components: object[], anchors: object, walk: object, ambient: object, animations: object, loops: object }}
+ *   components: object[], anchors: object, walk: object, ambient: object, animations: object, loops: object,
+ *   reactions: object, actions: object, lamp: object|null, hotspots: object }}
  */
 export function parseScene(json) {
   if (!json || typeof json !== 'object') throw new Error('scene2.json 不是对象')
@@ -207,6 +216,10 @@ export function parseScene(json) {
   }
   const transitions = parseTransitions(json.transitions, anchors)
   const loops = parseLoops(json.loops, anchors)
+  const reactions = parseLoops(json.reactions, anchors, 'reactions', { peak: true })
+  const actions = parseActions(json.actions, anchors)
+  const lamp = parseLampClip(json.lamp, anchors)
+  const hotspots = parseHotspots(json.hotspots)
   const animations = {}
   for (const [name, anim] of Object.entries(json.animations ?? DEFAULT_ANIMATIONS)) {
     if (name === 'comment') continue
@@ -215,36 +228,114 @@ export function parseScene(json) {
   }
   return {
     version: 2, shell: json.shell, width, height, depth, baseHeight,
-    components, anchors, walk: { corridor, spurs }, floor, poses, ambient, animations, transitions, loops,
+    components, anchors, walk: { corridor, spurs }, floor, poses, ambient, animations, transitions, loops, reactions, actions, lamp, hotspots,
   }
 }
 
+const CLIP_PATH_RE = /^[/\\]|^[a-z][a-z0-9+.-]*:|(^|[/\\])\.\.([/\\]|$)/i
+/** 一段片子的公共字段：{ clip, ms, rect?, alpha? }（peak 时还要 peakMs：反应片的高点）。what 是报错时的名字，比如 loops.rug。 */
+function parseClipEntry(l, what, { peak = false } = {}) {
+  if (!l || typeof l !== 'object') throw new Error(`${what} 不是对象`)
+  if (typeof l.clip !== 'string' || !/\.webm$/i.test(l.clip) || CLIP_PATH_RE.test(l.clip)) {
+    throw new Error(`${what} 的 clip 要是 assets/room2 下的 .webm 相对路径：${JSON.stringify(l.clip ?? null)}`)
+  }
+  const item = { clip: l.clip, ms: positive(l.ms, `${what}.ms`) }
+  if (l.alpha != null && typeof l.alpha !== 'boolean') throw new Error(`${what} 的 alpha 要是 true/false：${JSON.stringify(l.alpha)}`)
+  if (l.alpha === true) item.alpha = true
+  if (l.rect != null) {
+    const r = l.rect
+    if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(Number(v))) || !(Number(r[2]) > 0) || !(Number(r[3]) > 0)) {
+      throw new Error(`${what} 的 rect 要是 [x, y, 宽, 高]：${JSON.stringify(r)}`)
+    }
+    item.rect = r.map(Number)
+  }
+  if (peak) {
+    item.peakMs = positive(l.peakMs, `${what}.peakMs`)
+    if (item.peakMs > item.ms) throw new Error(`${what} 的 peakMs（${item.peakMs}）不能超过片长 ms（${item.ms}）`)
+  }
+  return item
+}
 /**
  * 校验 scene2.json 的 loops（可省略）：{ <锚点>: { clip, ms, rect? } }，她定格在这个锚点的姿势图上、闲着时偶尔播一遍的原地小动作
  * （首帧 = 尾帧 = 姿势图，播完接回静态画面；tools/clips/room.mjs kf-import 登记）。
+ * reactions（被戳的反应片，2026-11-09）同形，多一个 peakMs：片子是 姿势 → 高点（转头看镜头），房间页正放到 peakMs 停半秒再倒放回来。
  */
-function parseLoops(value, anchors) {
+function parseLoops(value, anchors, field = 'loops', options = {}) {
   const out = {}
   if (value == null) return out
-  if (typeof value !== 'object' || Array.isArray(value)) throw new Error(`loops 要是对象：${JSON.stringify(value)}`)
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error(`${field} 要是对象：${JSON.stringify(value)}`)
   for (const [name, l] of Object.entries(value)) {
     if (name === 'comment') continue
-    if (!anchors[name] || anchors[name].spot) throw new Error(`loops.${name} 不是锚点`)
-    if (!l || typeof l !== 'object') throw new Error(`loops.${name} 不是对象`)
-    if (typeof l.clip !== 'string' || !/\.webm$/i.test(l.clip) || /^[/\\]|^[a-z][a-z0-9+.-]*:|(^|[/\\])\.\.([/\\]|$)/i.test(l.clip)) {
-      throw new Error(`loops.${name} 的 clip 要是 assets/room2 下的 .webm 相对路径：${JSON.stringify(l.clip ?? null)}`)
+    if (!anchors[name] || anchors[name].spot) throw new Error(`${field}.${name} 不是锚点`)
+    out[name] = { anchor: name, ...parseClipEntry(l, `${field}.${name}`, options) }
+  }
+  return out
+}
+/** 小动作的名字：没写 name 就用文件名（clips/bed-stretch.webm → bed-stretch）。 */
+export function actionName(clip) { return String(clip ?? '').replace(/^.*[/\\]/, '').replace(/\.webm$/i, '') }
+/**
+ * 校验 scene2.json 的 actions（可省略）：{ <锚点>: [ { clip, ms, rect?, alpha?, name? }, … ] }，每处可以有好几段小动作，
+ * 房间页随机轮换、不连播同一段；没登记的锚点照旧播 loops。name 省略时是文件名，同一处不能重名（叫醒后要按名字找 bed-stretch）。
+ */
+function parseActions(value, anchors) {
+  const out = {}
+  if (value == null) return out
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error(`actions 要是对象：${JSON.stringify(value)}`)
+  for (const [name, list] of Object.entries(value)) {
+    if (name === 'comment') continue
+    if (!anchors[name] || anchors[name].spot) throw new Error(`actions.${name} 不是锚点`)
+    if (!Array.isArray(list)) throw new Error(`actions.${name} 要是数组：${JSON.stringify(list)}`)
+    const items = list.map((l, i) => {
+      const item = { anchor: name, ...parseClipEntry(l, `actions.${name}[${i}]`) }
+      if (l.name != null && (typeof l.name !== 'string' || !l.name.trim())) throw new Error(`actions.${name}[${i}] 的 name 要是非空字符串`)
+      item.name = typeof l.name === 'string' && l.name.trim() ? l.name.trim() : actionName(l.clip)
+      return item
+    })
+    const names = new Set()
+    for (const item of items) {
+      if (names.has(item.name)) throw new Error(`actions.${name} 里小动作 ${JSON.stringify(item.name)} 重名`)
+      names.add(item.name)
     }
-    const item = { anchor: name, clip: l.clip, ms: positive(l.ms, `loops.${name}.ms`) }
-    if (l.alpha != null && typeof l.alpha !== 'boolean') throw new Error(`loops.${name} 的 alpha 要是 true/false：${JSON.stringify(l.alpha)}`)
-    if (l.alpha === true) item.alpha = true
-    if (l.rect != null) {
-      const r = l.rect
+    if (items.length) out[name] = items
+  }
+  return out
+}
+/**
+ * 校验 scene2.json 的 lamp（可省略）：她坐在书桌前伸手按台灯的片 { clip, ms, rect?, alpha?, toggleMs, anchor? }。
+ * toggleMs 是她的手碰到灯的那一帧（导入时登记），房间页在那一刻切灯的亮灭；anchor 默认 desk。
+ */
+function parseLampClip(value, anchors) {
+  if (value == null) return null
+  const item = parseClipEntry(value, 'lamp')
+  item.toggleMs = num(value.toggleMs, 'lamp.toggleMs')
+  if (item.toggleMs < 0 || item.toggleMs > item.ms) throw new Error(`lamp.toggleMs 要在 0 和片长 ms（${item.ms}）之间：${JSON.stringify(value.toggleMs)}`)
+  const anchor = value.anchor == null ? LAMP_ANCHOR : value.anchor
+  if (!anchors[anchor] || anchors[anchor].spot) throw new Error(`lamp.anchor 不是锚点：${JSON.stringify(anchor)}`)
+  item.anchor = anchor
+  return item
+}
+/**
+ * 校验 scene2.json 的 hotspots（可省略）：家具的点击区域 { lamp: { rect: [x, y, 宽, 高] } | { polygon: [[x, y], …] }, phone, laptop, window }。
+ * 只认 HOTSPOT_NAMES 里的名字；rect 会展开成四个点，统一成 { name, polygon }。坐标是舞台像素。
+ */
+function parseHotspots(value) {
+  const out = {}
+  if (value == null) return out
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error(`hotspots 要是对象：${JSON.stringify(value)}`)
+  for (const [name, h] of Object.entries(value)) {
+    if (name === 'comment') continue
+    if (!HOTSPOT_NAMES.includes(name)) throw new Error(`hotspots.${name} 不认识（只能是 ${HOTSPOT_NAMES.join(' / ')}）`)
+    if (!h || typeof h !== 'object') throw new Error(`hotspots.${name} 不是对象`)
+    let polygon
+    if (h.rect != null) {
+      const r = h.rect
       if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(Number(v))) || !(Number(r[2]) > 0) || !(Number(r[3]) > 0)) {
-        throw new Error(`loops.${name} 的 rect 要是 [x, y, 宽, 高]：${JSON.stringify(r)}`)
+        throw new Error(`hotspots.${name} 的 rect 要是 [x, y, 宽, 高]：${JSON.stringify(r)}`)
       }
-      item.rect = r.map(Number)
-    }
-    out[name] = item
+      const [x, y, w, hh] = r.map(Number)
+      polygon = [[x, y], [x + w, y], [x + w, y + hh], [x, y + hh]]
+    } else polygon = points(h.polygon, `hotspots.${name}.polygon`, 3)
+    out[name] = { name, polygon }
   }
   return out
 }
@@ -353,7 +444,19 @@ export function unseatClip(scene, anchor, skip = null) {
 export function rectsOverlap(a, b) { return a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1] }
 
 /** 场景登记的全部过渡片（相对 assets/room2/），预加载和校验用。 */
-export function sceneClips(scene) { return [...new Set([...(scene?.transitions ?? []).map((t) => t.clip), ...Object.values(scene?.loops ?? {}).map((l) => l.clip)])] }
+export function sceneClips(scene) {
+  return [...new Set([
+    ...(scene?.transitions ?? []).map((t) => t.clip),
+    ...Object.values(scene?.loops ?? {}).map((l) => l.clip),
+    ...Object.values(scene?.reactions ?? {}).map((l) => l.clip),
+    ...Object.values(scene?.actions ?? {}).flat().map((l) => l.clip),
+    ...(scene?.lamp ? [scene.lamp.clip] : []),
+  ])]
+}
+/** 场景里全部局部片（过渡 + 循环 + 反应 + 小动作 + 按灯），熄灯时判断哪些片盖着书桌用。 */
+export function sceneClipEntries(scene) {
+  return [...(scene?.transitions ?? []), ...Object.values(scene?.loops ?? {}), ...Object.values(scene?.reactions ?? {}), ...Object.values(scene?.actions ?? {}).flat(), ...(scene?.lamp ? [scene.lamp] : [])]
+}
 /** 过渡片路径（页面在 room/ 下所以 base 是 ../）。 */
 export function clipSrc(clip, base = '../') { return `${base}${SCENE_DIR}/${clip}` }
 /** 查缺的过渡片：返回缺的 clip。 */
@@ -959,15 +1062,18 @@ export function wanderStay(random = Math.random) { return between(WANDER_STAY_MS
 function pickRoam(b, random) {
   const targets = b.roamTargets ?? ROAM_TARGETS
   const places = targets.filter((t) => t !== SPOT)
-  if (targets.includes(SPOT) && (random() < WANDER_SHARE || !places.length)) return { target: SPOT, stay: wanderStay(random) }
+  if (targets.includes(SPOT) && (random() < WANDER_SHARE || !places.length)) return { target: SPOT, stay: wanderStay(random), passby: false }
+  // 路过型：只是去窗边站一小会儿就回（上一次不是刚从窗边回来）
+  if (places.includes(PASSBY_TARGET) && b.lastRoam !== PASSBY_TARGET && random() < PASSBY_SHARE) return { target: PASSBY_TARGET, stay: passbyStay(random), passby: true }
   const target = selectIdleAction(b.lastRoam === SPOT ? null : b.lastRoam, random, places.length ? places : [...ROAM_TARGETS])
-  return { target, stay: roamStay(random) }
+  return { target, stay: roamStay(random), passby: false }
 }
+export function passbyStay(random = Math.random) { return between(PASSBY_STAY_MS, random) }
 
 export function createBehavior(now = 0, random = Math.random, targets = ROAM_TARGETS) {
   // spotId：每挑一次新的空地 +1（目的地一直是 spot 时页面靠它知道该换个点了）
   // wokeUp / wokeAt：睡着时来了消息、被叫醒的时刻（见 WAKE）；看完、回完话就清掉
-  return { roamTargets: [...targets], state: 'idle', reading: false, readingUntil: null, roam: null, lastRoam: null, roamUntil: null, nextRoamAt: now + roamDelay(random), replyUntil: null, destination: HOME, spotId: 0, wokeUp: false, wokeAt: null }
+  return { roamTargets: [...targets], state: 'idle', reading: false, readingUntil: null, roam: null, lastRoam: null, roamUntil: null, passby: false, nextRoamAt: now + roamDelay(random), replyUntil: null, destination: HOME, spotId: 0, wokeUp: false, wokeAt: null }
 }
 
 function canRoam(b) { return (b.state === 'idle' || b.state === 'wait') && !b.reading }
@@ -1020,13 +1126,15 @@ export function behaviorStep(b, event, now, random = Math.random) {
     const chain = canRoam(next) && (next.roamTargets ?? []).includes(SPOT) && random() < WANDER_CHAIN
     next.roam = null
     next.roamUntil = null
+    next.passby = false
     next.nextRoamAt = chain ? now : now + roamDelay(random)
   }
   if (canRoam(next) && !next.roam && now >= next.nextRoamAt) {
-    const { target, stay } = pickRoam(next, random)
+    const { target, stay, passby } = pickRoam(next, random)
     next.roam = target
     next.lastRoam = target
     next.roamUntil = now + stay
+    next.passby = passby // 路过型：去窗边站约 20 秒就回
     if (target === SPOT) next.spotId = (next.spotId ?? 0) + 1
   }
   next.destination = destinationFor(next)

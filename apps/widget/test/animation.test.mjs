@@ -225,7 +225,7 @@ test('widget.json: an old saved mode (room / wallpaper) is ignored, the window i
     assert.deepEqual(plain(win.bounds), { x: 620, y: 230, width: 250, height: 310 })
     app.handlers['fish:drag-end']()
     ui.time.advance(500)
-    assert.deepEqual(plain(app.run('stored')), { x: 620, y: 230, room: { x: 50, y: 60, width: 1000, height: 700 } }, '不再写 mode，房间窗口的大小位置照旧')
+    assert.deepEqual(plain(app.run('stored')), { x: 620, y: 230, room: { x: 50, y: 60, width: 1000, height: 700 }, sound: { enabled: true } }, '不再写 mode，房间窗口的大小位置照旧；音效开关一起写')
   }
   assert.doesNotMatch(read('main.mjs'), /setMode|--mode=|fish:mode/)
 })

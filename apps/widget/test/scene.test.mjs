@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
 import {
-  SCENE_FILE, WALK_SPEED, HOME, ROAM_TARGETS, ROAM_DELAY_MS, ROAM_STAY_MS, READING_MS, REPLY_MS, HANDOFF_MS, FADE_MS,
+  SCENE_FILE, WALK_SPEED, HOME, ROAM_TARGETS, ROAM_DELAY_MS, ROAM_STAY_MS, PASSBY_TARGET, PASSBY_STAY_MS, READING_MS, REPLY_MS, HANDOFF_MS, FADE_MS,
   parseScene, sceneSpriteNames, spriteCandidates, missingSprites, depth, heightAt, anchorHeight, onWalkGraph, planPath,
   walkDurationMs, walkPosition, clipPolygon, isSeated, poseFor,
   createBehavior, behaviorStep, destinationFor, nextWakeAt, roamDelay, roamStay, roamTargets,
@@ -183,7 +183,8 @@ test('behaviour: idle roaming every 2–5 minutes to front/window/bookshelf/rug 
     b = behaviorStep(b, { type: 'tick' }, now, rnd)
     assert.ok(ROAM_TARGETS.includes(b.roam), `出门去 ${b.roam}`)
     assert.equal(b.destination, b.roam)
-    assert.ok(b.roamUntil - now >= ROAM_STAY_MS[0] && b.roamUntil - now <= ROAM_STAY_MS[1], '待 1–2 分钟')
+    if (b.passby) assert.ok(b.roam === PASSBY_TARGET && b.roamUntil - now >= PASSBY_STAY_MS[0] && b.roamUntil - now <= PASSBY_STAY_MS[1], '路过型：窗边站约 20 秒')
+    else assert.ok(b.roamUntil - now >= ROAM_STAY_MS[0] && b.roamUntil - now <= ROAM_STAY_MS[1], '待 40–100 秒')
     picks.push(b.roam)
     const tooEarly = behaviorStep(b, { type: 'tick' }, b.roamUntil - 1, rnd)
     assert.equal(tooEarly.destination, b.roam, '没到时间不回')
@@ -269,7 +270,7 @@ test('main: clicking her opens the room window, which remembers its bounds and o
   room.setBounds({ x: 10, y: 20, width: 800, height: 500 })
   room.emit('resize')
   ui.time.advance(500)
-  assert.deepEqual(JSON.parse(JSON.stringify(app.run('stored'))), { x: 600, y: 200, room: { x: 10, y: 20, width: 800, height: 500 } }, '旧文件里的 mode 不再写回去')
+  assert.deepEqual(JSON.parse(JSON.stringify(app.run('stored'))), { x: 600, y: 200, room: { x: 10, y: 20, width: 800, height: 500 }, sound: { enabled: true } }, '旧文件里的 mode 不再写回去；音效开关默认开、一起写')
   // 退出时才真的关
   app.appHandlers['before-quit']()
   assert.equal(room.close().prevented, false)
