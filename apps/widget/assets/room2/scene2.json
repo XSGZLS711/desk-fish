@@ -307,7 +307,7 @@
   },
   "reactions": {
     "bed": {"clip":"clips/bed-poke.webm","ms":5042,"rect":[870,260,608,608],"alpha":true,"peakMs":2083},
-    "sleep": {"clip":"clips/sleep-poke.webm","ms":5042,"rect":[842,196,546,562],"alpha":true,"peakMs":3917},
+    "sleep": {"clip":"clips/sleep-poke.webm","ms":3583,"rect":[842,196,546,562],"alpha":true,"peakMs":1700},
     "phone": {"clip":"clips/phone-poke.webm","ms":5042,"rect":[756,248,654,530],"alpha":true,"peakMs":3083},
     "desk": {"clip":"clips/desk-poke.webm","ms":5042,"rect":[358,146,310,416],"alpha":true,"peakMs":3917},
     "rug": {"clip":"clips/rug-poke.webm","ms":5042,"rect":[490,426,506,506],"alpha":true,"peakMs":3083},
