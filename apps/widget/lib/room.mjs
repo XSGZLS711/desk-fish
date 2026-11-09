@@ -1,7 +1,7 @@
 /**
  * 挂件和房间页共用的纯函数（不依赖 Electron）：消息时间戳判断、回复气泡截断、房间页行为状态机挑下一个出门目的地用的 selectIdleAction，
  * 桥插件 fish.live（她此刻在干什么）的规整和新鲜度判断，以及养成（/desk-fish/growth）的规整、状态条文字、
- * 「同一个里程碑只庆祝一次」的判断（growthNews）和演示用的假数据。
+ * 「同一个里程碑只庆祝一次」的判断（growthNews）和演示用的假数据，以及房间窗口开关时挂件让不让位（roomCompanion）。
  */
 export const READING_MS = 60_000
 export const REPLY_MS = 8_000
@@ -205,4 +205,19 @@ export function sampleGrowth(now = Date.now(), { level = 4, extraTitle = null } 
     recent: [{ at: iso(40 * 60_000), from: 'diary', text: '老大今天夸人家画得像，偷偷开心了一下午' }],
     milestones: titles.slice(-2).reverse().map((t) => ({ id: `title:${t.id}`, kind: 'title', title: t.title, at: t.at })),
   })
+}
+
+// ───────────────────────── 房间开着时挂件让位 ─────────────────────────
+/**
+ * 房间窗口和挂件只留一个在桌面上：房间显示出来时把挂件藏起来，房间藏起来 / 关掉时再把挂件放出来——只还原自己藏的那次。
+ * 用户在托盘里手动显示 / 隐藏过挂件（toggleWindow 把 hiddenForRoom 清成 false），就不再替他做主；
+ * 房间关掉时挂件已经在桌面上（比如再开一次挂件时 second-instance 把它叫出来了），也不重复显示。
+ * @param {'show'|'hide'} roomEvent 房间窗口刚发生的事（关掉按 hide 算）
+ * @param {{ widgetVisible?: boolean, hiddenForRoom?: boolean }} state 挂件现在显示着吗；上次是不是房间把它藏起来的
+ * @returns {{ action: 'hide'|'show'|null, hiddenForRoom: boolean }}
+ */
+export function roomCompanion(roomEvent, { widgetVisible = false, hiddenForRoom = false } = {}) {
+  if (roomEvent === 'show') return widgetVisible ? { action: 'hide', hiddenForRoom: true } : { action: null, hiddenForRoom }
+  if (roomEvent === 'hide') return hiddenForRoom && !widgetVisible ? { action: 'show', hiddenForRoom: false } : { action: null, hiddenForRoom: false }
+  return { action: null, hiddenForRoom }
 }

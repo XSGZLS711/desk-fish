@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { selectIdleAction, truncateBubble, shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey } from '../lib/room.mjs'
+import { selectIdleAction, truncateBubble, shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, roomCompanion } from '../lib/room.mjs'
 
 const at = (second) => `2026-11-05T04:00:${String(second).padStart(2, '0')}.000Z`
 test('chat timestamps ignore duplicates, stale, missing and malformed bridge data', () => {
@@ -42,4 +42,20 @@ test('reply bubbles trim and truncate Unicode characters without breaking emoji'
   assert.equal(truncateBubble('  收到啦  '), '收到啦')
   assert.equal(truncateBubble('鱼'.repeat(60)), '鱼'.repeat(60))
   assert.equal(truncateBubble('🐳'.repeat(61)), '🐳'.repeat(60) + '…')
+})
+
+test('roomCompanion: 房间显示时藏挂件，关房间只还原自己藏的那次', () => {
+  // 挂件显示着，房间开了 → 藏起来并记账
+  assert.deepEqual(roomCompanion('show', { widgetVisible: true, hiddenForRoom: false }), { action: 'hide', hiddenForRoom: true })
+  // 挂件本来就藏着（用户在托盘里隐藏过）→ 不动、也不记账
+  assert.deepEqual(roomCompanion('show', { widgetVisible: false, hiddenForRoom: false }), { action: null, hiddenForRoom: false })
+  // 房间关了：是房间藏的 → 放出来
+  assert.deepEqual(roomCompanion('hide', { widgetVisible: false, hiddenForRoom: true }), { action: 'show', hiddenForRoom: false })
+  // 房间关了：用户手动隐藏的（没记账）→ 不动
+  assert.deepEqual(roomCompanion('hide', { widgetVisible: false, hiddenForRoom: false }), { action: null, hiddenForRoom: false })
+  // 房间关了但挂件已经在桌面上（second-instance 叫出来过）→ 不重复显示，账清掉
+  assert.deepEqual(roomCompanion('hide', { widgetVisible: true, hiddenForRoom: true }), { action: null, hiddenForRoom: false })
+  // 不认识的事件什么都不做
+  assert.deepEqual(roomCompanion('focus', { widgetVisible: true, hiddenForRoom: true }), { action: null, hiddenForRoom: true })
+  assert.deepEqual(roomCompanion('show'), { action: null, hiddenForRoom: false })
 })
