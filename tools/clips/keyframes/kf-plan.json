@@ -1,5 +1,5 @@
 {
-  "comment": "2026-11-09 关键帧计划（docs/room-interaction-plan.md）。每张都是拿现有停留画面（stage/<base>.png）让 ChatGPT 做局部修改，不从零画；需要她正脸时附 character.png。取回后 python3 keyframe.py shell.png <候选> stage/<name>.png <roi>，再数手脚。common 接在每条 prompt 前面。 2026-11-10 凌晨：10 张全部用 ChatGPT 桌面 App 出完（computer-use 全屏控制：⌘V 贴底图、右键「复制图像」取回 1536×1024 原图），stage/ 里有成品和轮廓；每张的来源和修补见 keyframes[].source。GPT 常把她手边/头边的东西画没（笔记本、鲸鱼抱枕），抠像后要和原图对比家具。 11-10 用户逐张审完：7 张重做（见 source），ChatGPT 里 10 个对话已按编号改名「1 床沿被戳」…「10 窗边摸玻璃」，改图去对应对话里改。",
+  "comment": "2026-11-09 关键帧计划（docs/room-interaction-plan.md）。每张都是拿现有停留画面（stage/<base>.png）让 ChatGPT 做局部修改，不从零画；需要她正脸时附 character.png。取回后 python3 keyframe.py shell.png <候选> stage/<name>.png <roi>，再数手脚。common 接在每条 prompt 前面。 2026-11-10 凌晨：10 张全部用 ChatGPT 桌面 App 出完（computer-use 全屏控制：⌘V 贴底图、右键「复制图像」取回 1536×1024 原图），stage/ 里有成品和轮廓；每张的来源和修补见 keyframes[].source。GPT 常把她手边/头边的东西画没（笔记本、鲸鱼抱枕），抠像后要和原图对比家具。 11-10 用户逐张审完：7 张重做（见 source），ChatGPT 里 10 个对话已按编号改名「1 床沿被戳」…「10 窗边摸玻璃」，改图去对应对话里改。 11-10：stage/phone.png（停留画面）充电座那块也换成无手机底图、轮廓并上这块，poses/phone.png 重做并登记（rect 830,300,548,448）；床沿 ⇄ 玩手机两段片子要重做成从床头柜拿/放手机（kfclip.py 的 ACTION 已改，vid/bed-to-phone、vid/phone-to-bed 已备好首尾帧）。",
   "common": "把这张图里的女孩改一个动作（见下）。除了她本人，画面里其它所有东西都保持和原图一模一样：机位和俯视角度、构图和裁切、所有家具摆设的位置和形状、床上的枕头、鲸鱼抱枕、星星抱枕、被子、台灯的光、窗外的夜景和雨，一个像素都不要改。她的画风、脸型、深蓝渐变浅蓝的长卷发、呆毛、头两侧的鲸鱼鳍、女仆头饰、深蓝女仆裙和白围裙、白长袜、黑皮鞋都和原图一致。她全程只有两只手、两条腿。输出和原图同样大小的 3:2 横版图。表情可以惊讶、俏皮、无语、好笑，但不要害羞脸红、不要捂嘴偷笑、不要撩人的姿态（2026-11-09 用户看了第一张「捂嘴偷笑脸红」说太娇羞）。不要画任何漫画符号（感叹号、汗滴、效果线、音符）。",
   "keyframes": [
     {
@@ -27,7 +27,7 @@
       "roi": "880,280,1480,740",
       "prompt": "动作：她还趴在原来的位置，双手举着手机，但把手机稍微放低一点，从手机上方探出整张脸看向镜头，眼睛睁得大大的，一脸「干嘛？」的无语表情，两只脚还翘着。",
       "done": "stage/phone-poke.png",
-      "source": "inbox/phone-poke-v2.png（v1 太凶）；底图换 room-nophone.png，轮廓并上充电座那块 835-902×305-376（她手里有手机时床头柜上不该有）"
+      "source": "inbox/phone-poke-v2.png（v1 太凶）；底图 room-nophone.png，充电座那块 835-902×305-376 合成时完全用无手机底图（不羽化，之前羽化留了一圈淡框，用户看出来了），存盘的轮廓并上这块让姿势图盖掉手机"
     },
     {
       "name": "desk-poke",
