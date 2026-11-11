@@ -271,6 +271,39 @@ test('subjectMatte with the previous frame: a merged subject is cut back to wher
   assert.equal(fine.at(60, 85), 0, '腿缝照样是空的（上一帧那里是空的）')
 })
 
+test('subjectMatte: a merged subject that barely overlaps where she was is ignored (carried over instead); with moved = true a big high-contrast patch away from her (the chair she pulled out) is kept too', () => {
+  const body = (W, H) => { const m = new Uint8Array(W * H); for (let y = 20; y <= 95; y++) for (let x = 40; x <= 79; x++) if (y <= 69 || (x >= 44 && x <= 55) || (x >= 64 && x <= 75)) m[y * W + x] = 1; return m }
+  // 模型这一帧圈的是别的东西（桌子），只蹭到她头顶一条：照它来她只剩那一条
+  const a = subjectScene()
+  a.subject.fill(0); a.mark(20, 0, 110, 26)
+  const info = {}
+  subjectMatte(a.weight, a.frame, a.plate, a.W, a.H, a.subject, MATTE_SUBJECT, body(a.W, a.H), true, info)
+  assert.equal(info.carried, true, '和上一帧的她重合不到 mergedMin：当成没认出她')
+  assert.equal(a.at(50, 60), 1, '身子还在（沿用上一帧）')
+  assert.equal(a.at(50, 85), 1, '腿还在')
+  assert.ok(MATTE_SUBJECT.mergedMin > 0.5)
+  // 圈住了她、只是多带了东西的：照常用模型剔
+  const b = subjectScene(), info2 = {}
+  b.mark(80, 20, 110, 95)
+  subjectMatte(b.weight, b.frame, b.plate, b.W, b.H, b.subject, MATTE_SUBJECT, body(b.W, b.H), true, info2)
+  assert.equal(info2.carried, false)
+
+  // 离她远的一把「椅子」（和背景反差大的一整块，粗轮廓里有）：默认不要，moved 才留；零星小块怎么都不要
+  const chair = (moved) => {
+    const c = subjectScene()
+    c.paint(100, 75, 125, 100, [150, 100, 50]); c.cover(100, 75, 125, 100)
+    c.paint(120, 30, 124, 34, [150, 100, 50]); c.cover(120, 30, 124, 34) // 25 个像素的小块
+    subjectMatte(c.weight, c.frame, c.plate, c.W, c.H, c.subject, MATTE_SUBJECT, null, false, null, moved)
+    return c
+  }
+  assert.equal(chair(false).at(112, 88), 0, '默认：不是她的东西不留')
+  const kept = chair(true)
+  assert.equal(kept.at(112, 88), 1, 'moved：拉开的椅子从片子里留下')
+  assert.equal(kept.at(122, 32), 0, '小块不算家具')
+  assert.equal(kept.at(50, 30), 1); assert.equal(kept.at(95, 60), 0, '影子照样不要')
+  assert.ok(25 < MATTE_SUBJECT.movedMin && 26 * 26 >= MATTE_SUBJECT.movedMin)
+})
+
 test('subjectLabels: only on macOS; compiles the helper when it is missing, runs it over the frames, and refuses output of the wrong size; frameRanges prints runs', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'subject-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))

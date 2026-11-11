@@ -428,7 +428,7 @@ export function mixRgba(a, b, t) {
  *     这种帧实心多往里收 gateCore 个像素，靠边的交给差去定（她刚挪开的那一条是背景）。模型一帧都没认出她时也这么沿用上一帧。
  *   lostShare：上一帧她很里面的地方（往里 gateFar 个像素）这一帧有这么大一部分模型说不是她，算模型漏了一块，把上一帧的轮廓补进来。
  */
-export const MATTE_SUBJECT = Object.freeze({ strong: 30, core: 4, edge: 2, colour: 3, lo: 6, hi: 16, outLo: 20, outHi: 45, near: 4, minShare: 0.5, minCover: 0.15, gateNear: 2, gateFar: 12, gateCore: 4, lostShare: 0.08 })
+export const MATTE_SUBJECT = Object.freeze({ strong: 30, core: 4, edge: 2, colour: 3, lo: 6, hi: 16, outLo: 20, outHi: 45, near: 4, minShare: 0.5, minCover: 0.15, gateNear: 2, gateFar: 12, gateCore: 4, lostShare: 0.08, movedMin: 150, mergedMin: 0.7 })
 
 /**
  * 模型给的标签图（0 = 背景，n = 第 n 个主体）里哪些是她：盖住粗轮廓（herMatte 的 weight > 0.5）不少的那些。
@@ -462,10 +462,12 @@ export function pickSubject(labels, weight, o = MATTE_SUBJECT) {
  *   merged = true（pickSubject 说她和别的东西圈在一起）：用它剔掉多圈进来的东西；
  *   subject 传 null（这一帧模型没认出她）：只靠它，她在上一帧的位置附近；
  *   都不是：模型说了算，但这一帧比上一帧突然丢了 lostShare 以上的身子时把上一帧的轮廓补进来。
- * subject 和 prev 至少要有一个。info（可选）：填上 { patched, gated } 说这一帧走的哪条路。
+ * subject 和 prev 至少要有一个。info（可选）：填上 { patched, gated, carried } 说这一帧走的哪条路
+ * （carried：没用模型，沿用上一帧——包括 merged 的主体和上一帧的她重合不到 mergedMin 的时候）。
+ * moved = true：和她不连着、但和背景反差大的整片（≥ movedMin 个像素）也留下——片子里家具会动的时候用（kf-import --moved keep）。
  * @returns {Float32Array} 同一个 weight
  */
-export function subjectMatte(weight, frame, plate, w, h, subject, o = MATTE_SUBJECT, prev = null, merged = false, info = null) {
+export function subjectMatte(weight, frame, plate, w, h, subject, o = MATTE_SUBJECT, prev = null, merged = false, info = null, moved = false) {
   if (!subject && !prev) throw new Error('subjectMatte: subject 和 prev 至少要有一个')
   const EPS = 0.01
   let x0 = w, y0 = h, x1 = -1, y1 = -1
@@ -506,6 +508,12 @@ export function subjectMatte(weight, frame, plate, w, h, subject, o = MATTE_SUBJ
       patch = n > 0 && lost > n * o.lostShare
     }
   }
+  // 「圈在一起」的主体其实没圈住她（模型这一帧认的是桌子、地毯，只是蹭到她的边）：它和上一帧的她重合太少，当成没认出她，沿用上一帧
+  if (prev && subject && merged) {
+    let was = 0, hit = 0
+    for (let i = 0; i < N; i++) if (prev[full(i)] && support[i]) { was++; if (sub(i)) hit++ }
+    if (hit < was * o.mergedMin) { subject = null; merged = false }
+  }
   const gated = Boolean(prev) && (merged || !subject)
   for (let i = 0; i < N; i++) {
     strong[i] = support[i] && d[i] >= o.strong ? 1 : 0
@@ -516,12 +524,30 @@ export function subjectMatte(weight, frame, plate, w, h, subject, o = MATTE_SUBJ
     if (!on) continue
     model[i] = 1; her[i] = 1; stack[top++] = i
   }
-  if (info) { info.patched = patch; info.gated = gated }
+  if (info) { info.patched = patch; info.gated = gated; info.carried = !subject }
   while (top) {
     const p = stack[--top]
     const x = p % bw, y = (p / bw) | 0
     for (const q of [x > 0 ? p - 1 : -1, x < bw - 1 ? p + 1 : -1, y > 0 ? p - bw : -1, y < bh - 1 ? p + bw : -1]) {
       if (q >= 0 && strong[q] && !her[q]) { her[q] = 1; stack[top++] = q }
+    }
+  }
+  // 片子里会动的家具（拉开的椅子、它原来待的那块地板）：和她不连着、但和背景反差大的一整片，也要从片子里留下——
+  // 不然房间里的椅子还在原地，片子里拉开的椅子又没画出来。零星的小片不算。
+  if (moved) {
+    const seen = new Uint8Array(N)
+    for (let s0 = 0; s0 < N; s0++) {
+      if (!strong[s0] || her[s0] || seen[s0]) continue
+      const members = []
+      top = 0; stack[top++] = s0; seen[s0] = 1
+      while (top) {
+        const p = stack[--top]; members.push(p)
+        const x = p % bw, y = (p / bw) | 0
+        for (const q of [x > 0 ? p - 1 : -1, x < bw - 1 ? p + 1 : -1, y > 0 ? p - bw : -1, y < bh - 1 ? p + bw : -1]) {
+          if (q >= 0 && strong[q] && !her[q] && !seen[q]) { seen[q] = 1; stack[top++] = q }
+        }
+      }
+      if (members.length >= o.movedMin) for (const p of members) her[p] = 1
     }
   }
   const core = morph(model, bw, bh, -(gated || patch ? o.core + o.gateCore : o.core)), inner = morph(her, bw, bh, -o.edge), outer = morph(her, bw, bh, o.edge)

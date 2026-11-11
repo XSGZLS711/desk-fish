@@ -70,7 +70,7 @@ const USAGE = `用法：
   node tools/clips/room.mjs seq-prep <from> <to>
   node tools/clips/room.mjs seq-import <视频> <from> <to> [--speed 1.2] [--ease ${DEFAULTS.ease}] [--no-reverse] [--fast] [--no-register]
   node tools/clips/room.mjs kf-import <视频> <from> <to> --keys <停留画面目录> --window x,y,w,h [--reverse] [--speed 1.2] [--ease ${KF_EASE}] [--fast] [--no-register]
-      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--start <秒>] [--hold <秒>] [--name <片名>] [--region full|x,y,w,h] [--watermark off] [--subject off]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，烘成 姿势 → 伸手按灯 → 停 --hold 秒 → 收手，开头不动的那段剪掉，--start 指定从原片第几秒开始；toggleMs = 手到位那一帧）、小动作（actions.<from>[]）
+      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--start <秒>] [--hold <秒>] [--name <片名>] [--region full|x,y,w,h] [--watermark off] [--subject off] [--moved keep] [--min-coverage 0.95]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，烘成 姿势 → 伸手按灯 → 停 --hold 秒 → 收手，开头不动的那段剪掉，--start 指定从原片第几秒开始；toggleMs = 手到位那一帧）、小动作（actions.<from>[]）
   node tools/clips/room.mjs kf-rebake <锚点> [--scene <场景文件>] [--fast]   ← 把已登记的反应片重烘成「姿势 → 高点 → 倒回姿势」（2026-11-10 之前导入的只到高点、靠房间页往回拨）`
 
 /** 渲染一个锚点的静态画面到 PNG，返回 rgb24。 */
@@ -512,6 +512,8 @@ export const MIN_COVERAGE = 0.97
  * 轮廓带上的一条床单边在里面都算「她」，精修把它们收掉是对的（床沿 → 地毯首帧 96.8%）；掉到 93% 那次是把脸挖了。
  */
 export const MIN_COVERAGE_FINE = 0.95
+/** 停留画面和空房间的底图差这么多才算「她」（查精修后留全用）。 */
+export const STILL_DIFFERS = 12
 /** 首尾帧片子默认登记进 scene2.json（2026-11-08 起房间就是这套片子；--scene 可以换一份预览场景，房间页 ?scene=… 看）。 */
 export const KF_SCENE_PATH = SCENE_PATH
 
@@ -613,7 +615,7 @@ async function cmdKfImport(args) {
   const { values, positionals } = parse(args, {
     keys: { type: 'string' }, window: { type: 'string' }, 'min-ssim': { type: 'string' }, 'min-psnr': { type: 'string' }, ease: { type: 'string' }, speed: { type: 'string' },
     fast: { type: 'boolean' }, 'no-register': { type: 'boolean' }, scene: { type: 'string' }, work: { type: 'string' }, reverse: { type: 'boolean' },
-    as: { type: 'string' }, peak: { type: 'string' }, toggle: { type: 'string' }, name: { type: 'string' }, start: { type: 'string' }, hold: { type: 'string' }, region: { type: 'string' }, watermark: { type: 'string' }, subject: { type: 'string' },
+    as: { type: 'string' }, peak: { type: 'string' }, toggle: { type: 'string' }, name: { type: 'string' }, start: { type: 'string' }, hold: { type: 'string' }, region: { type: 'string' }, watermark: { type: 'string' }, subject: { type: 'string' }, moved: { type: 'string' }, 'min-coverage': { type: 'string' },
   })
   const [video, from, to] = positionals
   if (!video || !from || !to || !values.keys || !values.window) throw new Error(`kf-import 要视频、from、to、--keys <停留画面目录>、--window x,y,w,h\n${USAGE}`)
@@ -767,6 +769,11 @@ async function cmdKfImport(args) {
   const frameCount = Math.floor(all.length / fb)
   // 主体分割（macOS 自带的模型）：每帧一张「哪里是她」的标签图，和差合起来抠（见 MATTE_SUBJECT）；--subject off 或者跑不了就只按差精修
   if (values.subject != null && values.subject !== 'off') throw new Error(`--subject 只支持 off：${values.subject}`)
+  // --moved keep：片子里家具会动（进出书桌要拉开椅子）——和她不连着、但和背景反差大的整片也从片子里留下
+  if (values.moved != null && values.moved !== 'keep') throw new Error(`--moved 只支持 keep：${values.moved}`)
+  const keepMoved = values.moved === 'keep'
+  // --min-coverage：精修后的留全门槛。停留画面里除了她还有别的会变的东西时调低（书桌那张的笔记本屏幕和房间里的不一样，片子结尾屏幕是房间里的样子，算不到她头上）
+  const minFine = number(values['min-coverage'], '--min-coverage', { min: 0.5, max: 1, fallback: MIN_COVERAGE_FINE })
   let labelsAll = null
   if (values.subject !== 'off') {
     say('主体分割：系统自带的模型逐帧认她（一两分钟）…')
@@ -821,6 +828,12 @@ async function cmdKfImport(args) {
     stillA: stillStats(A, maskInA), stillB: stillStats(B, maskInB),
   })
   if (herPlan.length) say(`她的颜色：开头 ${describeFix(herPlan[Math.min(1, herPlan.length - 1)])}${loop ? `；中间 ${describeFix(herPlan[herPlan.length >> 1])}` : ''}；结尾 ${describeFix(herPlan[Math.max(0, herPlan.length - 2)])}`)
+  // 第 0 帧的「上一帧」：起点停留画面里的她（轮廓里和空房间不一样的地方）。片子一开头模型就认不出她、或者把她和椅子圈在一起时
+  // （坐在书桌前，椅背挡着），没有它这些帧只能退回按差精修，等模型认出她的那一帧画面跳一下
+  if (labelsAll) {
+    const m = cropPixels(A.mask, W, H, regionBox, 1).buf
+    prevSubject = Uint8Array.from(m, (v, j) => (v > 128 && (Math.abs(regionA[j * 3] - shellRegion[j * 3]) + Math.abs(regionA[j * 3 + 1] - shellRegion[j * 3 + 1]) + Math.abs(regionA[j * 3 + 2] - shellRegion[j * 3 + 2])) / 3 > STILL_DIFFERS ? 1 : 0))
+  }
   let firstHer = null, lastHer = null, midHer = null
   let coarseFirst = 1, coarseLast = 1
   const maskedMean = (wgt, edge, mk, pose) => { let sum = 0, n = 0; for (let j = 0; j < mk.length; j++) if (mk[j] > 128) { sum += edge[j] * Math.max(wgt[j], pose ? pose[j] : 0); n++ } return n ? sum / n : 1 }
@@ -854,10 +867,10 @@ async function cmdKfImport(args) {
         const clean = pick && !pick.merged
         if (clean || prevSubject) {
           const info = {}
-          her = subjectMatte(m.weight, part, plateFull, RW, RH, pick ? pick.mask : null, undefined, prevSubject, Boolean(pick?.merged), info)
+          her = subjectMatte(m.weight, part, plateFull, RW, RH, pick ? pick.mask : null, undefined, prevSubject, Boolean(pick?.merged), info, keepMoved)
           prevSubject = Uint8Array.from(her, (v) => (v > 0.5 ? 1 : 0))
           subjectFrames++
-          if (!pick) subjectCarried++; else if (pick.merged) subjectMerged++; else if (info.patched) subjectPatched++
+          if (info.carried) subjectCarried++; else if (pick.merged) subjectMerged++; else if (info.patched) subjectPatched++
         } else subjectMissed.push(i)
       }
       if (!her) her = refineMatte(m.weight, part, plateFull, RW, RH, undefined, litZone)
@@ -880,7 +893,10 @@ async function cmdKfImport(args) {
     }),
   })
   // 首帧、尾帧她在哪是知道的（停留画面的轮廓）：抠像得把她整个留下，留不全就是把她当背景抠掉了（身子和床单叠在一起）
-  const covFirst = coverage(firstHer, maskInA), covLast = coverage(lastHer, maskInB)
+  // 精修后的留全只数停留画面里确实和空房间不一样的地方：有的停留画面的轮廓是一大团（书桌那张把笔记本、椅子都包进去了），
+  // 里面和房间一样的地方精修后是透明的，不是没把她留全
+  const differs = (m, still) => Uint8Array.from(m, (v, j) => (v > 128 && (Math.abs(still[j * 3] - shellRegion[j * 3]) + Math.abs(still[j * 3 + 1] - shellRegion[j * 3 + 1]) + Math.abs(still[j * 3 + 2] - shellRegion[j * 3 + 2])) / 3 > STILL_DIFFERS ? 255 : 0))
+  const covFirst = coverage(firstHer, differs(maskInA, regionA)), covLast = coverage(lastHer, differs(maskInB, regionB))
   // 对比图：白 = 用视频、黑 = 用底图，红 = 停留画面里是她、却没被留下的地方
   for (const [name, wgt, mk] of [['first', firstHer, maskInA], ['mid', midHer, null], ['last', lastHer, maskInB]]) {
     if (!wgt) continue
@@ -893,9 +909,9 @@ async function cmdKfImport(args) {
   }
   if (labelsAll) say(`主体分割：${subjectFrames} / ${frameCount} 帧用上了${subjectMerged || subjectCarried || subjectPatched ? `（其中 ${subjectMerged} 帧模型把她和别的东西圈在一起，按上一帧的她剔开；${subjectCarried} 帧模型没认出她，沿用上一帧的位置；${subjectPatched} 帧模型漏了一块，拿上一帧补上）` : ''}${subjectMissed.length ? `；其余的没有上一帧可用，按差精修（第 ${frameRanges(subjectMissed)} 帧）` : ''}`)
   say(`她的身子留下了：首帧 ${(covFirst * 100).toFixed(1)}%、尾帧 ${(covLast * 100).toFixed(1)}%（精修前 ${(coarseFirst * 100).toFixed(1)}%、${(coarseLast * 100).toFixed(1)}%）`)
-  if (Math.min(coarseFirst, coarseLast) < MIN_COVERAGE || Math.min(covFirst, covLast) < MIN_COVERAGE_FINE) {
+  if (Math.min(coarseFirst, coarseLast) < MIN_COVERAGE || Math.min(covFirst, covLast) < minFine) {
     fs.rmSync(tmp, { force: true })
-    throw new Error(`抠像没把她留全（精修前要 ≥ ${MIN_COVERAGE * 100}%、精修后 ≥ ${MIN_COVERAGE_FINE * 100}%）：首帧 ${(coarseFirst * 100).toFixed(1)}% → ${(covFirst * 100).toFixed(1)}%、尾帧 ${(coarseLast * 100).toFixed(1)}% → ${(covLast * 100).toFixed(1)}%，没编进素材目录`)
+    throw new Error(`抠像没把她留全（精修前要 ≥ ${MIN_COVERAGE * 100}%、精修后 ≥ ${minFine * 100}%，--min-coverage 可以改后一个）：首帧 ${(coarseFirst * 100).toFixed(1)}% → ${(covFirst * 100).toFixed(1)}%、尾帧 ${(coarseLast * 100).toFixed(1)}% → ${(covLast * 100).toFixed(1)}%，没编进素材目录`)
   }
   // 反应片：烘成「姿势 → 高点 → 倒回姿势」，高点 = --peak 或自动找到的「到位」那一帧；房间页顺着放，不用往回拨
   let peakFrame = null
