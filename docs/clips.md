@@ -35,7 +35,7 @@
 ```bash
 node tools/clips/room.mjs kf-import <下载的.mp4> bed rug --keys tools/clips/work/keyframes/stage --window 520,230,960,720
 node tools/clips/room.mjs kf-import <下载的.mp4> rug rug --keys tools/clips/work/keyframes/stage --window 490,426,507,507   # 原地循环
-node tools/clips/room.mjs kf-import <下载的.mp4> bed rug --keys tools/clips/work/keyframes/stage --window 100,150,1408,792 --region full   # 她中途会走到「两头姿势的范围」外面去（去书架拿书）：--region full 留整个窗口，或 --region x,y,w,h；不加的话走出去的那几秒画面里没有她
+node tools/clips/room.mjs kf-import <下载的.mp4> bed rug --keys tools/clips/work/keyframes/stage --window 100,150,1408,792 --region full --watermark off   # 她中途会走到「两头姿势的范围」外面去（去书架拿书）：--region full 留整个窗口，或 --region x,y,w,h；不加的话走出去的那几秒画面里没有她；--watermark off：原片左上角没有「AI生成」字样（会员下载的）时加，不然那块会换回底图——她去书架时头正好伸进去，头顶会缺一角
 ```
 
 kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画面）→ 调色（视频里的房间整体偏暗，按背景的均值、标准差对齐）→ **按差异抠她**：视频自己逐像素的时间中位数当干净背景，每帧只取和它明显不一样的地方（她、影子），其余一律用清晰的底图（视频偏糊，整块贴上去会看出一个发雾的方框）。她在一处待了一半以上的帧（比如最后一直趴在床上），中位数在那里就是她，会把她当背景抠掉（身子和床单叠在一起），所以中位数和底图差太多的地方改用底图；导入时还会核对首帧、尾帧里她的轮廓（往里收 12 像素的身体核心）至少留下 97%，不够就报错、不写进素材目录，对比图在 `tools/clips/work/kf-<from>-to-<to>/matte-first.png` / `matte-mid.png` / `matte-last.png`（白 = 用视频，红 = 是她却没留下），干净背景在 `plate.png`；原地循环也一样按差异抠（她一直在，中位数和底图差太多的地方整块换成底图、算成她），再并上停留画面的轮廓 → 左上角水印那块透明 → **把她的颜色往停留画面上拉**（见下）→ 头尾各 0.5 秒向停留画面渐变 → **带透明通道的 VP9**（只有她，别处透明，房间和窗外提亮、雨丝这些效果从底下透上来；不带透明通道的话，片子和姿势图里那块房间会盖住这些效果，看起来像个方框）→ 两头的停留画面做成只有她的 RGBA 姿势图 `poses/<锚点>.png` → 登记 `transitions` + `poses`（循环登记进 `loops`）。

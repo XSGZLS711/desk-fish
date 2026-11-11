@@ -12,7 +12,7 @@ import { SCENE_PATH, registerLoop, registerPose, registerReaction, registerActio
 import { maskBox, evenRectWithin, maskOutBox, colorLuts, WATERMARK, KF_SCENE_PATH, validRect, cropFilter, settleIndex } from '../tools/clips/room.mjs'
 import { maskedStats, statFix, herColorPlan, applyFix, HER_FIX } from '../tools/clips/lib/her-color.mjs'
 import { mirrorFilter, mirrorFrames, pressPlan, motionStart, steadyFps } from '../tools/clips/lib/media.mjs'
-import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage } from '../tools/clips/lib/matte.mjs'
+import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage, MATTE, MATTE_RING } from '../tools/clips/lib/matte.mjs'
 
 test('kf: maskBox finds the outline, evenRectWithin pads/clamps to even numbers inside the window, maskOutBox zeroes the watermark corner with a ramp', () => {
   const W = 20, H = 10, m = new Uint8Array(W * H)
@@ -44,6 +44,39 @@ test('kf: colorLuts matches the clip background to the still by mean/std per cha
   assert.equal(luts[1].lut[80], 80, 'G 不变')
   assert.ok(Math.abs(luts[2].a - 1.1) < 0.01, 'B 拉开 1.1 倍')
   assert.equal(colorLuts([{ video, still, mask: new Uint8Array(n).fill(255) }]), null, '全是她：没有背景可比')
+})
+
+// 2026-11-11：灯灭时她身边一圈亮边——外扩、羽化、拖尾出来的那一圈带着片子里亮灯的背景。o.ring 按和背景的差收边。
+test('matte: with o.ring the grown/feathered ring around her is transparent where the frame equals the plate, partial where it differs a little, and her body stays opaque', () => {
+  const W = 240, H = 160, bg = 100
+  const frame = (sx, shade = 0) => {
+    const f = Buffer.alloc(W * H * 3, bg)
+    // 方块右边紧挨着一条淡淡的影子（比背景亮 shade）
+    if (shade) for (let y = 40; y < 80; y++) for (let x = sx + 40; x < sx + 80; x++) f.fill(bg + shade, (y * W + x) * 3, (y * W + x) * 3 + 3)
+    for (let y = 40; y < 80; y++) for (let x = sx; x < sx + 40; x++) f.fill(200, (y * W + x) * 3, (y * W + x) * 3 + 3)
+    return f
+  }
+  const frames = [0, 40, 80, 120, 160, 200].map((sx) => frame(sx))
+  const plate = cleanPlate(frames.map((f) => halfGray3(f, W, H)), W >> 1, H >> 1)
+  const ringed = { ...MATTE, ring: MATTE_RING }
+  const at = (m, x, y) => m.weight[y * W + x]
+  // 方块在 x 80..119；x=130 在外扩 + 羽化的那一圈里，画面上就是背景
+  const plain = herMatte(frames[2], plate, W, H)
+  const ring = herMatte(frames[2], plate, W, H, null, ringed)
+  assert.ok(at(plain, 130, 60) > 0.5, '不收边：这一圈大半不透明，带着背景')
+  assert.ok(at(ring, 130, 60) < 0.01, '收边：和背景一样的地方透明')
+  assert.ok(at(ring, 100, 60) > 0.95 && at(ring, 82, 60) > 0.95 && at(ring, 117, 60) > 0.95, '她的身子（含边上）照旧不透明')
+  assert.ok(at(ring, 10, 150) < 0.01, '远处是背景')
+  // 圈里和背景差一点的（影子，差 10，在 lo..hi 之间）：半透明，不是一刀切
+  const shaded = herMatte(frame(80, 10), plate, W, H, null, ringed)
+  const w = at(shaded, 130, 60)
+  assert.ok(w > 0.15 && w < 0.75, `影子半透明：${w}`)
+  assert.ok(w < at(herMatte(frame(80, 10), plate, W, H), 130, 60), '比不收边时淡')
+  // 拖尾：上一帧她在、这一帧已经是背景的地方不再留一片
+  const moved = herMatte(frames[5], plate, W, H, ring.half, ringed)
+  assert.ok(at(moved, 100, 60) < 0.01, '她走了的地方不拖背景')
+  assert.ok(at(moved, 220, 60) > 0.95, '她现在在的地方不透明')
+  assert.ok(MATTE_RING.lo < MATTE_RING.hi && MATTE_RING.hi <= MATTE.threshold, '收边的上限不超过抠像阈值（不然身子边上会被削）')
 })
 
 test('matte: the clean plate (per-pixel median over frames) drops a moving square; herMatte keeps the square and nothing else', () => {

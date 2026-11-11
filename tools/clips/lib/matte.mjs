@@ -104,6 +104,12 @@ export function cleanBlobs(bin, w, h, minArea, maxHole = Infinity) {
 }
 
 export const MATTE = Object.freeze({ blur: 2, threshold: 14, minArea: 60, close: 6, grow: 5, feather: 4, decay: 0.7, maxHole: 0.25 })
+/**
+ * 收边（herMatte 的 o.ring）：外扩 + 羽化 + 拖尾多出来的那一圈里大多是背景，照着片子里亮着灯的房间带进了成品；
+ * 灯灭时底下换成暗的，她身边就是一圈亮边（2026-11-11 用户：「他身边的那个一圈光晕会很严重」）。
+ * 这一圈按每个像素和背景的差给透明度：差 ≤ lo 全透明，≥ hi 不透明；身子里面（外扩之前的那块）照旧不透明。
+ */
+export const MATTE_RING = Object.freeze({ lo: 5, hi: 14 })
 
 /**
  * 视频自己的“干净背景”：半分辨率每个像素在各帧里的中位数（她在每个位置只停一会儿，中位数就是那里没有她的样子）。
@@ -149,6 +155,7 @@ export function coverage(weight, mask, threshold = 128) {
  * 一帧的“她”权重（0..1，原分辨率 w×h 的 Float32Array）：和视频自己的干净背景（cleanPlate）在半分辨率上比，差超过 threshold 的算她，
  * 去小点、闭运算、填洞（只填小于画面 maxHole 的洞）、外扩、羽化；prev 是上一帧的半分辨率权重，按 decay 拖一点尾巴（防闪）。
  * valid（半分辨率 0/1，可选）：视频真正盖得到的地方。即梦出的画面有时比窗口略小，四边补的黑边和背景对不上，不能算她。
+ * o.ring（{ lo, hi }，可选，见 MATTE_RING）：身子外面那一圈按和背景的差收边，和背景一样的地方透明。
  * @returns {{ weight: Float32Array, half: Float32Array }}
  */
 export function herMatte(frame, plate, w, h, prev = null, o = MATTE, valid = null) {
@@ -163,9 +170,14 @@ export function herMatte(frame, plate, w, h, prev = null, o = MATTE, valid = nul
   for (let i = 0; i < bin.length; i++) bin[i] = d[i] > o.threshold && (!valid || valid[i]) ? 1 : 0
   bin = morph(morph(bin, hw, hh, o.close), hw, hh, -o.close)
   bin = cleanBlobs(bin, hw, hh, o.minArea, Math.round((o.maxHole ?? Infinity) * hw * hh))
+  const body = o.ring ? boxBlur(Float32Array.from(bin), hw, hh, 1) : null
   bin = morph(bin, hw, hh, o.grow)
   const half = boxBlur(Float32Array.from(bin), hw, hh, o.feather)
   if (prev) for (let i = 0; i < half.length; i++) half[i] = Math.max(half[i], prev[i] * o.decay)
+  if (body) {
+    const { lo, hi } = o.ring
+    for (let i = 0; i < half.length; i++) half[i] *= Math.max(body[i], Math.min(1, Math.max(0, (d[i] - lo) / (hi - lo))))
+  }
   return { weight: upsample(half, hw, hh, w, h), half }
 }
 

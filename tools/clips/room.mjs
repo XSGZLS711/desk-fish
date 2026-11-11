@@ -31,7 +31,7 @@ import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs,
 import { fileURLToPath } from 'node:url'
 import { roomPrompt, seqPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
 import { actionRegion, chooseWindow, featherMask, blendMask, FEATHER } from './lib/seq.mjs'
-import { herMatte, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, cutout, withAlpha, mixRgba } from './lib/matte.mjs'
+import { herMatte, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, MATTE_RING, cutout, withAlpha, mixRgba } from './lib/matte.mjs'
 import { maskedStats, herColorPlan, applyFix, describeFix } from './lib/her-color.mjs'
 import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
 
@@ -69,7 +69,7 @@ const USAGE = `用法：
   node tools/clips/room.mjs seq-prep <from> <to>
   node tools/clips/room.mjs seq-import <视频> <from> <to> [--speed 1.2] [--ease ${DEFAULTS.ease}] [--no-reverse] [--fast] [--no-register]
   node tools/clips/room.mjs kf-import <视频> <from> <to> --keys <停留画面目录> --window x,y,w,h [--reverse] [--speed 1.2] [--ease ${KF_EASE}] [--fast] [--no-register]
-      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--start <秒>] [--hold <秒>] [--name <片名>] [--region full|x,y,w,h]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，烘成 姿势 → 伸手按灯 → 停 --hold 秒 → 收手，开头不动的那段剪掉，--start 指定从原片第几秒开始；toggleMs = 手到位那一帧）、小动作（actions.<from>[]）
+      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--start <秒>] [--hold <秒>] [--name <片名>] [--region full|x,y,w,h] [--watermark off]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，烘成 姿势 → 伸手按灯 → 停 --hold 秒 → 收手，开头不动的那段剪掉，--start 指定从原片第几秒开始；toggleMs = 手到位那一帧）、小动作（actions.<from>[]）
   node tools/clips/room.mjs kf-rebake <锚点> [--scene <场景文件>] [--fast]   ← 把已登记的反应片重烘成「姿势 → 高点 → 倒回姿势」（2026-11-10 之前导入的只到高点、靠房间页往回拨）`
 
 /** 渲染一个锚点的静态画面到 PNG，返回 rgb24。 */
@@ -595,7 +595,7 @@ async function cmdKfImport(args) {
   const { values, positionals } = parse(args, {
     keys: { type: 'string' }, window: { type: 'string' }, 'min-ssim': { type: 'string' }, 'min-psnr': { type: 'string' }, ease: { type: 'string' }, speed: { type: 'string' },
     fast: { type: 'boolean' }, 'no-register': { type: 'boolean' }, scene: { type: 'string' }, work: { type: 'string' }, reverse: { type: 'boolean' },
-    as: { type: 'string' }, peak: { type: 'string' }, toggle: { type: 'string' }, name: { type: 'string' }, start: { type: 'string' }, hold: { type: 'string' }, region: { type: 'string' },
+    as: { type: 'string' }, peak: { type: 'string' }, toggle: { type: 'string' }, name: { type: 'string' }, start: { type: 'string' }, hold: { type: 'string' }, region: { type: 'string' }, watermark: { type: 'string' },
   })
   const [video, from, to] = positionals
   if (!video || !from || !to || !values.keys || !values.window) throw new Error(`kf-import 要视频、from、to、--keys <停留画面目录>、--window x,y,w,h\n${USAGE}`)
@@ -712,9 +712,15 @@ async function cmdKfImport(args) {
   const open = { left: region.x <= 0, top: region.y <= 0, right: region.x + RW >= W, bottom: region.y + RH >= H }
   const mask = featherMask(RW, RH, FEATHER, open)
   const wm = { x1: win.x, y1: win.y, x2: win.x + Math.ceil(win.w * WATERMARK.w), y2: win.y + Math.ceil(win.h * WATERMARK.h) }
-  const covered = maskOutBox(mask, region, wm)
+  // --watermark off：原片左上角没有「AI生成」字样（会员下载的），她又会经过那块（去书架拿书时头伸进去）——不挖，不然头顶缺一角、露出底图的书架
+  const keepCorner = values.watermark === 'off'
+  if (values.watermark != null && !keepCorner) throw new Error(`--watermark 只支持 off：${values.watermark}`)
+  const covered = keepCorner ? 0 : maskOutBox(mask, region, wm)
   if (covered) say(`左上角水印那块（${wm.x2 - wm.x1}×${wm.y2 - wm.y1}）换回底图`)
-  for (const [name, K] of loop ? [[from, A]] : [[from, A], [to, B]]) {
+  if (keepCorner) say('--watermark off：左上角不挖（原片没有水印）')
+  // 她身边那一圈按和背景的差收边（MATTE_RING）：灯灭时底下是暗的，带着一圈亮背景会成光晕
+  const matteOptions = { ...MATTE, ring: MATTE_RING }
+  for (const [name, K] of keepCorner ? [] : loop ? [[from, A]] : [[from, A], [to, B]]) {
     let hit = 0
     for (let y = wm.y1; y <= wm.y2 + WATERMARK.feather; y++) for (let x = wm.x1; x <= wm.x2 + WATERMARK.feather; x++) if (K.mask[y * W + x] > 8) hit++
     if (hit) say(`注意：${name} 的轮廓有 ${hit} 个像素落在水印那块，那里会换成底图，看一眼她身上有没有缺`)
@@ -787,7 +793,7 @@ async function cmdKfImport(args) {
       const part = cropPixels(frame, win.w, win.h, inWin).buf
       if (luts) applyLuts(part, luts)
       // 按差异抠她：和背景明显不一样的地方用视频，其余用底图（视频偏糊，整块贴会看出方框）
-      const m = herMatte(part, plate, RW, RH, prevHalf, MATTE, validHalf)
+      const m = herMatte(part, plate, RW, RH, prevHalf, matteOptions, validHalf)
       prevHalf = m.half
       const her = m.weight
       if (poseWeight) for (let j = 0; j < her.length; j++) if (poseWeight[j] > her[j]) her[j] = poseWeight[j]
