@@ -31,7 +31,7 @@ import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs,
 import { fileURLToPath } from 'node:url'
 import { roomPrompt, seqPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
 import { actionRegion, chooseWindow, featherMask, blendMask, FEATHER } from './lib/seq.mjs'
-import { herMatte, refineMatte, subjectMatte, pickSubject, medianPlate, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, MATTE_RING, cutout, withAlpha, mixRgba } from './lib/matte.mjs'
+import { herMatte, refineMatte, subjectMatte, pickSubject, medianPlate, medianPlateMasked, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, MATTE_RING, cutout, withAlpha, mixRgba, mixColour } from './lib/matte.mjs'
 import { subjectLabels } from './lib/subject.mjs'
 import { maskedStats, herColorPlan, applyFix, describeFix } from './lib/her-color.mjs'
 import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
@@ -735,7 +735,9 @@ async function cmdKfImport(args) {
   // --watermark off：原片左上角没有「AI生成」字样（会员下载的），她又会经过那块（去书架拿书时头伸进去）——不挖，不然头顶缺一角、露出底图的书架
   const keepCorner = values.watermark === 'off'
   if (values.watermark != null && !keepCorner) throw new Error(`--watermark 只支持 off：${values.watermark}`)
+  const maskFull = keepCorner ? null : Float32Array.from(mask)
   const covered = keepCorner ? 0 : maskOutBox(mask, region, wm)
+  let wmFrames = 0
   if (covered) say(`左上角水印那块（${wm.x2 - wm.x1}×${wm.y2 - wm.y1}）换回底图`)
   if (keepCorner) say('--watermark off：左上角不挖（原片没有水印）')
   // 她身边那一圈按和背景的差收边（MATTE_RING）：灯灭时底下是暗的，带着一圈亮背景会成光晕
@@ -799,8 +801,7 @@ async function cmdKfImport(args) {
   // 原分辨率的干净背景（精修用，见 MATTE_FINE）：每 4 帧取一帧的中位数；半分辨率上换成底图的地方（她待得久）这里也换
   const fullFrames = []
   for (let k = 0; k < frameCount; k += 4) fullFrames.push(regionFrame(k))
-  const plateFull = medianPlate(fullFrames)
-  fullFrames.length = 0
+  let plateFull = medianPlate(fullFrames)
   if (filled) {
     let swapped = new Uint8Array(hw * hh)
     for (let j = 0; j < swapped.length; j++) swapped[j] = before[0][j] !== plate[0][j] || before[1][j] !== plate[1][j] || before[2][j] !== plate[2][j] ? 1 : 0
@@ -812,6 +813,16 @@ async function cmdKfImport(args) {
     }
   }
   say(`干净背景：${halves.length} 帧逐像素取中位数，其中 ${(filled / (hw * hh) * 100).toFixed(1)}% 是她待得久的地方，换成底图`)
+  // 有主体分割：背景只取「不是主体」的帧（见 medianPlateMasked）；她一直挡着的地方才用上面那张
+  if (labelsAll) {
+    const masks = []
+    for (let k = 0; k < frameCount; k += 4) {
+      const lab = cropPixels(labelsAll.subarray(k * win.w * win.h, (k + 1) * win.w * win.h), win.w, win.h, inWin, 1).buf
+      masks.push(morph(Uint8Array.from(lab, (v) => (v ? 1 : 0)), RW, RH, 4))
+    }
+    plateFull = medianPlateMasked(fullFrames, masks, plateFull)
+  }
+  fullFrames.length = 0
   const plateRgb = Buffer.alloc(hw * hh * 3)
   for (let j = 0; j < hw * hh; j++) for (let c = 0; c < 3; c++) plateRgb[j * 3 + c] = Math.max(0, Math.min(255, Math.round(plate[c][j])))
   writePng(tools, path.join(work, 'plate.png'), plateRgb, hw, hh)
@@ -831,9 +842,18 @@ async function cmdKfImport(args) {
   // 第 0 帧的「上一帧」：起点停留画面里的她（轮廓里和空房间不一样的地方）。片子一开头模型就认不出她、或者把她和椅子圈在一起时
   // （坐在书桌前，椅背挡着），没有它这些帧只能退回按差精修，等模型认出她的那一帧画面跳一下
   if (labelsAll) {
-    const m = cropPixels(A.mask, W, H, regionBox, 1).buf
-    prevSubject = Uint8Array.from(m, (v, j) => (v > 128 && (Math.abs(regionA[j * 3] - shellRegion[j * 3]) + Math.abs(regionA[j * 3 + 1] - shellRegion[j * 3 + 1]) + Math.abs(regionA[j * 3 + 2] - shellRegion[j * 3 + 2])) / 3 > STILL_DIFFERS ? 1 : 0))
+    // 还得是片子第 0 帧里和片子自己的背景不一样的地方：书桌那张停留画面的笔记本屏幕和空房间不一样，不去掉的话笔记本被当成她、一路沿用下去
+    const m = cropPixels(A.mask, W, H, regionBox, 1).buf, f0 = regionFrame(0)
+    const off = (x, y, j) => (Math.abs(x[j * 3] - y[j * 3]) + Math.abs(x[j * 3 + 1] - y[j * 3 + 1]) + Math.abs(x[j * 3 + 2] - y[j * 3 + 2])) / 3
+    prevSubject = Uint8Array.from(m, (v, j) => (v > 128 && off(regionA, shellRegion, j) > STILL_DIFFERS && off(f0, plateFull, j) > STILL_DIFFERS ? 1 : 0))
   }
+  // 头尾向停留画面渐变：默认连透明度一起混（片子第一帧 / 最后一帧就是停留画面的抠图，换过去没有接缝）。
+  // 台灯那个锚点（书桌）的那一头只拉颜色、透明度照片子自己的：那张停留画面的抠图带着一圈亮着灯的桌面和笔记本，
+  // 灯灭时房间页给停留画面压色、过渡片不压，连透明度一起混就是笔记本和桌面亮一下（见 mixColour）。
+  // 原地的片子（循环、被戳、按灯）本来就并着那一团、房间页也给它压色，照旧。
+  const lampAnchor = scene.lamp?.anchor ?? 'desk'
+  const tight = (anchor) => Boolean(labelsAll) && mode === 'transition' && !loop && anchor === lampAnchor
+  const easeHead = tight(from) ? mixColour : mixRgba, easeTail = tight(to) ? mixColour : mixRgba
   let firstHer = null, lastHer = null, midHer = null
   let coarseFirst = 1, coarseLast = 1
   const maskedMean = (wgt, edge, mk, pose) => { let sum = 0, n = 0; for (let j = 0; j < mk.length; j++) if (mk[j] > 128) { sum += edge[j] * Math.max(wgt[j], pose ? pose[j] : 0); n++ } return n ? sum / n : 1 }
@@ -876,6 +896,8 @@ async function cmdKfImport(args) {
       if (!her) her = refineMatte(m.weight, part, plateFull, RW, RH, undefined, litZone)
       if (poseWeight) for (let j = 0; j < her.length; j++) if (poseWeight[j] > her[j]) her[j] = poseWeight[j]
       for (let j = 0; j < weight.length; j++) weight[j] = mask[j] * her[j]
+      // 她进到左上角被挖掉的那块了没有（挖掉的地方：maskFull − mask）
+      if (maskFull && covered) { let cut = 0; for (let j = 0; j < her.length; j++) if (her[j] > 0.5 && maskFull[j] - mask[j] > 0.5) cut++; if (cut > 80) wmFrames++ }
       // 抠完再调她的颜色（抠像按房间的调色和背景比，先调她会让背景也跟着偏、误判成她）
       if (herPlan[i]) applyFix(part, herPlan[i])
       if (i === 0) firstHer = Float32Array.from(weight)
@@ -883,13 +905,13 @@ async function cmdKfImport(args) {
       lastHer = weight
       let f = withAlpha(part, weight)
       const head = easeWeights(i, Infinity, easeFrames).head
-      if (head > 0) f = mixRgba(f, cutA, head)
+      if (head > 0) f = easeHead(f, cutA, head)
       queue.push(f)
       return queue.length > easeFrames ? queue.shift() : null
     },
     finish: () => queue.map((f, j) => {
       const tail = easeWeights(j, queue.length, easeFrames).tail
-      return tail > 0 ? mixRgba(f, cutB, tail) : f
+      return tail > 0 ? easeTail(f, cutB, tail) : f
     }),
   })
   // 首帧、尾帧她在哪是知道的（停留画面的轮廓）：抠像得把她整个留下，留不全就是把她当背景抠掉了（身子和床单叠在一起）
@@ -907,6 +929,7 @@ async function cmdKfImport(args) {
     }
     writePng(tools, path.join(work, `matte-${name}.png`), img, RW, RH)
   }
+  if (wmFrames) say(`注意：有 ${wmFrames} 帧她进到了左上角水印那块，那里换成了底图——她会缺一角。原片左上角没有「AI生成」字样的话加 --watermark off 重导`)
   if (labelsAll) say(`主体分割：${subjectFrames} / ${frameCount} 帧用上了${subjectMerged || subjectCarried || subjectPatched ? `（其中 ${subjectMerged} 帧模型把她和别的东西圈在一起，按上一帧的她剔开；${subjectCarried} 帧模型没认出她，沿用上一帧的位置；${subjectPatched} 帧模型漏了一块，拿上一帧补上）` : ''}${subjectMissed.length ? `；其余的没有上一帧可用，按差精修（第 ${frameRanges(subjectMissed)} 帧）` : ''}`)
   say(`她的身子留下了：首帧 ${(covFirst * 100).toFixed(1)}%、尾帧 ${(covLast * 100).toFixed(1)}%（精修前 ${(coarseFirst * 100).toFixed(1)}%、${(coarseLast * 100).toFixed(1)}%）`)
   if (Math.min(coarseFirst, coarseLast) < MIN_COVERAGE || Math.min(covFirst, covLast) < minFine) {

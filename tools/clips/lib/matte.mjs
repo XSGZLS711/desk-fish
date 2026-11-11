@@ -142,6 +142,28 @@ export function medianPlate(frames) {
 }
 
 /**
+ * 有主体分割时的干净背景：每个像素只取「模型说不是主体」的那些帧的中位数（masks[k] 是第 k 帧的 0/1 图，1 = 主体，调用方先外扩几个像素）。
+ * 不到 minSamples 帧可取的像素（她一直挡着）用 fallback（medianPlate + 换底图的那张）。
+ * 为什么要它：medianPlate 之后「和底图差得多的地方换成底图」本来是找她待得久的地方，可片子里别的东西也会和底图不一样
+ * （书桌片里笔记本的屏幕画面）——那里换成底图以后，笔记本每一帧都「和背景不一样」，她一靠近就被连着带进来，亮一下。
+ */
+export function medianPlateMasked(frames, masks, fallback, minSamples = 6) {
+  const n = frames.length, px = masks[0].length
+  const out = Buffer.from(fallback), vals = new Uint8Array(n), keep = new Int32Array(n)
+  for (let i = 0; i < px; i++) {
+    let m = 0
+    for (let k = 0; k < n; k++) if (!masks[k][i]) keep[m++] = k
+    if (m < minSamples) continue
+    for (let c = 0; c < 3; c++) {
+      for (let j = 0; j < m; j++) vals[j] = frames[keep[j]][i * 3 + c]
+      const v = vals.subarray(0, m); v.sort()
+      out[i * 3 + c] = v[m >> 1]
+    }
+  }
+  return out
+}
+
+/**
  * 原地收紧一帧的权重（herMatte 的 weight，w×h）：frame、plate 是原分辨率 rgb（plate 来自 medianPlate，她待得久的地方换成底图）。
  * zone（{x1,y1,x2,y2}，这一帧的坐标，可选）：灯灭那张图盖到的地方。
  * 边缘那一圈的颜色也会原地改（frame）：换成她自己的颜色，去掉混进来的背景色。
@@ -398,6 +420,21 @@ export function withAlpha(rgb, weight) {
   return out
 }
 
+/**
+ * 只把颜色往 b 上拉、透明度照 a 的：a 不透明的地方，颜色按 t × b 的不透明度向 b 靠；b 透明的地方、a 透明的地方都不动。
+ * 片子头尾向停留画面渐变用——停留画面的抠图是一大团（书桌那张带着一圈亮着灯的桌面和笔记本），连透明度一起混（mixRgba）
+ * 会把这一团带进片子：灯灭时片子不压色，笔记本和桌面亮一下（2026-11-12 用户录屏的 4–5 秒、12–13 秒）。
+ */
+export function mixColour(a, b, t) {
+  const out = Buffer.from(a)
+  for (let q = 0; q < a.length; q += 4) {
+    if (!a[q + 3] || !b[q + 3]) continue
+    const k = t * b[q + 3] / 255
+    for (let c = 0; c < 3; c++) out[q + c] = Math.round(a[q + c] + (b[q + c] - a[q + c]) * k)
+  }
+  return out
+}
+
 /** 两张 rgba 按 t（0 = a，1 = b）在预乘空间里混（透明的地方颜色不会把另一张染黑）。 */
 export function mixRgba(a, b, t) {
   const out = Buffer.alloc(a.length)
@@ -415,7 +452,7 @@ export function mixRgba(a, b, t) {
  * 主体分割（tools/clips/lib/subject-mask.swift，系统自带的模型）和「与背景的差」合起来抠（subjectMatte）：
  * 模型管「哪里是她」——她身上碰巧和背景同色的地方、缝里带影子的地板、被片子照亮的墙和地，颜色上分不开，模型不看颜色；
  * 差管细节——模型会丢细长的东西（伸出去的手、呆毛），边也糊，这些用差补回来、抠准。
- *   strong：差 ≥ 这么多算「肯定不是背景」，和模型轮廓连着的补回来；
+ *   strong：差 ≥ 这么多算「肯定不是背景」，和模型轮廓连着的补回来；宽度不到 2·thin + 1 个像素的细线不算；
  *   core：模型轮廓往里收这么多像素算实心（不看差，同色的地方也留着）；
  *   edge：轮廓外沿这么多像素是边，解 像素 = a·她 + (1−a)·背景，颜色换成她自己的（取 colour 个像素内实心像素的平均）；
  *   lo / hi：边上分不出来时（她和背景差不多一个颜色、旁边没有实心像素）按差过渡；
@@ -428,7 +465,7 @@ export function mixRgba(a, b, t) {
  *     这种帧实心多往里收 gateCore 个像素，靠边的交给差去定（她刚挪开的那一条是背景）。模型一帧都没认出她时也这么沿用上一帧。
  *   lostShare：上一帧她很里面的地方（往里 gateFar 个像素）这一帧有这么大一部分模型说不是她，算模型漏了一块，把上一帧的轮廓补进来。
  */
-export const MATTE_SUBJECT = Object.freeze({ strong: 30, core: 4, edge: 2, colour: 3, lo: 6, hi: 16, outLo: 20, outHi: 45, near: 4, minShare: 0.5, minCover: 0.15, gateNear: 2, gateFar: 12, gateCore: 4, lostShare: 0.08, movedMin: 150, mergedMin: 0.7 })
+export const MATTE_SUBJECT = Object.freeze({ strong: 30, core: 4, edge: 2, colour: 3, lo: 6, hi: 16, outLo: 20, outHi: 45, near: 4, minShare: 0.5, minCover: 0.15, gateNear: 2, gateFar: 12, gateCore: 4, lostShare: 0.08, movedMin: 150, mergedMin: 0.7, thin: 1 })
 
 /**
  * 模型给的标签图（0 = 背景，n = 第 n 个主体）里哪些是她：盖住粗轮廓（herMatte 的 weight > 0.5）不少的那些。
@@ -515,8 +552,13 @@ export function subjectMatte(weight, frame, plate, w, h, subject, o = MATTE_SUBJ
     if (hit < was * o.mergedMin) { subject = null; merged = false }
   }
   const gated = Boolean(prev) && (merged || !subject)
+  // 「反差大」只认成片的：一两个像素宽的细线（家具的边——片子和底图差一两个像素、笔记本屏幕的边框）不算，
+  // 不然她身边的笔记本、桌沿描着一圈片子里亮着灯的边
+  const raw = new Uint8Array(N)
+  for (let i = 0; i < N; i++) raw[i] = support[i] && d[i] >= o.strong ? 1 : 0
+  const thick = morph(morph(raw, bw, bh, -o.thin), bw, bh, o.thin)
   for (let i = 0; i < N; i++) {
-    strong[i] = support[i] && d[i] >= o.strong ? 1 : 0
+    strong[i] = raw[i] && thick[i] ? 1 : 0
     if (!nearSupport[i]) continue
     // 拿上一帧去剔 / 沿用上一帧：上一帧的她附近照收，再远一点要和背景反差大（她刚挪开的那一条背景留给下面的「边」按差去掉：这种帧实心收得更靠里）
     const around = prev ? gateNear[i] || (gateFar[i] && strong[i]) : false

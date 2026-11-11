@@ -283,10 +283,10 @@
     {"from":"sleep","to":"wake","clip":"clips/sleep-to-wake.webm","ms":5042,"rect":[762,184,716,574],"alpha":true},
     {"from":"wake","to":"sleep","clip":"clips/wake-to-sleep.webm","ms":5042,"alpha":true,"rect":[762,184,716,574]},
     {"from":"wake","to":"bed","clip":"clips/wake-to-bed.webm","ms":5000,"rect":[788,176,690,690],"alpha":true},
-    {"from":"desk","to":"bed","clip":"clips/desk-to-bed.webm","ms":5042,"rect":[332,154,1146,712],"alpha":true},
-    {"from":"bed","to":"desk","clip":"clips/bed-to-desk.webm","ms":5042,"rect":[332,154,1146,712],"alpha":true},
     {"from":"bed","to":"rug","clip":"clips/bed-to-rug.webm","ms":10042,"rect":[100,150,1408,792],"alpha":true},
-    {"from":"rug","to":"bed","clip":"clips/rug-to-bed.webm","ms":10042,"rect":[100,150,1408,792],"alpha":true}
+    {"from":"rug","to":"bed","clip":"clips/rug-to-bed.webm","ms":10042,"rect":[100,150,1408,792],"alpha":true},
+    {"from":"desk","to":"bed","clip":"clips/desk-to-bed.webm","ms":5042,"rect":[212,154,1266,712],"alpha":true},
+    {"from":"bed","to":"desk","clip":"clips/bed-to-desk.webm","ms":5042,"rect":[212,154,1266,712],"alpha":true}
   ],
   "poses": {
     "bed": {"image":"poses/bed","rect":[926,298,520,536]},
