@@ -273,19 +273,19 @@
     "window": { "polygon": [[560, 20], [1040, 20], [1040, 230], [560, 230]] }
   },
   "transitions": [
-    {"from":"bed","to":"desk","clip":"clips/bed-to-desk.webm","ms":5017,"rect":[308,164,1170,702],"alpha":true},
-    {"from":"desk","to":"bed","clip":"clips/desk-to-bed.webm","ms":5017,"rect":[308,164,1170,702],"alpha":true},
-    {"from":"bed","to":"window","clip":"clips/bed-to-window.webm","ms":5017,"rect":[568,114,910,752],"alpha":true},
-    {"from":"window","to":"bed","clip":"clips/window-to-bed.webm","ms":5017,"rect":[568,114,910,752],"alpha":true},
-    {"from":"bed","to":"sleep","clip":"clips/bed-to-sleep.webm","ms":5017,"rect":[846,196,632,670],"alpha":true},
-    {"from":"sleep","to":"bed","clip":"clips/sleep-to-bed.webm","ms":5017,"alpha":true,"rect":[846,196,632,670]},
-    {"from":"sleep","to":"wake","clip":"clips/sleep-to-wake.webm","ms":5017,"rect":[762,184,716,574],"alpha":true},
-    {"from":"wake","to":"sleep","clip":"clips/wake-to-sleep.webm","ms":5017,"alpha":true,"rect":[762,184,716,574]},
-    {"from":"wake","to":"bed","clip":"clips/wake-to-bed.webm","ms":5017,"rect":[788,176,690,690],"alpha":true},
     {"from":"bed","to":"phone","clip":"clips/bed-to-phone.webm","ms":5042,"rect":[808,232,672,670],"alpha":true},
     {"from":"phone","to":"bed","clip":"clips/phone-to-bed.webm","ms":5042,"rect":[808,232,672,670],"alpha":true},
-    {"from":"bed","to":"rug","clip":"clips/bed-to-rug.webm","ms":10042,"rect":[490,230,1018,712],"alpha":true},
-    {"from":"rug","to":"bed","clip":"clips/rug-to-bed.webm","ms":10042,"rect":[490,230,1018,712],"alpha":true}
+    {"from":"bed","to":"rug","clip":"clips/bed-to-rug.webm","ms":10042,"rect":[100,150,1408,792],"alpha":true},
+    {"from":"rug","to":"bed","clip":"clips/rug-to-bed.webm","ms":10042,"rect":[100,150,1408,792],"alpha":true},
+    {"from":"bed","to":"window","clip":"clips/bed-to-window.webm","ms":5042,"rect":[568,114,910,752],"alpha":true},
+    {"from":"window","to":"bed","clip":"clips/window-to-bed.webm","ms":5042,"rect":[568,114,910,752],"alpha":true},
+    {"from":"bed","to":"sleep","clip":"clips/bed-to-sleep.webm","ms":5000,"rect":[846,196,632,670],"alpha":true},
+    {"from":"sleep","to":"bed","clip":"clips/sleep-to-bed.webm","ms":5000,"alpha":true,"rect":[846,196,632,670]},
+    {"from":"sleep","to":"wake","clip":"clips/sleep-to-wake.webm","ms":5042,"rect":[762,184,716,574],"alpha":true},
+    {"from":"wake","to":"sleep","clip":"clips/wake-to-sleep.webm","ms":5042,"alpha":true,"rect":[762,184,716,574]},
+    {"from":"wake","to":"bed","clip":"clips/wake-to-bed.webm","ms":5000,"rect":[788,176,690,690],"alpha":true},
+    {"from":"desk","to":"bed","clip":"clips/desk-to-bed.webm","ms":5042,"rect":[332,154,1146,712],"alpha":true},
+    {"from":"bed","to":"desk","clip":"clips/bed-to-desk.webm","ms":5042,"rect":[332,154,1146,712],"alpha":true}
   ],
   "poses": {
     "bed": {"image":"poses/bed","rect":[926,298,520,536]},
@@ -297,13 +297,13 @@
     "wake": {"image":"poses/wake","rect":[830,218,616,508]}
   },
   "loops": {
-    "rug": {"clip":"clips/rug-loop.webm","ms":5017,"rect":[490,426,506,506],"alpha":true},
-    "bed": {"clip":"clips/bed-loop.webm","ms":5017,"rect":[876,264,602,602],"alpha":true},
-    "sleep": {"clip":"clips/sleep-loop.webm","ms":5017,"rect":[846,196,542,562],"alpha":true},
-    "phone": {"clip":"clips/phone-loop.webm","ms":5017,"rect":[906,276,502,502],"alpha":true},
-    "window": {"clip":"clips/window-loop.webm","ms":5017,"rect":[602,100,274,490],"alpha":true},
-    "desk": {"clip":"clips/desk-loop.webm","ms":5017,"rect":[342,144,382,494],"alpha":true},
-    "wake": {"clip":"clips/wake-loop.webm","ms":5017,"rect":[762,184,716,574],"alpha":true}
+    "rug": {"clip":"clips/rug-loop.webm","ms":5042,"rect":[490,426,506,506],"alpha":true},
+    "bed": {"clip":"clips/bed-loop.webm","ms":5042,"rect":[876,264,602,602],"alpha":true},
+    "sleep": {"clip":"clips/sleep-loop.webm","ms":5042,"rect":[846,196,542,562],"alpha":true},
+    "phone": {"clip":"clips/phone-loop.webm","ms":5042,"rect":[906,276,502,502],"alpha":true},
+    "window": {"clip":"clips/window-loop.webm","ms":5042,"rect":[602,100,274,490],"alpha":true},
+    "desk": {"clip":"clips/desk-loop.webm","ms":5042,"rect":[364,154,304,406],"alpha":true},
+    "wake": {"clip":"clips/wake-loop.webm","ms":5042,"rect":[762,184,716,574],"alpha":true}
   },
   "reactions": {
     "bed": {"clip":"clips/bed-poke.webm","ms":4208,"rect":[870,260,608,608],"alpha":true,"peakMs":2083},

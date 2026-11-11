@@ -976,6 +976,19 @@ export function thingOrder(things) {
  * 她坐在 seated（锚点名；没坐进合成图就是 null）时，每件组件显示哪张图、缩放多少。
  * @returns {Record<string, { image: string, scale: number, composite: boolean }>}
  */
+/**
+ * 片子盖不住整张姿势图时（趴床玩手机的姿势图带着床头柜上「空充电座」那一小块，原地循环片的框只到她身边），片子播着也不能把姿势图整张藏起来：
+ * 藏了那一小块就露出底图（充电座上又冒出一只手机）。返回姿势图里要挖掉的那个洞（片子盖着的部分，姿势图自己的像素坐标）；片子盖得住整张 → null（照旧整张藏）。
+ */
+export function poseHole(poseRect, clipRect) {
+  if (!poseRect || !clipRect) return null
+  const [px, py, pw, ph] = poseRect, [cx, cy, cw, ch] = clipRect
+  if (cx <= px && cy <= py && cx + cw >= px + pw && cy + ch >= py + ph) return null
+  const x1 = Math.max(0, cx - px), y1 = Math.max(0, cy - py), x2 = Math.min(pw, cx + cw - px), y2 = Math.min(ph, cy + ch - py)
+  if (x2 <= x1 || y2 <= y1) return null // 片子和姿势图不挨着：没什么可挖的，照旧整张藏
+  return { x1, y1, x2, y2, w: pw, h: ph }
+}
+
 export function componentImages(scene, seated = null) {
   const a = seated ? scene.anchors[seated] : null
   const out = {}

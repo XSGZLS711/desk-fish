@@ -69,7 +69,7 @@ const USAGE = `用法：
   node tools/clips/room.mjs seq-prep <from> <to>
   node tools/clips/room.mjs seq-import <视频> <from> <to> [--speed 1.2] [--ease ${DEFAULTS.ease}] [--no-reverse] [--fast] [--no-register]
   node tools/clips/room.mjs kf-import <视频> <from> <to> --keys <停留画面目录> --window x,y,w,h [--reverse] [--speed 1.2] [--ease ${KF_EASE}] [--fast] [--no-register]
-      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--start <秒>] [--hold <秒>] [--name <片名>]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，烘成 姿势 → 伸手按灯 → 停 --hold 秒 → 收手，开头不动的那段剪掉，--start 指定从原片第几秒开始；toggleMs = 手到位那一帧）、小动作（actions.<from>[]）
+      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--start <秒>] [--hold <秒>] [--name <片名>] [--region full|x,y,w,h]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，烘成 姿势 → 伸手按灯 → 停 --hold 秒 → 收手，开头不动的那段剪掉，--start 指定从原片第几秒开始；toggleMs = 手到位那一帧）、小动作（actions.<from>[]）
   node tools/clips/room.mjs kf-rebake <锚点> [--scene <场景文件>] [--fast]   ← 把已登记的反应片重烘成「姿势 → 高点 → 倒回姿势」（2026-11-10 之前导入的只到高点、靠房间页往回拨）`
 
 /** 渲染一个锚点的静态画面到 PNG，返回 rgb24。 */
@@ -595,7 +595,7 @@ async function cmdKfImport(args) {
   const { values, positionals } = parse(args, {
     keys: { type: 'string' }, window: { type: 'string' }, 'min-ssim': { type: 'string' }, 'min-psnr': { type: 'string' }, ease: { type: 'string' }, speed: { type: 'string' },
     fast: { type: 'boolean' }, 'no-register': { type: 'boolean' }, scene: { type: 'string' }, work: { type: 'string' }, reverse: { type: 'boolean' },
-    as: { type: 'string' }, peak: { type: 'string' }, toggle: { type: 'string' }, name: { type: 'string' }, start: { type: 'string' }, hold: { type: 'string' },
+    as: { type: 'string' }, peak: { type: 'string' }, toggle: { type: 'string' }, name: { type: 'string' }, start: { type: 'string' }, hold: { type: 'string' }, region: { type: 'string' },
   })
   const [video, from, to] = positionals
   if (!video || !from || !to || !values.keys || !values.window) throw new Error(`kf-import 要视频、from、to、--keys <停留画面目录>、--window x,y,w,h\n${USAGE}`)
@@ -691,8 +691,18 @@ async function cmdKfImport(args) {
   ])
   if (luts) say(`调色：${luts.map((l, c) => `${'RGB'[c]} ×${fmt(l.a, 2)}${l.b >= 0 ? '+' : ''}${fmt(l.b, 1)}`).join('、')}`)
 
-  // 只留动作那一块：两头她的框并起来放宽 REGION_MARGIN，夹在窗口里；左上角水印那块用底图
-  const region = evenRectWithin(unionBox(boxA, boxB), win, REGION_MARGIN)
+  // 只留动作那一块：两头她的框并起来放宽 REGION_MARGIN，夹在窗口里；左上角水印那块用底图。
+  // 她中途会走到这块外面去的（床沿 ⇄ 地毯要去左后角的书架拿 / 还书），用 --region full（整个窗口）或 --region x,y,w,h（舞台坐标）放大，不然走出去的那几秒画面里没有她
+  let regionSource = unionBox(boxA, boxB), regionMargin = REGION_MARGIN
+  if (values.region != null) {
+    const rv = values.region === 'full' ? [win.x, win.y, win.w, win.h] : values.region.split(',').map(Number)
+    if (rv.length !== 4 || rv.some((v) => !Number.isInteger(v)) || rv[2] <= 0 || rv[3] <= 0 || rv[0] < win.x || rv[1] < win.y || rv[0] + rv[2] > win.x + win.w || rv[1] + rv[3] > win.y + win.h) {
+      throw new Error(`--region 要是 full 或窗口里的 x,y,w,h（舞台坐标，整数）：${values.region}`)
+    }
+    regionSource = { x1: rv[0], y1: rv[1], x2: rv[0] + rv[2] - 1, y2: rv[1] + rv[3] - 1 }
+    regionMargin = 0
+  }
+  const region = evenRectWithin(regionSource, win, regionMargin)
   const RW = region.w, RH = region.h
   const inWin = { x1: region.x - win.x, y1: region.y - win.y, x2: region.x - win.x + RW - 1, y2: region.y - win.y + RH - 1 }
   const shell = readRaw(tools, path.join(WIDGET_DIR, SCENE_DIR, scene.shell), { vf: `scale=${W}:${H}` })

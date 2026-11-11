@@ -5,7 +5,7 @@ import {
   SCENE_FILE, SCENE_DIR, parseScene, sceneSpriteNames, sceneComponentImages, spriteCandidates, componentSrc, backdropSrc, anchorHeight, heightAt, planPath, walkMotion,
   WALK_STEP_PX, SPOT, withSpot, randomSpot, behaviorState, seatClip, unseatClip, rectsOverlap,
   standPoint, zIndexFor, componentImages, nextSeatAction, standingSprite, roamTargets,
-  clipPolygon, isSeated, poseFor, createBehavior, behaviorStep, nextWakeAt,
+  clipPolygon, isSeated, poseFor, poseHole, createBehavior, behaviorStep, nextWakeAt,
   normalizeLife, lifeTarget, lifeWakeAt, lifeAmbience, destinationWithLife, sampleLife, MORNING_SIT_MS, IDLE_ROTATE_MS,
   WAKE, WAKE_LOOP_GAP_MS, wakeDestination, sceneClipEntries, restingAt,
 } from './lib/scene.mjs'
@@ -104,6 +104,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   let reduced = false
   let loopTimer = null // { anchor, timer }：下一次在这个锚点播原地循环片
   let hideHer = false // 带透明通道的片子播着：底下不画她（姿势图换成空的、人物隐藏），她只在片子里
+  let keptPose = null // 片子的框盖不住整张姿势图时留着的那件姿势图组件（挖掉了片子盖着的那块），播完还原
   let playing = null // 正在播的过渡片：{ transition, target, phase: 'loading'|'playing'|'ending', switched, timer }
   const failedClips = new Set() // 加载/播放失败过的 clip，这次会话里不再试
   let life = null // 桥插件 /desk-fish/life（normalizeLife 之后）；null = 照旧只跟状态走
@@ -268,7 +269,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   }
   function renderThings(fade) {
     if (!scene) return
-    const images = componentImages(scene, seated && !hideHer ? place.anchor : null)
+    const images = componentImages(scene, seated && (!hideHer || keptPose) ? place.anchor : null)
     for (const [name, view] of Object.entries(images)) setThing(name, view, fade)
     markHer()
   }
@@ -728,6 +729,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     if (!playing || playing.switched) return
     playing.switched = true
     hideHer = false
+    releasePose()
     actor.classList.remove('hidden')
     const target = playing.target
     placeAt(target)
@@ -828,7 +830,23 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   function hideUnder() {
     hideHer = true
     actor.classList.add('hidden')
+    keepPoseOutside(playing?.transition?.rect ?? null)
     renderThings(false)
+  }
+  /** 片子的框盖不住整张姿势图：姿势图留着，只把片子盖着的那块挖掉（lib/scene.mjs 的 poseHole）；盖得住就照旧整张藏。 */
+  function keepPoseOutside(clipRect) {
+    const hole = poseHole(scene?.poses?.[place.anchor]?.rect ?? null, clipRect)
+    const thing = hole ? things[`pose-${place.anchor}`] : null
+    if (!thing) return
+    keptPose = thing
+    const { x1, y1, x2, y2, w, h } = hole
+    const path = `polygon(evenodd, 0 0, ${w}px 0, ${w}px ${h}px, 0 ${h}px, 0 0, ${x1}px ${y1}px, ${x1}px ${y2}px, ${x2}px ${y2}px, ${x2}px ${y1}px, ${x1}px ${y1}px)`
+    for (const layer of thing.layers) layer.style?.setProperty?.('clip-path', path)
+  }
+  function releasePose() {
+    if (!keptPose) return
+    for (const layer of keptPose.layers) layer.style?.removeProperty?.('clip-path')
+    keptPose = null
   }
   function onClipEnded() { if (playing && playing.phase === 'playing') finishClip() }
   function onClipError() {
@@ -848,7 +866,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     delete stage.dataset.clipKind
     stage.classList.remove('clip-alpha')
     if (typeof failedDone === 'function') failedDone()
-    if (hideHer) { hideHer = false; actor.classList.remove('hidden'); renderThings(false) }
+    if (hideHer) { hideHer = false; releasePose(); actor.classList.remove('hidden'); renderThings(false) }
     clipEl.classList.remove('fade', 'show')
     try { clipEl.pause?.() } catch { /* 无所谓 */ }
     cut(false)

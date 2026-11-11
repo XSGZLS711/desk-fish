@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import {
   SCENE_FILE, SCENE_DIR, HOME, FADE_MS, CLIP_FADE_MS, LIFE_IDLE_SPOTS, SPOT, WAKE, WAKE_READ_MS, REPLY_MS,
-  parseScene, roamTargets, lifeTarget, sampleLife, sceneClips,
+  parseScene, roamTargets, lifeTarget, sampleLife, sceneClips, poseHole,
 } from '../room/lib/scene.mjs'
 import { here, read, roomRenderer } from './harness.mjs'
 
@@ -142,4 +142,31 @@ test('room page with the committed scene: a message while she sleeps → picks u
   playThrough()
   assert.equal(ui.demo().place().anchor, 'desk')
   assert.ok(!ui.demo().walking(), '全程没走路')
+})
+
+test('poseHole: a clip that does not cover the whole pose image only cuts its own part out of the pose; a clip that covers it hides it whole', () => {
+  // 趴床玩手机：姿势图从床头柜（空充电座）开始，原地循环片的框只到她身边
+  assert.deepEqual(poseHole([824, 294, 552, 452], [906, 276, 502, 502]), { x1: 82, y1: 0, x2: 552, y2: 452, w: 552, h: 452 })
+  assert.equal(poseHole([824, 294, 552, 452], [756, 248, 654, 530]), null) // 被戳的片子盖得住
+  assert.equal(poseHole([824, 294, 552, 452], [0, 0, 100, 100]), null) // 不挨着
+  assert.equal(poseHole(null, [0, 0, 10, 10]), null)
+  assert.equal(poseHole([0, 0, 10, 10], null), null)
+})
+
+test('room page, phone loop: the loop clip stops short of the bedside table, so the pose image stays (with the clip area cut out) and the empty charging dock does not turn back into a phone', async () => {
+  const ui = roomRenderer({ sceneJson: raw(), random: () => 0.5 })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.ok(ui.demo().clip('bed', 'phone'))
+  ui.clip.fire('canplay')
+  ui.clip.fire('ended')
+  ui.time.advance(CLIP_FADE_MS + FADE_MS)
+  assert.equal(ui.demo().place().anchor, 'phone')
+  assert.equal(ui.things()['pose-phone'].shown, '../assets/room2/poses/phone.png')
+  assert.ok(ui.demo().loop(), '趴着玩手机时播原地循环')
+  ui.clip.fire('canplay')
+  ui.time.advance(CLIP_FADE_MS + 10)
+  assert.equal(ui.things()['pose-phone'].shown, '../assets/room2/poses/phone.png', '片子盖不住整张姿势图：姿势图留着（空充电座那块还在）')
+  ui.clip.fire('ended')
+  ui.time.advance(CLIP_FADE_MS + FADE_MS)
+  assert.equal(ui.things()['pose-phone'].shown, '../assets/room2/poses/phone.png')
 })
