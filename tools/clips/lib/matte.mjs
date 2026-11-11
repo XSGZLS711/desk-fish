@@ -410,3 +410,151 @@ export function mixRgba(a, b, t) {
   }
   return out
 }
+
+/**
+ * 主体分割（tools/clips/lib/subject-mask.swift，系统自带的模型）和「与背景的差」合起来抠（subjectMatte）：
+ * 模型管「哪里是她」——她身上碰巧和背景同色的地方、缝里带影子的地板、被片子照亮的墙和地，颜色上分不开，模型不看颜色；
+ * 差管细节——模型会丢细长的东西（伸出去的手、呆毛），边也糊，这些用差补回来、抠准。
+ *   strong：差 ≥ 这么多算「肯定不是背景」，和模型轮廓连着的补回来；
+ *   core：模型轮廓往里收这么多像素算实心（不看差，同色的地方也留着）；
+ *   edge：轮廓外沿这么多像素是边，解 像素 = a·她 + (1−a)·背景，颜色换成她自己的（取 colour 个像素内实心像素的平均）；
+ *   lo / hi：边上分不出来时（她和背景差不多一个颜色、旁边没有实心像素）按差过渡；
+ *   outLo / outHi：模型轮廓以外、差又不大的边再压一道（不然头顶被照亮的墙又进来）；
+ *   near：模型说是她、但离粗轮廓（herMatte）超过这么多像素的不要（没动过的家具被模型连着她一起圈进来）；
+ *   minCover：一个主体至少盖住粗轮廓这么大一部分才可能是她；
+ *   minShare：它自己至少这么大一部分落在粗轮廓里才是「干净」的她。不到的是模型把她和别的东西圈成了一个（她站在地毯上，
+ *     整块地毯都算进来）——不整帧放弃（那样这一帧退回按差抠，影子和光斑又回来，播放时闪一下），用上一帧的她把多出来的剔掉：
+ *     离上一帧的她 gateNear 个像素以内照收，gateFar 以内要和背景反差大才收，再远的不要（相邻两帧她只动几个像素）；
+ *     这种帧实心多往里收 gateCore 个像素，靠边的交给差去定（她刚挪开的那一条是背景）。模型一帧都没认出她时也这么沿用上一帧。
+ *   lostShare：上一帧她很里面的地方（往里 gateFar 个像素）这一帧有这么大一部分模型说不是她，算模型漏了一块，把上一帧的轮廓补进来。
+ */
+export const MATTE_SUBJECT = Object.freeze({ strong: 30, core: 4, edge: 2, colour: 3, lo: 6, hi: 16, outLo: 20, outHi: 45, near: 4, minShare: 0.5, minCover: 0.15, gateNear: 2, gateFar: 12, gateCore: 4, lostShare: 0.08 })
+
+/**
+ * 模型给的标签图（0 = 背景，n = 第 n 个主体）里哪些是她：盖住粗轮廓（herMatte 的 weight > 0.5）不少的那些。
+ * merged = 选出来的主体有一半以上在粗轮廓外面（她和地毯之类被圈成了一个），要拿上一帧的她去剔（subjectMatte 的 prev）。
+ * 没有一个主体盖得住粗轮廓（模型没认出她）返回 null，这一帧退回 refineMatte。
+ * @returns {{ mask: Uint8Array, merged: boolean } | null} mask 是 0/1
+ */
+export function pickSubject(labels, weight, o = MATTE_SUBJECT) {
+  const area = new Map(), inside = new Map()
+  let coarse = 0
+  for (let i = 0; i < labels.length; i++) {
+    const on = weight[i] > 0.5
+    if (on) coarse++
+    const l = labels[i]
+    if (!l) continue
+    area.set(l, (area.get(l) ?? 0) + 1)
+    if (on) inside.set(l, (inside.get(l) ?? 0) + 1)
+  }
+  const keep = new Set([...area.keys()].filter((l) => (inside.get(l) ?? 0) >= coarse * o.minCover))
+  if (!keep.size) return null
+  let total = 0, covered = 0
+  for (const l of keep) { total += area.get(l); covered += inside.get(l) }
+  const mask = new Uint8Array(labels.length)
+  for (let i = 0; i < mask.length; i++) mask[i] = keep.has(labels[i]) ? 1 : 0
+  return { mask, merged: covered < total * o.minShare }
+}
+
+/**
+ * 原地重写一帧的权重：weight 是 herMatte 的粗轮廓，subject 是 pickSubject 选出来的她（0/1，w×h），frame、plate 同 refineMatte。
+ * 边上那一圈的颜色也会原地改（frame）。prev（0/1，w×h，可选）：上一帧抠出来的她——
+ *   merged = true（pickSubject 说她和别的东西圈在一起）：用它剔掉多圈进来的东西；
+ *   subject 传 null（这一帧模型没认出她）：只靠它，她在上一帧的位置附近；
+ *   都不是：模型说了算，但这一帧比上一帧突然丢了 lostShare 以上的身子时把上一帧的轮廓补进来。
+ * subject 和 prev 至少要有一个。info（可选）：填上 { patched, gated } 说这一帧走的哪条路。
+ * @returns {Float32Array} 同一个 weight
+ */
+export function subjectMatte(weight, frame, plate, w, h, subject, o = MATTE_SUBJECT, prev = null, merged = false, info = null) {
+  if (!subject && !prev) throw new Error('subjectMatte: subject 和 prev 至少要有一个')
+  const EPS = 0.01
+  let x0 = w, y0 = h, x1 = -1, y1 = -1
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (weight[y * w + x] > EPS) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+  if (x1 < 0) return weight
+  const pad = o.near + o.edge + 1
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad)
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, N = bw * bh
+  const full = (i) => (y0 + ((i / bw) | 0)) * w + x0 + (i % bw)
+  const d = new Float32Array(N), diff = new Float32Array(N)
+  for (let c = 0; c < 3; c++) {
+    for (let y = 0; y < bh; y++) {
+      let p = ((y0 + y) * w + x0) * 3 + c
+      for (let x = 0; x < bw; x++, p += 3) diff[y * bw + x] = frame[p] - plate[p]
+    }
+    const b = boxBlur(diff, bw, bh, 1)
+    for (let i = 0; i < N; i++) d[i] += Math.abs(b[i]) / 3
+  }
+  const support = new Uint8Array(N)
+  for (let i = 0; i < N; i++) support[i] = weight[full(i)] > EPS ? 1 : 0
+  const nearSupport = morph(support, bw, bh, o.near)
+  // 她 = 模型说是她、又挨着粗轮廓的地方；再把连着的、和背景反差大的补回来（手、呆毛、手里的书）
+  const her = new Uint8Array(N), strong = new Uint8Array(N), model = new Uint8Array(N)
+  const stack = new Int32Array(N)
+  let top = 0
+  let gateNear = null, gateFar = null, patch = false
+  const sub = (i) => (subject ? subject[full(i)] : 0)
+  if (prev) {
+    const was = new Uint8Array(N)
+    for (let i = 0; i < N; i++) was[i] = prev[full(i)] ? 1 : 0
+    gateNear = morph(was, bw, bh, o.gateNear); gateFar = morph(was, bw, bh, o.gateFar)
+    // 模型这一帧突然丢了一大块（上一帧她很里面的地方，这一帧粗轮廓里还有、模型却说不是她——深色头发在深色床前面，
+    // 模型偶尔漏掉一帧，差也补不回来）：把上一帧的轮廓补进来，不然那一块闪一下
+    if (subject && !merged) {
+      const deep = morph(was, bw, bh, -o.gateFar)
+      let n = 0, lost = 0
+      for (let i = 0; i < N; i++) if (deep[i] && support[i]) { n++; if (!sub(i)) lost++ }
+      patch = n > 0 && lost > n * o.lostShare
+    }
+  }
+  const gated = Boolean(prev) && (merged || !subject)
+  for (let i = 0; i < N; i++) {
+    strong[i] = support[i] && d[i] >= o.strong ? 1 : 0
+    if (!nearSupport[i]) continue
+    // 拿上一帧去剔 / 沿用上一帧：上一帧的她附近照收，再远一点要和背景反差大（她刚挪开的那一条背景留给下面的「边」按差去掉：这种帧实心收得更靠里）
+    const around = prev ? gateNear[i] || (gateFar[i] && strong[i]) : false
+    const on = !subject ? around : merged ? sub(i) && around : sub(i) || (patch && gateNear[i])
+    if (!on) continue
+    model[i] = 1; her[i] = 1; stack[top++] = i
+  }
+  if (info) { info.patched = patch; info.gated = gated }
+  while (top) {
+    const p = stack[--top]
+    const x = p % bw, y = (p / bw) | 0
+    for (const q of [x > 0 ? p - 1 : -1, x < bw - 1 ? p + 1 : -1, y > 0 ? p - bw : -1, y < bh - 1 ? p + bw : -1]) {
+      if (q >= 0 && strong[q] && !her[q]) { her[q] = 1; stack[top++] = q }
+    }
+  }
+  const core = morph(model, bw, bh, -(gated || patch ? o.core + o.gateCore : o.core)), inner = morph(her, bw, bh, -o.edge), outer = morph(her, bw, bh, o.edge)
+  const solid = new Uint8Array(N)
+  for (let i = 0; i < N; i++) solid[i] = core[i] || (inner[i] && strong[i]) ? 1 : 0
+  for (let i = 0; i < N; i++) {
+    const g = full(i)
+    if (solid[i]) { weight[g] = 1; continue }
+    if (!outer[i]) { weight[g] = 0; continue }
+    // 边：她自己的颜色 = 旁边实心像素的平均
+    const x = i % bw, y = (i / bw) | 0
+    let n = 0, F0 = 0, F1 = 0, F2 = 0
+    for (let yy = Math.max(0, y - o.colour); yy <= Math.min(bh - 1, y + o.colour); yy++) for (let xx = Math.max(0, x - o.colour); xx <= Math.min(bw - 1, x + o.colour); xx++) {
+      const q = yy * bw + xx
+      if (!solid[q]) continue
+      const fq = full(q) * 3
+      F0 += frame[fq]; F1 += frame[fq + 1]; F2 += frame[fq + 2]; n++
+    }
+    let a = Math.min(1, Math.max(0, (d[i] - o.lo) / (o.hi - o.lo)))
+    if (n) {
+      F0 /= n; F1 /= n; F2 /= n
+      const b0 = plate[g * 3], b1 = plate[g * 3 + 1], b2 = plate[g * 3 + 2]
+      const e0 = F0 - b0, e1 = F1 - b1, e2 = F2 - b2
+      const den = e0 * e0 + e1 * e1 + e2 * e2
+      if (den >= 300) {
+        a = Math.min(1, Math.max(0, ((frame[g * 3] - b0) * e0 + (frame[g * 3 + 1] - b1) * e1 + (frame[g * 3 + 2] - b2) * e2) / den))
+        frame[g * 3] = Math.round(F0); frame[g * 3 + 1] = Math.round(F1); frame[g * 3 + 2] = Math.round(F2)
+      }
+    }
+    if (!model[i] && !strong[i]) a *= Math.min(1, Math.max(0, (d[i] - o.outLo) / (o.outHi - o.outLo)))
+    weight[g] = a
+  }
+  // 粗轮廓里、这块以外的（没有：粗轮廓都在这块里）不用管
+  return weight
+}
+

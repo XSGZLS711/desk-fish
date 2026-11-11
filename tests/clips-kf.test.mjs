@@ -2,18 +2,22 @@
  * 首尾帧片子（tools/clips/room.mjs kf-import）：轮廓框、偶数矩形、水印那块换回底图、调色查找表；
  * lib/matte.mjs 按差异抠她（视频自己的时间中位数当背景）；registerLoop 只改 loops 那一段。
  * 2026-11-11：抠像收边（herMatte 的 o.ring）和原分辨率精修（refineMatte / medianPlate）——画面全是合成的色块，不读真片子。
+ * 2026-11-11：主体分割 + 差（pickSubject / subjectMatte）用手画的 0/1 图当模型结果；subjectLabels 的 swiftc 和小工具用替身 spawn，临时目录里放假的源码和可执行文件。
  * 2026-11-09：视频比窗口小时补的黑边不算她（validRect / herMatte 的 valid）、大洞不填（cleanBlobs 的 maxHole）、
  * 她的颜色往停留画面上拉（lib/her-color.mjs）。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { parseScene } from '../apps/widget/room/lib/scene.mjs'
 import { SCENE_PATH, registerLoop, registerPose, registerReaction, registerAction, registerLamp, topLevelValue } from '../tools/clips/lib/room-still.mjs'
-import { maskBox, evenRectWithin, maskOutBox, colorLuts, WATERMARK, KF_SCENE_PATH, validRect, cropFilter, settleIndex } from '../tools/clips/room.mjs'
+import { maskBox, evenRectWithin, maskOutBox, colorLuts, WATERMARK, KF_SCENE_PATH, validRect, cropFilter, settleIndex, frameRanges } from '../tools/clips/room.mjs'
 import { maskedStats, statFix, herColorPlan, applyFix, HER_FIX } from '../tools/clips/lib/her-color.mjs'
 import { mirrorFilter, mirrorFrames, pressPlan, motionStart, steadyFps } from '../tools/clips/lib/media.mjs'
-import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage, MATTE, MATTE_RING, MATTE_FINE, refineMatte, medianPlate } from '../tools/clips/lib/matte.mjs'
+import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage, MATTE, MATTE_RING, MATTE_FINE, MATTE_SUBJECT, refineMatte, medianPlate, pickSubject, subjectMatte } from '../tools/clips/lib/matte.mjs'
+import { subjectLabels, labelsMatch } from '../tools/clips/lib/subject.mjs'
 
 test('kf: maskBox finds the outline, evenRectWithin pads/clamps to even numbers inside the window, maskOutBox zeroes the watermark corner with a ramp', () => {
   const W = 20, H = 10, m = new Uint8Array(W * H)
@@ -175,6 +179,135 @@ test('refineMatte: inside the lamp-off zone it trims harder — a strip a little
   assert.equal(lit.at(46, 35), 0, '灯灭那块里：差一点的收掉')
   assert.equal(lit.at(46, 65), 0, '灯灭那块里：贴着外沿、被照亮的背景收掉')
   assert.equal(lit.at(75, 50), 1, '她不动')
+})
+
+// 2026-11-11（第三轮）：主体分割 + 差。模型的结果在测试里是手画的 0/1 图（真模型只有 macOS 上有，不在测试里跑）。
+// 场景：深色身子 + 往左伸出去的手（模型漏了）+ 两条腿和腿缝（缝里是带影子的地板）+ 右边一片影子；粗轮廓把这些全盖上了。
+function subjectScene() {
+  const W = 140, H = 110, bg = [90, 70, 60]
+  const s = fineScene(W, H, bg)
+  s.paint(40, 20, 79, 69, [30, 35, 80]) // 身子
+  s.paint(55, 40, 64, 49, bg) // 身子中间一块正好和背景同色
+  s.paint(18, 30, 39, 37, [240, 200, 180]) // 手
+  s.paint(44, 70, 55, 95, [240, 240, 245]); s.paint(64, 70, 75, 95, [240, 240, 245]) // 腿
+  s.paint(56, 70, 63, 95, bg.map((v) => v - 12)) // 腿缝：带影子的地板
+  s.paint(80, 50, 110, 69, bg.map((v) => v - 14)) // 右边的影子
+  s.cover(18, 20, 110, 95)
+  const subject = new Uint8Array(W * H)
+  const mark = (x0, y0, x1, y1, v = 1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) subject[y * W + x] = v }
+  mark(40, 20, 79, 69); mark(44, 70, 55, 95); mark(64, 70, 75, 95) // 模型：身子和两条腿，没有手，腿缝是空的
+  return { ...s, W, H, bg, subject, mark }
+}
+
+test('pickSubject: keeps the subject that covers the coarse matte, flags it merged when most of it lies outside, null when the model found nothing on her', () => {
+  const W = 60, H = 40
+  const weight = new Float32Array(W * H), labels = new Uint8Array(W * H)
+  for (let y = 10; y < 30; y++) for (let x = 10; x < 25; x++) { weight[y * W + x] = 1; labels[y * W + x] = 1 }
+  for (let y = 5; y < 12; y++) for (let x = 45; x < 58; x++) labels[y * W + x] = 2 // 没动过的家具：粗轮廓里没有它
+  const clean = pickSubject(labels, weight)
+  assert.equal(clean.merged, false)
+  assert.equal(clean.mask[20 * W + 15], 1)
+  assert.equal(clean.mask[8 * W + 50], 0, '家具不算她')
+  // 模型把她和一大块地毯圈成了一个
+  const wide = Uint8Array.from(labels)
+  for (let y = 10; y < 40; y++) for (let x = 0; x < 60; x++) wide[y * W + x] = 1
+  const merged = pickSubject(wide, weight)
+  assert.equal(merged.merged, true)
+  assert.equal(merged.mask[35 * W + 50], 1, '圈进来的先留着，交给 subjectMatte 拿上一帧去剔')
+  // 模型只认出了家具
+  assert.equal(pickSubject(labels.map((l) => (l === 1 ? 0 : l)), weight), null)
+  assert.equal(pickSubject(new Uint8Array(W * H), weight), null)
+})
+
+test('subjectMatte: the model says where she is — same-colour patches inside stay, the leg gap and the shadow go, and the arm the model missed comes back through the difference', () => {
+  const s = subjectScene()
+  subjectMatte(s.weight, s.frame, s.plate, s.W, s.H, s.subject)
+  assert.equal(s.at(50, 30), 1, '身子')
+  assert.equal(s.at(60, 45), 1, '身子里和背景同色的那块：模型说是她就是她')
+  assert.equal(s.at(50, 85), 1, '腿')
+  assert.equal(s.at(60, 85), 0, '腿缝（带影子的地板）不是她')
+  assert.equal(s.at(95, 60), 0, '影子不是她')
+  assert.equal(s.at(28, 33), 1, '模型漏掉的手：和她连着、和背景反差大，补回来')
+  assert.equal(s.at(120, 100), 0)
+  assert.equal(s.at(30, 60), 0, '粗轮廓里别的地方（就是背景）透明')
+  assert.throws(() => subjectMatte(s.weight, s.frame, s.plate, s.W, s.H, null), /至少要有一个/)
+  // 没有粗轮廓的画面原样返回
+  const empty = fineScene(40, 30, [90, 70, 60])
+  assert.equal(subjectMatte(empty.weight, empty.frame, empty.plate, 40, 30, new Uint8Array(40 * 30)), empty.weight)
+})
+
+test('subjectMatte with the previous frame: a merged subject is cut back to where she was, a frame the model missed is carried over, a chunk the model dropped is patched in', () => {
+  const body = (W, H) => { const m = new Uint8Array(W * H); for (let y = 20; y <= 95; y++) for (let x = 40; x <= 79; x++) if (y <= 69 || (x >= 44 && x <= 55) || (x >= 64 && x <= 75)) m[y * W + x] = 1; return m }
+  // 1. 模型把她和右边一大片圈在一起
+  const a = subjectScene()
+  a.mark(80, 20, 110, 95)
+  const trusted = fineScene(a.W, a.H, a.bg); trusted.frame.set(a.frame); trusted.weight.set(a.weight)
+  subjectMatte(trusted.weight, trusted.frame, trusted.plate, a.W, a.H, a.subject)
+  assert.equal(trusted.at(95, 60), 1, '不剔的话，圈进来的影子被当成她')
+  const info = {}
+  subjectMatte(a.weight, a.frame, a.plate, a.W, a.H, a.subject, MATTE_SUBJECT, body(a.W, a.H), true, info)
+  assert.equal(info.gated, true)
+  assert.equal(a.at(95, 60), 0, '拿上一帧的她剔掉多圈进来的')
+  assert.equal(a.at(50, 30), 1); assert.equal(a.at(50, 85), 1)
+  // 2. 模型这一帧没认出她：沿用上一帧的位置（手不在上一帧里，但挨得近、反差大，照样补回来）
+  const b = subjectScene()
+  subjectMatte(b.weight, b.frame, b.plate, b.W, b.H, null, MATTE_SUBJECT, body(b.W, b.H))
+  assert.equal(b.at(50, 30), 1); assert.equal(b.at(60, 45), 1, '同色的那块在上一帧的她里面，留着')
+  assert.equal(b.at(95, 60), 0, '影子离上一帧的她远、反差又不大')
+  assert.equal(b.at(36, 33), 1, '紧挨着她的手')
+  // 3. 模型漏了右半个身子（那半边和背景差不多一个颜色，差补不回来）
+  const half = () => { const c = subjectScene(); c.paint(60, 20, 79, 69, c.bg.map((v) => v - 10)); c.mark(60, 20, 79, 69, 0); return c }
+  const lost = half()
+  subjectMatte(lost.weight, lost.frame, lost.plate, lost.W, lost.H, lost.subject)
+  assert.equal(lost.at(72, 30), 0, '没有上一帧：漏了就是漏了')
+  const patched = half(), info2 = {}
+  subjectMatte(patched.weight, patched.frame, patched.plate, patched.W, patched.H, patched.subject, MATTE_SUBJECT, body(patched.W, patched.H), false, info2)
+  assert.equal(info2.patched, true)
+  assert.equal(patched.at(70, 30), 1, '拿上一帧补上')
+  // 模型没漏的时候不动用上一帧
+  const fine = subjectScene(), info3 = {}
+  subjectMatte(fine.weight, fine.frame, fine.plate, fine.W, fine.H, fine.subject, MATTE_SUBJECT, body(fine.W, fine.H), false, info3)
+  assert.equal(info3.patched, false)
+  assert.equal(fine.at(60, 85), 0, '腿缝照样是空的（上一帧那里是空的）')
+})
+
+test('subjectLabels: only on macOS; compiles the helper when it is missing, runs it over the frames, and refuses output of the wrong size; frameRanges prints runs', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'subject-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const source = path.join(dir, 'subject-mask.swift'), bin = path.join(dir, 'bin', 'subject-mask')
+  fs.writeFileSync(source, '// stub')
+  const frames = Buffer.alloc(4 * 3 * 3 * 2, 7) // 2 帧 4×3
+  const said = []
+  const say = (m) => said.push(m)
+  assert.equal(subjectLabels({ frames, width: 4, height: 3, say, platform: 'linux', bin, source, spawn: () => { throw new Error('不该跑') } }), null)
+  assert.match(said.at(-1), /macOS/)
+  const calls = []
+  const ok = (cmd, args, opts) => {
+    calls.push([cmd, args])
+    if (cmd === 'swiftc') { fs.mkdirSync(path.dirname(bin), { recursive: true }); fs.writeFileSync(bin, 'bin'); return { status: 0, stderr: '' } }
+    assert.equal(opts.input, frames)
+    return { status: 0, stdout: Buffer.alloc(4 * 3 * 2, 1) }
+  }
+  const labels = subjectLabels({ frames, width: 4, height: 3, say, platform: 'darwin', bin, source, spawn: ok })
+  assert.equal(labels.length, 24)
+  assert.deepEqual(calls.map((c) => c[0]), ['swiftc', bin], '没有编好的就先编')
+  assert.deepEqual(calls[1][1], ['4', '3'])
+  calls.length = 0
+  subjectLabels({ frames, width: 4, height: 3, say, platform: 'darwin', bin, source, spawn: ok })
+  assert.deepEqual(calls.map((c) => c[0]), [bin], '编好了、源码没动就不重编')
+  // 编不过、跑挂了、大小不对：都返回 null 并说一声
+  fs.rmSync(bin)
+  assert.equal(subjectLabels({ frames, width: 4, height: 3, say, platform: 'darwin', bin, source, spawn: () => ({ status: 1, stderr: 'error: no such module Vision' }) }), null)
+  assert.match(said.at(-1), /swiftc/)
+  fs.writeFileSync(bin, 'bin')
+  assert.equal(subjectLabels({ frames, width: 4, height: 3, say, platform: 'darwin', bin, source, spawn: () => ({ status: 9, stdout: Buffer.alloc(0) }) }), null)
+  assert.match(said.at(-1), /退出码 9/)
+  assert.equal(subjectLabels({ frames, width: 4, height: 3, say, platform: 'darwin', bin, source, spawn: () => ({ status: 0, stdout: Buffer.alloc(5) }) }), null)
+  assert.match(said.at(-1), /大小不对/)
+  assert.equal(labelsMatch(frames, Buffer.alloc(24), 4, 3), true)
+  assert.equal(labelsMatch(frames, Buffer.alloc(23), 4, 3), false)
+  assert.equal(frameRanges([0, 1, 2, 5, 7, 8]), '0–2、5、7–8')
+  assert.equal(frameRanges([]), '')
 })
 
 test('medianPlate: the full-resolution clean plate is the per-byte median over frames — a square that moves leaves no trace', () => {

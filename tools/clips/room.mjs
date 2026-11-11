@@ -31,7 +31,8 @@ import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs,
 import { fileURLToPath } from 'node:url'
 import { roomPrompt, seqPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
 import { actionRegion, chooseWindow, featherMask, blendMask, FEATHER } from './lib/seq.mjs'
-import { herMatte, refineMatte, medianPlate, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, MATTE_RING, cutout, withAlpha, mixRgba } from './lib/matte.mjs'
+import { herMatte, refineMatte, subjectMatte, pickSubject, medianPlate, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, MATTE_RING, cutout, withAlpha, mixRgba } from './lib/matte.mjs'
+import { subjectLabels } from './lib/subject.mjs'
 import { maskedStats, herColorPlan, applyFix, describeFix } from './lib/her-color.mjs'
 import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
 
@@ -69,7 +70,7 @@ const USAGE = `用法：
   node tools/clips/room.mjs seq-prep <from> <to>
   node tools/clips/room.mjs seq-import <视频> <from> <to> [--speed 1.2] [--ease ${DEFAULTS.ease}] [--no-reverse] [--fast] [--no-register]
   node tools/clips/room.mjs kf-import <视频> <from> <to> --keys <停留画面目录> --window x,y,w,h [--reverse] [--speed 1.2] [--ease ${KF_EASE}] [--fast] [--no-register]
-      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--start <秒>] [--hold <秒>] [--name <片名>] [--region full|x,y,w,h] [--watermark off]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，烘成 姿势 → 伸手按灯 → 停 --hold 秒 → 收手，开头不动的那段剪掉，--start 指定从原片第几秒开始；toggleMs = 手到位那一帧）、小动作（actions.<from>[]）
+      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--start <秒>] [--hold <秒>] [--name <片名>] [--region full|x,y,w,h] [--watermark off] [--subject off]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，烘成 姿势 → 伸手按灯 → 停 --hold 秒 → 收手，开头不动的那段剪掉，--start 指定从原片第几秒开始；toggleMs = 手到位那一帧）、小动作（actions.<from>[]）
   node tools/clips/room.mjs kf-rebake <锚点> [--scene <场景文件>] [--fast]   ← 把已登记的反应片重烘成「姿势 → 高点 → 倒回姿势」（2026-11-10 之前导入的只到高点、靠房间页往回拨）`
 
 /** 渲染一个锚点的静态画面到 PNG，返回 rgb24。 */
@@ -492,6 +493,18 @@ async function cmdSeqImport(args) {
   return 0
 }
 
+/** 一串升序的帧号写成「0–7、120、130–133」。 */
+export function frameRanges(list) {
+  const out = []
+  for (let i = 0; i < list.length; i++) {
+    let j = i
+    while (j + 1 < list.length && list[j + 1] === list[j] + 1) j++
+    out.push(j > i ? `${list[i]}–${list[j]}` : String(list[i]))
+    i = j
+  }
+  return out.join('、')
+}
+
 /** kf-import：首帧、尾帧里她的轮廓至少要留下这么多（抠像权重的平均值）。 */
 export const MIN_COVERAGE = 0.97
 /**
@@ -600,7 +613,7 @@ async function cmdKfImport(args) {
   const { values, positionals } = parse(args, {
     keys: { type: 'string' }, window: { type: 'string' }, 'min-ssim': { type: 'string' }, 'min-psnr': { type: 'string' }, ease: { type: 'string' }, speed: { type: 'string' },
     fast: { type: 'boolean' }, 'no-register': { type: 'boolean' }, scene: { type: 'string' }, work: { type: 'string' }, reverse: { type: 'boolean' },
-    as: { type: 'string' }, peak: { type: 'string' }, toggle: { type: 'string' }, name: { type: 'string' }, start: { type: 'string' }, hold: { type: 'string' }, region: { type: 'string' }, watermark: { type: 'string' },
+    as: { type: 'string' }, peak: { type: 'string' }, toggle: { type: 'string' }, name: { type: 'string' }, start: { type: 'string' }, hold: { type: 'string' }, region: { type: 'string' }, watermark: { type: 'string' }, subject: { type: 'string' },
   })
   const [video, from, to] = positionals
   if (!video || !from || !to || !values.keys || !values.window) throw new Error(`kf-import 要视频、from、to、--keys <停留画面目录>、--window x,y,w,h\n${USAGE}`)
@@ -752,6 +765,15 @@ async function cmdKfImport(args) {
   const all = run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', video, '-an', '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout
   const fb = win.w * win.h * 3
   const frameCount = Math.floor(all.length / fb)
+  // 主体分割（macOS 自带的模型）：每帧一张「哪里是她」的标签图，和差合起来抠（见 MATTE_SUBJECT）；--subject off 或者跑不了就只按差精修
+  if (values.subject != null && values.subject !== 'off') throw new Error(`--subject 只支持 off：${values.subject}`)
+  let labelsAll = null
+  if (values.subject !== 'off') {
+    say('主体分割：系统自带的模型逐帧认她（一两分钟）…')
+    labelsAll = subjectLabels({ frames: all.subarray(0, frameCount * fb), width: win.w, height: win.h, say })
+  }
+  let subjectFrames = 0, subjectMerged = 0, subjectCarried = 0, subjectPatched = 0, prevSubject = null
+  const subjectMissed = []
   const regionFrame = (k) => { const part = cropPixels(all.subarray(k * fb, (k + 1) * fb), win.w, win.h, inWin).buf; if (luts) applyLuts(part, luts); return part }
   const halves = []
   for (let k = 0; k < frameCount; k += 2) halves.push(halfGray3(regionFrame(k), RW, RH).map((ch) => Uint8Array.from(ch, (v) => Math.round(v))))
@@ -825,7 +847,20 @@ async function cmdKfImport(args) {
       // 精修之前她留下了多少（停留画面的轮廓里）：查「把她当背景抠掉」用，见下面的 MIN_COVERAGE
       if (i === 0) coarseFirst = maskedMean(m.weight, mask, maskInA, poseWeight)
       coarseLast = maskedMean(m.weight, mask, maskInB, poseWeight)
-      const her = refineMatte(m.weight, part, plateFull, RW, RH, undefined, litZone)
+      let her = null
+      if (labelsAll && i < frameCount) {
+        const pick = pickSubject(cropPixels(labelsAll.subarray(i * win.w * win.h, (i + 1) * win.w * win.h), win.w, win.h, inWin, 1).buf, m.weight)
+        // 她和地毯之类被模型圈成了一个：拿上一帧的她去剔；模型这一帧没认出她：沿用上一帧的位置。都得有上一帧，没有就这一帧按差精修
+        const clean = pick && !pick.merged
+        if (clean || prevSubject) {
+          const info = {}
+          her = subjectMatte(m.weight, part, plateFull, RW, RH, pick ? pick.mask : null, undefined, prevSubject, Boolean(pick?.merged), info)
+          prevSubject = Uint8Array.from(her, (v) => (v > 0.5 ? 1 : 0))
+          subjectFrames++
+          if (!pick) subjectCarried++; else if (pick.merged) subjectMerged++; else if (info.patched) subjectPatched++
+        } else subjectMissed.push(i)
+      }
+      if (!her) her = refineMatte(m.weight, part, plateFull, RW, RH, undefined, litZone)
       if (poseWeight) for (let j = 0; j < her.length; j++) if (poseWeight[j] > her[j]) her[j] = poseWeight[j]
       for (let j = 0; j < weight.length; j++) weight[j] = mask[j] * her[j]
       // 抠完再调她的颜色（抠像按房间的调色和背景比，先调她会让背景也跟着偏、误判成她）
@@ -856,6 +891,7 @@ async function cmdKfImport(args) {
     }
     writePng(tools, path.join(work, `matte-${name}.png`), img, RW, RH)
   }
+  if (labelsAll) say(`主体分割：${subjectFrames} / ${frameCount} 帧用上了${subjectMerged || subjectCarried || subjectPatched ? `（其中 ${subjectMerged} 帧模型把她和别的东西圈在一起，按上一帧的她剔开；${subjectCarried} 帧模型没认出她，沿用上一帧的位置；${subjectPatched} 帧模型漏了一块，拿上一帧补上）` : ''}${subjectMissed.length ? `；其余的没有上一帧可用，按差精修（第 ${frameRanges(subjectMissed)} 帧）` : ''}`)
   say(`她的身子留下了：首帧 ${(covFirst * 100).toFixed(1)}%、尾帧 ${(covLast * 100).toFixed(1)}%（精修前 ${(coarseFirst * 100).toFixed(1)}%、${(coarseLast * 100).toFixed(1)}%）`)
   if (Math.min(coarseFirst, coarseLast) < MIN_COVERAGE || Math.min(covFirst, covLast) < MIN_COVERAGE_FINE) {
     fs.rmSync(tmp, { force: true })
