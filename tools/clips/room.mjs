@@ -31,7 +31,7 @@ import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs,
 import { fileURLToPath } from 'node:url'
 import { roomPrompt, seqPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
 import { actionRegion, chooseWindow, featherMask, blendMask, FEATHER } from './lib/seq.mjs'
-import { herMatte, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, MATTE_RING, cutout, withAlpha, mixRgba } from './lib/matte.mjs'
+import { herMatte, refineMatte, medianPlate, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, MATTE_RING, cutout, withAlpha, mixRgba } from './lib/matte.mjs'
 import { maskedStats, herColorPlan, applyFix, describeFix } from './lib/her-color.mjs'
 import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
 
@@ -494,6 +494,11 @@ async function cmdSeqImport(args) {
 
 /** kf-import：首帧、尾帧里她的轮廓至少要留下这么多（抠像权重的平均值）。 */
 export const MIN_COVERAGE = 0.97
+/**
+ * 精修（refineMatte）之后至少要留下这么多。比 MIN_COVERAGE 低：停留画面的轮廓是实心的，呆毛绕出来的圈、腿缝、
+ * 轮廓带上的一条床单边在里面都算「她」，精修把它们收掉是对的（床沿 → 地毯首帧 96.8%）；掉到 93% 那次是把脸挖了。
+ */
+export const MIN_COVERAGE_FINE = 0.95
 /** 首尾帧片子默认登记进 scene2.json（2026-11-08 起房间就是这套片子；--scene 可以换一份预览场景，房间页 ?scene=… 看）。 */
 export const KF_SCENE_PATH = SCENE_PATH
 
@@ -720,6 +725,9 @@ async function cmdKfImport(args) {
   if (keepCorner) say('--watermark off：左上角不挖（原片没有水印）')
   // 她身边那一圈按和背景的差收边（MATTE_RING）：灯灭时底下是暗的，带着一圈亮背景会成光晕
   const matteOptions = { ...MATTE, ring: MATTE_RING }
+  // 灯灭那张图盖到的地方（ambient.lamp.off.rect）：片子里的背景是亮着灯的，灯灭时和房间不一样，留一点都看得见——精修在这块收得狠一些（MATTE_FINE.softLit）
+  const offRect = scene.ambient?.lamp?.off?.rect
+  const litZone = offRect ? { x1: offRect[0] - region.x, y1: offRect[1] - region.y, x2: offRect[0] + offRect[2] - 1 - region.x, y2: offRect[1] + offRect[3] - 1 - region.y } : null
   for (const [name, K] of keepCorner ? [] : loop ? [[from, A]] : [[from, A], [to, B]]) {
     let hit = 0
     for (let y = wm.y1; y <= wm.y2 + WATERMARK.feather; y++) for (let x = wm.x1; x <= wm.x2 + WATERMARK.feather; x++) if (K.mask[y * W + x] > 8) hit++
@@ -757,7 +765,23 @@ async function cmdKfImport(args) {
     say(`到位：${fmt(settleSec, 2)} 秒（之后画面不再变）`)
   }
   const shellHalf = halfGray3(shellRegion, RW, RH).map((ch) => boxBlur(ch, hw, hh, MATTE.blur))
+  const before = plate.map((ch) => Float32Array.from(ch))
   const filled = fillPlate(plate, shellHalf)
+  // 原分辨率的干净背景（精修用，见 MATTE_FINE）：每 4 帧取一帧的中位数；半分辨率上换成底图的地方（她待得久）这里也换
+  const fullFrames = []
+  for (let k = 0; k < frameCount; k += 4) fullFrames.push(regionFrame(k))
+  const plateFull = medianPlate(fullFrames)
+  fullFrames.length = 0
+  if (filled) {
+    let swapped = new Uint8Array(hw * hh)
+    for (let j = 0; j < swapped.length; j++) swapped[j] = before[0][j] !== plate[0][j] || before[1][j] !== plate[1][j] || before[2][j] !== plate[2][j] ? 1 : 0
+    swapped = morph(swapped, hw, hh, 2)
+    for (let y = 0; y < RH; y++) for (let x = 0; x < RW; x++) {
+      if (!swapped[Math.min(hh - 1, y >> 1) * hw + Math.min(hw - 1, x >> 1)]) continue
+      const p = (y * RW + x) * 3
+      plateFull[p] = shellRegion[p]; plateFull[p + 1] = shellRegion[p + 1]; plateFull[p + 2] = shellRegion[p + 2]
+    }
+  }
   say(`干净背景：${halves.length} 帧逐像素取中位数，其中 ${(filled / (hw * hh) * 100).toFixed(1)}% 是她待得久的地方，换成底图`)
   const plateRgb = Buffer.alloc(hw * hh * 3)
   for (let j = 0; j < hw * hh; j++) for (let c = 0; c < 3; c++) plateRgb[j * 3 + c] = Math.max(0, Math.min(255, Math.round(plate[c][j])))
@@ -776,6 +800,8 @@ async function cmdKfImport(args) {
   })
   if (herPlan.length) say(`她的颜色：开头 ${describeFix(herPlan[Math.min(1, herPlan.length - 1)])}${loop ? `；中间 ${describeFix(herPlan[herPlan.length >> 1])}` : ''}；结尾 ${describeFix(herPlan[Math.max(0, herPlan.length - 2)])}`)
   let firstHer = null, lastHer = null, midHer = null
+  let coarseFirst = 1, coarseLast = 1
+  const maskedMean = (wgt, edge, mk, pose) => { let sum = 0, n = 0; for (let j = 0; j < mk.length; j++) if (mk[j] > 128) { sum += edge[j] * Math.max(wgt[j], pose ? pose[j] : 0); n++ } return n ? sum / n : 1 }
   const midIndex = Math.round((info.duration ?? 5) / speed * fps / 2)
   const clip = special ? `clips/${values.name ?? (mode === 'reaction' ? `${from}-poke` : mode === 'lamp' ? 'desk-lamp' : to)}.webm` : loop ? `clips/${from}-loop.webm` : clipName(from, to)
   const out = path.join(WIDGET_DIR, SCENE_DIR, clip)
@@ -795,7 +821,11 @@ async function cmdKfImport(args) {
       // 按差异抠她：和背景明显不一样的地方用视频，其余用底图（视频偏糊，整块贴会看出方框）
       const m = herMatte(part, plate, RW, RH, prevHalf, matteOptions, validHalf)
       prevHalf = m.half
-      const her = m.weight
+      // 原分辨率精修：窄缝、小圈、发际线外的一两个像素（半分辨率分不出来）
+      // 精修之前她留下了多少（停留画面的轮廓里）：查「把她当背景抠掉」用，见下面的 MIN_COVERAGE
+      if (i === 0) coarseFirst = maskedMean(m.weight, mask, maskInA, poseWeight)
+      coarseLast = maskedMean(m.weight, mask, maskInB, poseWeight)
+      const her = refineMatte(m.weight, part, plateFull, RW, RH, undefined, litZone)
       if (poseWeight) for (let j = 0; j < her.length; j++) if (poseWeight[j] > her[j]) her[j] = poseWeight[j]
       for (let j = 0; j < weight.length; j++) weight[j] = mask[j] * her[j]
       // 抠完再调她的颜色（抠像按房间的调色和背景比，先调她会让背景也跟着偏、误判成她）
@@ -826,10 +856,10 @@ async function cmdKfImport(args) {
     }
     writePng(tools, path.join(work, `matte-${name}.png`), img, RW, RH)
   }
-  say(`她的身子留下了：首帧 ${(covFirst * 100).toFixed(1)}%、尾帧 ${(covLast * 100).toFixed(1)}%`)
-  if (Math.min(covFirst, covLast) < MIN_COVERAGE) {
+  say(`她的身子留下了：首帧 ${(covFirst * 100).toFixed(1)}%、尾帧 ${(covLast * 100).toFixed(1)}%（精修前 ${(coarseFirst * 100).toFixed(1)}%、${(coarseLast * 100).toFixed(1)}%）`)
+  if (Math.min(coarseFirst, coarseLast) < MIN_COVERAGE || Math.min(covFirst, covLast) < MIN_COVERAGE_FINE) {
     fs.rmSync(tmp, { force: true })
-    throw new Error(`抠像没把她留全（要 ≥ ${MIN_COVERAGE * 100}%）：首帧 ${(covFirst * 100).toFixed(1)}%、尾帧 ${(covLast * 100).toFixed(1)}%，没编进素材目录`)
+    throw new Error(`抠像没把她留全（精修前要 ≥ ${MIN_COVERAGE * 100}%、精修后 ≥ ${MIN_COVERAGE_FINE * 100}%）：首帧 ${(coarseFirst * 100).toFixed(1)}% → ${(covFirst * 100).toFixed(1)}%、尾帧 ${(coarseLast * 100).toFixed(1)}% → ${(covLast * 100).toFixed(1)}%，没编进素材目录`)
   }
   // 反应片：烘成「姿势 → 高点 → 倒回姿势」，高点 = --peak 或自动找到的「到位」那一帧；房间页顺着放，不用往回拨
   let peakFrame = null

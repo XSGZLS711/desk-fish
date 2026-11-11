@@ -110,6 +110,170 @@ export const MATTE = Object.freeze({ blur: 2, threshold: 14, minArea: 60, close:
  * 这一圈按每个像素和背景的差给透明度：差 ≤ lo 全透明，≥ hi 不透明；身子里面（外扩之前的那块）照旧不透明。
  */
 export const MATTE_RING = Object.freeze({ lo: 5, hi: 14 })
+/**
+ * 精修（refineMatte）：herMatte 在半分辨率上比、还先模糊过，窄缝和小圈分不出来——呆毛绕出来的那一小块、两条腿中间的缝、
+ * 发际线外一两个像素都算成了她，带着片子里亮灯的背景（2026-11-11 用户：「呆毛形成的那一小块儿没有抠，两个腿之间的那条缝也没有抠」）。
+ * 在原分辨率上再比一次（每个通道 3×3 平均后和原分辨率的干净背景比），只往下收，不往上加。差 < soft 的算「像背景」
+ * （灯灭那张图盖到的地方用 softLit，收得狠一些：那里片子的背景是亮着灯的，灯灭时留一点都看得见；别处背景和房间一样，留着看不出来）：
+ *   1. 边：从她外面往里走最多 rim 步，像背景的收掉；
+ *   2. 缝和圈：剩下的像背景的像素连成片，要同时满足——
+ *      · ≥ minGap 个像素；
+ *      · 四周的差（中位数）≥ edge：真的缝两边是腿、呆毛这种和背景反差大的东西；
+ *      · 通到外面，或者一半以上离外面不到 wall 个像素（呆毛绕出来的圈），或者里面 ≥ exact 的像素和背景一模一样（差 < lo：
+ *        脚下的影子把腿缝的下口封住了，缝里看到的还是地板）。
+ *      光凭颜色分不开「腿缝里带影子的地板」和「她身上碰巧同色的地方」（深色头发前面是深色被子、深色袖子前面是深色地板）：
+ *      只按颜色收的那几版，头发、袖子上被挖出细缝，透出后面家具的线条；
+ *   3. 紧挨着收掉的地方的 band 个像素是她和背景混出来的颜色（片子的边是糊的）：解出透明度、颜色换成她自己的，
+ *      不然背景亮的地方是一道亮边；分不出来的（她和背景差不多一个颜色、细得里面没有实心像素）按差从 lo 到 hi 过渡。
+ * 「只是光变了的背景」（颜色 = 背景 × 接近 1 的倍数）整个身子都认会误伤她（首帧掉到 94.7%），只在灯灭那块、贴着外沿的地方认（glow）。
+ */
+export const MATTE_FINE = Object.freeze({ lo: 6, soft: 11, softLit: 14, hi: 16, rim: 6, wall: 8, exact: 0.4, minGap: 30, edge: 25, band: 2, glow: Object.freeze({ maxD: 40, k: Object.freeze([0.8, 1.45]), r: 5 }) })
+
+/** 原分辨率的干净背景：frames（同样大小的 rgb Buffer）逐字节取中位数。 */
+export function medianPlate(frames) {
+  const n = frames.length, len = frames[0].length
+  const out = Buffer.alloc(len), vals = new Uint8Array(n)
+  for (let i = 0; i < len; i++) {
+    for (let k = 0; k < n; k++) vals[k] = frames[k][i]
+    vals.sort()
+    out[i] = vals[n >> 1]
+  }
+  return out
+}
+
+/**
+ * 原地收紧一帧的权重（herMatte 的 weight，w×h）：frame、plate 是原分辨率 rgb（plate 来自 medianPlate，她待得久的地方换成底图）。
+ * zone（{x1,y1,x2,y2}，这一帧的坐标，可选）：灯灭那张图盖到的地方。
+ * 边缘那一圈的颜色也会原地改（frame）：换成她自己的颜色，去掉混进来的背景色。
+ * @returns {Float32Array} 同一个 weight
+ */
+export function refineMatte(weight, frame, plate, w, h, o = MATTE_FINE, zone = null) {
+  const EPS = 0.01
+  let x0 = w, y0 = h, x1 = -1, y1 = -1
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (weight[y * w + x] > EPS) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+  if (x1 < 0) return weight
+  x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(w - 1, x1 + 1); y1 = Math.min(h - 1, y1 + 1)
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1
+  // 差：每个通道先 3×3 平均（压掉压缩噪点）再取绝对值，三通道平均
+  const d = new Float32Array(bw * bh), diff = new Float32Array(bw * bh)
+  const ds = []
+  for (let c = 0; c < 3; c++) {
+    for (let y = 0; y < bh; y++) {
+      let p = ((y0 + y) * w + x0) * 3 + c
+      for (let x = 0; x < bw; x++, p += 3) diff[y * bw + x] = frame[p] - plate[p]
+    }
+    const b = boxBlur(diff, bw, bh, 1)
+    ds.push(b)
+    for (let i = 0; i < d.length; i++) d[i] += Math.abs(b[i]) / 3
+  }
+  const at = (i) => weight[(y0 + ((i / bw) | 0)) * w + x0 + (i % bw)]
+  const N = bw * bh
+  const neighbours = (p) => { const x = p % bw, y = (p / bw) | 0; return [x > 0 ? p - 1 : -1, x < bw - 1 ? p + 1 : -1, y > 0 ? p - bw : -1, y < bh - 1 ? p + bw : -1] }
+  // 「像背景」的像素：差 < soft
+  const cand = new Uint8Array(N), gone = new Uint8Array(N)
+  const lit = (i) => { if (!zone) return false; const x = x0 + (i % bw), y = y0 + ((i / bw) | 0); return x >= zone.x1 && x <= zone.x2 && y >= zone.y1 && y <= zone.y2 }
+  for (let i = 0; i < N; i++) { const her = at(i) > EPS; gone[i] = her ? 0 : 1; cand[i] = her && d[i] < (lit(i) ? o.softLit : o.soft) ? 1 : 0 }
+  // 灯灭那块里、贴着她外沿的地方：片子会把她头顶周围的墙画亮一圈（光晕），和背景差得不小，但颜色还是「背景 × 一个接近 1 的倍数」——也算像背景。
+  // 只在外沿 wall 个像素以内认（呆毛绕出来的那一小块就在这里）；整个身子都这么认会误伤她（试过）。
+  if (zone && o.glow) {
+    const edge = morph(gone, bw, bh, o.wall)
+    for (let i = 0; i < N; i++) {
+      if (cand[i] || gone[i] || !edge[i] || d[i] >= o.glow.maxD || !lit(i)) continue
+      const g = ((y0 + ((i / bw) | 0)) * w + x0 + (i % bw)) * 3
+      const p0 = plate[g], p1 = plate[g + 1], p2 = plate[g + 2]
+      const f0 = p0 + ds[0][i], f1 = p1 + ds[1][i], f2 = p2 + ds[2][i]
+      const k = (f0 * p0 + f1 * p1 + f2 * p2) / Math.max(1, p0 * p0 + p1 * p1 + p2 * p2)
+      if (k < o.glow.k[0] || k > o.glow.k[1]) continue
+      if ((Math.abs(f0 - k * p0) + Math.abs(f1 - k * p1) + Math.abs(f2 - k * p2)) / 3 < o.glow.r) cand[i] = 1
+    }
+  }
+  // 1. 边：从她外面往里走，最多 rim 步，像背景的收掉（半分辨率的轮廓比她宽出来的那一圈）
+  let frontier = []
+  for (let i = 0; i < N; i++) {
+    if (!cand[i]) continue
+    if (neighbours(i).some((q) => q < 0 || gone[q])) frontier.push(i)
+  }
+  for (const p of frontier) gone[p] = 1
+  for (let step = 1; step < o.rim && frontier.length; step++) {
+    const next = []
+    for (const p of frontier) for (const q of neighbours(p)) if (q >= 0 && cand[q] && !gone[q]) { gone[q] = 1; next.push(q) }
+    frontier = next
+  }
+  // 2. 缝和圈（腿缝、呆毛绕出来的那一块）：剩下的「像背景」的像素连成片，够大、而且四周是和背景反差大的东西（腿、呆毛）才收。
+  //    她身上碰巧和背景一个颜色的地方（深色头发前面是深色被子）四周还是差不多的颜色，反差小——那是她，挖了会透出后面家具的线条。
+  const seen = new Uint8Array(N), stack = new Int32Array(N), stamp = new Int32Array(N)
+  const outside = Uint8Array.from(gone), nearOutside = morph(outside, bw, bh, o.wall)
+  let id = 0
+  for (let s = 0; s < N; s++) {
+    if (!cand[s] || gone[s] || seen[s]) continue
+    id++
+    let top = 0, open = false, shallow = 0, exact = 0
+    const members = []
+    stack[top++] = s; seen[s] = 1
+    while (top) {
+      const p = stack[--top]; members.push(p)
+      if (nearOutside[p]) shallow++
+      if (d[p] < o.lo) exact++
+      for (const q of neighbours(p)) {
+        if (q < 0 || outside[q]) { open = true; continue }
+        if (cand[q] && !gone[q] && !seen[q]) { seen[q] = 1; stack[top++] = q }
+      }
+    }
+    if (members.length < o.minGap) continue
+    // 缝通到外面（腿缝），或者离外面只隔一层薄的（呆毛绕出来的圈）；被她厚厚围在里面的多半是她身上同色的地方——
+    // 除非里面有不少像素和背景一模一样（差 < lo：脚下的影子把腿缝的下口封住了，缝里看到的还是地板）
+    if (!open && shallow * 2 < members.length && exact < members.length * o.exact) continue
+    // 四周 3 个像素里她的差（已经收掉的那一侧算反差大：缝通到外面）
+    const around = []
+    let ring = members
+    for (let step = 0; step < 3; step++) {
+      const next = []
+      for (const p of ring) for (const q of neighbours(p)) {
+        if (q < 0) { around.push(255); continue }
+        if (stamp[q] === id || (cand[q] && !gone[q])) continue
+        stamp[q] = id
+        if (gone[q]) around.push(255); else { around.push(d[q]); next.push(q) }
+      }
+      ring = next
+    }
+    around.sort((a, b) => a - b)
+    if (around.length && around[around.length >> 1] < o.edge) continue
+    for (const p of members) gone[p] = 1
+  }
+  // 收掉的地方透明。紧挨着它的 band 个像素是她和背景混出来的颜色（片子的边是糊的）：背景是亮的，这一圈就是一道亮边，
+  // 透明度再低也看得见。按「这个像素 = a·她 + (1−a)·背景」解出 a，颜色换成她自己的（往里隔一圈取最近的实心像素的平均）。
+  // 细的东西（呆毛、手指）里面没有实心像素，退回按差过渡。
+  const near = morph(gone, bw, bh, o.band)
+  const full = (i) => ((y0 + ((i / bw) | 0)) * w + x0 + (i % bw))
+  for (let i = 0; i < gone.length; i++) {
+    if (!near[i]) continue
+    const g = full(i)
+    if (gone[i]) { weight[g] = 0; continue }
+    if (weight[g] <= EPS) continue
+    const x = i % bw, y = (i / bw) | 0
+    let n = 0, F0 = 0, F1 = 0, F2 = 0
+    for (const R of [o.band + 1, o.band + 3]) {
+      for (let yy = Math.max(0, y - R); yy <= Math.min(bh - 1, y + R); yy++) for (let xx = Math.max(0, x - R); xx <= Math.min(bw - 1, x + R); xx++) {
+        const q = yy * bw + xx
+        if (near[q] || weight[full(q)] < 0.9) continue
+        const fq = full(q) * 3
+        F0 += frame[fq]; F1 += frame[fq + 1]; F2 += frame[fq + 2]; n++
+      }
+      if (n) break
+    }
+    const ramp = Math.min(1, Math.max(0, (d[i] - o.lo) / (o.hi - o.lo)))
+    if (!n) { if (ramp < 1) weight[g] *= ramp; continue }
+    F0 /= n; F1 /= n; F2 /= n
+    const b0 = plate[g * 3], b1 = plate[g * 3 + 1], b2 = plate[g * 3 + 2]
+    const e0 = F0 - b0, e1 = F1 - b1, e2 = F2 - b2
+    const den = e0 * e0 + e1 * e1 + e2 * e2
+    if (den < 300) { if (ramp < 1) weight[g] *= ramp; continue } // 她和背景差不多一个颜色：分不出来，按差过渡
+    const a = Math.min(1, Math.max(0, ((frame[g * 3] - b0) * e0 + (frame[g * 3 + 1] - b1) * e1 + (frame[g * 3 + 2] - b2) * e2) / den))
+    weight[g] *= a
+    frame[g * 3] = Math.round(F0); frame[g * 3 + 1] = Math.round(F1); frame[g * 3 + 2] = Math.round(F2)
+  }
+  return weight
+}
 
 /**
  * 视频自己的“干净背景”：半分辨率每个像素在各帧里的中位数（她在每个位置只停一会儿，中位数就是那里没有她的样子）。

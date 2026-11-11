@@ -1,6 +1,7 @@
 /**
  * 首尾帧片子（tools/clips/room.mjs kf-import）：轮廓框、偶数矩形、水印那块换回底图、调色查找表；
  * lib/matte.mjs 按差异抠她（视频自己的时间中位数当背景）；registerLoop 只改 loops 那一段。
+ * 2026-11-11：抠像收边（herMatte 的 o.ring）和原分辨率精修（refineMatte / medianPlate）——画面全是合成的色块，不读真片子。
  * 2026-11-09：视频比窗口小时补的黑边不算她（validRect / herMatte 的 valid）、大洞不填（cleanBlobs 的 maxHole）、
  * 她的颜色往停留画面上拉（lib/her-color.mjs）。
  */
@@ -12,7 +13,7 @@ import { SCENE_PATH, registerLoop, registerPose, registerReaction, registerActio
 import { maskBox, evenRectWithin, maskOutBox, colorLuts, WATERMARK, KF_SCENE_PATH, validRect, cropFilter, settleIndex } from '../tools/clips/room.mjs'
 import { maskedStats, statFix, herColorPlan, applyFix, HER_FIX } from '../tools/clips/lib/her-color.mjs'
 import { mirrorFilter, mirrorFrames, pressPlan, motionStart, steadyFps } from '../tools/clips/lib/media.mjs'
-import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage, MATTE, MATTE_RING } from '../tools/clips/lib/matte.mjs'
+import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage, MATTE, MATTE_RING, MATTE_FINE, refineMatte, medianPlate } from '../tools/clips/lib/matte.mjs'
 
 test('kf: maskBox finds the outline, evenRectWithin pads/clamps to even numbers inside the window, maskOutBox zeroes the watermark corner with a ramp', () => {
   const W = 20, H = 10, m = new Uint8Array(W * H)
@@ -77,6 +78,111 @@ test('matte: with o.ring the grown/feathered ring around her is transparent wher
   assert.ok(at(moved, 100, 60) < 0.01, '她走了的地方不拖背景')
   assert.ok(at(moved, 220, 60) > 0.95, '她现在在的地方不透明')
   assert.ok(MATTE_RING.lo < MATTE_RING.hi && MATTE_RING.hi <= MATTE.threshold, '收边的上限不超过抠像阈值（不然身子边上会被削）')
+})
+
+// 2026-11-11：原分辨率精修（refineMatte）。用户：「呆毛形成的那一小块儿没有抠，两个腿之间的那条缝也没有抠，边缘还是没有抠得特别干净」。
+// 画面都是合成的：背景一个颜色，她是深色块；weight 模拟 herMatte 给的粗轮廓（比她宽一圈、缝是合上的）。
+function fineScene(W, H, bg) {
+  const plate = Buffer.alloc(W * H * 3)
+  for (let i = 0; i < W * H; i++) { plate[i * 3] = bg[0]; plate[i * 3 + 1] = bg[1]; plate[i * 3 + 2] = bg[2] }
+  const frame = Buffer.from(plate), weight = new Float32Array(W * H)
+  const paint = (x0, y0, x1, y1, rgb) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const p = (y * W + x) * 3; frame[p] = rgb[0]; frame[p + 1] = rgb[1]; frame[p + 2] = rgb[2] } }
+  const cover = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) weight[y * W + x] = 1 }
+  const px = (x, y) => [frame[(y * W + x) * 3], frame[(y * W + x) * 3 + 1], frame[(y * W + x) * 3 + 2]]
+  return { plate, frame, weight, paint, cover, px, at: (x, y) => weight[y * W + x] }
+}
+
+test('refineMatte: trims the ring the coarse matte left around her, and replaces the blended edge colour with her own (alpha solved from the mix)', () => {
+  const W = 120, H = 80, bg = [220, 210, 200], her = [20, 20, 60]
+  const s = fineScene(W, H, bg)
+  s.paint(40, 20, 79, 59, her)
+  // 她外面一圈 1 像素是她和背景各一半（片子的边是糊的）
+  const mix = her.map((v, c) => Math.round((v + bg[c]) / 2))
+  s.paint(39, 19, 80, 19, mix); s.paint(39, 60, 80, 60, mix); s.paint(39, 19, 39, 60, mix); s.paint(80, 19, 80, 60, mix)
+  s.cover(33, 13, 86, 66) // 粗轮廓：比她宽 7 像素
+  refineMatte(s.weight, s.frame, s.plate, W, H)
+  assert.equal(s.at(60, 40), 1, '她中间不动')
+  assert.equal(s.at(41, 40), 1, '她边上第二个像素不动')
+  assert.equal(s.at(35, 40), 0, '粗轮廓多出来的那一圈（就是背景）透明')
+  assert.equal(s.at(60, 15), 0)
+  const a = s.at(39, 40)
+  assert.ok(a > 0.35 && a < 0.65, `混色的边：透明度按混的比例解出来，约一半：${a}`)
+  const c = s.px(39, 40)
+  assert.ok(Math.abs(c[0] - her[0]) < 6 && Math.abs(c[2] - her[2]) < 6, `混色的边颜色换成她自己的，不带亮背景：${c}`)
+  assert.deepEqual(s.px(60, 40), her, '她里面的颜色不动')
+  // 没有她的画面原样返回
+  const empty = fineScene(W, H, bg)
+  assert.equal(refineMatte(empty.weight, empty.frame, empty.plate, W, H), empty.weight)
+})
+
+test('refineMatte: a gap between two legs (closed by the coarse matte) opens; a patch of her that happens to match the background stays when what surrounds it is close to the background too', () => {
+  const W = 140, H = 100, bg = [90, 70, 60]
+  // 两条腿（白），中间 8 像素的缝，上面是裙子；粗轮廓把缝合上了，下口通到外面
+  const s = fineScene(W, H, bg)
+  s.paint(40, 20, 99, 44, [30, 35, 80])
+  s.paint(40, 45, 65, 90, [240, 240, 245]); s.paint(74, 45, 99, 90, [240, 240, 245])
+  s.cover(40, 20, 99, 90)
+  refineMatte(s.weight, s.frame, s.plate, W, H)
+  assert.equal(s.at(69, 60), 0, '腿缝中间透明')
+  assert.equal(s.at(69, 48), 0, '腿缝顶上（离下口 40 多个像素）也透明')
+  assert.equal(s.at(50, 60), 1, '腿不动')
+  assert.equal(s.at(69, 30), 1, '裙子不动')
+
+  // 她一身都只比背景深一点（差 15：深色头发前面是深色被子），中间一块正好和背景一模一样——那还是她
+  const t = fineScene(W, H, bg)
+  t.paint(30, 20, 109, 79, bg.map((v) => v - 15))
+  t.paint(60, 40, 79, 59, bg)
+  t.cover(30, 20, 109, 79)
+  refineMatte(t.weight, t.frame, t.plate, W, H)
+  assert.equal(t.at(70, 50), 1, '同色的那块不挖')
+  assert.equal(t.at(40, 50), 1)
+
+  // 同样一块，四周是和背景反差很大的她（白），而且和背景一模一样：是真的洞（脚下的影子把腿缝下口封住的那种）
+  const u = fineScene(W, H, bg)
+  u.paint(30, 20, 109, 79, [240, 240, 245])
+  u.paint(60, 40, 79, 59, bg)
+  u.cover(30, 20, 109, 79)
+  refineMatte(u.weight, u.frame, u.plate, W, H)
+  assert.equal(u.at(70, 50), 0, '四周反差大的洞收掉')
+  assert.equal(u.at(40, 50), 1)
+  // 太小的不算缝（零星同色像素）
+  const v = fineScene(W, H, bg)
+  v.paint(30, 20, 109, 79, [240, 240, 245])
+  v.paint(68, 48, 71, 51, bg) // 16 个像素 < minGap
+  v.cover(30, 20, 109, 79)
+  refineMatte(v.weight, v.frame, v.plate, W, H)
+  assert.ok(16 < MATTE_FINE.minGap)
+  assert.equal(v.at(70, 50), 1, '零星几个同色像素不挖')
+})
+
+test('refineMatte: inside the lamp-off zone it trims harder — a strip a little off the background, or the background lit a bit brighter, goes; outside the zone both stay', () => {
+  const W = 140, H = 100, bg = [100, 80, 60]
+  const build = () => {
+    const s = fineScene(W, H, bg)
+    s.paint(50, 20, 99, 79, [20, 20, 60])
+    s.paint(42, 20, 49, 49, bg.map((v) => v + 12)) // 左边一条：比背景亮 12（soft 和 softLit 之间）
+    s.paint(42, 50, 49, 79, bg.map((v) => Math.round(v * 1.25))) // 左下一条：背景 × 1.25（被照亮的墙，差 20）
+    s.cover(42, 20, 99, 79)
+    return s
+  }
+  assert.ok(MATTE_FINE.soft <= 12 && 12 < MATTE_FINE.softLit && 20 >= MATTE_FINE.softLit)
+  const out = build()
+  refineMatte(out.weight, out.frame, out.plate, W, H)
+  assert.ok(out.at(46, 35) > 0.9, `灯灭那块以外：差一点的留着：${out.at(46, 35)}`)
+  assert.ok(out.at(46, 65) > 0.9, '灯灭那块以外：被照亮的背景留着')
+  const lit = build()
+  refineMatte(lit.weight, lit.frame, lit.plate, W, H, MATTE_FINE, { x1: 0, y1: 0, x2: W - 1, y2: H - 1 })
+  assert.equal(lit.at(46, 35), 0, '灯灭那块里：差一点的收掉')
+  assert.equal(lit.at(46, 65), 0, '灯灭那块里：贴着外沿、被照亮的背景收掉')
+  assert.equal(lit.at(75, 50), 1, '她不动')
+})
+
+test('medianPlate: the full-resolution clean plate is the per-byte median over frames — a square that moves leaves no trace', () => {
+  const W = 40, H = 10
+  const frame = (sx) => { const f = Buffer.alloc(W * H * 3, 90); for (let y = 2; y < 8; y++) for (let x = sx; x < sx + 6; x++) f.fill(250, (y * W + x) * 3, (y * W + x) * 3 + 3); return f }
+  const plate = medianPlate([0, 6, 12, 18, 24].map(frame))
+  assert.equal(plate.length, W * H * 3)
+  assert.ok(plate.every((v) => v === 90), '中位数里没有方块')
 })
 
 test('matte: the clean plate (per-pixel median over frames) drops a moving square; herMatte keeps the square and nothing else', () => {
