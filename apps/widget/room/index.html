@@ -9,6 +9,12 @@
   <script src="room.js" type="module"></script>
 </head>
 <body>
+  <!-- 灯灭时她身上和她身边那圈桌面的色调（room.css 的 --lamp-off-her）：暖光没了，红、绿压得多，蓝压得少；屏幕的蓝光还在 -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <filter id="lamp-off-tint" color-interpolation-filters="sRGB">
+      <feColorMatrix type="matrix" values="0.50 0 0 0 0  0 0.58 0 0 0  0 0 0.82 0 0  0 0 0 1 0" />
+    </filter>
+  </svg>
   <!--
     舞台固定 1536×1024，按窗口等比缩放。组件化场景，布局在 ../assets/room2/scene2.json。
     层次：壳子 #bg（shell.png）→ 物件（#things 里每件家具一个 .thing，加上人物 #actor；按底边 y 排 z-index，地毯这种 flat 的垫底；
@@ -28,6 +34,8 @@
     </div>
     <video id="clip" preload="auto" muted playsinline disablepictureinpicture disableremoteplayback aria-hidden="true"></video>
     <div id="ambient">
+      <!-- 灯灭时盖在底图上的那一片（scene2.json 的 ambient.lamp.off），0.3 秒淡入淡出 -->
+      <img id="lampoff" alt="" draggable="false" hidden>
       <div id="rain" hidden></div>
       <div id="lamp" hidden></div>
       <div id="steam" hidden><i></i><i></i><i></i></div>

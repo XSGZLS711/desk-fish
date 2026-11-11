@@ -72,6 +72,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   const poses = [$('pose-a'), $('pose-b')]
   const rainEl = $('rain')
   const lampEl = $('lamp')
+  const lampOffEl = $('lampoff') // 灯灭时盖在底图上的那一片（scene2.json 的 ambient.lamp.off）；没有就只收光晕
   const steamEl = $('steam')
   const bubbleEl = $('bubble')
   const clipEl = $('clip') // 过渡片 <video>；没有就不播片
@@ -313,6 +314,18 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
       lampEl.style.setProperty('--r', `${lamp.radius}px`)
       lampEl.hidden = false
     } else lampEl.hidden = true
+    if (lampOffEl) {
+      const off = lamp?.off
+      if (off) {
+        const [ox, oy, ow, oh] = off.rect
+        lampOffEl.style.setProperty('--ox', `${ox}px`)
+        lampOffEl.style.setProperty('--oy', `${oy}px`)
+        lampOffEl.style.setProperty('--ow', `${ow}px`)
+        lampOffEl.style.setProperty('--oh', `${oh}px`)
+        lampOffEl.src = componentSrc(off.image)
+        lampOffEl.hidden = false
+      } else lampOffEl.hidden = true
+    }
     if (mug) {
       steamEl.style.setProperty('--mx', `${mug.x}px`)
       steamEl.style.setProperty('--my', `${mug.y}px`)
@@ -767,6 +780,8 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     playing = { transition: t, target, stand, phase: 'loading', switched: false, timer: null, extraTimers: [], onDone: t.onDone ?? null }
     stage.dataset.clip = t.clip
     stage.dataset.clipKind = t.reaction ? 'reaction' : t.loop ? 'loop' : 'transition'
+    // 坐在书桌前原地播的片（循环、被戳、按灯）带着她身边那圈亮桌面：灯灭时跟姿势图一样压暗（CSS 的 --lamp-off-her）；走动的片子只有她，不压
+    stage.dataset.clipDesk = t.from === t.to && t.from === (scene.lamp?.anchor ?? 'desk') ? '1' : '0'
     stage.classList.toggle('clip-alpha', t.alpha === true)
     // 局部片子（rect）只盖她动的那一块；整间房的片铺满舞台
     const [rx, ry, rw, rh] = t.rect ?? [0, 0, scene.width, scene.height]
@@ -864,6 +879,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     playing = null
     delete stage.dataset.clip
     delete stage.dataset.clipKind
+    delete stage.dataset.clipDesk
     stage.classList.remove('clip-alpha')
     if (typeof failedDone === 'function') failedDone()
     if (hideHer) { hideHer = false; releasePose(); actor.classList.remove('hidden'); renderThings(false) }
@@ -884,6 +900,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
       playing = null
       delete stage.dataset.clip
       delete stage.dataset.clipKind
+      delete stage.dataset.clipDesk
       stage.classList.remove('clip-alpha')
       try { clipEl.pause?.(); clipEl.playbackRate = 1 } catch { /* 无所谓 */ }
       cut(false)

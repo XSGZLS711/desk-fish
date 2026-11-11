@@ -185,6 +185,15 @@ export function parseScene(json) {
   if (am.window) ambient.window = { polygon: points(am.window.polygon, 'ambient.window.polygon', 3), effect: 'rain' }
   if (am.sky) ambient.sky = { polygon: points(am.sky.polygon, 'ambient.sky.polygon', 3) } // 窗玻璃：晴天提亮只盖这块；没有就用 window
   if (am.lamp) ambient.lamp = { x: num(am.lamp.x, 'ambient.lamp.x'), y: num(am.lamp.y, 'ambient.lamp.y'), radius: positive(am.lamp.radius, 'ambient.lamp.radius'), effect: 'glow' }
+  // 灯灭时盖在底图上的那一片（可省略）：底图里台灯是亮着画的，光晕收掉以后灯罩和桌面还是亮的，要另外一张「灯灭了」的图盖上去
+  if (am.lamp?.off != null) {
+    const o = am.lamp.off, r = o?.rect
+    if (!o || typeof o.image !== 'string' || !o.image) throw new Error(`ambient.lamp.off.image 要是图名：${JSON.stringify(o?.image ?? null)}`)
+    if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(Number(v))) || !(Number(r[2]) > 0) || !(Number(r[3]) > 0)) {
+      throw new Error(`ambient.lamp.off.rect 要是 [x, y, 宽, 高]：${JSON.stringify(r ?? null)}`)
+    }
+    ambient.lamp.off = { image: o.image, rect: r.map(Number) }
+  }
   if (am.mug) ambient.mug = { x: num(am.mug.x, 'ambient.mug.x'), y: num(am.mug.y, 'ambient.mug.y'), effect: 'steam' }
   // 连续生成的姿势图（tools/clips/room.mjs seq-import 登记）：她在这个锚点时的样子是生成视频的最后一帧（局部画面，边缘渐变进底图）。
   // 展开成一件只有这块大小的组件 pose-<锚点>（空的时候是透明图 <image>-empty），锚点变成合成图锚点，原来的合成图 / sprite 不再用。

@@ -170,3 +170,48 @@ test('room page, phone loop: the loop clip stops short of the bedside table, so 
   ui.time.advance(CLIP_FADE_MS + FADE_MS)
   assert.equal(ui.things()['pose-phone'].shown, '../assets/room2/poses/phone.png')
 })
+
+test('lamp off: the scene registers a picture of the desk with the lamp out; the room page lays it over the backdrop and shows it whenever the lamp is off', async () => {
+  const off = scene.ambient.lamp.off
+  assert.deepEqual(off, { image: 'lamp-off', rect: [0, 0, 776, 687] })
+  assert.ok(exists(`${off.image}.png`), '灯灭的图在素材目录里')
+  // 写错了要报错，不能悄悄不显示
+  const bad = raw(); bad.ambient.lamp.off = { image: 'lamp-off', rect: [0, 0, 776] }
+  assert.throws(() => parseScene(bad), /ambient\.lamp\.off\.rect/)
+  const noImage = raw(); noImage.ambient.lamp.off = { rect: [0, 0, 1, 1] }
+  assert.throws(() => parseScene(noImage), /ambient\.lamp\.off\.image/)
+  // 没登记就只收光晕，不摆这张图
+  const none = raw(); delete none.ambient.lamp.off
+  assert.equal(parseScene(none).ambient.lamp.off, undefined)
+
+  const ui = roomRenderer({ sceneJson: raw(), random: () => 0.5 })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(ui.lampOff.hidden, false)
+  assert.equal(ui.lampOff.src, '../assets/room2/lamp-off.png')
+  assert.deepEqual(['--ox', '--oy', '--ow', '--oh'].map((k) => ui.lampOff.properties[k]), ['0px', '0px', '776px', '687px'])
+  assert.ok(!ui.stage.classList.contains('lamp-off'), '醒着：灯亮')
+  // 她在书桌前，老大把灯关了：舞台标 lamp-off（CSS 把这张图淡进来），她伸手按回来的片子标 clip-desk（跟着压暗），按到那一刻灯亮
+  assert.ok(ui.demo().clip('bed', 'desk'))
+  ui.clip.fire('canplay'); ui.clip.fire('ended')
+  ui.time.advance(CLIP_FADE_MS + FADE_MS)
+  assert.equal(ui.demo().tap('lamp'), 'press-back')
+  assert.ok(ui.stage.classList.contains('lamp-off'))
+  assert.equal(ui.stage.dataset.clipDesk, '1', '按灯的片子是坐在书桌前原地播的')
+  ui.clip.fire('canplay')
+  ui.time.advance(scene.lamp.toggleMs + 5)
+  assert.ok(!ui.stage.classList.contains('lamp-off'), '手按到灯：亮了')
+  ui.clip.fire('ended')
+  ui.time.advance(CLIP_FADE_MS + FADE_MS)
+  assert.equal(ui.stage.dataset.clipDesk, undefined)
+  // 走动的片子只有她，不标
+  ui.demo().roam('window', 600_000)
+  assert.equal(ui.stage.dataset.clipDesk, '0')
+})
+
+test('lamp off without the picture: a scene that has no ambient.lamp.off keeps the overlay hidden', async () => {
+  const json = raw(); delete json.ambient.lamp.off
+  const ui = roomRenderer({ sceneJson: json, random: () => 0.5 })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(ui.lampOff.hidden, true)
+})
+

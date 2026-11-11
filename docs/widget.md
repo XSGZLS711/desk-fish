@@ -82,7 +82,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 | 窗外的雨 | `#rain`（z 5） | `ambient.window.polygon` 里 48 条雨丝循环下落；在所有家具后面 |
 | 物件 | `#things` 里每件家具一个 `.thing`，加上人物 `#actor` | 都用**底边中点** `--x`/`--y` 定位；z-index = 10 + 底边 y（y 越大越靠前），`flat: true` 的（地毯）固定 1 永远垫底。每件家具里两张 `<img class="layer">` 交替做 0.4 秒交叉淡入淡出（空家具 ↔ 合成图），`--s` 是缩放；人物也是两张 `<img>` 交替淡入淡出，高度 `--h` 随脚底 y 近大远小 |
 | 过渡片 | `<video id="clip">`（z 1900） | 铺满舞台的整间房视频，平时透明；登记了 A → B 的过渡片时淡入播放，见下面「过渡片」 |
-| 台灯 | `#lamp`（z 2001） | `ambient.lamp` 的 `radial-gradient` 光晕轻微呼吸；sleep/offline 熄灭，同时 `#stage.lamp-off` 把 `desk` 组件（含坐桌前的合成图）用 CSS filter 压暗 |
+| 台灯 | `#lamp`（z 2001）、`#lampoff`（z 1） | `ambient.lamp` 的 `radial-gradient` 光晕轻微呼吸（只动大小）。灯灭（睡觉 / 离线 / 老大点了灯）时舞台标 `lamp-off`：光晕淡出；`ambient.lamp.off` 登记的那张「灯灭了」的图（`{ image, rect }`，底图里的灯是亮着画的，所以要另一张图盖上去）淡进来，都是 0.3 秒；坐在书桌前的她身边带着一圈亮桌面（`pose-desk` 姿势图、在书桌原地播的片子 `data-clip-desk="1"`），用 `--lamp-off-her`（褪暖色 + `index.html` 里的 SVG 滤镜 `#lamp-off-tint`，红绿压得多、蓝压得少）跟着暗下来。没登记 `off` 就只收光晕 |
 | 氛围 | `#night`、`#stage.offline` | sleep 整体叠 25% 暗蓝；offline 整体 `grayscale(1)` |
 | 气泡 | `#bubble` | 人物头顶，走路时跟着人；坐进合成图时放在合成图顶上 |
 
@@ -116,7 +116,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 | `anchors.<名>.sprite` / `flip` / `heightPx` | 普通锚点：站在这里用哪张图（按 `sprites-room2` → `sprites-anim` → `sprites-v2` → `sprites-room` 找）、是否翻转、固定高度 |
 | `floor.polygon` | 能自由走动的地板（脚底能踩到的范围）：去掉家具挡着的地方，也去掉她站进去会和底图里画死的家具穿插、或者被组件整个盖住的地方（床左前方）。有它时走路在这里面寻路，场景多一个锚点 `spot`（自由走动的临时目的地，名字留给它用） |
 | `walk.corridor` / `walk.spurs.<锚点>` | 地板走廊路点、从走廊到锚点（站位）的支路；支路第一个点必须正好是走廊上的点。有 `floor` 时走廊只剩“站位在哪”的作用（合成图锚点的站位 = 支路末端），路线按地板寻 |
-| `ambient.window.polygon` / `ambient.lamp` | 下雨范围；台灯光晕中心和半径 |
+| `ambient.window.polygon` / `ambient.lamp` | 下雨范围；台灯光晕中心和半径，`ambient.lamp.off`（可省略）= 灯灭时盖在底图上的图和它在舞台上的位置 `{ image, rect }` |
 | `animations`（可省略） | 走路/坐下帧；省略时用 `walk-1..4`（6 fps）和 `sit-1..4`（8 fps），`sit-1` 也是站姿 |
 | `transitions`（可省略） | 过渡片登记表，见下面「过渡片」 |
 | `poses`（可省略） | 首尾帧片子两头的姿势图 `{ <锚点>: { image, rect } }`，见 [clips.md](clips.md)「首尾帧」 |

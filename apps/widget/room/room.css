@@ -13,6 +13,7 @@
   --clip-fade-ms: 150ms;
   --night-color: rgba(10, 24, 64, 0.25);
   --lamp-color: rgba(255, 214, 140, 0.55);
+  --lamp-off-her: saturate(0.5) url(#lamp-off-tint); /* 褪掉暖色，再按「红绿压得多、蓝压得少」上色（index.html 里的 SVG 滤镜） */
 }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #070c18; }
 body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
@@ -92,13 +93,16 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   transform: translateX(-50%) scale(var(--s, 1));
   transform-origin: center bottom;
   opacity: 0;
-  transition: opacity var(--fade-ms) ease, filter 900ms ease;
+  transition: opacity var(--fade-ms) ease, filter var(--lamp-fade, 300ms) ease;
   pointer-events: none;
   user-select: none;
 }
 .thing .layer.active { opacity: 1; }
-/* 台灯熄了（sleep/offline）：书桌组件（含坐在桌前的合成图）压暗一点 */
-#stage.lamp-off .thing[data-name="desk"] .layer { filter: brightness(0.72) saturate(0.85); }
+/* 台灯熄了：坐在桌前的她身边带着一圈亮桌面（姿势图、原地片子里都有），跟着暗下来、褪掉暖色；底图上的灯和桌面由 #lampoff 那张图盖 */
+#stage.lamp-off .thing[data-name="desk"] .layer,
+#stage.lamp-off .thing[data-name="pose-desk"] .layer,
+#stage.lamp-off[data-clip-desk="1"] #clip { filter: var(--lamp-off-her); }
+#clip { transition: filter var(--lamp-fade, 300ms) ease; }
 #stage.v2 #bg { z-index: 0; }
 #stage.v2 #actor { z-index: var(--z, 900); transition: opacity var(--fade-ms) ease; }
 #stage.v2 #actor.walking { transition: opacity var(--fade-ms) ease, --facing 240ms ease-in-out; }
@@ -107,6 +111,7 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 #stage.v2 #ambient { z-index: auto; }
 #stage.v2 #rain { z-index: 5; } /* 窗外的雨：在壳子上、所有家具后面 */
 #stage.v2 #lamp, #stage.v2 #steam { z-index: 2001; }
+#stage.v2 #lampoff { z-index: 1; } /* 底图之上，窗外提亮（4）、雨丝（5）和家具之下 */
 #stage.v2 #lamp.off { opacity: 0; } /* 光晕淡出（呼吸动画不停，免得大小跳一下）；灯本身画在底图里 */
 #stage.v2 #night { z-index: 2002; }
 #stage.v2 #bubble { z-index: 2003; }
@@ -124,7 +129,7 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   pointer-events: none;
   background: transparent;
 }
-#clip.fade { transition: opacity var(--clip-fade-ms) linear; }
+#clip.fade { transition: opacity var(--clip-fade-ms) linear, filter var(--lamp-fade, 300ms) ease; }
 #clip.show { opacity: 1; }
 #stage:not(.v2) #clip { display: none; }
 /* 播片期间：底下换图不淡入淡出（片子盖着）；窗外提亮层和雨丝是 CSS 叠在静态画面上的，片子里没有，提到片子上面继续盖着 */
@@ -166,6 +171,9 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   animation: lamp-breathe 4.5s ease-in-out infinite;
   transition: opacity var(--lamp-fade, 300ms) ease;
 }
+/* 灯灭时盖在底图上的那一片：位置由 room.js 按 scene2.json 的 ambient.lamp.off.rect 设 */
+#lampoff { left: var(--ox, 0px); top: var(--oy, 0px); width: var(--ow, 0px); height: var(--oh, 0px); max-width: none; opacity: 0; transition: opacity var(--lamp-fade, 300ms) ease; pointer-events: none; user-select: none; }
+#stage.lamp-off #lampoff { opacity: 1; }
 /* 熄灯（旧场景）：光晕关掉，再用一层暗色乘上去把画里亮着的灯压暗 */
 #stage:not(.v2) #lamp.off { animation: none; mix-blend-mode: multiply; background: radial-gradient(circle, rgba(40, 46, 70, 0.9) 0%, rgba(40, 46, 70, 0.7) 35%, rgba(40, 46, 70, 0) 70%); opacity: 1; }
 /* 呼吸只动大小、不动透明度：透明度被动画占着的话开关灯的渐变不生效，光晕会在一帧里弹出来 / 弹没（2026-11-11 录屏里「墙上的白边动了一下」） */
