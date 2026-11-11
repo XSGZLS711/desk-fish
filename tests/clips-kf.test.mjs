@@ -11,7 +11,7 @@ import { parseScene } from '../apps/widget/room/lib/scene.mjs'
 import { SCENE_PATH, registerLoop, registerPose, registerReaction, registerAction, registerLamp, topLevelValue } from '../tools/clips/lib/room-still.mjs'
 import { maskBox, evenRectWithin, maskOutBox, colorLuts, WATERMARK, KF_SCENE_PATH, validRect, cropFilter, settleIndex } from '../tools/clips/room.mjs'
 import { maskedStats, statFix, herColorPlan, applyFix, HER_FIX } from '../tools/clips/lib/her-color.mjs'
-import { mirrorFilter, mirrorFrames } from '../tools/clips/lib/media.mjs'
+import { mirrorFilter, mirrorFrames, pressPlan, motionStart, steadyFps } from '../tools/clips/lib/media.mjs'
 import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage } from '../tools/clips/lib/matte.mjs'
 
 test('kf: maskBox finds the outline, evenRectWithin pads/clamps to even numbers inside the window, maskOutBox zeroes the watermark corner with a ramp', () => {
@@ -199,4 +199,46 @@ test('mirrorFilter / mirrorFrames: a reaction clip is baked as pose → peak →
   assert.throws(() => mirrorFilter(0), /高点帧/)
   assert.throws(() => mirrorFilter(2.5), /高点帧/)
   assert.throws(() => mirrorFilter('3'), /高点帧/)
+})
+
+test('pressPlan: the lamp clip is baked as pose → reach → hold → back to pose, with the idle head trimmed and eased into the still', () => {
+  const { frames, cue } = pressPlan({ start: 41, peak: 78, hold: 12, ease: 6 })
+  const go = 78 - 41 + 1
+  assert.equal(frames.length, 2 * go + 12 + 1) // 姿势 + 去程 + 停 + 回程（不含到位那帧）+ 姿势
+  assert.deepEqual([frames[0], frames.at(-1)], [{ src: 0, toStill: 0 }, { src: 0, toStill: 0 }])
+  assert.equal(frames[1].src, 41)
+  assert.equal(cue, go) // 手到位那一帧的序号
+  assert.equal(frames[cue].src, 78)
+  assert.deepEqual(frames.slice(cue, cue + 13).map((f) => f.src), Array(13).fill(78)) // 到位帧 + 停 12 帧
+  // 回程是去程倒过来
+  assert.deepEqual(frames.slice(cue + 13, -1).map((f) => f.src), frames.slice(1, cue).map((f) => f.src).reverse())
+  // 剪掉开头以后，接缝处往姿势图混：一帧比一帧少，ease 帧以后是 0；回程结尾对称
+  const mixes = frames.slice(1, 9).map((f) => f.toStill)
+  assert.ok(mixes[0] > 0.8 && mixes[0] < 1)
+  for (let i = 1; i < 6; i++) assert.ok(mixes[i] < mixes[i - 1])
+  assert.deepEqual(mixes.slice(6), [0, 0])
+  assert.equal(frames.at(-2).toStill, mixes[0])
+  // 开头没东西可剪（start ≤ 1）就不混
+  const plain = pressPlan({ start: 0, peak: 3, hold: 0, ease: 6 })
+  assert.deepEqual(plain.frames.map((f) => f.src), [0, 1, 2, 3, 2, 1, 0])
+  assert.ok(plain.frames.every((f) => f.toStill === 0))
+  assert.equal(plain.cue, 3)
+  assert.throws(() => pressPlan({ start: 5, peak: 4, hold: 0, ease: 0 }), /到位帧/)
+  assert.throws(() => pressPlan({ start: 1.5, peak: 4, hold: 0, ease: 0 }), /整数/)
+})
+
+test('motionStart: first frame that differs enough from the settled-in reference, minus the lead; never before frame 1', () => {
+  const dists = [20, 20, 5, 0, 1, 1, 2, 30, 60, 100] // 前 3 帧是往姿势图渐变的（和第 3 帧比有差），第 7 帧开始动
+  assert.equal(motionStart(dists, 9, { from: 3 }), 7)
+  assert.equal(motionStart(dists, 9, { from: 3, lead: 2 }), 5)
+  assert.equal(motionStart(dists, 9), 1) // 不给 from：开头的渐变被当成动了
+  assert.equal(motionStart([0, 0, 0, 0], 3), 1) // 一直没动
+  assert.equal(motionStart(dists, 9, { from: 3, lead: 50 }), 1)
+})
+
+test('steadyFps: a 24 fps clip on a 1/60 s timebase averages 24.12 — resampling at that rate duplicates and drops frames, so snap to the integer', () => {
+  assert.equal(steadyFps(7260 / 301), 24)
+  assert.equal(steadyFps(24), 24)
+  assert.equal(steadyFps(29.97), 30)
+  assert.equal(steadyFps(0.3), 0.3)
 })

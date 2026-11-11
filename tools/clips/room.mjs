@@ -25,7 +25,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { ANY, SCENE_DIR, parseScene } from '../../apps/widget/room/lib/scene.mjs'
-import { requireFfmpeg, probe, run, readRaw, writePng, compareRaw, edgeFrames, streamFrames, vp9Args, mirrorFilter, mirrorFrames } from './lib/media.mjs'
+import { requireFfmpeg, probe, run, readRaw, writePng, compareRaw, edgeFrames, streamFrames, vp9Args, mirrorFilter, mirrorFrames, pressPlan, motionStart, steadyFps } from './lib/media.mjs'
 import { fitRect, alignTo, refineRect, mix, easeWeights, sideBySide, cropPixels, unionBox } from './lib/frames.mjs'
 import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs, herBox, pad16x9, clipName, registerTransition, unregisterTransition, registerPose, registerLoop, registerReaction, registerAction, registerLamp } from './lib/room-still.mjs'
 import { fileURLToPath } from 'node:url'
@@ -39,6 +39,8 @@ const say = sayFor('room')
 export const DEFAULTS = Object.freeze({ minSsim: 0.85, minPsnr: 20, ease: 0.25, maxFps: 30 })
 /** 首尾帧片子头尾向停留画面渐变的秒数（2026-11-09 从 0.25 加长：视频比停留画面糊一点，渐变短了能看出一跳）。 */
 export const KF_EASE = 0.5
+/** 按灯片：手按在灯上停多久、开始动之前留多久的起势、剪掉开头以后往姿势图混多久（秒）。 */
+export const PRESS_HOLD = 0.5, PRESS_LEAD = 0.1, PRESS_EASE = 0.25
 /** 局部片子：她的框四周再放宽这么多（动作会伸出首尾帧的框一点，比如坐下时裙摆、转身时头发）。 */
 export const REGION_MARGIN = 72
 
@@ -67,7 +69,7 @@ const USAGE = `用法：
   node tools/clips/room.mjs seq-prep <from> <to>
   node tools/clips/room.mjs seq-import <视频> <from> <to> [--speed 1.2] [--ease ${DEFAULTS.ease}] [--no-reverse] [--fast] [--no-register]
   node tools/clips/room.mjs kf-import <视频> <from> <to> --keys <停留画面目录> --window x,y,w,h [--reverse] [--speed 1.2] [--ease ${KF_EASE}] [--fast] [--no-register]
-      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--name <片名>]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，toggleMs）、小动作（actions.<from>[]）
+      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--start <秒>] [--hold <秒>] [--name <片名>]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，烘成 姿势 → 伸手按灯 → 停 --hold 秒 → 收手，开头不动的那段剪掉，--start 指定从原片第几秒开始；toggleMs = 手到位那一帧）、小动作（actions.<from>[]）
   node tools/clips/room.mjs kf-rebake <锚点> [--scene <场景文件>] [--fast]   ← 把已登记的反应片重烘成「姿势 → 高点 → 倒回姿势」（2026-11-10 之前导入的只到高点、靠房间页往回拨）`
 
 /** 渲染一个锚点的静态画面到 PNG，返回 rgb24。 */
@@ -159,7 +161,7 @@ async function cmdImport(args) {
   fs.mkdirSync(work, { recursive: true })
 
   const info = probe(tools, video)
-  const fps = Math.min(info.fps, DEFAULTS.maxFps)
+  const fps = Math.min(steadyFps(info.fps), DEFAULTS.maxFps)
   say(`视频 ${info.width}×${info.height}、${fmt(info.fps, 2)} fps、${fmt(info.duration ?? NaN, 2)} 秒${info.hasAudio ? '，有音轨（会去掉）' : ''}`)
   const W = scene.width, H = scene.height, frameBytes = W * H * 3
   const stillA = renderStill(tools, scene, from, path.join(work, 'first.png'))
@@ -391,7 +393,7 @@ async function cmdSeqImport(args) {
   const W = scene.width, H = scene.height
   const win = seq.window, region = seq.region
   const info = probe(tools, video)
-  const fps = Math.min(info.fps, DEFAULTS.maxFps)
+  const fps = Math.min(steadyFps(info.fps), DEFAULTS.maxFps)
   say(`视频 ${info.width}×${info.height}、${fmt(info.fps, 2)} fps、${fmt(info.duration ?? NaN, 2)} 秒${info.hasAudio ? '，有音轨（会去掉）' : ''}`)
   const stillA = renderStill(tools, scene, from, path.join(work, 'first.png'))
   const stillWin = cropPixels(stillA, W, H, winBox(win)).buf
@@ -593,7 +595,7 @@ async function cmdKfImport(args) {
   const { values, positionals } = parse(args, {
     keys: { type: 'string' }, window: { type: 'string' }, 'min-ssim': { type: 'string' }, 'min-psnr': { type: 'string' }, ease: { type: 'string' }, speed: { type: 'string' },
     fast: { type: 'boolean' }, 'no-register': { type: 'boolean' }, scene: { type: 'string' }, work: { type: 'string' }, reverse: { type: 'boolean' },
-    as: { type: 'string' }, peak: { type: 'string' }, toggle: { type: 'string' }, name: { type: 'string' },
+    as: { type: 'string' }, peak: { type: 'string' }, toggle: { type: 'string' }, name: { type: 'string' }, start: { type: 'string' }, hold: { type: 'string' },
   })
   const [video, from, to] = positionals
   if (!video || !from || !to || !values.keys || !values.window) throw new Error(`kf-import 要视频、from、to、--keys <停留画面目录>、--window x,y,w,h\n${USAGE}`)
@@ -603,6 +605,8 @@ async function cmdKfImport(args) {
   if (special && values.reverse) throw new Error('--as 的片子不用 --reverse（反应片导入时就把倒回姿势那半烘进片子里）')
   const peakOpt = values.peak == null ? null : number(values.peak, '--peak', { min: 0, max: 60 })
   const toggleOpt = values.toggle == null ? null : number(values.toggle, '--toggle', { min: 0, max: 60 })
+  const startOpt = values.start == null ? null : number(values.start, '--start', { min: 0, max: 60 })
+  const holdSec = number(values.hold, '--hold', { min: 0, max: 5, fallback: PRESS_HOLD })
   const limits = {
     minSsim: number(values['min-ssim'], '--min-ssim', { min: 0, max: 1, fallback: DEFAULTS.minSsim }),
     minPsnr: number(values['min-psnr'], '--min-psnr', { min: 0, max: 100, fallback: DEFAULTS.minPsnr }),
@@ -635,7 +639,7 @@ async function cmdKfImport(args) {
   const work = path.resolve(values.work ?? path.join(WORK_DIR, `kf-${from}-to-${to}`))
   fs.mkdirSync(work, { recursive: true })
   const info = probe(tools, video)
-  const fps = Math.min(info.fps, DEFAULTS.maxFps)
+  const fps = Math.min(steadyFps(info.fps), DEFAULTS.maxFps)
   say(`视频 ${info.width}×${info.height}、${fmt(info.fps, 2)} fps、${fmt(info.duration ?? NaN, 2)} 秒${info.hasAudio ? '，有音轨（会去掉）' : ''}；窗口 (${win.x}, ${win.y}) ${win.w}×${win.h}`)
 
   // 对齐：视频里这块房间在哪（模型可能轻微缩放、平移）
@@ -819,6 +823,18 @@ async function cmdKfImport(args) {
     total = await bakeReaction(tools, { src: tmp, out: tmp, width: RW, height: RH, fps, peakFrame, fast: values.fast })
     say(`反应片烘成「姿势 → 高点 → 倒回姿势」：高点第 ${peakFrame} 帧（${fmt(peakFrame / fps, 2)} 秒），前面 ${peakFrame} 帧倒过来接上，共 ${total} 帧；高点之后原片剩下的 ${before - 1 - peakFrame} 帧不要`)
   }
+  // 按台灯：原片只有去程（姿势 → 手按在灯上），烘成「姿势 → 伸手按灯 → 停一下 → 收手回到姿势」，开头她愣着不动的那段剪掉；房间页顺着放完就回到姿势图
+  let press = null
+  if (mode === 'lamp') {
+    const before = total
+    press = bakePress(tools, {
+      src: tmp, out: tmp, width: RW, height: RH, fps, fast: values.fast,
+      peakFrame: Math.max(1, Math.min(total - 1, Math.round((peakOpt ?? settleSec ?? total / fps) * fps))),
+      startFrame: startOpt == null ? null : Math.round(startOpt * fps), holdFrames: Math.round(holdSec * fps), refFrame: easeFrames,
+    })
+    total = press.total
+    say(`按灯片烘成「姿势 → 伸手 → 停 ${fmt(holdSec, 2)} 秒 → 收手」：原片第 ${press.start} 帧（${fmt(press.start / fps, 2)} 秒）开始动、第 ${press.peak} 帧（${fmt(press.peak / fps, 2)} 秒）手到位；开头剪掉 ${press.start - 1} 帧、到位之后剩下的 ${before - 1 - press.peak} 帧不要，共 ${total} 帧`)
+  }
   fs.renameSync(tmp, out)
   const ms = Math.round(total / fps * 1000)
   say(`成品 ${rel(out)}：${total} 帧、${(ms / 1000).toFixed(2)} 秒、${(fs.statSync(out).size / 1e6).toFixed(1)} MB`)
@@ -864,7 +880,7 @@ async function cmdKfImport(args) {
       text = registerReaction(text, from, entry)
       what = `${from} 被戳的反应（高点 ${entry.peakMs} 毫秒）`
     } else if (mode === 'lamp') {
-      entry.toggleMs = atMs(toggleOpt ?? settleSec ?? ms / 1000)
+      entry.toggleMs = atMs(toggleOpt ?? (press ? press.cue / fps : settleSec ?? ms / 1000))
       if (from !== 'desk') entry.anchor = from
       text = registerLamp(text, entry)
       what = `按台灯（灯在 ${entry.toggleMs} 毫秒切换）`
@@ -905,6 +921,42 @@ async function bakeReaction(tools, { src, out, width, height, fps, peakFrame, fa
   }
   fs.renameSync(tmp, out)
   return total
+}
+
+/**
+ * 把按灯片烘成「姿势 → 伸手按灯 → 停一下 → 收手回到姿势」（lib/media.mjs 的 pressPlan）。src 是刚编好的去程片（首帧已经渐变成姿势图），可以和 out 是同一个文件。
+ * startFrame 不给就自己找她开始动的那一帧（和渐变完的第一帧的差到了「到位时的差」的 12%，再往前让 PRESS_LEAD 秒）。
+ * @returns {{ total: number, cue: number, start: number, peak: number }} cue = 手到位那一帧在新片子里的序号
+ */
+function bakePress(tools, { src, out, width, height, fps, peakFrame, startFrame = null, holdFrames, refFrame = 0, fast }) {
+  const frameBytes = width * height * 4
+  const raw = run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-c:v', 'libvpx-vp9', '-i', src, '-an', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-']).stdout
+  const count = Math.floor(raw.length / frameBytes)
+  const peak = Math.min(peakFrame, count - 1)
+  if (peak < 1) throw new Error(`按灯片只有 ${count} 帧，烘不了`)
+  const frame = (k) => raw.subarray(k * frameBytes, (k + 1) * frameBytes)
+  // 和还没动时的那一帧差多少（按透明度加权的颜色差 + 透明度差，隔点取样）；开头 refFrame 帧是往姿势图渐变的，拿渐变完的第一帧来比
+  const f0 = frame(0), ref = frame(Math.min(refFrame, peak - 1))
+  const dists = []
+  for (let k = 0; k <= peak; k++) {
+    const f = frame(k)
+    let sum = 0
+    for (let q = 0; q < frameBytes; q += 16) {
+      const a0 = ref[q + 3], a1 = f[q + 3]
+      sum += Math.abs(ref[q] * a0 - f[q] * a1) + Math.abs(ref[q + 1] * a0 - f[q + 1] * a1) + Math.abs(ref[q + 2] * a0 - f[q + 2] * a1) + Math.abs(a0 - a1) * 255
+    }
+    dists.push(sum)
+  }
+  const start = Math.max(1, Math.min(peak, startFrame ?? motionStart(dists, peak, { lead: Math.round(PRESS_LEAD * fps), from: Math.min(refFrame, peak - 1) })))
+  const plan = pressPlan({ start, peak, hold: holdFrames, ease: Math.round(PRESS_EASE * fps) })
+  const tmp = `${out}.bake.webm`
+  try {
+    run(tools.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...vp9Args({ input: '-', width, height, fps, crf: 24, fast, out: tmp, pixFmt: 'rgba', alpha: true })], {
+      input: Buffer.concat(plan.frames.map(({ src: k, toStill }) => (toStill > 0 ? mixRgba(frame(k), f0, toStill) : frame(k)))),
+    })
+  } catch (err) { fs.rmSync(tmp, { force: true }); throw err }
+  fs.renameSync(tmp, out)
+  return { total: plan.frames.length, cue: plan.cue, start, peak }
 }
 
 /**

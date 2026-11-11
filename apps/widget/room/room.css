@@ -107,7 +107,7 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 #stage.v2 #ambient { z-index: auto; }
 #stage.v2 #rain { z-index: 5; } /* 窗外的雨：在壳子上、所有家具后面 */
 #stage.v2 #lamp, #stage.v2 #steam { z-index: 2001; }
-#stage.v2 #lamp.off { animation: none; opacity: 0; } /* 灯本身画在书桌组件里，熄灯靠组件压暗 */
+#stage.v2 #lamp.off { opacity: 0; } /* 光晕淡出（呼吸动画不停，免得大小跳一下）；灯本身画在底图里 */
 #stage.v2 #night { z-index: 2002; }
 #stage.v2 #bubble { z-index: 2003; }
 
@@ -164,11 +164,12 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   mix-blend-mode: screen;
   opacity: 1;
   animation: lamp-breathe 4.5s ease-in-out infinite;
-  transition: opacity 900ms ease;
+  transition: opacity var(--lamp-fade, 300ms) ease;
 }
-/* 熄灯：光晕关掉，再用一层暗色乘上去把画里亮着的灯压暗 */
-#lamp.off { animation: none; mix-blend-mode: multiply; background: radial-gradient(circle, rgba(40, 46, 70, 0.9) 0%, rgba(40, 46, 70, 0.7) 35%, rgba(40, 46, 70, 0) 70%); opacity: 1; }
-@keyframes lamp-breathe { 0%, 100% { transform: scale(1); opacity: 0.9; } 50% { transform: scale(1.06); opacity: 1; } }
+/* 熄灯（旧场景）：光晕关掉，再用一层暗色乘上去把画里亮着的灯压暗 */
+#stage:not(.v2) #lamp.off { animation: none; mix-blend-mode: multiply; background: radial-gradient(circle, rgba(40, 46, 70, 0.9) 0%, rgba(40, 46, 70, 0.7) 35%, rgba(40, 46, 70, 0) 70%); opacity: 1; }
+/* 呼吸只动大小、不动透明度：透明度被动画占着的话开关灯的渐变不生效，光晕会在一帧里弹出来 / 弹没（2026-11-11 录屏里「墙上的白边动了一下」） */
+@keyframes lamp-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
 
 /* 杯子热气：2–3 个小圆淡出上升 */
 #steam { left: var(--mx, 1285px); top: var(--my, 905px); width: 0; height: 0; }

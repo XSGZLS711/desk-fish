@@ -61,7 +61,7 @@ kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画
 |---|---|---|---|
 | `reactions` | `{ <锚点>: { clip, ms, rect, alpha, peakMs } }` | `clips/<锚点>-poke.webm`（6 段：bed、sleep、phone、desk、rug、window） | 「姿势 → 高点 → 倒回姿势」：高点 = 转头看向镜头那一帧，`peakMs` 是它在片子里的时刻；倒回那半是导入时把前半倒过来烘进片子的（`ms` ≈ 2 × `peakMs`），不用另拍回程。房间页正放到 `peakMs` 停 0.5 秒再接着顺放到片尾，速度 0.8~1.2 随机、三成只播前半（停完跳到镜像位置再放）。首帧必须是这一处的姿势图（和 `loops` 一样）；即梦只要做到高点，后面不用 |
 | `actions` | `{ <锚点>: [ { clip, ms, rect, alpha, name? }, … ] }` | `clips/<锚点>-<动作>.webm`（9 段：床沿 `bed-stretch` 伸懒腰揉眼睛、`bed-leg` 晃腿、`bed-whale` 捏鲸鱼；书桌转椅子、伸懒腰；睡觉蹬被子；玩手机笑出声翻面；地毯翻页；窗边 `window-touch` 摸玻璃） | 每处多段小动作，房间页随机轮换、不连播同一段，有 `actions` 的锚点不再播 `loops`。首帧 = 尾帧 = 姿势图（和循环一样）。`name` 省略就是文件名；叫醒后播的是 `actions.bed` 里叫 `bed-stretch` 的那段 |
-| `lamp` | `{ clip, ms, rect, alpha, toggleMs, anchor? }` | `clips/desk-lamp.webm` | 她坐在书桌前伸手按台灯再收回（首帧 = 尾帧 = 书桌姿势图），按一下就是开 / 关、同一段两用。`toggleMs` 是手碰到灯的那一帧（导入时看着登记），房间页在那一刻切光晕；`anchor` 默认 `desk` |
+| `lamp` | `{ clip, ms, rect, alpha, toggleMs, anchor? }` | `clips/desk-lamp.webm` | 她坐在书桌前伸手按台灯再收回（首帧 = 尾帧 = 书桌姿势图），按一下就是开 / 关、同一段两用。即梦拍的原片只有去程，导入时烘成「姿势 → 伸手按灯 → 停 0.5 秒 → 收手」（`lib/media.mjs` 的 `pressPlan`：开头她愣着不动的那段剪掉，接缝往姿势图混 0.25 秒；回程是去程倒放）。`toggleMs` 是手碰到灯的那一帧（导入时看着登记），房间页在那一刻切光晕（0.3 秒淡入淡出）；`anchor` 默认 `desk` |
 | `hotspots` | `{ lamp \| phone \| laptop \| window: { rect: [x, y, 宽, 高] } \| { polygon } }` | — | 家具的点击区域（舞台像素），不是片子；正式场景已登记 |
 
 关键帧（ChatGPT 出图 → `keyframe.py` 对齐抠像）放 `tools/clips/work/keyframes/stage/`：`<锚点>-poke.png`、`desk-lamp.png`、`bed-stretch.png`、`bed-whale.png`、`window-touch.png`，各带 `-mask.png`，全部基于现有停留画面做局部修改。`kf-import` 暂时还是按 `loops` 登记（from = to），这几类要手动挪到对应字段并补 `peakMs` / `toggleMs` / `name`；`npm test` 会校验字段、锚点、片子文件都在。
@@ -74,7 +74,7 @@ kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画
 
 ```bash
 node tools/clips/room.mjs kf-import <mp4> bed bed-poke --keys tools/clips/work/keyframes/stage --window 870,260,609,609 --as reaction      # → clips/bed-poke.webm，登记 reactions.bed（peakMs 自动找「到位」那一帧，--peak <秒> 可指定）
-node tools/clips/room.mjs kf-import <mp4> desk desk-lamp --keys … --window 258,154,425,425 --as lamp                                     # → clips/desk-lamp.webm，登记 lamp（toggleMs = 手碰到灯那一帧，--toggle <秒> 可指定）
+node tools/clips/room.mjs kf-import <mp4> desk desk-lamp --keys … --window 258,154,425,425 --as lamp --start 1.7 --toggle 1.35         # → clips/desk-lamp.webm，登记 lamp。--start = 原片第几秒开始动（不给就自己找，容易把打字的小动作也算进去，最好逐帧看了再给）、--hold = 手按在灯上停几秒（默认 0.5）、--toggle = 烘好的片子里第几秒切灯（默认手到位那一帧）
 node tools/clips/room.mjs kf-import <mp4> bed bed-stretch --keys … --window … --as action [--name stretch]                               # → clips/bed-stretch.webm，登记进 actions.bed[]
 ```
 

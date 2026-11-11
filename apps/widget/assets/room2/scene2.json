@@ -313,5 +313,5 @@
     "rug": {"clip":"clips/rug-poke.webm","ms":6208,"rect":[490,426,506,506],"alpha":true,"peakMs":3083},
     "window": {"clip":"clips/window-poke.webm","ms":7708,"rect":[580,80,296,510],"alpha":true,"peakMs":3833}
   },
-  "lamp": {"clip":"clips/desk-lamp.webm","ms":5042,"rect":[294,154,388,424],"alpha":true,"toggleMs":3250}
+  "lamp": {"clip":"clips/desk-lamp.webm","ms":3708,"rect":[294,154,388,424],"alpha":true,"toggleMs":1350}
 }
