@@ -16,7 +16,7 @@ import { SCENE_PATH, registerLoop, registerPose, registerReaction, registerActio
 import { maskBox, evenRectWithin, maskOutBox, colorLuts, WATERMARK, KF_SCENE_PATH, validRect, cropFilter, settleIndex, frameRanges } from '../tools/clips/room.mjs'
 import { maskedStats, statFix, herColorPlan, applyFix, HER_FIX } from '../tools/clips/lib/her-color.mjs'
 import { mirrorFilter, mirrorFrames, pressPlan, motionStart, steadyFps } from '../tools/clips/lib/media.mjs'
-import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage, MATTE, MATTE_RING, MATTE_FINE, MATTE_SUBJECT, refineMatte, medianPlate, medianPlateMasked, mixColour, mixRgba, pickSubject, subjectMatte } from '../tools/clips/lib/matte.mjs'
+import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage, MATTE, MATTE_RING, MATTE_FINE, MATTE_SUBJECT, refineMatte, medianPlate, medianPlateMasked, steadyWeight, pickSubject, subjectMatte } from '../tools/clips/lib/matte.mjs'
 import { subjectLabels, labelsMatch } from '../tools/clips/lib/subject.mjs'
 
 test('kf: maskBox finds the outline, evenRectWithin pads/clamps to even numbers inside the window, maskOutBox zeroes the watermark corner with a ramp', () => {
@@ -304,19 +304,32 @@ test('subjectMatte: a merged subject that barely overlaps where she was is ignor
   assert.ok(25 < MATTE_SUBJECT.movedMin && 26 * 26 >= MATTE_SUBJECT.movedMin)
 })
 
-// 2026-11-12：用户录屏里灯灭时走到 / 离开书桌，笔记本和桌面亮一下；路过墙上那幅画时头缺一角（后者是 --watermark off，主流程里，没有单测）。
-test('mixColour pulls only the colour towards the still and keeps the clip alpha — mixRgba would bring the whole cutout blob (lit desk, laptop) into the clip', () => {
-  // 三个像素：片子里是她（不透明）/ 片子里透明、停留画面的抠图里有（那一团桌面）/ 两边都透明
-  const clip = Buffer.from([10, 20, 30, 255, 0, 0, 0, 0, 0, 0, 0, 0])
-  const still = Buffer.from([110, 120, 130, 255, 250, 200, 100, 255, 0, 0, 0, 0])
-  const half = mixColour(clip, still, 0.5)
-  assert.deepEqual([...half.subarray(0, 4)], [60, 70, 80, 255], '她：颜色拉一半，透明度不变')
-  assert.equal(half[7], 0, '片子里透明的地方不长出东西')
-  assert.equal(mixRgba(clip, still, 0.5)[7], 128, '连透明度一起混的话，那一团会带进来')
-  assert.deepEqual([...mixColour(clip, still, 1).subarray(0, 4)], [110, 120, 130, 255])
-  assert.deepEqual([...mixColour(clip, still, 0)], [...clip])
-  // 停留画面的抠图半透明的地方按它的不透明度打折
-  assert.equal(mixColour(Buffer.from([0, 0, 0, 255]), Buffer.from([200, 0, 0, 128]), 1)[0], 100)
+// 2026-11-12：用户两段录屏——她身上一小块一小块地闪（每帧单独抠，边界来回跳）；书桌片里笔记本被当成她带进来（干净背景取错了）。
+test('steadyWeight: a pixel that drops out or pops in for a frame or two is pulled to the median of its neighbours in time — unless the pop-in is high contrast (a thin fast-moving part of her)', () => {
+  // 六个像素，背景 100
+  const plate = Buffer.alloc(6 * 3, 100)
+  const frame = Buffer.alloc(6 * 3, 100)
+  frame.fill(220, 3 * 3, 4 * 3) // 像素 3：这一帧和背景反差大
+  const prev = Float32Array.from([1, 0, 0.2, 0, 1, 0])
+  const cur = Float32Array.from([0, 1, 0.9, 1, 0.6, 0])
+  const next = Float32Array.from([1, 0, 0.4, 0, 0.2, 0])
+  const out = steadyWeight([prev, next], cur, frame, plate)
+  assert.equal(out[0], 1, '掉一帧：补上')
+  assert.equal(out[1], 0, '冒一帧、和背景差不多：压掉')
+  assert.ok(Math.abs(out[2] - 0.4) < 1e-6, '半透明的也拉到中间那个')
+  assert.equal(out[3], 1, '冒一帧但反差大：是她动得快的细东西，留着')
+  assert.ok(Math.abs(out[4] - 0.6) < 1e-6, '夹在前后之间的不动（她正常移动）')
+  assert.equal(out[5], 0)
+  assert.deepEqual([...cur], [0, 1, 0.9, 1, 0.6, 0].map((v) => Math.fround(v)), '不改传进来的')
+  // 前后各两帧：连着掉两帧的也补上（1,[0],0,1,1 → 1）；一路推过去的边界不动（0,0,[1],1,1 和 0,0,[0],1,1）
+  const one = (v) => Float32Array.from([v])
+  const px = Buffer.alloc(3, 100)
+  assert.equal(steadyWeight([one(1), one(0), one(1), one(1)], one(0), px, px)[0], 1, '连着掉两帧的第一帧')
+  assert.equal(steadyWeight([one(0), one(1), one(1), one(1)], one(0), px, px)[0], 1, '连着掉两帧的第二帧')
+  assert.equal(steadyWeight([one(1), one(0), one(0), one(1)], one(0), px, px)[0], 0, '前后各一帧夹不住连着两帧的——所以要各两帧')
+  assert.equal(steadyWeight([one(0), one(1), one(0), one(1)], one(1), px, px)[0], 1, '边界推过来：这一帧刚有')
+  assert.equal(steadyWeight([one(0), one(1), one(0), one(1)], one(0), px, px)[0], 0, '边界推过来：这一帧还没有')
+  assert.equal(steadyWeight([], one(0.3), px, px)[0], Math.fround(0.3), '两边没有帧：原样')
 })
 
 test('medianPlateMasked: the clean plate only takes frames where the model says "not a subject"; pixels she covers almost always fall back', () => {

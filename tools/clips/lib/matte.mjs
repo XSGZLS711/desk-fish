@@ -420,21 +420,6 @@ export function withAlpha(rgb, weight) {
   return out
 }
 
-/**
- * 只把颜色往 b 上拉、透明度照 a 的：a 不透明的地方，颜色按 t × b 的不透明度向 b 靠；b 透明的地方、a 透明的地方都不动。
- * 片子头尾向停留画面渐变用——停留画面的抠图是一大团（书桌那张带着一圈亮着灯的桌面和笔记本），连透明度一起混（mixRgba）
- * 会把这一团带进片子：灯灭时片子不压色，笔记本和桌面亮一下（2026-11-12 用户录屏的 4–5 秒、12–13 秒）。
- */
-export function mixColour(a, b, t) {
-  const out = Buffer.from(a)
-  for (let q = 0; q < a.length; q += 4) {
-    if (!a[q + 3] || !b[q + 3]) continue
-    const k = t * b[q + 3] / 255
-    for (let c = 0; c < 3; c++) out[q + c] = Math.round(a[q + c] + (b[q + c] - a[q + c]) * k)
-  }
-  return out
-}
-
 /** 两张 rgba 按 t（0 = a，1 = b）在预乘空间里混（透明的地方颜色不会把另一张染黑）。 */
 export function mixRgba(a, b, t) {
   const out = Buffer.alloc(a.length)
@@ -626,3 +611,33 @@ export function subjectMatte(weight, frame, plate, w, h, subject, o = MATTE_SUBJ
   return weight
 }
 
+/**
+ * 时间上稳一稳：每帧是单独抠的，她的发梢、头饰边缘这些地方边界一帧收进去一点、一帧放出来一点，播起来就是一小块一小块地闪
+ * （2026-11-12 用户录屏：「身体的某处总是会快速的频闪」）。拿前后几帧夹一下这一帧的权重——取这几帧的中位数：
+ *   掉了的（前后多数有、这一帧没有）补到中位数；
+ *   冒出来的（前后多数没有、这一帧有）压到中位数——但这一帧那里和背景反差大（≥ strong）就留着：
+ *   那是她动得快的细东西（呆毛、手指），前后几帧已经不在这个位置了。
+ * 她正常移动时边界是一路推过去的（0,0,1,1,1），中位数就是这一帧自己，不受影响。
+ * around 是前后各 1 帧或各 2 帧的权重（2 个或 4 个；各 2 帧能压掉连着闪两帧的），cur 是这一帧的，frame、plate 是这一帧的 rgb 和干净背景。
+ * 返回新的权重，不改传进来的。
+ */
+export function steadyWeight(around, cur, frame, plate, strong = MATTE_SUBJECT.strong) {
+  const out = Float32Array.from(cur)
+  const n = around.length, v = new Float32Array(n + 1), mid = n >> 1
+  for (let i = 0; i < out.length; i++) {
+    const c = cur[i]
+    let same = true
+    for (let k = 0; k < n; k++) { const x = around[k][i]; v[k] = x; if (x !== c) same = false }
+    if (same) continue
+    v[n] = c
+    v.sort()
+    const m = v[mid]
+    if (c < m) out[i] = m
+    else if (c > m) {
+      const p = i * 3
+      const d = (Math.abs(frame[p] - plate[p]) + Math.abs(frame[p + 1] - plate[p + 1]) + Math.abs(frame[p + 2] - plate[p + 2])) / 3
+      if (d < strong) out[i] = m
+    }
+  }
+  return out
+}

@@ -7,6 +7,7 @@ import {
   parseScene, roamTargets, lifeTarget, sampleLife, sceneClips, poseHole,
 } from '../room/lib/scene.mjs'
 import { here, read, roomRenderer } from './harness.mjs'
+import { clipTintAt, lampTintValues, LAMP_TINT, CLIP_TINT_EASE_MS, CLIP_TINT_RAMP_MS } from '../room/lib/interact.mjs'
 
 // 2026-11-08 起提交的 scene2.json：房间动画全是首尾帧片子（tools/clips/room.mjs kf-import），六处停留画面，床沿是中心。
 // 2026-11-09 加了第七处 wake（睡着时来消息，躺着拿床头柜上的手机看）：只从睡觉过去，回睡觉或者去床沿。
@@ -203,9 +204,85 @@ test('lamp off: the scene registers a picture of the desk with the lamp out; the
   ui.clip.fire('ended')
   ui.time.advance(CLIP_FADE_MS + FADE_MS)
   assert.equal(ui.stage.dataset.clipDesk, undefined)
-  // 走动的片子只有她，不标
+  // 离开书桌的片子：开头是那张带着亮桌面的姿势图，标 ramp（色调按播放进度放开，见下面的测试）
   ui.demo().roam('window', 600_000)
+  assert.equal(ui.stage.dataset.clipDesk, 'ramp')
+})
+
+// 2026-11-12：灯灭着走到书桌，片子最后半秒渐变成姿势图那一团（亮着的桌面和笔记本），切到压暗的姿势图又一下子暗下去。
+// 过渡片的色调改成按播放进度渐渐压上去 / 放开（lib/interact.mjs 的 clipTintAt / lampTintValues）。
+test('lamp off: a clip that walks to the desk darkens to the pose tint before its tail, one that leaves starts tinted and brightens; other clips are left alone', async () => {
+  const IDENTITY = lampTintValues(0), FULL = lampTintValues(1)
+  const ui = roomRenderer({ sceneJson: raw(), random: () => 0.5 })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  const t = scene.transitions.find((c) => c.from === 'bed' && c.to === 'desk')
+  // 先让她坐到床沿（路上要播的片子直接放完），老大关了灯，然后她去书桌
+  const settle = () => { for (let n = 0; n < 4 && ui.stage.dataset.clip; n++) { ui.clip.fire('canplay'); ui.clip.fire('ended'); ui.time.advance(CLIP_FADE_MS + FADE_MS) } }
+  ui.demo().go('bed'); settle()
+  ui.demo().tap('lamp'); settle() // 她会抬头看一眼灯（一段反应片），放完
+  assert.ok(ui.stage.classList.contains('lamp-off'))
+  ui.demo().go('desk')
+  assert.equal(ui.stage.dataset.clipDesk, 'ramp')
+  assert.equal(ui.tintClip.attributes.values, IDENTITY, '还没开始播：不压')
+  ui.clip.fire('canplay')
+  ui.time.advance(t.ms - CLIP_TINT_EASE_MS - CLIP_TINT_RAMP_MS - 40)
+  assert.equal(ui.tintClip.attributes.values, IDENTITY, '走在路上：不压')
+  ui.time.advance(40 + CLIP_TINT_RAMP_MS / 2)
+  const mid = ui.tintClip.attributes.values.split(' ').map(Number)
+  assert.ok(mid[0] < 0.95 && mid[0] > FULL.split(' ').map(Number)[0] + 0.05, `压到一半：${mid[0]}`)
+  ui.time.advance(CLIP_TINT_RAMP_MS / 2 + 40)
+  assert.equal(ui.tintClip.attributes.values, FULL, '片尾渐变成姿势图之前已经压满')
+  ui.clip.fire('ended')
+  assert.equal(ui.tintClip.attributes.values, FULL)
+  ui.time.advance(CLIP_FADE_MS + FADE_MS)
+  assert.equal(ui.stage.dataset.clipDesk, undefined)
+  // 离开书桌：开头压满，渐变那半秒过后放开
+  ui.demo().go('bed')
+  assert.equal(ui.stage.dataset.clipDesk, 'ramp')
+  assert.equal(ui.tintClip.attributes.values, FULL, '第一帧就是压暗的姿势图')
+  ui.clip.fire('canplay')
+  ui.time.advance(CLIP_TINT_EASE_MS - 40)
+  assert.equal(ui.tintClip.attributes.values, FULL)
+  ui.time.advance(40 + CLIP_TINT_RAMP_MS + 40)
+  assert.equal(ui.tintClip.attributes.values, IDENTITY, '走开以后不压')
+  ui.clip.fire('ended')
+  ui.time.advance(CLIP_FADE_MS + FADE_MS)
+  // 和书桌没关系的片子不碰这个滤镜
+  ui.demo().go('rug')
   assert.equal(ui.stage.dataset.clipDesk, '0')
+  ui.clip.fire('canplay')
+  ui.time.advance(3000)
+  assert.equal(ui.tintClip.attributes.values, IDENTITY)
+})
+
+test('clipTintAt / lampTintValues: how much to tint at a given moment, and the matrix it turns into', () => {
+  const to = { from: 'bed', to: 'desk' }, away = { from: 'desk', to: 'bed' }
+  assert.equal(clipTintAt(0, 5000, to), 0)
+  assert.equal(clipTintAt(4000, 5000, to), 0)
+  assert.equal(clipTintAt(4250, 5000, to), 0.5)
+  assert.equal(clipTintAt(4500, 5000, to), 1)
+  assert.equal(clipTintAt(9999, 5000, to), 1)
+  assert.equal(clipTintAt(0, 5000, away), 1)
+  assert.equal(clipTintAt(500, 5000, away), 1)
+  assert.equal(clipTintAt(750, 5000, away), 0.5)
+  assert.equal(clipTintAt(1000, 5000, away), 0)
+  assert.equal(clipTintAt(4800, 5000, { from: 'bed', to: 'rug' }), 0, '两头都不是书桌')
+  assert.equal(clipTintAt(100, 5000, { from: 'desk', to: 'desk' }), 0, '原地的片子另有规则')
+  assert.equal(clipTintAt(4500, 5000, { from: 'bed', to: 'nook', anchor: 'nook' }), 1, '台灯的锚点可以换')
+  assert.equal(lampTintValues(0), '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0')
+  const full = lampTintValues(1).split(' ').map(Number)
+  assert.equal(full.length, 20)
+  // 和 CSS 的 saturate(0.5) 再过 #lamp-off-tint（0.50 / 0.58 / 0.82）是一回事：拿一个颜色两种算法对一下
+  const rgb = [200, 120, 60]
+  const sat = [0.6065 * rgb[0] + 0.3575 * rgb[1] + 0.036 * rgb[2], 0.1065 * rgb[0] + 0.8575 * rgb[1] + 0.036 * rgb[2], 0.1065 * rgb[0] + 0.3575 * rgb[1] + 0.536 * rgb[2]]
+  const want = [sat[0] * 0.5, sat[1] * 0.58, sat[2] * 0.82]
+  const got = [0, 1, 2].map((r) => full[r * 5] * rgb[0] + full[r * 5 + 1] * rgb[1] + full[r * 5 + 2] * rgb[2])
+  for (let c = 0; c < 3; c++) assert.ok(Math.abs(got[c] - want[c]) < 0.1, `通道 ${c}：${got[c]} vs ${want[c]}`)
+  assert.equal(LAMP_TINT.length, 9)
+  // 白色过了以后：红压得最多、蓝压得最少（暖光没了）
+  const white = [0, 1, 2].map((r) => full[r * 5] + full[r * 5 + 1] + full[r * 5 + 2])
+  assert.ok(white[0] < white[1] && white[1] < white[2])
+  assert.equal(lampTintValues(2), lampTintValues(1), 'k 夹在 0..1')
 })
 
 test('lamp off without the picture: a scene that has no ambient.lamp.off keeps the overlay hidden', async () => {

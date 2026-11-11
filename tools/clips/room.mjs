@@ -31,7 +31,7 @@ import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs,
 import { fileURLToPath } from 'node:url'
 import { roomPrompt, seqPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
 import { actionRegion, chooseWindow, featherMask, blendMask, FEATHER } from './lib/seq.mjs'
-import { herMatte, refineMatte, subjectMatte, pickSubject, medianPlate, medianPlateMasked, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, MATTE_RING, cutout, withAlpha, mixRgba, mixColour } from './lib/matte.mjs'
+import { herMatte, refineMatte, subjectMatte, pickSubject, medianPlate, medianPlateMasked, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, MATTE_RING, cutout, withAlpha, mixRgba, steadyWeight } from './lib/matte.mjs'
 import { subjectLabels } from './lib/subject.mjs'
 import { maskedStats, herColorPlan, applyFix, describeFix } from './lib/her-color.mjs'
 import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
@@ -847,13 +847,6 @@ async function cmdKfImport(args) {
     const off = (x, y, j) => (Math.abs(x[j * 3] - y[j * 3]) + Math.abs(x[j * 3 + 1] - y[j * 3 + 1]) + Math.abs(x[j * 3 + 2] - y[j * 3 + 2])) / 3
     prevSubject = Uint8Array.from(m, (v, j) => (v > 128 && off(regionA, shellRegion, j) > STILL_DIFFERS && off(f0, plateFull, j) > STILL_DIFFERS ? 1 : 0))
   }
-  // 头尾向停留画面渐变：默认连透明度一起混（片子第一帧 / 最后一帧就是停留画面的抠图，换过去没有接缝）。
-  // 台灯那个锚点（书桌）的那一头只拉颜色、透明度照片子自己的：那张停留画面的抠图带着一圈亮着灯的桌面和笔记本，
-  // 灯灭时房间页给停留画面压色、过渡片不压，连透明度一起混就是笔记本和桌面亮一下（见 mixColour）。
-  // 原地的片子（循环、被戳、按灯）本来就并着那一团、房间页也给它压色，照旧。
-  const lampAnchor = scene.lamp?.anchor ?? 'desk'
-  const tight = (anchor) => Boolean(labelsAll) && mode === 'transition' && !loop && anchor === lampAnchor
-  const easeHead = tight(from) ? mixColour : mixRgba, easeTail = tight(to) ? mixColour : mixRgba
   let firstHer = null, lastHer = null, midHer = null
   let coarseFirst = 1, coarseLast = 1
   const maskedMean = (wgt, edge, mk, pose) => { let sum = 0, n = 0; for (let j = 0; j < mk.length; j++) if (mk[j] > 128) { sum += edge[j] * Math.max(wgt[j], pose ? pose[j] : 0); n++ } return n ? sum / n : 1 }
@@ -866,6 +859,25 @@ async function cmdKfImport(args) {
   const maskRegion = (m) => cropPixels(m, W, H, regionBox, 1).buf
   const cutA = cutout(regionA, shellRegion, maskRegion(A.mask)), cutB = loop ? cutA : cutout(regionB, shellRegion, maskRegion(B.mask))
   say(`只留动作那一块：(${region.x}, ${region.y}) 起 ${RW}×${RH}，每帧按差异抠出她，别处透明（带透明通道的 VP9，房间和窗外、雨丝这些效果从底下透上来）；头尾各 ${easeFrames} 帧向停留画面渐变；编码…`)
+  // 时间上稳一稳（steadyWeight）：留着最近 2·STEADY + 1 帧，出中间那一帧时拿两边的夹一下；片头片尾两边不够就收窄
+  const STEADY = 2
+  const recent = []
+  const steady = (k, last = Infinity) => {
+    const at = (idx) => recent.find((r) => r.i === idx)
+    const me = at(k)
+    const r = Math.min(STEADY, k, last - k)
+    const around = []
+    for (let d = 1; d <= r; d++) { around.push(at(k - d).w, at(k + d).w) }
+    return emit(me.part, around.length ? steadyWeight(around, me.w, me.part, plateFull) : me.w, me.i)
+  }
+  // 一帧抠好、稳好以后：配上透明度，开头几帧向起点停留画面渐变，进队列（队列留着最后 easeFrames 帧给结尾的渐变）
+  const emit = (part, w, i) => {
+    let f = withAlpha(part, w)
+    const head = easeWeights(i, Infinity, easeFrames).head
+    if (head > 0) f = mixRgba(f, cutA, head)
+    queue.push(f)
+    return queue.length > easeFrames ? queue.shift() : null
+  }
   let total = await streamFrames(tools, {
     decodeArgs: ['-i', video, '-an', '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
     frameBytes: win.w * win.h * 3,
@@ -903,16 +915,22 @@ async function cmdKfImport(args) {
       if (i === 0) firstHer = Float32Array.from(weight)
       if (i === midIndex) midHer = Float32Array.from(weight)
       lastHer = weight
-      let f = withAlpha(part, weight)
-      const head = easeWeights(i, Infinity, easeFrames).head
-      if (head > 0) f = easeHead(f, cutA, head)
-      queue.push(f)
-      return queue.length > easeFrames ? queue.shift() : null
+      // 晚两帧出：等后两帧的权重来了，拿前后各两帧把那一帧稳一稳（steadyWeight），再出
+      recent.push({ part, w: Float32Array.from(weight), i })
+      if (recent.length > 2 * STEADY + 1) recent.shift()
+      return i >= STEADY ? steady(i - STEADY) : null
     },
-    finish: () => queue.map((f, j) => {
-      const tail = easeWeights(j, queue.length, easeFrames).tail
-      return tail > 0 ? easeTail(f, cutB, tail) : f
-    }),
+    finish: () => {
+      // 最后 STEADY 帧后面没有那么多帧了：窗口收窄着出
+      const out = []
+      const last = recent.length ? recent[recent.length - 1].i : -1
+      for (let k = Math.max(0, last - STEADY + 1); k <= last; k++) { const f = steady(k, last); if (f) out.push(f) }
+      for (let j = 0; j < queue.length; j++) {
+        const tail = easeWeights(j, queue.length, easeFrames).tail
+        out.push(tail > 0 ? mixRgba(queue[j], cutB, tail) : queue[j])
+      }
+      return out
+    },
   })
   // 首帧、尾帧她在哪是知道的（停留画面的轮廓）：抠像得把她整个留下，留不全就是把她当背景抠掉了（身子和床单叠在一起）
   // 精修后的留全只数停留画面里确实和空房间不一样的地方：有的停留画面的轮廓是一大团（书桌那张把笔记本、椅子都包进去了），

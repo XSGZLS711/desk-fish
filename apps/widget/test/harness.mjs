@@ -60,6 +60,7 @@ export function element() {
       toggle: (s, enabled) => enabled ? classes.add(s) : classes.delete(s),
     },
     addEventListener(name, fn) { listeners[name] = fn },
+    attributes: {}, setAttribute(name, value) { this.attributes[name] = String(value) },
   }
 }
 
@@ -213,7 +214,7 @@ export function main(ui, argv = ['electron', '.']) {
  */
 export function roomRenderer({ search = '', sceneJson = JSON.parse(read(CLASSIC_SCENE)), fetchOk = true, fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true, withClip = true, random = null } = {}) {
   const time = clock()
-  const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'rain', 'lamp', 'lampoff', 'steam', 'bubble', 'growth', 'phone-screen', 'laptop-screen']
+  const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'rain', 'lamp', 'lampoff', 'lamp-tint-clip', 'steam', 'bubble', 'growth', 'phone-screen', 'laptop-screen']
   const els = Object.fromEntries(ids.map((id) => [id, element()]))
   for (const el of Object.values(els)) el.hidden = false
   if (withClip) els.clip = video()
@@ -256,7 +257,7 @@ export function roomRenderer({ search = '', sceneJson = JSON.parse(read(CLASSIC_
   const roomDemo = () => vm.runInContext('window.roomDemo', context)
   return {
     time, els, text, api, callbacks, readyInfo, created, documentElement, windowListeners, fetched, interactions, screenParts,
-    clip: els.clip ?? null, stage: els.stage, actor: els.actor, poses: [els['pose-a'], els['pose-b']], bubble: els.bubble, rain: els.rain, lamp: els.lamp, lampOff: els.lampoff, steam: els.steam, growth: els.growth,
+    clip: els.clip ?? null, stage: els.stage, actor: els.actor, poses: [els['pose-a'], els['pose-b']], bubble: els.bubble, rain: els.rain, lamp: els.lamp, lampOff: els.lampoff, tintClip: els['lamp-tint-clip'], steam: els.steam, growth: els.growth,
     send: (name, payload) => callbacks[name]?.(payload),
     demo: roomDemo,
     /** 当前显示的那张图的 src */

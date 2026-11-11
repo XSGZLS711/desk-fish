@@ -103,6 +103,8 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 #stage.lamp-off .thing[data-name="pose-desk"] .layer,
 #stage.lamp-off[data-clip-desk="1"] #clip { filter: var(--lamp-off-her); }
 #clip { transition: filter var(--lamp-fade, 300ms) ease; }
+/* 走到书桌 / 离开书桌的过渡片：色调由 room.js 一帧帧改（#lamp-tint-clip 的矩阵），不走 CSS 的过渡 */
+#stage.lamp-off[data-clip-desk="ramp"] #clip { filter: url(#lamp-off-tint-clip); transition: none; }
 #stage.v2 #bg { z-index: 0; }
 #stage.v2 #actor { z-index: var(--z, 900); transition: opacity var(--fade-ms) ease; }
 #stage.v2 #actor.walking { transition: opacity var(--fade-ms) ease, --facing 240ms ease-in-out; }

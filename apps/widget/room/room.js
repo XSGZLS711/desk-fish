@@ -14,6 +14,7 @@ import {
   hotspotAt, polygonBox, inRect, maskHit, alphaMask, pickLine, createPokes, pokeStep, reactionPlan, pickAction, dayKey,
   createLamp, lampIsOn, lampRoutine, lampUserToggle, lampPress, lampTick, lampStoryDone, lampNextAt,
   wakeErrand, lampErrand, errandStep, errandArrive, errandAdvance, phoneScreen, laptopText,
+  lampTintValues, clipTintAt,
 } from './lib/interact.mjs'
 import { createSoundPlayer, soundGain } from './lib/sound.mjs'
 /*
@@ -72,6 +73,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   const poses = [$('pose-a'), $('pose-b')]
   const rainEl = $('rain')
   const lampEl = $('lamp')
+  const tintClipEl = $('lamp-tint-clip') // 走到书桌 / 离开书桌的过渡片灯灭时的色调（feColorMatrix，按播放进度改 values）
   const lampOffEl = $('lampoff') // 灯灭时盖在底图上的那一片（scene2.json 的 ambient.lamp.off）；没有就只收光晕
   const steamEl = $('steam')
   const bubbleEl = $('bubble')
@@ -783,7 +785,12 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     stage.dataset.clip = t.clip
     stage.dataset.clipKind = t.reaction ? 'reaction' : t.loop ? 'loop' : 'transition'
     // 坐在书桌前原地播的片（循环、被戳、按灯）带着她身边那圈亮桌面：灯灭时跟姿势图一样压暗（CSS 的 --lamp-off-her）；走动的片子只有她，不压
-    stage.dataset.clipDesk = t.from === t.to && t.from === (scene.lamp?.anchor ?? 'desk') ? '1' : '0'
+    const lampAnchor = scene.lamp?.anchor ?? 'desk'
+    // 走到书桌 / 离开书桌的过渡片：片尾 / 片头渐变成那张带着亮桌面的姿势图，灯灭时得跟着渐渐压暗（'ramp'，色调按播放进度算，见 tintClip）
+    const touchesDesk = t.alpha === true && t.from !== t.to && !t.reaction && !t.loop && (t.from === lampAnchor || t.to === lampAnchor)
+    stage.dataset.clipDesk = t.from === t.to && t.from === lampAnchor ? '1' : touchesDesk ? 'ramp' : '0'
+    playing.tint = touchesDesk ? { from: t.from, to: t.to, anchor: lampAnchor } : null
+    tintClip(0)
     stage.classList.toggle('clip-alpha', t.alpha === true)
     // 局部片子（rect）只盖她动的那一块；整间房的片铺满舞台
     const [rx, ry, rw, rh] = t.rect ?? [0, 0, scene.width, scene.height]
@@ -818,6 +825,24 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
       current.extraTimers.push(setTimeout(() => { if (playing === current) current.transition.onCue() }, current.transition.cueMs / (current.transition.reaction?.speed ?? 1)))
     }
     if (current.transition.reaction) runReaction(current)
+    // 灯灭时的色调跟着播放进度走（按墙上时间算，和按灯那一刻一样不靠 timeupdate）
+    if (current.tint && tintClipEl) {
+      const startedAt = now()
+      const tick = () => {
+        if (playing !== current || current.phase !== 'playing') return
+        tintClip(now() - startedAt)
+        requestAnimationFrame(tick)
+      }
+      tick()
+    }
+  }
+  /** 把过渡片的色调设成播到 elapsedMs 时该有的样子（只有 playing.tint 的片子用；CSS 只在 lamp-off 时套这个滤镜）。 */
+  function tintClip(elapsedMs) {
+    if (!tintClipEl || !playing?.tint) return
+    const k = clipTintAt(elapsedMs, playing.transition.ms, playing.tint)
+    if (k === playing.tintK) return
+    playing.tintK = k
+    tintClipEl.setAttribute('values', lampTintValues(k))
   }
   /**
    * 反应片是导入时烘好的「姿势 → 高点 → 倒回姿势」一整段（tools/clips/room.mjs kf-import --as reaction）。播法（lib/interact.mjs 的 reactionPlan）：
@@ -896,6 +921,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     clearClipTimer()
     const current = playing
     current.phase = 'ending'
+    tintClip(current.transition.ms) // 片尾该有的色调（到书桌：压满，和底下换上的姿势图一样）
     switchUnderClip()
     const done = () => {
       if (playing !== current) return

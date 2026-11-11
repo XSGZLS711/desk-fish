@@ -14,6 +14,10 @@
     <filter id="lamp-off-tint" color-interpolation-filters="sRGB">
       <feColorMatrix type="matrix" values="0.50 0 0 0 0  0 0.58 0 0 0  0 0 0.82 0 0  0 0 0 1 0" />
     </filter>
+    <!-- 走到书桌 / 离开书桌的过渡片：同一个色调，但要渐渐压上去 / 放开（room.js 按播放进度改 values，见 lib/interact.mjs 的 clipTintAt） -->
+    <filter id="lamp-off-tint-clip" color-interpolation-filters="sRGB">
+      <feColorMatrix id="lamp-tint-clip" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
+    </filter>
   </svg>
   <!--
     舞台固定 1536×1024，按窗口等比缩放。组件化场景，布局在 ../assets/room2/scene2.json。
