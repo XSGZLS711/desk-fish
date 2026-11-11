@@ -290,6 +290,8 @@ async function page(options = {}) {
 }
 const clipping = (ui) => { const c = ui.demo().clipping(); return c ? { ...c, kind: ui.stage.dataset.clipKind ?? null } : null }
 const playThrough = (ui) => { ui.clip.fire('canplay'); ui.clip.fire('ended'); ui.time.advance(CLIP_FADE_MS + FADE_MS) }
+/** 已经 canplay 的片：播到结束、淡出 */
+const playThroughEnd = (ui) => { ui.clip.fire('ended'); ui.time.advance(CLIP_FADE_MS + FADE_MS) }
 const center = (ui) => { const [x, y, w, h] = ui.demo().her().rect; return [x + w / 2, y + h / 2] }
 const bubbleText = (ui) => (ui.bubble.classList.contains('show') ? ui.text.textContent : null)
 const spot = (name) => { const [x, y, w, h] = polygonBox(scene.hotspots[name].polygon); return [x + w / 2, y + h / 2] }
@@ -492,6 +494,76 @@ test('room page lamp: switched off while she works at the desk → 「黑着怎�
   assert.ok(plainUi.stage.classList.contains('lamp-off'))
   plainUi.time.advance(LAMP_PRESS_FALLBACK_MS + 10)
   assert.ok(!plainUi.stage.classList.contains('lamp-off'))
+})
+
+test('room page lamp: switched off while another desk clip is playing → the lamp stays off, she reaches for it once that clip ends (no silent re-light)', async () => {
+  const ui = await page({ sceneJson: { ...bare(), lamp: DESK_LAMP } })
+  settleTo(ui, sampleLife(Date.now(), { phase: 'day', kind: 'reply' }))
+  assert.ok(ui.demo().loop(), '书桌前的原地循环播起来')
+  ui.clip.fire('canplay')
+  const loopClip = clipping(ui).clip
+  assert.notEqual(loopClip, DESK_LAMP.clip)
+  assert.equal(ui.demo().click(...spot('lamp')), 'press-back')
+  assert.equal(bubbleText(ui), LAMP_DESK_LINE)
+  ui.time.advance(LAMP_PRESS_FALLBACK_MS + 200)
+  assert.ok(ui.stage.classList.contains('lamp-off'), '循环还在播：灯不能自己亮回来')
+  assert.equal(clipping(ui).clip, loopClip, '不打断正在播的这段')
+  ui.clip.fire('ended')
+  ui.time.advance(CLIP_FADE_MS + FADE_MS)
+  assert.deepEqual([clipping(ui)?.clip, clipping(ui)?.kind], [DESK_LAMP.clip, 'loop'], '循环播完：接着播伸手按灯')
+  assert.ok(ui.stage.classList.contains('lamp-off'))
+  ui.clip.fire('canplay')
+  ui.time.advance(DESK_LAMP.toggleMs + 10)
+  assert.ok(!ui.stage.classList.contains('lamp-off'), '手碰到灯才亮')
+  playThroughEnd(ui)
+  assert.equal(clipping(ui), null)
+})
+
+test('room page lamp: queued press is dropped when you switch the lamp back on yourself; clicked again mid-press she does not switch it off', async () => {
+  const ui = await page({ sceneJson: { ...bare(), lamp: DESK_LAMP } })
+  settleTo(ui, sampleLife(Date.now(), { phase: 'day', kind: 'reply' }))
+  assert.ok(ui.demo().loop())
+  ui.clip.fire('canplay')
+  assert.equal(ui.demo().click(...spot('lamp')), 'press-back')
+  assert.equal(ui.demo().click(...spot('lamp')), 'glance', '你自己又点亮了')
+  assert.ok(!ui.stage.classList.contains('lamp-off'))
+  playThroughEnd(ui)
+  assert.equal(clipping(ui), null, '灯已经亮了：不再伸手')
+  // 她伸手到一半（还没碰到灯）你先点亮了：手碰到灯那一刻不能再把它按灭
+  assert.equal(ui.demo().click(...spot('lamp')), 'press-back')
+  assert.equal(clipping(ui).clip, DESK_LAMP.clip)
+  ui.clip.fire('canplay')
+  ui.time.advance(DESK_LAMP.toggleMs / 2)
+  assert.equal(ui.demo().click(...spot('lamp')), 'glance')
+  ui.time.advance(DESK_LAMP.toggleMs)
+  assert.ok(!ui.stage.classList.contains('lamp-off'), '还亮着')
+})
+
+test('room page lamp: switched off while she is sitting down at the desk → she presses it once seated; while she is getting up to leave → it just stays off', async () => {
+  const ui = await page({ sceneJson: { ...bare(), lamp: DESK_LAMP } })
+  ui.demo().life(sampleLife(Date.now(), { phase: 'day', kind: 'reply' }))
+  assert.deepEqual([clipping(ui).to, clipping(ui).kind], ['desk', 'transition'], '正往书桌坐')
+  ui.clip.fire('canplay')
+  assert.equal(ui.demo().click(...spot('lamp')), 'press-back')
+  ui.time.advance(LAMP_PRESS_FALLBACK_MS + 200)
+  assert.ok(ui.stage.classList.contains('lamp-off'))
+  ui.clip.fire('ended')
+  ui.time.advance(CLIP_FADE_MS + FADE_MS)
+  assert.equal(clipping(ui)?.clip, DESK_LAMP.clip, '坐定了就伸手')
+  ui.clip.fire('canplay')
+  ui.time.advance(DESK_LAMP.toggleMs + 10)
+  assert.ok(!ui.stage.classList.contains('lamp-off'))
+  playThroughEnd(ui)
+  // 起身离开的片播着时关灯：她走她的，灯保持关着
+  ui.demo().life(sampleLife(Date.now(), { phase: 'day', kind: 'idle' }))
+  assert.deepEqual([clipping(ui).from, clipping(ui).kind], ['desk', 'transition'], '正离开书桌')
+  ui.clip.fire('canplay')
+  assert.equal(ui.demo().click(...spot('lamp')), 'glance')
+  ui.time.advance(LAMP_PRESS_FALLBACK_MS + 200)
+  assert.ok(ui.stage.classList.contains('lamp-off'))
+  playThroughEnd(ui)
+  assert.notEqual(clipping(ui)?.clip, DESK_LAMP.clip)
+  assert.ok(ui.stage.classList.contains('lamp-off'), '没人按：一直关着')
 })
 
 test('room page lamp story: lit while she sleeps → 20–60 s later she sits up (「开灯干嘛？」), walks to the desk, switches it off, walks back and lies down; lit again within 10 min → only a grumble', async () => {

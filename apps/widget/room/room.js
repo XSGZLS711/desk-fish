@@ -122,6 +122,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   let pokes = createPokes()
   let lamp = createLamp()
   let lampTimer = null // 「开灯干嘛」等她醒的定时
+  let lampPending = null // 她正播着别的片时被关了灯：{ done, want }，这段播完再伸手去按（resumeLampPress）
   let errand = null // 临时压过作息的差事（叫醒后坐一会、起床按灯）
   let errandTimer = null
   let hover = null // 指针停在哪：'her' | 'lamp' | 'phone' | 'laptop' | 'window' | null
@@ -886,7 +887,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     clipEl.classList.remove('fade', 'show')
     try { clipEl.pause?.() } catch { /* 无所谓 */ }
     cut(false)
-    applyDestination()
+    if (!resumeLampPress()) applyDestination()
   }
   /** 播完（或 settle()）：底下换成 target，视频淡出，再按最新目的地继续。instant 时一步到位。 */
   function finishClip() {
@@ -905,7 +906,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
       try { clipEl.pause?.(); clipEl.playbackRate = 1 } catch { /* 无所谓 */ }
       cut(false)
       if (typeof current.onDone === 'function') current.onDone()
-      applyDestination()
+      if (!resumeLampPress()) applyDestination()
     }
     if (instant) { clipEl.classList.remove('fade', 'show'); done(); return }
     whenDecoded(() => {
@@ -1168,7 +1169,6 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     try { api?.interact?.(kind) } catch { /* 无所谓 */ }
   }
   function sleeping() { return place.anchor === 'sleep' && seated && !walk }
-  function atDesk() { return place.anchor === 'desk' && seated && !walk }
   /**
    * 播这一处的反应：登记了反应片（reactions）就按 reactionPlan 播（倒放回来、变速、只播一半），没有就播原地循环顶着。
    * 正在播片 / 在走 → false。
@@ -1223,28 +1223,51 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
       if (r.start) startErrand(lampErrand(now(), scene.lamp?.anchor ?? 'desk'))
     }, Math.max(0, at - now()))
   }
+  /** 她坐在灯那张桌前，或者正往那儿坐（进书桌的片、书桌前的循环 / 被戳片播着）；正起身离开、在走路都不算。 */
+  function atLampSeat() {
+    const a = scene?.lamp?.anchor ?? 'desk'
+    if (walk) return false
+    if (playing) return playing.target === a && !playing.stand
+    return place.anchor === a && seated
+  }
   function clickLamp() {
-    const r = lampUserToggle(lamp, { now: now(), sleeping: sleeping(), atDesk: atDesk(), random })
+    lampPending = null // 你又点了一下：之前排着的「这段播完再去按」作废，按这一下重新算
+    const r = lampUserToggle(lamp, { now: now(), sleeping: sleeping(), atDesk: atLampSeat(), random })
     lamp = r.lamp
     applyLamp()
     sound.play('click')
     report('lamp')
     if (r.reaction === 'glance') { showBubble(pickLine(LAMP_LINES[r.on ? 'on' : 'off'], random), 2500); playReactionHere() }
-    else if (r.reaction === 'press-back') { showBubble(LAMP_DESK_LINE, 2500); pressLamp() }
+    else if (r.reaction === 'press-back') { showBubble(LAMP_DESK_LINE, 2500); pressLamp(null, { want: true }) }
     else if (r.reaction === 'grumble') { showBubble(LAMP_GRUMBLE_LINE, 2000); playReactionHere() }
     return r.reaction ?? 'toggled'
   }
-  /** 她伸手按一下灯：有按灯的片（scene2.json 的 lamp）就播，在 toggleMs 那一刻切灯；没有就等一下再切。播完 / 切完调 done。 */
-  function pressLamp(done = null) {
-    const press = () => { lamp = lampPress(lamp); applyLamp(); sound.play('click') }
+  /**
+   * 她伸手按一下灯：有按灯的片（scene2.json 的 lamp）就播，在 toggleMs 那一刻切灯；没有就等一下再切。播完 / 切完调 done。
+   * want：要按成亮（true）/ 灭（false）；到按的那一刻灯已经是这样了（你自己又点了一下）就不再按。null = 不管现在怎样都翻一下。
+   * 她正播着别的片（书桌前的循环 / 被戳，或者正坐进书桌）：记下来，等这段播完再伸手（resumeLampPress）——不然按灯的片没法播，灯只能自己亮回来。
+   */
+  function pressLamp(done = null, { want = null } = {}) {
+    const press = () => { if (want != null && lampIsOn(lamp) === want) return; lamp = lampPress(lamp); applyLamp(); sound.play('click') }
     const l = scene?.lamp
-    if (l && place.anchor === l.anchor && idleHere() && !blockedClips().has(l.clip)) {
+    if (playing && atLampSeat() && clipsEnabled()) { lampPending = { done, want }; return true }
+    if (l && place.anchor === l.anchor && seated && !walk && !transition && !playing && clipsEnabled() && !blockedClips().has(l.clip)) {
       const started = startClip({ from: l.anchor, to: l.anchor, clip: l.clip, ms: l.ms, rect: l.rect, holdFrom: true, loop: true, alpha: l.alpha === true, cueMs: l.toggleMs, onCue: press, onDone: done }, l.anchor)
       if (started) return true
     }
     cancelTransition()
     transition = { timer: setTimeout(() => { transition = null; press(); if (done) done(); else applyDestination() }, LAMP_PRESS_FALLBACK_MS) }
     return false
+  }
+  /** 片子播完了：排着的「去按灯」现在办，办了返回 true。灯已经是要的样子、她不在那张桌前了（去了别处 / 睡了）、一步到位时都作废。 */
+  function resumeLampPress() {
+    const p = lampPending
+    lampPending = null
+    if (!p || instant) return false
+    if (p.want != null && lampIsOn(lamp) === p.want) return false
+    if (place.anchor !== (scene?.lamp?.anchor ?? 'desk') || !seated || walk || playing) return false
+    pressLamp(p.done, { want: p.want })
+    return true
   }
   // ── 手机、笔记本、窗户 ──
   function showScreen(el, ms) {
