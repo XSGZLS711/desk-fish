@@ -566,6 +566,36 @@ test('room page lamp: switched off while she is sitting down at the desk → she
   assert.ok(ui.stage.classList.contains('lamp-off'), '没人按：一直关着')
 })
 
+test('room page debug go: the tray can send her to the window / the rug and she stays there over the routine; null hands her back; unknown anchors are ignored', async () => {
+  const ui = await page({ sceneJson: bare() })
+  const working = sampleLife(Date.now(), { phase: 'day', kind: 'reply' })
+  settleTo(ui, working)
+  assert.equal(ui.demo().place().anchor, 'desk', '作息：在书桌干活')
+  ui.send('RoomGo', { target: 'window' })
+  assert.equal(ui.demo().going(), 'window')
+  for (let i = 0; i < 4 && clipping(ui); i++) playThrough(ui)
+  assert.equal(ui.demo().place().anchor, 'window', '书桌 → 床沿 → 窗边，两段片接着播')
+  ui.demo().life(working) // 作息再推一次：不把她叫回书桌
+  advanceWithLoops(ui, 20 * 60_000)
+  assert.equal(ui.demo().place().anchor, 'window', '一直留在窗边，不会自己逛走')
+  ui.send('RoomGo', { target: 'rug' })
+  for (let i = 0; i < 4 && clipping(ui); i++) playThrough(ui)
+  assert.equal(ui.demo().place().anchor, 'rug', '看书')
+  ui.send('RoomGo', { target: 'nowhere' })
+  assert.equal(ui.demo().going(), null, '场景里没有的锚点：当成交还')
+  for (let i = 0; i < 4 && clipping(ui); i++) playThrough(ui)
+  assert.equal(ui.demo().place().anchor, 'desk', '交还给作息：回书桌')
+  // 她在睡觉也叫得动（调试用）
+  settleTo(ui, sampleLife(Date.now(), { phase: 'sleep' }))
+  assert.equal(ui.demo().place().anchor, 'sleep')
+  ui.send('RoomGo', { target: 'window' })
+  for (let i = 0; i < 4 && clipping(ui); i++) playThrough(ui)
+  assert.equal(ui.demo().place().anchor, 'window')
+  ui.send('RoomGo', { target: null })
+  for (let i = 0; i < 4 && clipping(ui); i++) playThrough(ui)
+  assert.equal(ui.demo().place().anchor, 'sleep')
+})
+
 test('room page lamp story: lit while she sleeps → 20–60 s later she sits up (「开灯干嘛？」), walks to the desk, switches it off, walks back and lies down; lit again within 10 min → only a grumble', async () => {
   const ui = await page({ sceneJson: bare() })
   settleTo(ui, sampleLife(Date.now(), { phase: 'sleep' }))
@@ -716,6 +746,30 @@ test('main: the tray has a 「房间音效」 checkbox (on by default) that is s
   const again = mainWith({ x: 1, y: 2, sound: { enabled: false } })
   assert.equal(menuItems(again.app).find((i) => i.label === '房间音效').checked, false)
   assert.deepEqual(plain(again.room.sent.find(([ch]) => ch === 'fish:room-sound')[1]), { enabled: false })
+})
+
+test('main: 调试 has 「房间：去窗边 / 去地毯上看书 / 去书桌 / 回床沿」 radios that push room:go to the room; 恢复自动 and 「她自己定去哪」 clear it; a room opened later gets the current one', () => {
+  const { app, room } = mainWith()
+  const debug = () => menuItems(app).find((i) => i.label === '调试').submenu
+  const click = (label) => app.run(`buildMenu().items.find((i) => i.label === '调试').submenu.find((i) => i.label === ${JSON.stringify(label)}).click()`)
+  const sent = () => plain(room.sent.filter(([ch]) => ch === 'room:go').map(([, p]) => p))
+  assert.deepEqual(debug().filter((i) => i.label?.startsWith('房间：')).map((i) => [i.label, i.type, i.checked]), [
+    ['房间：她自己定去哪', 'radio', true], ['房间：去窗边', 'radio', false], ['房间：去地毯上看书', 'radio', false], ['房间：去书桌', 'radio', false], ['房间：回床沿', 'radio', false],
+  ])
+  assert.deepEqual(sent(), [], '没指定去处：房间页 ready 时不多推')
+  click('房间：去窗边')
+  assert.deepEqual(sent().at(-1), { target: 'window' })
+  assert.equal(debug().find((i) => i.label === '房间：去窗边').checked, true)
+  click('房间：去地毯上看书')
+  assert.deepEqual(sent().at(-1), { target: 'rug' })
+  app.handlers['room:ready']({}, { hasScene: true }) // 房间页重新加载：再拿到一次
+  assert.deepEqual(sent().at(-1), { target: 'rug' })
+  click('恢复自动（跟随 DSH）')
+  assert.deepEqual(sent().at(-1), { target: null })
+  assert.equal(debug().find((i) => i.label === '房间：她自己定去哪').checked, true)
+  click('房间：回床沿')
+  click('房间：她自己定去哪')
+  assert.deepEqual(sent().slice(-2), [{ target: 'bed' }, { target: null }])
 })
 
 test('main: room:interact is debounced into one POST /desk-fish/interact with the counts; when the bridge is down the counts wait in widget.json and go out later', async () => {

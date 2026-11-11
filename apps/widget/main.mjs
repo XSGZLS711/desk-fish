@@ -220,6 +220,19 @@ function setDebugState(state) {
   pushState()
 }
 
+// 调试：房间里直接让她去某个地方（压过作息和「出去逛」），null = 她自己定。只记在内存里，重启就没了。
+const ROOM_GO = [['window', '去窗边'], ['rug', '去地毯上看书'], ['desk', '去书桌'], ['bed', '回床沿']]
+let roomGo = null
+function pushRoomGo() {
+  if (roomWin && !roomWin.isDestroyed() && roomReady) roomWin.webContents.send('room:go', { target: roomGo })
+}
+function setRoomGo(target) {
+  roomGo = ROOM_GO.some(([t]) => t === target) ? target : null
+  if (roomGo) openRoom() // 房间没开就开起来（开好后 room:ready 里再推一次），不然看不到
+  pushRoomGo()
+  refreshTray()
+}
+
 function readBridgeKey() {
   try {
     return fs.readFileSync(KEY_FILE, 'utf8').trim() || null
@@ -860,12 +873,20 @@ function buildMenu() {
     {
       label: '调试',
       submenu: [
-        { label: '恢复自动（跟随 DSH）', type: 'radio', checked: fish.debugState === null, click: () => setDebugState(null) },
+        { label: '恢复自动（跟随 DSH）', type: 'radio', checked: fish.debugState === null, click: () => { setDebugState(null); setRoomGo(null) } },
         ...STATES.map((s) => ({
           label: `切到 ${s}（${LABELS[s]}）`,
           type: 'radio',
           checked: fish.debugState === s,
           click: () => setDebugState(s),
+        })),
+        { type: 'separator' },
+        { label: '房间：她自己定去哪', type: 'radio', checked: roomGo === null, click: () => setRoomGo(null) },
+        ...ROOM_GO.map(([target, label]) => ({
+          label: `房间：${label}`,
+          type: 'radio',
+          checked: roomGo === target,
+          click: () => setRoomGo(target),
         })),
         { type: 'separator' },
         { label: '发一句测试气泡', click: () => bubble('咕噜咕噜～我是啾啾，这是一句测试气泡！') },
@@ -933,6 +954,7 @@ ipcMain.on('room:ready', (_event, info) => {
   pushChatLatest(fish.chatLatest ?? null, true)
   pushGrowth()
   pushLife()
+  if (roomGo) pushRoomGo() // 新开 / 重新加载的房间页本来就是「她自己定」，指定了去处才补推
   for (const resolve of roomReadyWaiters.splice(0)) resolve(roomReadyInfo)
 })
 /** 等房间页报 room:ready（已经报过就立刻返回）。 */

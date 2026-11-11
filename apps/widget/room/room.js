@@ -124,6 +124,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   let lampTimer = null // 「开灯干嘛」等她醒的定时
   let lampPending = null // 她正播着别的片时被关了灯：{ done, want }，这段播完再伸手去按（resumeLampPress）
   let errand = null // 临时压过作息的差事（叫醒后坐一会、起床按灯）
+  let forcedGo = null // 调试：托盘菜单让她直接去的锚点（压过作息、状态和出去逛，差事还是先办），null = 她自己定
   let errandTimer = null
   let hover = null // 指针停在哪：'her' | 'lamp' | 'phone' | 'laptop' | 'window' | null
   const masks = {} // 姿势图名 → { width, height, alpha } | false（取不到像素：退回矩形）
@@ -954,6 +955,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     behavior = destinationWithLife(behavior, life, lifeOptions()) // 没有 life 时原样
     behavior = wakeDestination(behavior, life, { at: now(), ...lifeOptions() }) // 睡着时来消息：床上拿手机看
     // 差事（被叫醒坐一会、起床按灯）压过作息：目的地按差事这一步
+    if (forcedGo && scene?.anchors?.[forcedGo] && behavior.destination !== forcedGo) behavior = { ...behavior, destination: forcedGo }
     const chore = errandStep(errand)
     if (chore && scene?.anchors?.[chore.target] && behavior.destination !== chore.target) behavior = { ...behavior, destination: chore.target }
     clearTimeout(wakeTimer)
@@ -962,6 +964,12 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     scheduleLife()
     updateMood()
     applyDestination()
+  }
+  /** 调试：直接让她去某个锚点并留在那儿（托盘「调试 → 房间：去窗边 / 去看书……」、roomDemo.go）；null 或场景里没有的名字 = 交还给作息。 */
+  function forceGo(target) {
+    forcedGo = typeof target === 'string' && scene?.anchors?.[target] ? target : null
+    step({ type: 'tick' })
+    return forcedGo
   }
   function applyState(next) {
     const state = typeof next?.state === 'string' ? next.state : 'idle'
@@ -1445,6 +1453,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     api.onGrowth?.(applyGrowth)
     api.onChatLatest?.((latest) => { lastOwnerMessage = latest && typeof latest === 'object' ? latest : null })
     api.onRoomSound?.(applyRoomSound)
+    api.onRoomGo?.((p) => forceGo(p?.target ?? null))
   }
   window.addEventListener?.('resize', layout)
   try {
@@ -1458,6 +1467,8 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     incoming, reply: (fish) => reply(typeof fish === 'string' ? { fish } : fish), roam: (target, stayMs) => step({ type: 'roam', target, stayMs }),
     /** 去地板上随便一个点逛逛（没有 floor 的场景没有 spot，什么也不做） */
     wander: (stayMs) => step({ type: 'roam', target: SPOT, stayMs }),
+    /** 直接让她去某个锚点并留在那儿，压过作息（和托盘「调试 → 房间：去…」同一条路）；go(null) 交还给作息 */
+    go: forceGo, going: () => forcedGo,
     settle, bubble: showBubble, hideBubble,
     behavior: () => behavior, place: () => ({ ...place }), walking: () => Boolean(walk), sprite: () => actor.dataset.sprite, scene: () => scene,
     seated: () => seated, things: () => Object.fromEntries(Object.entries(things).map(([name, t]) => [name, t.image])),

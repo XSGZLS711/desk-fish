@@ -228,7 +228,7 @@ export function roomRenderer({ search = '', sceneJson = JSON.parse(read(CLASSIC_
   const readyInfo = []
   const interactions = [] // window.fish.interact(kind) 报上来的互动
   const api = fish === null ? null : {
-    ...Object.fromEntries(['State', 'Bubble', 'ChatIncoming', 'ChatReply', 'TranslateDone', 'Growth', 'Life', 'ChatLatest', 'RoomSound'].map((name) => [`on${name}`, (cb) => { callbacks[name] = cb }])),
+    ...Object.fromEntries(['State', 'Bubble', 'ChatIncoming', 'ChatReply', 'TranslateDone', 'Growth', 'Life', 'ChatLatest', 'RoomSound', 'RoomGo'].map((name) => [`on${name}`, (cb) => { callbacks[name] = cb }])),
     roomReady: (info) => readyInfo.push({ ...info }),
     sceneConfig: async () => ({ scene: sceneJson, error: sceneJson ? null : '没有' }),
     interact: (kind) => interactions.push(kind),

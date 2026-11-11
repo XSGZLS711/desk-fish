@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('fish', {
   onChatLatest: (cb) => on('fish:chat-latest', cb),
   /** 托盘「房间音效」开关：{ enabled } */
   onRoomSound: (cb) => on('fish:room-sound', cb),
+  /** 托盘「调试」里的「房间：去窗边 / 去看书……」：{ target }，target 是锚点名，null = 她自己定 */
+  onRoomGo: (cb) => on('room:go', cb),
   /** 房间页：和她互动了一下（poke / lamp / phone / laptop / window），主进程去抖后上报桥插件 */
   interact: (kind) => ipcRenderer.send('room:interact', String(kind)),
   onOpenChat: (cb) => on('fish:open-chat', cb),

@@ -177,6 +177,8 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 cd apps/widget && npx electron . --room-demo --remote-debugging-port=9222
 ```
 
+不开开发者工具也能让她挪地方：托盘 → 调试 →「房间：去窗边 / 去地毯上看书 / 去书桌 / 回床沿」（主进程推 `room:go`，房间页 `forceGo`，控制台里是 `roomDemo.go('window')`）。她走过去并一直留在那儿，压过作息、状态和自己出去逛，差事（被叫醒、起床按灯）照办；选「房间：她自己定去哪」或「恢复自动（跟随 DSH）」交还给作息。只记在内存里，重启挂件就没了。
+
 挂件没有 Dock 图标和菜单栏，开房间页的开发者工具最稳的办法是远程调试：Chrome 打开 `chrome://inspect`，在房间页下点 inspect。控制台里 `roomDemo.clip('bed', 'desk')`：她先一步到 `bed` 的静态画面，再播 `bed → desk` 的片，播完留在 `desk`（闲着时按“出去逛”待 10 分钟；收到了 life 时按作息去该去的地方，`--room-demo` 的一天演示就是这样）。没登记、或者正熄着灯，会在控制台说一声并返回 `false`。`--room-demo` 一开始演示的是半夜睡觉（熄灯），先 `roomDemo.life(null)`、`roomDemo.state('idle')` 再试；演示脚本 12 秒后会推新的 life，在那之前或之后的白天时段试都行。`roomDemo.clipping()` 看正在播哪段、到了哪一步（`loading` / `playing` / `ending`），`roomDemo.settle()` 让正在播的片一步到位。`--capture` 截图前都会 `settle()`，不会截到视频帧。
 
 没有真片子时可以用 ffmpeg 拿两张静态画面做个交叉淡入的假片试播放层，首尾帧天然对得上。静态画面是底图加合成图，按 `scene2.json` 的位置贴好，1536×1024。这条命令也是真片子转码时色彩标记的写法：
