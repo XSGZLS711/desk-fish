@@ -8,7 +8,7 @@ import {
 } from '../room/lib/scene.mjs'
 import { here, read, roomRenderer, video, CLASSIC_SCENE } from './harness.mjs'
 
-// 过渡片：scene2.json 的 transitions + 房间页的 <video id="clip">。仓库里还没有真片子，页面测试用 harness 的 video() 替身手动触发事件。
+// 过渡片：scene2.json 的 transitions + 房间页的 <video id="clip">；页面测试用 harness 的 video() 替身手动触发事件，clipping 的 file 核对实际文件。
 const raw2 = () => JSON.parse(read(CLASSIC_SCENE)) // 旧的整套场景，见 harness 的 CLASSIC_SCENE
 const exists = (p) => existsSync(path.join(here, p))
 const BED_TO_DESK = { from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', ms: 6000, holdFrom: true, via: 'phone' }
@@ -107,7 +107,7 @@ test('room page clips: a registered transition plays the video over the room, th
   assert.deepEqual(ui.clip.sources, [], '还没登记要播的片就不加载')
   ui.send('State', { state: 'watch' })
   // 加载中：底下保持 from 的画面，视频还透明
-  assert.deepEqual(clipping(ui), { from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', target: 'desk', phase: 'loading' })
+  assert.deepEqual(clipping(ui), { from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', file: 'clips/bed-to-desk.webm', target: 'desk', phase: 'loading' })
   assert.equal(ui.clip.src, SRC)
   assert.ok(ui.clip.muted)
   assert.ok(!ui.clip.classList.contains('show'))
@@ -566,7 +566,7 @@ test('loops: sitting still in a pose with a loop plays it now and then; leaving 
   assert.equal(clipping(ui), null, '最短间隔之前不播')
   for (let t = 0; t < LOOP_GAP_MS[1] && !clipping(ui); t += 100) ui.time.advance(100)
   assert.equal(ui.clip.src, '../assets/room2/clips/rug-loop.webm')
-  assert.deepEqual(clipping(ui), { from: 'rug', to: 'rug', clip: 'clips/rug-loop.webm', target: 'rug', phase: 'loading' })
+  assert.deepEqual(clipping(ui), { from: 'rug', to: 'rug', clip: 'clips/rug-loop.webm', file: 'clips/rug-loop.webm', target: 'rug', phase: 'loading' })
   playThrough(ui)
   assert.equal(clipping(ui), null)
   assert.equal(ui.demo().place().anchor, 'rug', '播完还在原地')
@@ -601,9 +601,9 @@ test('hub: no direct clip between two seats — plays the clip back to the bed (
   assert.equal(ui.demo().place().anchor, 'rug')
   assert.ok(ui.demo().seated())
   ui.demo().roam('desk', 600_000)
-  assert.deepEqual(clipping(ui), { from: 'rug', to: 'bed', clip: 'clips/rug-to-bed.webm', target: 'bed', phase: 'loading' }, '先回床沿')
+  assert.deepEqual(clipping(ui), { from: 'rug', to: 'bed', clip: 'clips/rug-to-bed.webm', file: 'clips/rug-to-bed.webm', target: 'bed', phase: 'loading' }, '先回床沿')
   playThrough(ui)
-  assert.deepEqual(clipping(ui), { from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', target: 'desk', phase: 'loading' }, '接着去书桌')
+  assert.deepEqual(clipping(ui), { from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', file: 'clips/bed-to-desk.webm', target: 'desk', phase: 'loading' }, '接着去书桌')
   playThrough(ui)
   assert.equal(ui.demo().place().anchor, 'desk')
   assert.ok(!ui.demo().walking(), '全程没走路')

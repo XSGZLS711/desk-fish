@@ -88,6 +88,17 @@ node tools/clips/room.mjs kf-import <mp4> bed bed-stretch --keys … --window �
 拍片前的首尾帧和提示词：`python3 tools/clips/keyframes/kfclip.py bed bed-poke`（kfclip 认识这 10 个关键帧名）；下载回来的 mp4 用 `python3 tools/clips/keyframes/identify.py <目录> --pairs a,b,…` 按首尾帧认出是哪段。
 即梦操作上的坑：换不同比例的首尾帧要先把两张都删掉（`[class*=remove-button-container]`）再传；上传槽的位置随提示词长短上下漂，按文字「首帧」「尾帧」找；原片从页面 `<video>` 的 `vlabvod` 地址 fetch 成 blob 再自建 `<a download>`，不用点页面的下载按钮；Chrome 把这个站的下载拦了、什么都落不了盘时（11-10 早上遇到，用户手点下载也没文件），本机 `node tools/clips/keyframes/recv.mjs <目录>` 起个收文件的小服务，页面里把 blob `fetch('http://127.0.0.1:8899/up?name=xx.mp4', { method: 'POST', body: blob })` 过去，第一次 Chrome 弹「允许访问本地网络」要用户点允许。
 
+### 不精抠和灯灭版（2026-11-12）
+
+走动的片子逐帧精抠总有闪和带进来的东西，现在的做法：
+
+- **亮灯版不精抠**：`kf-import … --matte loose[:半径]`（默认 28 像素）。粗轮廓往外放一圈再模糊成软边，她和这一圈都用片子的画面；不跑主体分割。会动的椅子照旧给 `--moved x,y,w,h`。只重导片子时加 `--no-register`（不改 scene2.json）。
+- **灯灭版**：`kf-import … --keys <灯灭的停留画面目录> --matte loose --lamp off`。底图换成灯灭的房间，成品存成 `<名>.off.webm`，不写姿势图、不登记；在 scene2.json 那段片子上手写 `"off":"clips/<名>.off.webm"`。灯灭的停留画面在 `tools/clips/work/keyframes/stage-off/`（床沿、地毯 = 灯灭的房间 + 原姿势图；书桌 = 只把被台灯照暖的木头压暗）。
+- **灯灭版原片怎么拍**：即梦 `--ref 动作=<亮灯版原片> --ref 关灯首帧=… --ref 关灯尾帧=…`（参考视频不能和首尾帧参数混用）。只给首尾帧的话动作会变、会重新穿椅子。
+- **`--align x,y,w[,h]`**：手动给取景（窗口在视频里从哪起、多宽、多高，视频像素；x 为负写 `--align=-…`）。照参考视频重拍的片子房间竖着比横着扁 1.6%~2%，必须给 h，否则背景对不齐、大半个房间被留在片子里。量法：特征点匹配原片几帧和灯灭的房间，拟合各轴独立的比例和平移。
+- **导入后必查**：每帧 alpha 不透明占比（走动的片子 10%~40%），铺纯色底看留下了什么，首尾帧和姿势图的差。
+- **书桌前原地的片子**：`python3 tools/clips/relight.py <亮灯版.webm> <输出.webm> --rect x,y,w,h --lit <亮灯停留画面> --off <灯灭停留画面> [--toggle-ms 1350 --dir off-on|on-off]`，不重拍。和亮灯停留画面一样的地方换成灯灭的颜色，被照暖的木头按比例压暗，她在动的地方不动。
+
 ## 房间：连续生成（只给首帧）
 
 2026-11-08 用户指出：床的三张合成图（坐床沿、睡觉、趴着玩手机）是连床带人各画各的，枕头、抱枕、被子的位置都不一样，拿它们当首尾帧，模型只能在两张对不上的床之间硬变。改成**一张空房间 + 她一个角色**：

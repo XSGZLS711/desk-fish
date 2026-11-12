@@ -123,6 +123,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 | `loops`（可省略） | 原地循环片 `{ <锚点>: { clip, ms, rect?, alpha? } }`：坐在这个姿势里闲着时隔 15~45 秒播一遍（`LOOP_GAP_MS`）。登记了 `actions` 的锚点不用它 |
 | `actions`（可省略） | 每处的小动作 `{ <锚点>: [ { clip, ms, rect?, alpha?, name? }, … ] }`，和 `loops` 同形但是数组：随机轮换、不连播同一段；`name` 省略就是文件名（`clips/bed-stretch.webm` → `bed-stretch`，叫醒后按这个名字找），同一处不能重名 |
 | `reactions`（可省略） | 被戳的反应片 `{ <锚点>: { clip, ms, rect?, alpha?, peakMs } }`：片子是导入时烘好的「姿势 → 高点 → 倒回姿势」，`peakMs` 是高点那一帧；房间页正放到高点停半秒再接着顺放到片尾（三成只播前半：停完跳到镜像位置 `ms − end` 再放），不一格格往回拨 currentTime（那样每步都从关键帧重解，慢机器上会定住再跳回）。没登记的锚点被戳时播 `loops` / `actions` 顶着 |
+| 片子条目的 `off`、`poses.<锚点>.off`（可省略） | 灯灭版：片子的 `off` 是灯灭着开始播时改用的 .webm（`lamp` 还有 `toOff` = 灯亮着开始按、按灭）；姿势图的 `off` 是灯灭时她在这儿的图。用了灯灭版就不上压暗滤镜、不做色调渐变；没登记的照旧 |
 | `lamp`（可省略） | 她坐在书桌前伸手按台灯的片 `{ clip, ms, rect?, alpha?, toggleMs, anchor? }`：`toggleMs` 是手碰到灯那一帧，那一刻切灯；`anchor` 默认 `desk`。没登记就只换灯状态 |
 | `hotspots`（可省略） | 家具的点击区域 `{ lamp \| phone \| laptop \| window: { rect: [x, y, 宽, 高] } \| { polygon: [[x, y], …] } }`，只认这四个名字，坐标是舞台像素，见下面「鼠标互动」 |
 

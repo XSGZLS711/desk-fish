@@ -283,17 +283,17 @@
     {"from":"sleep","to":"wake","clip":"clips/sleep-to-wake.webm","ms":5042,"rect":[762,184,716,574],"alpha":true},
     {"from":"wake","to":"sleep","clip":"clips/wake-to-sleep.webm","ms":5042,"alpha":true,"rect":[762,184,716,574]},
     {"from":"wake","to":"bed","clip":"clips/wake-to-bed.webm","ms":5000,"rect":[788,176,690,690],"alpha":true},
-    {"from":"rug","to":"bed","clip":"clips/rug-to-bed.webm","ms":10042,"rect":[100,150,1408,792],"alpha":true},
-    {"from":"bed","to":"rug","clip":"clips/bed-to-rug.webm","ms":10042,"rect":[100,150,1408,792],"alpha":true},
-    {"from":"bed","to":"desk","clip":"clips/bed-to-desk.webm","ms":5042,"rect":[212,154,1266,712],"alpha":true},
-    {"from":"desk","to":"bed","clip":"clips/desk-to-bed.webm","ms":5042,"rect":[212,154,1266,712],"alpha":true}
+    {"from":"rug","to":"bed","clip":"clips/rug-to-bed.webm","off":"clips/rug-to-bed.off.webm","ms":10042,"rect":[100,150,1408,792],"alpha":true},
+    {"from":"bed","to":"rug","clip":"clips/bed-to-rug.webm","off":"clips/bed-to-rug.off.webm","ms":10042,"rect":[100,150,1408,792],"alpha":true},
+    {"from":"bed","to":"desk","clip":"clips/bed-to-desk.webm","off":"clips/bed-to-desk.off.webm","ms":5042,"rect":[212,154,1266,712],"alpha":true},
+    {"from":"desk","to":"bed","clip":"clips/desk-to-bed.webm","off":"clips/desk-to-bed.off.webm","ms":5042,"rect":[212,154,1266,712],"alpha":true}
   ],
   "poses": {
     "bed": {"image":"poses/bed","rect":[926,298,520,536]},
     "rug": {"image":"poses/rug","rect":[558,460,406,440]},
     "sleep": {"image":"poses/sleep","rect":[914,230,442,496]},
     "phone": {"image":"poses/phone","rect":[824,294,552,452]},
-    "desk": {"image":"poses/desk","rect":[400,188,236,338]},
+    "desk": {"image":"poses/desk","off":"poses/desk-off","rect":[400,188,236,338]},
     "window": {"image":"poses/window","rect":[636,148,208,410]},
     "wake": {"image":"poses/wake","rect":[830,218,616,508]}
   },
@@ -303,16 +303,16 @@
     "sleep": {"clip":"clips/sleep-loop.webm","ms":5042,"rect":[846,196,542,562],"alpha":true},
     "phone": {"clip":"clips/phone-loop.webm","ms":5042,"rect":[906,276,502,502],"alpha":true},
     "window": {"clip":"clips/window-loop.webm","ms":5042,"rect":[602,100,274,490],"alpha":true},
-    "desk": {"clip":"clips/desk-loop.webm","ms":5042,"rect":[364,154,304,406],"alpha":true},
+    "desk": {"clip":"clips/desk-loop.webm","off":"clips/desk-loop.off.webm","ms":5042,"rect":[364,154,304,406],"alpha":true},
     "wake": {"clip":"clips/wake-loop.webm","ms":5042,"rect":[762,184,716,574],"alpha":true}
   },
   "reactions": {
     "bed": {"clip":"clips/bed-poke.webm","ms":4208,"rect":[870,260,608,608],"alpha":true,"peakMs":2083},
     "sleep": {"clip":"clips/sleep-poke.webm","ms":6208,"rect":[846,196,554,570],"alpha":true,"peakMs":3083},
     "phone": {"clip":"clips/phone-poke.webm","ms":6208,"rect":[756,248,654,530],"alpha":true,"peakMs":3083},
-    "desk": {"clip":"clips/desk-poke.webm","ms":7875,"rect":[358,146,310,416],"alpha":true,"peakMs":3917},
+    "desk": {"clip":"clips/desk-poke.webm","off":"clips/desk-poke.off.webm","ms":7875,"rect":[358,146,310,416],"alpha":true,"peakMs":3917},
     "rug": {"clip":"clips/rug-poke.webm","ms":6208,"rect":[490,426,506,506],"alpha":true,"peakMs":3083},
     "window": {"clip":"clips/window-poke.webm","ms":7708,"rect":[580,80,296,510],"alpha":true,"peakMs":3833}
   },
-  "lamp": {"clip":"clips/desk-lamp.webm","ms":3708,"rect":[294,154,388,424],"alpha":true,"toggleMs":1350}
+  "lamp": {"clip":"clips/desk-lamp.webm","off":"clips/desk-lamp.off.webm","toOff":"clips/desk-lamp.to-off.webm","ms":3708,"rect":[294,154,388,424],"alpha":true,"toggleMs":1350}
 }

@@ -4,17 +4,90 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import {
   SCENE_FILE, SCENE_DIR, HOME, FADE_MS, CLIP_FADE_MS, LIFE_IDLE_SPOTS, SPOT, WAKE, WAKE_READ_MS, REPLY_MS,
-  parseScene, roamTargets, lifeTarget, sampleLife, sceneClips, poseHole,
+  parseScene, roamTargets, lifeTarget, sampleLife, sceneClips, sceneComponentImages, componentImages, poseHole,
 } from '../room/lib/scene.mjs'
 import { here, read, roomRenderer } from './harness.mjs'
 import { clipTintAt, lampTintValues, LAMP_TINT, CLIP_TINT_EASE_MS, CLIP_TINT_RAMP_MS } from '../room/lib/interact.mjs'
 
 // 2026-11-08 起提交的 scene2.json：房间动画全是首尾帧片子（tools/clips/room.mjs kf-import），六处停留画面，床沿是中心。
 // 2026-11-09 加了第七处 wake（睡着时来消息，躺着拿床头柜上的手机看）：只从睡觉过去，回睡觉或者去床沿。
+// 灯灭版的路径校验、素材清单、姿势图和播片回退；页面使用假 DOM / video 和 harness 的可控时钟，不加载真实媒体。
 const raw = () => JSON.parse(read(SCENE_FILE))
+/** 保留灯灭底图，只去掉片子和姿势图的灯灭版，复查旧场景的滤镜路径。 */
+const withoutOff = () => {
+  const json = raw()
+  for (const entry of [...json.transitions, ...Object.values(json.loops), ...Object.values(json.reactions), ...Object.values(json.actions ?? {}).flat(), json.lamp]) {
+    delete entry.off; delete entry.toOff
+  }
+  for (const pose of Object.values(json.poses)) delete pose.off
+  return json
+}
 const scene = parseScene(raw())
 const exists = (p) => existsSync(path.join(here, SCENE_DIR, p))
 const PLACES = ['bed', 'sleep', 'phone', 'desk', 'rug', 'window', WAKE]
+
+test('scene off variants: every clip entry checks relative webm paths, including lamp.toOff', () => {
+  const entryAt = (json) => {
+    json.actions = { desk: [{ ...json.loops.desk, name: 'stretch' }] }
+    return [
+      ['transition', json.transitions[0], 'off', (s) => s.transitions[0]],
+      ['loop', json.loops.desk, 'off', (s) => s.loops.desk],
+      ['reaction', json.reactions.desk, 'off', (s) => s.reactions.desk],
+      ['action', json.actions.desk[0], 'off', (s) => s.actions.desk[0]],
+      ['lamp', json.lamp, 'off', (s) => s.lamp],
+      ['lamp', json.lamp, 'toOff', (s) => s.lamp],
+    ]
+  }
+  for (let i = 0; i < 6; i++) {
+    for (const value of ['clips/night.off.webm', 'clips/night.WEBM', 'clips/a..b.webm', undefined]) {
+      const json = raw(), [name, entry, field, parsedEntry] = entryAt(json)[i]
+      entry[field] = value
+      assert.equal(parsedEntry(parseScene(json))[field], value, `${name}.${field} 接受相对路径或省略`)
+    }
+    for (const value of ['', false, 1, {}, [], 'clips/night.mp4', '/tmp/x.webm', '\\tmp\\x.webm', 'C:\\tmp\\x.webm', 'https://x/y.webm', 'file:x.webm', '../x.webm', 'clips/../x.webm', 'clips\\..\\x.webm']) {
+      const json = raw(), [name, entry, field] = entryAt(json)[i]
+      entry[field] = value
+      assert.throws(() => parseScene(json), new RegExp(`的 ${field} 要是 assets/room2 下的 \\.webm 相对路径`), `${name}.${field}: ${JSON.stringify(value)}`)
+    }
+  }
+})
+
+test('scene off variants: pose names are checked; clip and image inventories include variants once', () => {
+  for (const off of ['', false, 1, {}, []]) {
+    const json = raw(); json.poses.desk.off = off
+    assert.throws(() => parseScene(json), /poses\.desk 的 off 要是图名/)
+  }
+  const json = withoutOff()
+  json.transitions = [{ from: 'bed', to: 'desk', clip: 'clips/walk.webm', off: 'clips/walk.off.webm', ms: 5000 }]
+  json.loops = { desk: { clip: 'clips/idle.webm', off: 'clips/shared.off.webm', ms: 5000 } }
+  json.reactions = { desk: { clip: 'clips/poke.webm', off: 'clips/shared.off.webm', ms: 5000, peakMs: 2000 } }
+  json.actions = { desk: [{ clip: 'clips/stretch.webm', off: 'clips/stretch.off.webm', ms: 5000 }] }
+  json.lamp = { clip: 'clips/lamp.webm', off: 'clips/lamp.off.webm', toOff: 'clips/lamp.to-off.webm', ms: 4000, toggleMs: 1800 }
+  json.poses.desk.off = 'poses/shared-off'
+  json.poses.bed.off = 'poses/shared-off'
+  const sc = parseScene(json)
+  assert.equal(sc.poses.desk.off, 'poses/shared-off')
+  assert.deepEqual(sceneClips(sc).sort(), [
+    'clips/walk.webm', 'clips/walk.off.webm', 'clips/idle.webm', 'clips/poke.webm', 'clips/shared.off.webm',
+    'clips/stretch.webm', 'clips/stretch.off.webm', 'clips/lamp.webm', 'clips/lamp.off.webm', 'clips/lamp.to-off.webm',
+  ].sort())
+  assert.deepEqual(sceneComponentImages(sc).sort(), [
+    'rug-empty', 'desk-empty', 'bed-empty', 'poses/shared-off',
+    ...PLACES.flatMap((name) => [`poses/${name}`, `poses/${name}-empty`]),
+  ].sort())
+  assert.deepEqual(sceneClips(null), [])
+})
+
+test('componentImages: only the seated pose with an off image switches to dark; empty and unregistered poses keep their old views', () => {
+  assert.deepEqual(componentImages(scene, 'desk', { lampOff: true })['pose-desk'], { image: 'poses/desk-off', scale: 1, composite: true, dark: true })
+  for (const options of [undefined, { lampOff: false }]) {
+    assert.deepEqual(componentImages(scene, 'desk', options)['pose-desk'], { image: 'poses/desk', scale: 1, composite: true })
+  }
+  assert.deepEqual(componentImages(scene, null, { lampOff: true })['pose-desk'], { image: 'poses/desk-empty', scale: 1, composite: false })
+  assert.deepEqual(componentImages(scene, 'bed', { lampOff: true })['pose-bed'], { image: 'poses/bed', scale: 1, composite: true })
+  assert.deepEqual(componentImages(scene, 'bed', { lampOff: true })['pose-desk'], { image: 'poses/desk-empty', scale: 1, composite: false })
+  assert.deepEqual(componentImages(parseScene(withoutOff()), 'desk', { lampOff: true })['pose-desk'], { image: 'poses/desk', scale: 1, composite: true })
+})
 
 test('committed scene: seven places, each a pose image with a loop; no free roaming; every clip and pose file exists', () => {
   assert.deepEqual(Object.keys(scene.anchors).sort(), [...PLACES].sort())
@@ -23,6 +96,7 @@ test('committed scene: seven places, each a pose image with a loop; no free roam
     const pose = scene.poses[name]
     assert.ok(pose, `${name} 有姿势图`)
     assert.ok(exists(`${pose.image}.png`) && exists(`${pose.image}-empty.png`), `${pose.image}.png 和 -empty.png 都在`)
+    if (pose.off) assert.ok(exists(`${pose.off}.png`), `${name} 的灯灭姿势图在`)
     assert.ok(scene.loops[name], `${name} 有原地循环`)
   }
   for (const clip of sceneClips(scene)) assert.ok(exists(clip), `${clip} 在`)
@@ -191,17 +265,27 @@ test('lamp off: the scene registers a picture of the desk with the lamp out; the
   assert.equal(ui.lampOff.src, '../assets/room2/lamp-off.png')
   assert.deepEqual(['--ox', '--oy', '--ow', '--oh'].map((k) => ui.lampOff.properties[k]), ['0px', '0px', '776px', '687px'])
   assert.ok(!ui.stage.classList.contains('lamp-off'), '醒着：灯亮')
-  // 她在书桌前，老大把灯关了：舞台标 lamp-off（CSS 把这张图淡进来），她伸手按回来的片子标 clip-desk（跟着压暗），按到那一刻灯亮
+  // 她在书桌前，老大把灯关了：换灯灭姿势图，伸手按回来的片子自带光照，不再压暗。
   assert.ok(ui.demo().clip('bed', 'desk'))
+  assert.equal(ui.stage.dataset.clip, 'clips/bed-to-desk.webm', '灯亮时仍播灯亮版过渡')
+  assert.equal(ui.clip.src, '../assets/room2/clips/bed-to-desk.webm')
+  assert.equal(ui.demo().clipping().file, 'clips/bed-to-desk.webm')
+  assert.equal(ui.stage.dataset.clipDesk, 'ramp')
   ui.clip.fire('canplay'); ui.clip.fire('ended')
   ui.time.advance(CLIP_FADE_MS + FADE_MS)
   assert.equal(ui.demo().tap('lamp'), 'press-back')
   assert.ok(ui.stage.classList.contains('lamp-off'))
-  assert.equal(ui.stage.dataset.clipDesk, '1', '按灯的片子是坐在书桌前原地播的')
+  assert.equal(ui.things()['pose-desk'].shown, '../assets/room2/poses/desk-off.png')
+  assert.equal(ui.things()['pose-desk'].el.dataset.lampPose, 'off')
+  assert.equal(ui.stage.dataset.clip, 'clips/desk-lamp.off.webm')
+  assert.equal(ui.clip.src, '../assets/room2/clips/desk-lamp.off.webm')
+  assert.equal(ui.stage.dataset.clipDesk, '0', '灯灭版的按灯片自带光照')
   ui.clip.fire('canplay')
   ui.time.advance(scene.lamp.toggleMs + 5)
   assert.ok(!ui.stage.classList.contains('lamp-off'), '手按到灯：亮了')
   ui.clip.fire('ended')
+  assert.equal(ui.things()['pose-desk'].shown, '../assets/room2/poses/desk.png')
+  assert.equal(ui.things()['pose-desk'].el.dataset.lampPose, 'on')
   ui.time.advance(CLIP_FADE_MS + FADE_MS)
   assert.equal(ui.stage.dataset.clipDesk, undefined)
   // 离开书桌的片子：开头是那张带着亮桌面的姿势图，标 ramp（色调按播放进度放开，见下面的测试）
@@ -211,10 +295,10 @@ test('lamp off: the scene registers a picture of the desk with the lamp out; the
 
 // 2026-11-12：灯灭着走到书桌，片子最后半秒渐变成姿势图那一团（亮着的桌面和笔记本），切到压暗的姿势图又一下子暗下去。
 // 过渡片的色调改成按播放进度渐渐压上去 / 放开（lib/interact.mjs 的 clipTintAt / lampTintValues）。
-test('lamp off: a clip that walks to the desk darkens to the pose tint before its tail, one that leaves starts tinted and brightens; other clips are left alone', async () => {
+test('lamp off without variants: a clip that walks to the desk darkens to the pose tint before its tail, one that leaves starts tinted and brightens; other clips are left alone', async () => {
   const IDENTITY = lampTintValues(0), FULL = lampTintValues(1)
-  const ui = roomRenderer({ sceneJson: raw(), random: () => 0.5 })
-  await new Promise((resolve) => setTimeout(resolve, 5))
+  const ui = roomRenderer({ sceneJson: withoutOff(), random: () => 0.5 })
+  await ui.settled()
   const t = scene.transitions.find((c) => c.from === 'bed' && c.to === 'desk')
   // 先让她坐到床沿（路上要播的片子直接放完），老大关了灯，然后她去书桌
   const settle = () => { for (let n = 0; n < 4 && ui.stage.dataset.clip; n++) { ui.clip.fire('canplay'); ui.clip.fire('ended'); ui.time.advance(CLIP_FADE_MS + FADE_MS) } }
@@ -254,6 +338,109 @@ test('lamp off: a clip that walks to the desk darkens to the pose tint before it
   ui.time.advance(3000)
   assert.equal(ui.tintClip.attributes.values, IDENTITY)
 })
+
+/** 用可控时钟完成淡出；不等真实视频，也不等待真实时间。 */
+const playThrough = (ui) => { ui.clip.fire('canplay'); ui.clip.fire('ended'); ui.time.advance(CLIP_FADE_MS + FADE_MS) }
+async function darkRoom(sceneJson = raw()) {
+  const ui = roomRenderer({ sceneJson, random: () => 0.5 })
+  await ui.settled()
+  assert.equal(ui.demo().tap('lamp'), 'glance')
+  playThrough(ui)
+  assert.equal(ui.stage.dataset.lamp, 'off')
+  return ui
+}
+const assertFile = (ui, file, desk) => {
+  assert.equal(ui.stage.dataset.clip, file)
+  assert.equal(ui.clip.src, `../assets/room2/${file}`)
+  assert.equal(ui.demo().clipping()?.file, file, '调试接口给实际播放的文件')
+  assert.equal(ui.stage.dataset.clipDesk, desk)
+}
+
+test('lamp off: registered transitions use their off files in both directions without a tint ramp; demo only allows registered off transitions', async () => {
+  const ui = await darkRoom()
+  assert.equal(ui.demo().clip('bed', 'window'), false, '没有灯灭版的过渡不开放给手动演示')
+  assert.equal(ui.demo().clipping(), null)
+  assert.equal(ui.demo().clip('bed', 'desk'), true)
+  assertFile(ui, 'clips/bed-to-desk.off.webm', '0')
+  assert.equal(ui.demo().clipping().clip, 'clips/bed-to-desk.webm', '登记文件和实际文件分开报告')
+  ui.clip.fire('canplay')
+  ui.time.advance(scene.transitions.find((t) => t.to === 'desk').ms - 100)
+  assert.equal(ui.tintClip.attributes.values, undefined, '片尾也不启动色调矩阵')
+  ui.clip.fire('ended')
+  assert.equal(ui.things()['pose-desk'].shown, '../assets/room2/poses/desk-off.png')
+  assert.equal(ui.things()['pose-desk'].el.dataset.lampPose, 'off')
+  ui.time.advance(CLIP_FADE_MS + FADE_MS)
+  ui.demo().go('bed')
+  assertFile(ui, 'clips/desk-to-bed.off.webm', '0')
+  ui.clip.fire('canplay')
+  ui.time.advance(CLIP_TINT_EASE_MS + CLIP_TINT_RAMP_MS + 40)
+  assert.equal(ui.tintClip.attributes.values, undefined, '离开书桌也不启动色调矩阵')
+  ui.clip.fire('ended'); ui.time.advance(CLIP_FADE_MS + FADE_MS)
+  ui.demo().go('window')
+  assertFile(ui, 'clips/bed-to-window.webm', '0') // 没登记 off 的正常去处照旧播原片。
+})
+
+for (const kind of ['loop', 'reaction', 'action']) {
+  test(`lamp variants: ${kind} selects off in the dark and clip in the light`, async () => {
+    const json = raw()
+    if (kind === 'action') json.actions = { desk: [{ ...json.loops.desk, clip: 'clips/stretch.webm', off: 'clips/stretch.off.webm' }] }
+    const ui = await darkRoom(json)
+    ui.demo().go('desk'); playThrough(ui)
+    const start = () => kind === 'reaction' ? ui.demo().poke() : ui.demo().loop()
+    const base = kind === 'reaction' ? 'desk-poke' : kind === 'action' ? 'stretch' : 'desk-loop'
+    assert.ok(start())
+    assertFile(ui, `clips/${base}.off.webm`, '0')
+    playThrough(ui)
+    assert.equal(ui.demo().tap('lamp'), 'glance', '在书桌前自己点亮')
+    assert.equal(ui.things()['pose-desk'].shown, '../assets/room2/poses/desk.png')
+    assert.equal(ui.things()['pose-desk'].el.dataset.lampPose, 'on')
+    // 点灯会看一眼（反应片），先放完再单独触发待测的片。
+    playThrough(ui)
+    assert.ok(start())
+    assertFile(ui, `clips/${base}.webm`, '1')
+  })
+}
+
+for (const phase of ['loading', 'playing']) {
+  for (const [from, to] of [['bed', 'desk'], ['desk', 'bed']]) {
+    test(`lamp off: ${from} → ${to} error while ${phase} records the off file and retries clip with a ramp`, async () => {
+      const ui = await darkRoom()
+      if (from === 'desk') { ui.demo().go('desk'); playThrough(ui) }
+      ui.demo().go(to)
+      const base = `clips/${from}-to-${to}`
+      assertFile(ui, `${base}.off.webm`, '0')
+      if (phase === 'playing') ui.clip.fire('canplay')
+      ui.clip.fire('error')
+      assert.deepEqual([...ui.demo().failedClips()], [`${base}.off.webm`])
+      if (phase === 'playing') {
+        ui.time.advance(CLIP_FADE_MS + FADE_MS)
+        ui.demo().go(from); playThrough(ui)
+        ui.demo().go(to)
+      }
+      assertFile(ui, `${base}.webm`, 'ramp')
+      assert.equal(ui.tintClip.attributes.values, lampTintValues(from === 'desk' ? 1 : 0))
+      ui.clip.fire('canplay')
+      ui.time.advance(scene.transitions.find((t) => t.from === from && t.to === to).ms - 100)
+      assert.equal(ui.tintClip.attributes.values, lampTintValues(to === 'desk' ? 1 : 0), '回退后恢复旧的片头 / 片尾色调渐变')
+    })
+  }
+  for (const kind of ['loop', 'reaction']) {
+    test(`lamp off: ${kind} error while ${phase} falls back to clip with desk filtering on its next start`, async () => {
+      const ui = await darkRoom()
+      ui.demo().go('desk'); playThrough(ui)
+      const start = () => kind === 'loop' ? ui.demo().loop() : ui.demo().poke()
+      const base = kind === 'loop' ? 'desk-loop' : 'desk-poke'
+      assert.ok(start())
+      assertFile(ui, `clips/${base}.off.webm`, '0')
+      if (phase === 'playing') ui.clip.fire('canplay')
+      ui.clip.fire('error')
+      if (phase === 'playing') ui.time.advance(CLIP_FADE_MS + FADE_MS)
+      assert.deepEqual([...ui.demo().failedClips()], [`clips/${base}.off.webm`])
+      assert.ok(start())
+      assertFile(ui, `clips/${base}.webm`, '1')
+    })
+  }
+}
 
 test('clipTintAt / lampTintValues: how much to tint at a given moment, and the matrix it turns into', () => {
   const to = { from: 'bed', to: 'desk' }, away = { from: 'desk', to: 'bed' }

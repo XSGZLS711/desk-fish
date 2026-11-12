@@ -100,7 +100,7 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 .thing .layer.active { opacity: 1; }
 /* 台灯熄了：坐在桌前的她身边带着一圈亮桌面（姿势图、原地片子里都有），跟着暗下来、褪掉暖色；底图上的灯和桌面由 #lampoff 那张图盖 */
 #stage.lamp-off .thing[data-name="desk"] .layer,
-#stage.lamp-off .thing[data-name="pose-desk"] .layer,
+#stage.lamp-off .thing[data-name="pose-desk"]:not([data-lamp-pose="off"]) .layer,
 #stage.lamp-off[data-clip-desk="1"] #clip { filter: var(--lamp-off-her); }
 #clip { transition: filter var(--lamp-fade, 300ms) ease; }
 /* 走到书桌 / 离开书桌的过渡片：色调由 room.js 一帧帧改（#lamp-tint-clip 的矩阵），不走 CSS 的过渡 */

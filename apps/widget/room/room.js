@@ -274,8 +274,12 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   }
   function renderThings(fade) {
     if (!scene) return
-    const images = componentImages(scene, seated && (!hideHer || keptPose) ? place.anchor : null)
-    for (const [name, view] of Object.entries(images)) setThing(name, view, fade)
+    const images = componentImages(scene, seated && (!hideHer || keptPose) ? place.anchor : null, { lampOff: lampOff() })
+    for (const [name, view] of Object.entries(images)) {
+      setThing(name, view, fade)
+      // 灯灭版的姿势图自己就是灯灭的样子，CSS 不再给它上压暗的滤镜（room.css 的 data-lamp-pose）
+      if (things[name]) things[name].el.dataset.lampPose = view.dark ? 'off' : 'on'
+    }
     markHer()
   }
   /** 她坐进哪件家具，那件就是“她”：悬停 / 点它出状态条（.thing.her 的当前那张图开 pointer-events）。 */
@@ -369,9 +373,17 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   }
   function applyLamp() {
     const off = !lampIsOn(lamp)
+    const changed = stage.dataset.lamp != null && stage.dataset.lamp !== (off ? 'off' : 'on')
     lampEl.classList.toggle('off', off)
     stage.classList.toggle('lamp-off', off) // v2：台灯熄了，书桌组件压暗一点
     stage.dataset.lamp = off ? 'off' : 'on'
+    if (changed) {
+      // 姿势图有灯灭版的地方（书桌），原地播着的片子（循环 / 被戳）是按开始时的灯挑的那一份：灯变了就收掉、回到姿势图，
+      // 不然片子播完才换样子，她身上会跳一下。按灯的片自己带着亮灭的变化，不收；没登记灯灭版的场景照旧不打断（片子跟着滤镜暗下来）
+      const t = playing?.transition
+      if (t && playing.phase === 'playing' && t.from === t.to && t.cueMs == null && scene?.poses?.[t.from]?.off) finishClip()
+      renderThings(!playing && !instant) // 姿势图换成灯亮 / 灯灭的那一张
+    }
     syncLampTimer()
   }
   /** 音量：托盘关了 / 窗口不在前台 → 0；她睡着的时段减半。窗外不下雨了雨声也停。 */
@@ -712,7 +724,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     const a = (scene?.actions?.[place.anchor] ?? []).find((x) => x.name === name)
     if (!a || !idleHere() || blockedClips().has(a.clip)) return false
     lastAction[place.anchor] = a.name
-    return startClip({ from: place.anchor, to: place.anchor, clip: a.clip, ms: a.ms, rect: a.rect, holdFrom: true, loop: true, alpha: a.alpha === true }, place.anchor)
+    return startClip({ from: place.anchor, to: place.anchor, clip: a.clip, off: a.off, ms: a.ms, rect: a.rect, holdFrom: true, loop: true, alpha: a.alpha === true }, place.anchor)
   }
   /** 定格在姿势图上以后排下一次原地循环（同一个锚点已经排着就不重排，免得频繁的 applyDestination 一直往后推）。 */
   function scheduleLoop() {
@@ -729,7 +741,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   function playLoop() {
     const l = loopHere()
     if (!l) return false
-    return startClip({ from: place.anchor, to: place.anchor, clip: l.clip, ms: l.ms, rect: l.rect, holdFrom: true, loop: true, alpha: l.alpha === true }, place.anchor)
+    return startClip({ from: place.anchor, to: place.anchor, clip: l.clip, off: l.off, ms: l.ms, rect: l.rect, holdFrom: true, loop: true, alpha: l.alpha === true }, place.anchor)
   }
   /** 先换成正面站姿（淡入，0.4 秒）再做 next；已经是站姿就直接做。中途目的地变了就交回 applyDestination。 */
   function standThen(next) {
@@ -777,19 +789,24 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
    * 返回是否开始了（没 <video>、片子失败过就 false，调用方走原流程）。
    */
   function startClip(t, target, { stand = false } = {}) {
-    if (!t || !clipEl || failedClips.has(t.clip)) return false
+    if (!t || !clipEl) return false
+    // 灯灭着、这段登记了灯灭版（off）就播灯灭版：片子里她身边的桌面、椅子已经是灯灭的样子，不上滤镜（ownLight）。灯灭版坏过就退回灯亮版 + 滤镜
+    const dark = lampOff() && t.off && !failedClips.has(t.off)
+    const file = dark ? t.off : t.clip
+    const ownLight = Boolean(dark) || t.ownLight === true
+    if (failedClips.has(file)) return false
     cancelTransition()
     cut(true)
     renderThings(false) // 所有家具显示 from 的画面（本来就是；保险起见不淡入淡出地对齐一次）
-    playing = { transition: t, target, stand, phase: 'loading', switched: false, timer: null, extraTimers: [], onDone: t.onDone ?? null }
-    stage.dataset.clip = t.clip
+    playing = { transition: t, file, ownLight, target, stand, phase: 'loading', switched: false, timer: null, extraTimers: [], onDone: t.onDone ?? null }
+    stage.dataset.clip = file
     stage.dataset.clipKind = t.reaction ? 'reaction' : t.loop ? 'loop' : 'transition'
     // 坐在书桌前原地播的片（循环、被戳、按灯）带着她身边那圈亮桌面：灯灭时跟姿势图一样压暗（CSS 的 --lamp-off-her）；走动的片子只有她，不压
     const lampAnchor = scene.lamp?.anchor ?? 'desk'
     // 走到书桌 / 离开书桌的过渡片：片尾 / 片头渐变成那张带着亮桌面的姿势图，灯灭时得跟着渐渐压暗（'ramp'，色调按播放进度算，见 tintClip）
     const touchesDesk = t.alpha === true && t.from !== t.to && !t.reaction && !t.loop && (t.from === lampAnchor || t.to === lampAnchor)
-    stage.dataset.clipDesk = t.from === t.to && t.from === lampAnchor ? '1' : touchesDesk ? 'ramp' : '0'
-    playing.tint = touchesDesk ? { from: t.from, to: t.to, anchor: lampAnchor } : null
+    stage.dataset.clipDesk = ownLight ? '0' : t.from === t.to && t.from === lampAnchor ? '1' : touchesDesk ? 'ramp' : '0'
+    playing.tint = touchesDesk && !ownLight ? { from: t.from, to: t.to, anchor: lampAnchor } : null
     tintClip(0)
     stage.classList.toggle('clip-alpha', t.alpha === true)
     // 局部片子（rect）只盖她动的那一块；整间房的片铺满舞台
@@ -800,7 +817,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     clipEl.style?.setProperty?.('--ch', `${(rh / scene.height) * 100}%`)
     clipEl.classList.remove('show')
     clipEl.muted = true
-    clipEl.src = clipSrc(t.clip)
+    clipEl.src = clipSrc(file)
     clipEl.load?.()
     playing.timer = setTimeout(() => clipFailed('2 秒内没 canplay'), CLIP_LOAD_TIMEOUT_MS)
     return true
@@ -894,13 +911,13 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   function onClipError() {
     if (!playing) return
     if (playing.phase === 'loading') clipFailed('视频加载失败')
-    else if (playing.phase === 'playing') { failedClips.add(playing.transition.clip); finishClip() } // 播到一半坏了：直接到目标画面
+    else if (playing.phase === 'playing') { failedClips.add(playing.file); finishClip() } // 播到一半坏了：直接到目标画面
   }
   /** 加载失败：记下这段片、收起视频，走原流程（起身 → 走路 → 坐下）。 */
   function clipFailed(reason) {
     if (!playing) return
-    console.warn(`[room] 过渡片 ${playing.transition.clip} 用不了（${reason}），改走原流程`)
-    failedClips.add(playing.transition.clip)
+    console.warn(`[room] 过渡片 ${playing.file} 用不了（${reason}），改走原流程`)
+    failedClips.add(playing.file)
     clearClipTimer()
     const failedDone = playing.onDone
     playing = null
@@ -949,7 +966,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     const t = transitionFor(scene, from, to)
     if (!t) { console.warn(`[room] 没登记 ${from} → ${to} 的过渡片（scene2.json 的 transitions）`); return false }
     if (!clipEl) { console.warn('[room] 页面上没有 #clip'); return false }
-    if (lampOff()) { console.warn('[room] 熄灯时不播过渡片（书桌被压暗，首尾帧对不上）；先 roomDemo.life(null) / roomDemo.state(\'idle\') 开灯'); return false }
+    if (lampOff() && !t.off) { console.warn('[room] 熄灯时这段没有灯灭版（书桌被压暗，首尾帧对不上）；先 roomDemo.life(null) / roomDemo.state(\'idle\') 开灯'); return false }
     if (playing || walk || transition) settle()
     instant = true
     try {
@@ -961,6 +978,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
       renderThings(false)
     } finally { instant = false }
     failedClips.delete(t.clip) // 手动试的时候再给一次机会
+    if (t.off) failedClips.delete(t.off)
     const started = startClip(t, to)
     step({ type: 'roam', target: to, stayMs: 600_000 }) // 播片期间 applyDestination 不动；播完留在 to
     return started
@@ -1212,7 +1230,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     const r = scene.reactions?.[place.anchor]
     if (r && !blockedClips().has(r.clip)) {
       const plan = reactionPlan(r, random)
-      return startClip({ from: place.anchor, to: place.anchor, clip: r.clip, ms: plan.totalMs, clipMs: r.ms, rect: r.rect, holdFrom: true, loop: true, alpha: r.alpha === true, reaction: plan }, place.anchor)
+      return startClip({ from: place.anchor, to: place.anchor, clip: r.clip, off: r.off, ms: plan.totalMs, clipMs: r.ms, rect: r.rect, holdFrom: true, loop: true, alpha: r.alpha === true, reaction: plan }, place.anchor)
     }
     return playLoop()
   }
@@ -1286,7 +1304,10 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     const l = scene?.lamp
     if (playing && atLampSeat() && clipsEnabled()) { lampPending = { done, want }; return true }
     if (l && place.anchor === l.anchor && seated && !walk && !transition && !playing && clipsEnabled() && !blockedClips().has(l.clip)) {
-      const started = startClip({ from: l.anchor, to: l.anchor, clip: l.clip, ms: l.ms, rect: l.rect, holdFrom: true, loop: true, alpha: l.alpha === true, cueMs: l.toggleMs, onCue: press, onDone: done }, l.anchor)
+      // 片子里按下去那一刻前后各是一种样子：灯灭着按用 off（先灭后亮），灯亮着按用 toOff（先亮后灭）；没登记 / 坏过就用灯亮版 + 滤镜
+      const baked = lampOff() ? l.off : l.toOff
+      const useBaked = Boolean(baked) && !failedClips.has(baked)
+      const started = startClip({ from: l.anchor, to: l.anchor, clip: useBaked ? baked : l.clip, ownLight: useBaked, ms: l.ms, rect: l.rect, holdFrom: true, loop: true, alpha: l.alpha === true, cueMs: l.toggleMs, onCue: press, onDone: done }, l.anchor)
       if (started) return true
     }
     cancelTransition()
@@ -1498,7 +1519,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     settle, bubble: showBubble, hideBubble,
     behavior: () => behavior, place: () => ({ ...place }), walking: () => Boolean(walk), sprite: () => actor.dataset.sprite, scene: () => scene,
     seated: () => seated, things: () => Object.fromEntries(Object.entries(things).map(([name, t]) => [name, t.image])),
-    clip: demoClip, clipping: () => (playing ? { from: playing.transition.from, to: playing.transition.to, clip: playing.transition.clip, target: playing.target, phase: playing.phase } : null),
+    clip: demoClip, clipping: () => (playing ? { from: playing.transition.from, to: playing.transition.to, clip: playing.transition.clip, file: playing.file, target: playing.target, phase: playing.phase } : null),
     failedClips: () => [...failedClips],
     /** 马上在当前锚点播一遍原地循环片（要坐在有 loops 的姿势图里、开着灯）；返回是否开始了 */
     loop: playLoop, nextLoop: () => (loopTimer ? { anchor: loopTimer.anchor } : null),
