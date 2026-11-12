@@ -4,6 +4,8 @@
 
 鱼只在 Windows 上跑，Mac 是桌子。整体怎么分工、为什么 Mac 必须经回环转发访问、各部件谁调谁，见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；阶段目标和验收标准见 [PLAN.md](PLAN.md)，进度见 [STATUS.md](STATUS.md)。
 
+![desk-fish 架构图：Mac 桌子经回环转发和 Tailscale 连到 Windows 鱼缸里的 DSH](docs/img/architecture-dark.png)
+
 ## 现状（2026-11-04）
 
 | 东西 | 放哪 | 作用 | 文档 |
