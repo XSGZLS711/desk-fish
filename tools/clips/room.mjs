@@ -31,8 +31,8 @@ import { WIDGET_DIR, SCENE_PATH, loadScene, checkAnchor, stillLayers, stillArgs,
 import { fileURLToPath } from 'node:url'
 import { roomPrompt, seqPrompt, PROMPTS_DIR } from './lib/prompts.mjs'
 import { actionRegion, chooseWindow, featherMask, blendMask, FEATHER } from './lib/seq.mjs'
-import { herMatte, refineMatte, subjectMatte, pickSubject, medianPlate, medianPlateMasked, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, MATTE_RING, cutout, withAlpha, mixRgba, steadyWeight } from './lib/matte.mjs'
-import { subjectLabels } from './lib/subject.mjs'
+import { herMatte, refineMatte, subjectMatte, pickSubject, joinSubjects, medianPlate, medianPlateMasked, cleanPlate, fillPlate, coverage, halfGray3, morph, boxBlur, upsample, MATTE, MATTE_RING, cutout, withAlpha, mixRgba, steadyWeight } from './lib/matte.mjs'
+import { subjectLabels, subjectLabelsAt } from './lib/subject.mjs'
 import { maskedStats, herColorPlan, applyFix, describeFix } from './lib/her-color.mjs'
 import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
 
@@ -40,6 +40,10 @@ const say = sayFor('room')
 export const DEFAULTS = Object.freeze({ minSsim: 0.85, minPsnr: 20, ease: 0.25, maxFps: 30 })
 /** 首尾帧片子头尾向停留画面渐变的秒数（2026-11-09 从 0.25 加长：视频比停留画面糊一点，渐变短了能看出一跳）。 */
 export const KF_EASE = 0.5
+/** 第二遍主体分割把她那块裁出来时，四周多留这么多像素。 */
+export const SUBJECT_PAD = 40
+/** --moved 给了框时，拿片子一头这么多帧当「家具在原位」的背景。 */
+export const HOME_FRAMES = 12
 /** 按灯片：手按在灯上停多久、开始动之前留多久的起势、剪掉开头以后往姿势图混多久（秒）。 */
 export const PRESS_HOLD = 0.5, PRESS_LEAD = 0.1, PRESS_EASE = 0.25
 /** 局部片子：她的框四周再放宽这么多（动作会伸出首尾帧的框一点，比如坐下时裙摆、转身时头发）。 */
@@ -70,7 +74,7 @@ const USAGE = `用法：
   node tools/clips/room.mjs seq-prep <from> <to>
   node tools/clips/room.mjs seq-import <视频> <from> <to> [--speed 1.2] [--ease ${DEFAULTS.ease}] [--no-reverse] [--fast] [--no-register]
   node tools/clips/room.mjs kf-import <视频> <from> <to> --keys <停留画面目录> --window x,y,w,h [--reverse] [--speed 1.2] [--ease ${KF_EASE}] [--fast] [--no-register]
-      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--start <秒>] [--hold <秒>] [--name <片名>] [--region full|x,y,w,h] [--watermark off] [--subject off] [--moved keep] [--min-coverage 0.95]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，烘成 姿势 → 伸手按灯 → 停 --hold 秒 → 收手，开头不动的那段剪掉，--start 指定从原片第几秒开始；toggleMs = 手到位那一帧）、小动作（actions.<from>[]）
+      [--as reaction|lamp|action] [--peak <秒>] [--toggle <秒>] [--start <秒>] [--hold <秒>] [--name <片名>] [--region full|x,y,w,h] [--watermark off] [--subject off] [--moved keep|x,y,w,h] [--min-coverage 0.95]   ← to 是关键帧名而不是锚点：被戳反应（reactions.<from>，peakMs 自动找「到位」那一帧，片子烘成 姿势 → 高点 → 倒回姿势）、按台灯（lamp，烘成 姿势 → 伸手按灯 → 停 --hold 秒 → 收手，开头不动的那段剪掉，--start 指定从原片第几秒开始；toggleMs = 手到位那一帧）、小动作（actions.<from>[]）
   node tools/clips/room.mjs kf-rebake <锚点> [--scene <场景文件>] [--fast]   ← 把已登记的反应片重烘成「姿势 → 高点 → 倒回姿势」（2026-11-10 之前导入的只到高点、靠房间页往回拨）`
 
 /** 渲染一个锚点的静态画面到 PNG，返回 rgb24。 */
@@ -771,9 +775,17 @@ async function cmdKfImport(args) {
   const frameCount = Math.floor(all.length / fb)
   // 主体分割（macOS 自带的模型）：每帧一张「哪里是她」的标签图，和差合起来抠（见 MATTE_SUBJECT）；--subject off 或者跑不了就只按差精修
   if (values.subject != null && values.subject !== 'off') throw new Error(`--subject 只支持 off：${values.subject}`)
-  // --moved keep：片子里家具会动（进出书桌要拉开椅子）——和她不连着、但和背景反差大的整片也从片子里留下
-  if (values.moved != null && values.moved !== 'keep') throw new Error(`--moved 只支持 keep：${values.moved}`)
-  const keepMoved = values.moved === 'keep'
+  // --moved keep | x,y,w,h：片子里家具会动（进出书桌要拉开椅子）——和她不连着、但和背景反差大的整片也从片子里留下。
+  // 给一个框（底图像素）= 这件家具平时待的地方（挪动时不连着她的部分也在这个框里）：家具挪走以后露出来的地板比家具暗，
+  // 颜色上和影子分不开，框里的就不管像不像影子都留（不然房间里那把椅子还露着半截，看着是两把椅子叠在一起）；框外面的不留
+  let keepMoved = false
+  if (values.moved === 'keep') keepMoved = true
+  else if (values.moved != null) {
+    const z = String(values.moved).split(',').map(Number)
+    if (z.length !== 4 || z.some((v) => !Number.isFinite(v)) || z[2] <= 0 || z[3] <= 0) throw new Error(`--moved 只支持 keep 或 x,y,w,h：${values.moved}`)
+    keepMoved = { x1: z[0] - region.x, y1: z[1] - region.y, x2: z[0] + z[2] - 1 - region.x, y2: z[1] + z[3] - 1 - region.y }
+    say(`会动的家具平时在 (${z[0]}, ${z[1]}) 起 ${z[2]}×${z[3]} 这一块：这里露出来的地板也从片子里取`)
+  }
   // --min-coverage：精修后的留全门槛。停留画面里除了她还有别的会变的东西时调低（书桌那张的笔记本屏幕和房间里的不一样，片子结尾屏幕是房间里的样子，算不到她头上）
   const minFine = number(values['min-coverage'], '--min-coverage', { min: 0.5, max: 1, fallback: MIN_COVERAGE_FINE })
   let labelsAll = null
@@ -781,7 +793,7 @@ async function cmdKfImport(args) {
     say('主体分割：系统自带的模型逐帧认她（一两分钟）…')
     labelsAll = subjectLabels({ frames: all.subarray(0, frameCount * fb), width: win.w, height: win.h, say })
   }
-  let subjectFrames = 0, subjectMerged = 0, subjectCarried = 0, subjectPatched = 0, prevSubject = null
+  let subjectFrames = 0, subjectMerged = 0, subjectCarried = 0, subjectPatched = 0, subjectBoth = 0, subjectTrimmed = 0, prevSubject = null
   const subjectMissed = []
   const regionFrame = (k) => { const part = cropPixels(all.subarray(k * fb, (k + 1) * fb), win.w, win.h, inWin).buf; if (luts) applyLuts(part, luts); return part }
   const halves = []
@@ -823,6 +835,21 @@ async function cmdKfImport(args) {
     plateFull = medianPlateMasked(fullFrames, masks, plateFull)
   }
   fullFrames.length = 0
+  // 会动的家具平时待的那一块（--moved x,y,w,h）：背景改成「家具在原位」的样子——取片子里她离得远的那一头（那一块更像房间底图的一头）
+  // 12 帧的中位数。整段的中位数不行：椅子前一半时间在原位、后一半被拉开，中位数有的地方是椅子、有的地方是地板，
+  // 椅子拉开以后那里和「背景」没差，片子不出画面，房间里的椅子就露出来（两把椅子叠在一起）
+  if (keepMoved && typeof keepMoved === 'object' && frameCount > 2 * HOME_FRAMES) {
+    const z = { x1: Math.max(0, keepMoved.x1), y1: Math.max(0, keepMoved.y1), x2: Math.min(RW - 1, keepMoved.x2), y2: Math.min(RH - 1, keepMoved.y2) }
+    const away = (k) => { const f = regionFrame(k); let sum = 0, n = 0; for (let y = z.y1; y <= z.y2; y++) for (let x = z.x1; x <= z.x2; x++) { const q = (y * RW + x) * 3; sum += Math.abs(f[q] - shellRegion[q]) + Math.abs(f[q + 1] - shellRegion[q + 1]) + Math.abs(f[q + 2] - shellRegion[q + 2]); n += 3 } return n ? sum / n : 0 }
+    const atStart = away(0) <= away(frameCount - 1)
+    const ks = Array.from({ length: HOME_FRAMES }, (_, j) => (atStart ? j : frameCount - HOME_FRAMES + j))
+    const homeFull = medianPlate(ks.map(regionFrame))
+    for (let y = z.y1; y <= z.y2; y++) for (let x = z.x1; x <= z.x2; x++) {
+      const q = (y * RW + x) * 3
+      plateFull[q] = homeFull[q]; plateFull[q + 1] = homeFull[q + 1]; plateFull[q + 2] = homeFull[q + 2]
+    }
+    say(`会动的家具那一块的背景：取片子${atStart ? '开头' : '结尾'} ${HOME_FRAMES} 帧（家具在原位）`)
+  }
   const plateRgb = Buffer.alloc(hw * hh * 3)
   for (let j = 0; j < hw * hh; j++) for (let c = 0; c < 3; c++) plateRgb[j * 3 + c] = Math.max(0, Math.min(255, Math.round(plate[c][j])))
   writePng(tools, path.join(work, 'plate.png'), plateRgb, hw, hh)
@@ -868,7 +895,7 @@ async function cmdKfImport(args) {
     const r = Math.min(STEADY, k, last - k)
     const around = []
     for (let d = 1; d <= r; d++) { around.push(at(k - d).w, at(k + d).w) }
-    return emit(me.part, around.length ? steadyWeight(around, me.w, me.part, plateFull) : me.w, me.i)
+    return emit(me.part, around.length ? steadyWeight(around, me.w, me.part, plateFull, RW, RH) : me.w, me.i)
   }
   // 一帧抠好、稳好以后：配上透明度，开头几帧向起点停留画面渐变，进队列（队列留着最后 easeFrames 帧给结尾的渐变）
   const emit = (part, w, i) => {
@@ -894,7 +921,19 @@ async function cmdKfImport(args) {
       coarseLast = maskedMean(m.weight, mask, maskInB, poseWeight)
       let her = null
       if (labelsAll && i < frameCount) {
-        const pick = pickSubject(cropPixels(labelsAll.subarray(i * win.w * win.h, (i + 1) * win.w * win.h), win.w, win.h, inWin, 1).buf, m.weight)
+        const whole = pickSubject(cropPixels(labelsAll.subarray(i * win.w * win.h, (i + 1) * win.w * win.h), win.w, win.h, inWin, 1).buf, m.weight)
+        // 再认一遍：把她那一块（上一帧的她 ∪ 这一帧整幅认出来的她，四周留 SUBJECT_PAD）裁出来单独给模型——
+        // 她在整幅画面里太小，举起来的手臂、呆毛会漏；裁出来就认全了。两遍并起来用（joinSubjects）
+        let x0 = RW, y0 = RH, x1 = -1, y1 = -1
+        const seen = whole && !whole.merged ? whole.mask : null
+        if (prevSubject || seen) {
+          for (let y = 0, j = 0; y < RH; y++) for (let x = 0; x < RW; x++, j++) {
+            if ((prevSubject && prevSubject[j]) || (seen && seen[j])) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+          }
+        }
+        const again = x1 < 0 ? null : subjectLabelsAt({ frame: part, width: RW, height: RH, box: { x0: x0 - SUBJECT_PAD, y0: y0 - SUBJECT_PAD, x1: x1 + SUBJECT_PAD, y1: y1 + SUBJECT_PAD } })
+        const pick = joinSubjects(whole, again ? pickSubject(again, m.weight) : null)
+        if (pick?.both) subjectBoth++
         // 她和地毯之类被模型圈成了一个：拿上一帧的她去剔；模型这一帧没认出她：沿用上一帧的位置。都得有上一帧，没有就这一帧按差精修
         const clean = pick && !pick.merged
         if (clean || prevSubject) {
@@ -903,6 +942,7 @@ async function cmdKfImport(args) {
           prevSubject = Uint8Array.from(her, (v) => (v > 0.5 ? 1 : 0))
           subjectFrames++
           if (info.carried) subjectCarried++; else if (pick.merged) subjectMerged++; else if (info.patched) subjectPatched++
+          if (info.trimmed) subjectTrimmed++
         } else subjectMissed.push(i)
       }
       if (!her) her = refineMatte(m.weight, part, plateFull, RW, RH, undefined, litZone)
@@ -948,6 +988,7 @@ async function cmdKfImport(args) {
     writePng(tools, path.join(work, `matte-${name}.png`), img, RW, RH)
   }
   if (wmFrames) say(`注意：有 ${wmFrames} 帧她进到了左上角水印那块，那里换成了底图——她会缺一角。原片左上角没有「AI生成」字样的话加 --watermark off 重导`)
+  if (labelsAll) say(`主体分割：${subjectBoth} / ${frameCount} 帧两遍（整幅画面、把她那块裁出来）都认出了她；${subjectTrimmed} 帧剔掉了模型多圈进来的背景`)
   if (labelsAll) say(`主体分割：${subjectFrames} / ${frameCount} 帧用上了${subjectMerged || subjectCarried || subjectPatched ? `（其中 ${subjectMerged} 帧模型把她和别的东西圈在一起，按上一帧的她剔开；${subjectCarried} 帧模型没认出她，沿用上一帧的位置；${subjectPatched} 帧模型漏了一块，拿上一帧补上）` : ''}${subjectMissed.length ? `；其余的没有上一帧可用，按差精修（第 ${frameRanges(subjectMissed)} 帧）` : ''}`)
   say(`她的身子留下了：首帧 ${(covFirst * 100).toFixed(1)}%、尾帧 ${(covLast * 100).toFixed(1)}%（精修前 ${(coarseFirst * 100).toFixed(1)}%、${(coarseLast * 100).toFixed(1)}%）`)
   if (Math.min(coarseFirst, coarseLast) < MIN_COVERAGE || Math.min(covFirst, covLast) < minFine) {

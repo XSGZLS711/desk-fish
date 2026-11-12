@@ -3,6 +3,7 @@
  * lib/matte.mjs 按差异抠她（视频自己的时间中位数当背景）；registerLoop 只改 loops 那一段。
  * 2026-11-11：抠像收边（herMatte 的 o.ring）和原分辨率精修（refineMatte / medianPlate）——画面全是合成的色块，不读真片子。
  * 2026-11-11：主体分割 + 差（pickSubject / subjectMatte）用手画的 0/1 图当模型结果；subjectLabels 的 swiftc 和小工具用替身 spawn，临时目录里放假的源码和可执行文件。
+ * 2026-11-12：两遍主体合并、限距补回、影子筛除、家具框和时间稳权重用手画的小图；subjectLabelsAt 用替身 spawn 核对裁出的 rgb 和标签放回的位置，不跑真模型。
  * 2026-11-09：视频比窗口小时补的黑边不算她（validRect / herMatte 的 valid）、大洞不填（cleanBlobs 的 maxHole）、
  * 她的颜色往停留画面上拉（lib/her-color.mjs）。
  */
@@ -16,8 +17,8 @@ import { SCENE_PATH, registerLoop, registerPose, registerReaction, registerActio
 import { maskBox, evenRectWithin, maskOutBox, colorLuts, WATERMARK, KF_SCENE_PATH, validRect, cropFilter, settleIndex, frameRanges } from '../tools/clips/room.mjs'
 import { maskedStats, statFix, herColorPlan, applyFix, HER_FIX } from '../tools/clips/lib/her-color.mjs'
 import { mirrorFilter, mirrorFrames, pressPlan, motionStart, steadyFps } from '../tools/clips/lib/media.mjs'
-import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage, MATTE, MATTE_RING, MATTE_FINE, MATTE_SUBJECT, refineMatte, medianPlate, medianPlateMasked, steadyWeight, pickSubject, subjectMatte } from '../tools/clips/lib/matte.mjs'
-import { subjectLabels, labelsMatch } from '../tools/clips/lib/subject.mjs'
+import { boxBlur, morph, cleanBlobs, cleanPlate, herMatte, halfGray3, upsample, fillPlate, coverage, MATTE, MATTE_RING, MATTE_FINE, MATTE_SUBJECT, STEADY, refineMatte, medianPlate, medianPlateMasked, steadyWeight, shadeLike, pickSubject, joinSubjects, subjectMatte } from '../tools/clips/lib/matte.mjs'
+import { subjectLabels, subjectLabelsAt, labelsMatch } from '../tools/clips/lib/subject.mjs'
 
 test('kf: maskBox finds the outline, evenRectWithin pads/clamps to even numbers inside the window, maskOutBox zeroes the watermark corner with a ramp', () => {
   const W = 20, H = 10, m = new Uint8Array(W * H)
@@ -219,7 +220,29 @@ test('pickSubject: keeps the subject that covers the coarse matte, flags it merg
   assert.equal(pickSubject(new Uint8Array(W * H), weight), null)
 })
 
-test('subjectMatte: the model says where she is — same-colour patches inside stay, the leg gap and the shadow go, and the arm the model missed comes back through the difference', () => {
+test('joinSubjects: clean passes form a union with agreement marked 1 and doubt marked 2; merged or missing passes fall back to one', () => {
+  // 两张 4×2 小图：共同的身子、各自才认到的一点、两遍都没认到的背景。
+  const a = { mask: Uint8Array.from([0, 1, 1, 0, 0, 1, 0, 0]), merged: false }
+  const b = { mask: Uint8Array.from([0, 0, 1, 1, 0, 1, 0, 0]), merged: false }
+  assert.deepEqual(joinSubjects(a, b), {
+    mask: Uint8Array.from([0, 2, 1, 2, 0, 1, 0, 0]), merged: false, both: true,
+  }, '两遍都干净：并集，共同的记 1，只有一遍的记 2，背景仍是 0')
+  const ma = { ...a, merged: true }, mb = { ...b, merged: true }
+  for (const [left, right, expected, why] of [
+    [ma, b, b, '整幅那遍圈杂了，只用裁图那遍'],
+    [a, mb, a, '裁图那遍圈杂了，只用整幅那遍'],
+    [a, null, a, '只有干净的整幅那遍'],
+    [null, b, b, '只有干净的裁图那遍'],
+    [ma, null, ma, '只有圈杂的整幅那遍，保留 merged 交给后续处理'],
+    [null, mb, mb, '只有圈杂的裁图那遍，保留 merged'],
+    [ma, mb, ma, '两遍都圈杂了，优先整幅那遍'],
+  ]) assert.deepEqual(joinSubjects(left, right), { mask: expected.mask, merged: expected.merged, both: false }, why)
+  assert.equal(joinSubjects(null, null), null, '两遍都没认出她')
+  assert.deepEqual([...a.mask], [0, 1, 1, 0, 0, 1, 0, 0], '不改整幅那遍的标签')
+  assert.deepEqual([...b.mask], [0, 0, 1, 1, 0, 1, 0, 0], '不改裁图那遍的标签')
+})
+
+test('subjectMatte: the model says where she is — same-colour patches inside stay, the leg gap and the shadow go, and missed parts only come back within reach (zero means unlimited)', () => {
   const s = subjectScene()
   subjectMatte(s.weight, s.frame, s.plate, s.W, s.H, s.subject)
   assert.equal(s.at(50, 30), 1, '身子')
@@ -227,13 +250,52 @@ test('subjectMatte: the model says where she is — same-colour patches inside s
   assert.equal(s.at(50, 85), 1, '腿')
   assert.equal(s.at(60, 85), 0, '腿缝（带影子的地板）不是她')
   assert.equal(s.at(95, 60), 0, '影子不是她')
-  assert.equal(s.at(28, 33), 1, '模型漏掉的手：和她连着、和背景反差大，补回来')
+  assert.equal(s.at(40 - MATTE_SUBJECT.reach, 33), 1, '模型漏掉的手：轮廓外恰好 reach 个像素、和她连着、反差大，补回来')
+  assert.equal(s.at(28, 33), 0, '同一只手离模型轮廓更远的部分不补，交给第二遍识别')
+  const unlimited = subjectScene()
+  subjectMatte(unlimited.weight, unlimited.frame, unlimited.plate, unlimited.W, unlimited.H, unlimited.subject, { ...MATTE_SUBJECT, reach: 0 })
+  assert.equal(unlimited.at(28, 33), 1, 'reach = 0：不限范围，连着她的远处也补回（老行为）')
   assert.equal(s.at(120, 100), 0)
   assert.equal(s.at(30, 60), 0, '粗轮廓里别的地方（就是背景）透明')
   assert.throws(() => subjectMatte(s.weight, s.frame, s.plate, s.W, s.H, null), /至少要有一个/)
   // 没有粗轮廓的画面原样返回
   const empty = fineScene(40, 30, [90, 70, 60])
   assert.equal(subjectMatte(empty.weight, empty.frame, empty.plate, 40, 30, new Uint8Array(40 * 30)), empty.weight)
+})
+
+test('subjectMatte: a patch marked 2 needs contrast that is not a shadow; patches marked 1 stay trusted', () => {
+  const W = 80, H = 50, bg = [200, 160, 120]
+  for (const [rgb, expected, why] of [
+    [bg, 0, '只一遍认到的整片和背景一样：不要'],
+    [[40, 50, 220], 1, '只一遍认到的整片反差大、颜色不成比例：留下'],
+    [bg.map((v) => v * 0.7), 0, '只一遍认到的整片是影子，差虽超过 strong 也不要'],
+  ]) {
+    const s = fineScene(W, H, bg), subject = new Uint8Array(W * H)
+    // 左边 20×30 是两遍共同的身子（1），右边挨着一块 20×16 只有一遍认到（2）。
+    // 身子刻意和背景同色，确认 1 不会跟着 2 一起被剔掉。
+    for (let y = 10; y <= 39; y++) for (let x = 20; x <= 39; x++) subject[y * W + x] = 1
+    for (let y = 16; y <= 31; y++) for (let x = 40; x <= 59; x++) subject[y * W + x] = 2
+    s.paint(40, 16, 59, 31, rgb); s.cover(20, 10, 59, 39)
+    subjectMatte(s.weight, s.frame, s.plate, W, H, subject)
+    for (let y = 20; y <= 27; y++) for (let x = 44; x <= 55; x++) assert.equal(s.at(x, y), expected, `${why}（${x},${y}）`)
+    assert.equal(s.at(28, 24), 1, '共同认到的身子，和背景同色也不受影响')
+  }
+})
+
+test('subjectMatte: a connected high-contrast shadow is not added, but a book at the same position is', () => {
+  const W = 80, H = 60, bg = [200, 160, 120]
+  for (const [rgb, expected, why] of [
+    [bg.map((v) => v * 0.7), 0, '连着她的影子，和背景差 48 ≥ strong，也不补'],
+    [[40, 50, 220], 1, '同位置换成颜色不成比例的书，就补回来'],
+  ]) {
+    const s = fineScene(W, H, bg), subject = new Uint8Array(W * H)
+    s.paint(20, 10, 39, 49, [40, 50, 220]); s.paint(40, 22, 49, 37, rgb)
+    s.cover(20, 10, 49, 49)
+    for (let y = 10; y <= 49; y++) for (let x = 20; x <= 39; x++) subject[y * W + x] = 1
+    subjectMatte(s.weight, s.frame, s.plate, W, H, subject)
+    assert.equal(s.at(43, 29), expected, why)
+    assert.equal(s.at(28, 29), 1, '身子照样保留')
+  }
 })
 
 test('subjectMatte with the previous frame: a merged subject is cut back to where she was, a frame the model missed is carried over, a chunk the model dropped is patched in', () => {
@@ -289,9 +351,12 @@ test('subjectMatte: a merged subject that barely overlaps where she was is ignor
   assert.equal(info2.carried, false)
 
   // 离她远的一把「椅子」（和背景反差大的一整块，粗轮廓里有）：默认不要，moved 才留；零星小块怎么都不要
-  const chair = (moved) => {
+  const chair = (moved, shadow = false) => {
     const c = subjectScene()
-    c.paint(100, 75, 125, 100, [150, 100, 50]); c.cover(100, 75, 125, 100)
+    // 这块背景画亮一些，让 ×0.7 的影子也超过 strong，不能只靠差的门槛排除。
+    const bg = [200, 180, 160]
+    for (let y = 75; y <= 100; y++) for (let x = 100; x <= 125; x++) c.plate.set(bg, (y * c.W + x) * 3)
+    c.paint(100, 75, 125, 100, shadow ? bg.map((v) => v * 0.7) : [150, 100, 50]); c.cover(100, 75, 125, 100)
     c.paint(120, 30, 124, 34, [150, 100, 50]); c.cover(120, 30, 124, 34) // 25 个像素的小块
     subjectMatte(c.weight, c.frame, c.plate, c.W, c.H, c.subject, MATTE_SUBJECT, null, false, null, moved)
     return c
@@ -300,8 +365,41 @@ test('subjectMatte: a merged subject that barely overlaps where she was is ignor
   const kept = chair(true)
   assert.equal(kept.at(112, 88), 1, 'moved：拉开的椅子从片子里留下')
   assert.equal(kept.at(122, 32), 0, '小块不算家具')
+  assert.equal(chair(true, true).at(112, 88), 0, 'moved：同位置的大片影子差也超过 strong，但不留')
   assert.equal(kept.at(50, 30), 1); assert.equal(kept.at(95, 60), 0, '影子照样不要')
   assert.ok(25 < MATTE_SUBJECT.movedMin && 26 * 26 >= MATTE_SUBJECT.movedMin)
+})
+
+test('subjectMatte: a moved box keeps small low-contrast patches even if shadow-like, excludes outside patches, and closes gaps between stripes', () => {
+  const W = 120, H = 100, bg = [200, 160, 120], home = { x1: 60, y1: 20, x2: 99, y2: 65 }
+  const scene = () => {
+    const s = fineScene(W, H, bg), subject = new Uint8Array(W * H)
+    s.paint(10, 10, 29, 39, [40, 50, 220]); s.cover(10, 10, 29, 39)
+    for (let y = 10; y <= 39; y++) for (let x = 10; x <= 29; x++) subject[y * W + x] = 1
+    return { ...s, subject }
+  }
+  const small = scene()
+  // 8×8 暗下去一成，平均差恰好 movedHome（16）< strong；不在粗轮廓里，只有框会把这里纳进来。
+  small.paint(64, 25, 71, 32, bg.map((v) => v * 0.9))
+  // 框外另画 26×16 的高反差整块，粗轮廓也盖着，不能因为 moved 开了就留下。
+  small.paint(60, 80, 85, 95, [40, 50, 220]); small.cover(60, 80, 85, 95)
+  assert.ok(8 * 8 < MATTE_SUBJECT.movedMin && 6 * 6 >= MATTE_SUBJECT.movedMinHome, '小片连同模糊后的内圈都够框内门槛，但不到普通家具门槛')
+  subjectMatte(small.weight, small.frame, small.plate, W, H, small.subject, MATTE_SUBJECT, null, false, null, home)
+  assert.equal(small.at(67, 28), 1, '框内差 ≥ movedHome 的小片，哪怕像影子也保留')
+  assert.equal(small.at(72, 88), 0, '框外的高反差整片不留')
+  assert.equal(small.at(18, 24), 1, '她照样保留')
+
+  const stripes = (close) => {
+    const s = scene()
+    // 三条隔开的 5×16 竖条，中间的 5 像素缝和背景完全一样。
+    for (const x of [64, 74, 84]) s.paint(x, 40, x + 4, 55, [40, 50, 220])
+    subjectMatte(s.weight, s.frame, s.plate, W, H, s.subject, { ...MATTE_SUBJECT, movedClose: close }, null, false, null, home)
+    return s
+  }
+  const open = stripes(0), closed = stripes(MATTE_SUBJECT.movedClose)
+  assert.equal(open.at(71, 47), 0, '关闭 movedClose：条与条之间的背景缝保持透明')
+  for (let x = 68; x <= 84; x++) assert.equal(closed.at(x, 47), 1, `开启 movedClose：条和两道缝都填实（x=${x}）`)
+  assert.equal(closed.at(57, 47), 0, '框外背景不被填进来')
 })
 
 // 2026-11-12：用户两段录屏——她身上一小块一小块地闪（每帧单独抠，边界来回跳）；书桌片里笔记本被当成她带进来（干净背景取错了）。
@@ -313,7 +411,7 @@ test('steadyWeight: a pixel that drops out or pops in for a frame or two is pull
   const prev = Float32Array.from([1, 0, 0.2, 0, 1, 0])
   const cur = Float32Array.from([0, 1, 0.9, 1, 0.6, 0])
   const next = Float32Array.from([1, 0, 0.4, 0, 0.2, 0])
-  const out = steadyWeight([prev, next], cur, frame, plate)
+  const out = steadyWeight([prev, next], cur, frame, plate, 6, 1)
   assert.equal(out[0], 1, '掉一帧：补上')
   assert.equal(out[1], 0, '冒一帧、和背景差不多：压掉')
   assert.ok(Math.abs(out[2] - 0.4) < 1e-6, '半透明的也拉到中间那个')
@@ -322,14 +420,53 @@ test('steadyWeight: a pixel that drops out or pops in for a frame or two is pull
   assert.equal(out[5], 0)
   assert.deepEqual([...cur], [0, 1, 0.9, 1, 0.6, 0].map((v) => Math.fround(v)), '不改传进来的')
   // 前后各两帧：连着掉两帧的也补上（1,[0],0,1,1 → 1）；一路推过去的边界不动（0,0,[1],1,1 和 0,0,[0],1,1）
-  const one = (v) => Float32Array.from([v])
-  const px = Buffer.alloc(3, 100)
-  assert.equal(steadyWeight([one(1), one(0), one(1), one(1)], one(0), px, px)[0], 1, '连着掉两帧的第一帧')
-  assert.equal(steadyWeight([one(0), one(1), one(1), one(1)], one(0), px, px)[0], 1, '连着掉两帧的第二帧')
-  assert.equal(steadyWeight([one(1), one(0), one(0), one(1)], one(0), px, px)[0], 0, '前后各一帧夹不住连着两帧的——所以要各两帧')
-  assert.equal(steadyWeight([one(0), one(1), one(0), one(1)], one(1), px, px)[0], 1, '边界推过来：这一帧刚有')
-  assert.equal(steadyWeight([one(0), one(1), one(0), one(1)], one(0), px, px)[0], 0, '边界推过来：这一帧还没有')
-  assert.equal(steadyWeight([], one(0.3), px, px)[0], Math.fround(0.3), '两边没有帧：原样')
+  // 给孤立像素留出两边背景，避免 1×1 整幅图在新规则里被当成「成片变化」。
+  const one = (v) => Float32Array.from([0, 0, v, 0, 0])
+  const px = Buffer.alloc(5 * 3, 100)
+  assert.equal(steadyWeight([one(1), one(0), one(1), one(1)], one(0), px, px, 5, 1)[2], 1, '连着掉两帧的第一帧')
+  assert.equal(steadyWeight([one(0), one(1), one(1), one(1)], one(0), px, px, 5, 1)[2], 1, '连着掉两帧的第二帧')
+  assert.equal(steadyWeight([one(1), one(0), one(0), one(1)], one(0), px, px, 5, 1)[2], 0, '前后各一帧夹不住连着两帧的——所以要各两帧')
+  assert.equal(steadyWeight([one(0), one(1), one(0), one(1)], one(1), px, px, 5, 1)[2], 1, '边界推过来：这一帧刚有')
+  assert.equal(steadyWeight([one(0), one(1), one(0), one(1)], one(0), px, px, 5, 1)[2], 0, '边界推过来：这一帧还没有')
+  assert.equal(steadyWeight([], one(0.3), px, px, 5, 1)[2], Math.fround(0.3), '两边没有帧：原样')
+})
+
+test('steadyWeight: low-contrast thin pop-ins go; solid pop-ins need non-shadow contrast, and solid dropouts follow whether the background is exposed', () => {
+  const W = 24, H = 24, bg = [200, 160, 120]
+  for (const width of [1, 2]) {
+    const s = fineScene(W, H, bg), zero = new Float32Array(W * H)
+    s.cover(8, 8, 8 + width - 1, 15); s.paint(8, 8, 8 + width - 1, 15, [208, 168, 128])
+    const out = steadyWeight([zero, zero], s.weight, s.frame, s.plate, W, H)
+    for (let y = 8; y <= 15; y++) for (let x = 8; x < 8 + width; x++) assert.equal(out[y * W + x], 0, `${width} 像素宽的细条冒一帧，反差小：压掉`)
+  }
+  // 8×8 方块四周都留空，不靠画面边界变厚；同一张小图只换颜色和时间上的有无。
+  for (const [rgb, popping, expected, why] of [
+    [[210, 170, 130], true, 1, '成片冒出来、差恰好 same 且不像影子：腿迈到这里，留着'],
+    [bg, true, 0, '成片冒出来、颜色却是背景：压掉'],
+    [bg.map((v) => v * 0.7), true, 0, '成片冒出来、只是背景 ×0.7 的影子：压掉'],
+    [bg, false, 0, '成片掉了、露出来的确实是背景：由它掉'],
+    [[40, 50, 220], false, 1, '成片掉了、这里明显不是背景：模型漏了，补回来'],
+  ]) {
+    const s = fineScene(W, H, bg), zero = new Float32Array(W * H)
+    s.cover(8, 8, 15, 15); s.paint(8, 8, 15, 15, rgb)
+    const cur = popping ? s.weight : zero, neighbour = popping ? zero : s.weight
+    const out = steadyWeight([neighbour, neighbour], cur, s.frame, s.plate, W, H)
+    for (let y = 8; y <= 15; y++) for (let x = 8; x <= 15; x++) assert.equal(out[y * W + x], expected, `${why}（${x},${y}）`)
+    assert.equal(out[3 * W + 3], 0, '旁边一直是背景，不受影响')
+  }
+  assert.ok(STEADY.same === 10 && STEADY.same < STEADY.strong, '成片低反差的例子达到 same，但不到细条的 strong 门槛')
+})
+
+test('shadeLike: proportional darkening is a shadow; brightening, excessive darkening and mismatched channel ratios are not', () => {
+  const bg = [200, 160, 120], range = MATTE_SUBJECT.shade
+  // 五个像素共用同色背景，前一个是背景本身；从 i=1 起检查，顺便验 i 是像素编号。
+  const plate = Buffer.from([...bg, ...bg, ...bg, ...bg, ...bg])
+  const frame = Buffer.from([...bg, ...bg.map((v) => v * 0.7), ...bg.map((v) => v * 1.1), ...bg.map((v) => v * 0.3), 140, 64, 108])
+  assert.equal(shadeLike(frame, plate, 1, range), true, '三个通道一起 ×0.7：影子')
+  assert.equal(shadeLike(frame, plate, 2, range), false, '变亮到 ×1.1：不是影子')
+  assert.equal(shadeLike(frame, plate, 3, range), false, '暗到 ×0.3，低于范围下限：不是影子')
+  assert.equal(shadeLike(frame, plate, 4, range), false, '通道比例分别 0.7、0.4、0.9，相差太大：不是影子')
+  assert.equal(shadeLike(frame, plate, 1, [0.8, 1.02, 0.15]), false, '收紧传入的下限后，×0.7 不再算影子')
 })
 
 test('medianPlateMasked: the clean plate only takes frames where the model says "not a subject"; pixels she covers almost always fall back', () => {
@@ -406,6 +543,62 @@ test('subjectLabels: only on macOS; compiles the helper when it is missing, runs
   assert.equal(labelsMatch(frames, Buffer.alloc(23), 4, 3), false)
   assert.equal(frameRanges([0, 1, 2, 5, 7, 8]), '0–2、5、7–8')
   assert.equal(frameRanges([]), '')
+})
+
+test('subjectLabelsAt: sends only the clamped crop to the helper and places labels back in the full frame with zero outside', () => {
+  const W = 16, H = 14, frame = Buffer.alloc(W * H * 3), bin = path.join(os.tmpdir(), 'subject-mask-stub')
+  // 每个坐标三通道都不同，裁错列、漏一行、把 rgb 当标签裁都会被发现。
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) frame.set([x, y, x + y], (y * W + x) * 3)
+  const before = Buffer.from(frame)
+  for (const [box, crop, why] of [
+    [{ x0: 3, y0: 2, x1: 10, y1: 10 }, { x: 3, y: 2, w: 8, h: 9 }, '普通框，包含两头'],
+    [{ x0: -3, y0: -2, x1: 8, y1: 99 }, { x: 0, y: 0, w: 9, h: 14 }, '左、上、下越界，夹回画面'],
+    [{ x0: 6, y0: 4, x1: 99, y1: 99 }, { x: 6, y: 4, w: 10, h: 10 }, '右、下越界，夹回画面'],
+  ]) {
+    const rgb = []
+    for (let y = crop.y; y < crop.y + crop.h; y++) for (let x = crop.x; x < crop.x + crop.w; x++) rgb.push(x, y, x + y)
+    const labels = Buffer.alloc(crop.w * crop.h)
+    labels[0] = 1; labels[2 * crop.w + 3] = 2; labels[labels.length - 1] = 7
+    let calls = 0
+    const spawn = (cmd, args, opts) => {
+      calls++
+      assert.equal(cmd, bin, '只调用传进来的小工具，不编译、不跑真模型')
+      assert.deepEqual(args, [String(crop.w), String(crop.h)], `${why}：小工具收到裁图的宽高`)
+      assert.deepEqual(opts.input, Buffer.from(rgb), `${why}：小工具收到按行排列的裁图 rgb`)
+      assert.ok(opts.maxBuffer >= labels.length, '给返回的标签图留够空间')
+      return { status: 0, stdout: labels }
+    }
+    const out = subjectLabelsAt({ frame, width: W, height: H, box, bin, spawn })
+    const expected = new Uint8Array(W * H)
+    expected[crop.y * W + crop.x] = 1
+    expected[(crop.y + 2) * W + crop.x + 3] = 2
+    expected[(crop.y + crop.h - 1) * W + crop.x + crop.w - 1] = 7
+    assert.equal(calls, 1, `${why}：只识别这一块一次`)
+    assert.deepEqual(out, expected, `${why}：标签回到原位，保留标签值，框外全为 0`)
+  }
+  assert.deepEqual(frame, before, '裁图不改原帧')
+})
+
+test('subjectLabelsAt: helper failures, missing or wrongly sized labels, and boxes smaller than 8 pixels return null', () => {
+  const W = 16, H = 14, frame = Buffer.alloc(W * H * 3, 70), bin = path.join(os.tmpdir(), 'subject-mask-stub')
+  const box = { x0: 3, y0: 2, x1: 10, y1: 9 } // 正好 8×8
+  for (const [result, why] of [
+    [{ status: 9, stdout: Buffer.alloc(64) }, '退出失败，即使输出大小对也不要'],
+    [{ status: 0, error: new Error('假的启动失败'), stdout: Buffer.alloc(64) }, '启动报错'],
+    [{ status: 0 }, '没有 stdout'],
+    [{ status: 0, stdout: Buffer.alloc(63) }, '标签少一个字节'],
+    [{ status: 0, stdout: Buffer.alloc(65) }, '标签多一个字节'],
+  ]) {
+    let calls = 0
+    assert.equal(subjectLabelsAt({ frame, width: W, height: H, box, bin, spawn: () => { calls++; return result } }), null, why)
+    assert.equal(calls, 1, `${why}：调用一次后退回 null`)
+  }
+  for (const small of [
+    { x0: 3, y0: 2, x1: 9, y1: 9 }, // 宽只有 7
+    { x0: 3, y0: 2, x1: 10, y1: 8 }, // 高只有 7
+    { x0: 10, y0: 2, x1: 30, y1: 12 }, // 夹到画面后宽只有 6
+    { x0: 30, y0: 20, x1: 40, y1: 30 }, // 完全在画面外
+  ]) assert.equal(subjectLabelsAt({ frame, width: W, height: H, box: small, bin, spawn: () => { throw new Error('框太小不该调用小工具') } }), null, '框太小（含夹回后太小）：直接返回 null')
 })
 
 test('medianPlate: the full-resolution clean plate is the per-byte median over frames — a square that moves leaves no trace', () => {

@@ -449,8 +449,15 @@ export function mixRgba(a, b, t) {
  *     离上一帧的她 gateNear 个像素以内照收，gateFar 以内要和背景反差大才收，再远的不要（相邻两帧她只动几个像素）；
  *     这种帧实心多往里收 gateCore 个像素，靠边的交给差去定（她刚挪开的那一条是背景）。模型一帧都没认出她时也这么沿用上一帧。
  *   lostShare：上一帧她很里面的地方（往里 gateFar 个像素）这一帧有这么大一部分模型说不是她，算模型漏了一块，把上一帧的轮廓补进来。
+ *   reach：用差补回来的只到模型轮廓外这么多像素；shade：什么算「像影子」（见 subjectMatte 里的 shade）；
+ *   doubtStrong：两遍识别只有一遍说是她的一片，至少这么大一部分有证据（和背景反差大、又不像影子）才留；
+ *   newGap / newThick / newStrong：只有一遍识别可用时，模型多圈进来的整块怎么剔（见 subjectMatte）。
+ * 2026-11-12（用户：「压根儿没抠干净……每一帧都把她完完整整地抠出来，不附带任何其他的背景」）：
+ *   模型整幅画面认一遍会漏掉她举起来的手臂、呆毛（她在画面里太小）——kf-import 把她那一块裁出来再认一遍（subjectLabelsAt），
+ *   两遍并起来（joinSubjects）；手臂不再靠「和背景反差大、又连着她」去补，所以补回来的范围收到 reach 个像素：
+ *   原来不限范围，书架上被片子画变形的相框、她投在柜子上的影子、脚下的影子一帧连得上一帧连不上，就是她身边一块一块地闪。
  */
-export const MATTE_SUBJECT = Object.freeze({ strong: 30, core: 4, edge: 2, colour: 3, lo: 6, hi: 16, outLo: 20, outHi: 45, near: 4, minShare: 0.5, minCover: 0.15, gateNear: 2, gateFar: 12, gateCore: 4, lostShare: 0.08, movedMin: 150, mergedMin: 0.7, thin: 1 })
+export const MATTE_SUBJECT = Object.freeze({ strong: 30, core: 4, edge: 2, colour: 3, lo: 6, hi: 16, outLo: 20, outHi: 45, near: 4, minShare: 0.5, minCover: 0.15, gateNear: 2, gateFar: 12, gateCore: 4, lostShare: 0.08, movedMin: 150, movedMinHome: 24, movedHome: 16, movedWeak: 10, movedClose: 16, mergedMin: 0.7, thin: 1, reach: 6, newGap: 4, newThick: 6, newStrong: 0.5, doubtStrong: 0.25, shade: Object.freeze([0.45, 1.02, 0.15]) })
 
 /**
  * 模型给的标签图（0 = 背景，n = 第 n 个主体）里哪些是她：盖住粗轮廓（herMatte 的 weight > 0.5）不少的那些。
@@ -479,14 +486,34 @@ export function pickSubject(labels, weight, o = MATTE_SUBJECT) {
 }
 
 /**
+ * 两遍识别（整幅画面一遍、把她那块裁出来再一遍）各自选出来的她并成一张：两遍都说是她的记 1，只有一遍说是的记 2
+ * （subjectMatte 里按片看证据，没证据的整片不要）。有一遍把她和别的东西圈在一起（merged）就只用另一遍；
+ * 两遍都圈在一起、或者只有一遍认出她，原样用那一遍（先整幅的）。都没认出她返回 null。
+ * @param {{ mask: Uint8Array, merged: boolean } | null} a 整幅画面那一遍（pickSubject 的结果）
+ * @param {{ mask: Uint8Array, merged: boolean } | null} b 裁出来那一遍
+ * @returns {{ mask: Uint8Array, merged: boolean, both: boolean } | null}
+ */
+export function joinSubjects(a, b) {
+  const okA = Boolean(a) && !a.merged, okB = Boolean(b) && !b.merged
+  if (okA && okB) {
+    const mask = new Uint8Array(a.mask.length)
+    for (let i = 0; i < mask.length; i++) mask[i] = a.mask[i] && b.mask[i] ? 1 : a.mask[i] || b.mask[i] ? 2 : 0
+    return { mask, merged: false, both: true }
+  }
+  const one = okA ? a : okB ? b : a ?? b
+  return one ? { mask: one.mask, merged: one.merged, both: false } : null
+}
+
+/**
  * 原地重写一帧的权重：weight 是 herMatte 的粗轮廓，subject 是 pickSubject 选出来的她（0/1，w×h），frame、plate 同 refineMatte。
+ * subject 里的 2（joinSubjects：两遍识别只有一遍说是她）整片和背景没什么反差的不要。
  * 边上那一圈的颜色也会原地改（frame）。prev（0/1，w×h，可选）：上一帧抠出来的她——
  *   merged = true（pickSubject 说她和别的东西圈在一起）：用它剔掉多圈进来的东西；
  *   subject 传 null（这一帧模型没认出她）：只靠它，她在上一帧的位置附近；
  *   都不是：模型说了算，但这一帧比上一帧突然丢了 lostShare 以上的身子时把上一帧的轮廓补进来。
- * subject 和 prev 至少要有一个。info（可选）：填上 { patched, gated, carried } 说这一帧走的哪条路
+ * subject 和 prev 至少要有一个。info（可选）：填上 { patched, gated, carried, trimmed } 说这一帧走的哪条路（trimmed：剔掉了多少像素）
  * （carried：没用模型，沿用上一帧——包括 merged 的主体和上一帧的她重合不到 mergedMin 的时候）。
- * moved = true：和她不连着、但和背景反差大的整片（≥ movedMin 个像素）也留下——片子里家具会动的时候用（kf-import --moved keep）。
+ * moved = true 或一个框 { x1, y1, x2, y2 }（这件家具待的地方：只管框里的，框里露出来的地板也算，不管像不像影子；背景要传「家具在原位」的样子）：和她不连着、但和背景反差大的整片（≥ movedMin 个像素，不像影子）也留下，片与片之间 movedClose 个像素以内的缝填实——片子里家具会动的时候用（kf-import --moved keep）。
  * @returns {Float32Array} 同一个 weight
  */
 export function subjectMatte(weight, frame, plate, w, h, subject, o = MATTE_SUBJECT, prev = null, merged = false, info = null, moved = false) {
@@ -497,8 +524,12 @@ export function subjectMatte(weight, frame, plate, w, h, subject, o = MATTE_SUBJ
   if (x1 < 0) return weight
   const pad = o.near + o.edge + 1
   x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad)
+  // 会动的家具平时待的那一块（moved 给了框）整个算进来：粗轮廓不一定盖得到那里露出来的地板
+  const home = moved && typeof moved === 'object' ? moved : null
+  if (home) { x0 = Math.max(0, Math.min(x0, home.x1)); y0 = Math.max(0, Math.min(y0, home.y1)); x1 = Math.min(w - 1, Math.max(x1, home.x2)); y1 = Math.min(h - 1, Math.max(y1, home.y2)) }
   const bw = x1 - x0 + 1, bh = y1 - y0 + 1, N = bw * bh
   const full = (i) => (y0 + ((i / bw) | 0)) * w + x0 + (i % bw)
+  const inHome = (i) => { if (!home) return false; const x = x0 + (i % bw), y = y0 + ((i / bw) | 0); return x >= home.x1 && x <= home.x2 && y >= home.y1 && y <= home.y2 }
   const d = new Float32Array(N), diff = new Float32Array(N)
   for (let c = 0; c < 3; c++) {
     for (let y = 0; y < bh; y++) {
@@ -540,46 +571,132 @@ export function subjectMatte(weight, frame, plate, w, h, subject, o = MATTE_SUBJ
   // 「反差大」只认成片的：一两个像素宽的细线（家具的边——片子和底图差一两个像素、笔记本屏幕的边框）不算，
   // 不然她身边的笔记本、桌沿描着一圈片子里亮着灯的边
   const raw = new Uint8Array(N)
-  for (let i = 0; i < N; i++) raw[i] = support[i] && d[i] >= o.strong ? 1 : 0
+  for (let i = 0; i < N; i++) raw[i] = (support[i] || inHome(i)) && d[i] >= o.strong ? 1 : 0
   const thick = morph(morph(raw, bw, bh, -o.thin), bw, bh, o.thin)
+  for (let i = 0; i < N; i++) strong[i] = raw[i] && thick[i] ? 1 : 0
+  let extra = null, trimmed = 0
+  // 像影子：见 shadeLike
+  const shade = (i) => shadeLike(frame, plate, full(i), o.shade)
+  // 「是她」的证据：和背景反差大、又不像影子
+  const hot = new Uint8Array(N)
+  for (let i = 0; i < N; i++) hot[i] = strong[i] && !shade(i) ? 1 : 0
+  // 一片一片地数（4 邻接）：从 seeds 里的像素出发、沿 inside 连成的每一片，有证据的像素不到 need 这么大一部分就整片记进 extra
+  const dropWeak = (seeds, inside, need) => {
+    const seen = new Uint8Array(N)
+    for (let s0 = 0; s0 < N; s0++) {
+      if (!seeds[s0] || seen[s0]) continue
+      const members = []
+      let hits = 0
+      top = 0; stack[top++] = s0; seen[s0] = 1
+      while (top) {
+        const p = stack[--top]; members.push(p); if (hot[p]) hits++
+        const x = p % bw, y = (p / bw) | 0
+        for (const q of [x > 0 ? p - 1 : -1, x < bw - 1 ? p + 1 : -1, y > 0 ? p - bw : -1, y < bh - 1 ? p + bw : -1]) {
+          if (q >= 0 && inside[q] && !seen[q]) { seen[q] = 1; stack[top++] = q }
+        }
+      }
+      if (hits >= members.length * need) continue
+      extra ??= new Uint8Array(N)
+      for (const p of members) extra[p] = 1
+      trimmed += members.length
+    }
+  }
+  // 两遍识别（joinSubjects）只有一遍说是她的地方：整片没什么证据的不要——一遍把地毯、被子圈进来，另一遍没有
+  let joined = false
+  if (subject) {
+    const doubt = new Uint8Array(N)
+    for (let i = 0; i < N; i++) if (sub(i) === 2) { doubt[i] = 1; joined = true }
+    if (joined) dropWeak(doubt, doubt, o.doubtStrong)
+  }
+  // 模型这一帧多圈进来一整块（她脚下的地毯、床沿的被子、她的影子——只圈进来一两帧，播起来就是闪一下）：
+  // 离上一帧的她 newGap 个像素以外、又厚（往里收 newThick 个像素还有剩）的一片，相邻两帧她挪不出这么大一块；
+  // 这一片里和背景反差大的不到 newStrong 就剔掉（像影子的不算反差大）。反差大的留着——那是她刚拿起来的书之类真在动的东西。
+  // 只在这一帧只有一遍识别可用时这么剔：两遍都说是她的地方不动——走路时后面那条腿在阴影里、和地毯一个颜色、
+  // 一帧挪十几个像素，正好是「离上一帧远、厚、没反差」，剔了腿就缺一截（两遍都认的才是模型最可信的地方）。
+  if (prev && subject && !merged && !joined && o.newThick > 0) {
+    const fresh = new Uint8Array(N)
+    const gap = morph(Uint8Array.from({ length: N }, (_, i) => (prev[full(i)] ? 1 : 0)), bw, bh, o.newGap)
+    let any = false
+    for (let i = 0; i < N; i++) if (sub(i) && nearSupport[i] && !gap[i]) { fresh[i] = 1; any = true }
+    const deep = any ? morph(fresh, bw, bh, -o.newThick) : null
+    if (deep && deep.includes(1)) dropWeak(deep, fresh, o.newStrong)
+  }
   for (let i = 0; i < N; i++) {
-    strong[i] = raw[i] && thick[i] ? 1 : 0
-    if (!nearSupport[i]) continue
+    if (!nearSupport[i] || (extra && extra[i])) continue
     // 拿上一帧去剔 / 沿用上一帧：上一帧的她附近照收，再远一点要和背景反差大（她刚挪开的那一条背景留给下面的「边」按差去掉：这种帧实心收得更靠里）
     const around = prev ? gateNear[i] || (gateFar[i] && strong[i]) : false
     const on = !subject ? around : merged ? sub(i) && around : sub(i) || (patch && gateNear[i])
     if (!on) continue
     model[i] = 1; her[i] = 1; stack[top++] = i
   }
-  if (info) { info.patched = patch; info.gated = gated; info.carried = !subject }
+  if (info) { info.patched = patch; info.gated = gated; info.carried = !subject; info.trimmed = trimmed }
+  // 补回来的只到模型轮廓外 reach 个像素（0 = 不限）：再远的不是她——书架上被片子画变了形的摆件、她投在柜子侧面的影子，
+  // 一帧连得上一帧连不上，播起来就是她身边一块一块地闪。像影子的也不补（脚下那一圈）
+  const reach = o.reach > 0 ? morph(model, bw, bh, o.reach) : null
   while (top) {
     const p = stack[--top]
     const x = p % bw, y = (p / bw) | 0
     for (const q of [x > 0 ? p - 1 : -1, x < bw - 1 ? p + 1 : -1, y > 0 ? p - bw : -1, y < bh - 1 ? p + bw : -1]) {
-      if (q >= 0 && strong[q] && !her[q]) { her[q] = 1; stack[top++] = q }
+      if (q >= 0 && hot[q] && !her[q] && (!reach || reach[q])) { her[q] = 1; stack[top++] = q }
     }
   }
   // 片子里会动的家具（拉开的椅子、它原来待的那块地板）：和她不连着、但和背景反差大的一整片，也要从片子里留下——
-  // 不然房间里的椅子还在原地，片子里拉开的椅子又没画出来。零星的小片不算。
+  // 不然房间里的椅子还在原地，片子里拉开的椅子又没画出来。零星的小片不算，影子也不算（脚下那一圈）。
+  // 椅子刚挪开一点的时候，和背景不一样的只有它的边和它让出来的缝，是一条一条的；只留这几条，底下房间里的椅子还透着，
+  // 看上去是两把椅子叠在一起（2026-11-12 用户：「拽凳子的时候椅子有残影」）——把这些条之间填实（闭运算 movedClose），
+  // 整块都用片子里的画面盖住（forced：不管和背景有没有反差都算实心）。
+  let forced = null
   if (moved) {
-    const seen = new Uint8Array(N)
+    const seen = new Uint8Array(N), mv = new Uint8Array(N)
+    let any = false
+    // moved 给了框（{ x1, y1, x2, y2 }，整幅画面的坐标，含两头）：这件家具平时待的地方、挪动时到得了的范围。框里和背景不一样的都算——
+    // 家具挪走以后露出来的地板比家具暗，颜色上和「影子」分不开，只能靠位置认；框外面的一概不留
+    // 框里的门槛低一些（movedHome）：椅子腿和它让出来的深色地板差不到 strong；一两个像素宽的细线照样不算
+    let cand = strong
+    if (home) {
+      const low = new Uint8Array(N)
+      for (let i = 0; i < N; i++) low[i] = inHome(i) && d[i] >= o.movedHome ? 1 : 0
+      const lowThick = morph(morph(low, bw, bh, -o.thin), bw, bh, o.thin)
+      // 给了框就只管框里的：框外面离她不远的深色影子反差也大，会被当成家具留下
+      cand = Uint8Array.from(low, (v, i) => (v && lowThick[i] ? 1 : 0))
+    }
     for (let s0 = 0; s0 < N; s0++) {
-      if (!strong[s0] || her[s0] || seen[s0]) continue
+      if (!cand[s0] || her[s0] || seen[s0]) continue
       const members = []
+      let hits = 0, atHome = 0
       top = 0; stack[top++] = s0; seen[s0] = 1
       while (top) {
-        const p = stack[--top]; members.push(p)
+        const p = stack[--top]; members.push(p); if (inHome(p)) { hits++; atHome++ } else if (hot[p]) hits++
         const x = p % bw, y = (p / bw) | 0
         for (const q of [x > 0 ? p - 1 : -1, x < bw - 1 ? p + 1 : -1, y > 0 ? p - bw : -1, y < bh - 1 ? p + bw : -1]) {
-          if (q >= 0 && strong[q] && !her[q] && !seen[q]) { seen[q] = 1; stack[top++] = q }
+          if (q >= 0 && cand[q] && !her[q] && !seen[q]) { seen[q] = 1; stack[top++] = q }
         }
       }
-      if (members.length >= o.movedMin) for (const p of members) her[p] = 1
+      // 框里的小片也要（椅子腿让出来的地板是几条细的，各自不到 movedMin）
+      const least = atHome * 2 >= members.length ? o.movedMinHome : o.movedMin
+      if (members.length >= least && hits >= members.length * o.newStrong) { for (const p of members) mv[p] = 1; any = true }
+    }
+    if (any) {
+      // 从这些片往外，连着的、和背景差得不多但确实不一样的（≥ movedWeak，不像影子）也算：深色椅子腿挪开后露出深色地板，差不到 strong
+      // 只往外找 movedClose 个像素：片子里整片地板的光会变（台灯照过来），差也过得了 movedWeak，不拦着会一路漫到地毯上
+      const reachMv = morph(mv, bw, bh, o.movedClose)
+      top = 0
+      for (let i = 0; i < N; i++) if (mv[i]) stack[top++] = i
+      while (top) {
+        const p = stack[--top]
+        const x = p % bw, y = (p / bw) | 0
+        for (const q of [x > 0 ? p - 1 : -1, x < bw - 1 ? p + 1 : -1, y > 0 ? p - bw : -1, y < bh - 1 ? p + bw : -1]) {
+          if (q >= 0 && !mv[q] && !her[q] && reachMv[q] && d[q] >= o.movedWeak && (home ? inHome(q) : !shade(q))) { mv[q] = 1; stack[top++] = q }
+        }
+      }
+      forced = o.movedClose > 0 ? morph(morph(mv, bw, bh, o.movedClose), bw, bh, -o.movedClose) : mv
+      for (let i = 0; i < N; i++) { if (mv[i]) forced[i] = 1; else if (home && forced[i] && !inHome(i)) forced[i] = 0 }
+      for (let i = 0; i < N; i++) if (forced[i]) her[i] = 1
     }
   }
   const core = morph(model, bw, bh, -(gated || patch ? o.core + o.gateCore : o.core)), inner = morph(her, bw, bh, -o.edge), outer = morph(her, bw, bh, o.edge)
   const solid = new Uint8Array(N)
-  for (let i = 0; i < N; i++) solid[i] = core[i] || (inner[i] && strong[i]) ? 1 : 0
+  for (let i = 0; i < N; i++) solid[i] = core[i] || (inner[i] && (strong[i] || (forced && forced[i]))) ? 1 : 0
   for (let i = 0; i < N; i++) {
     const g = full(i)
     if (solid[i]) { weight[g] = 1; continue }
@@ -617,26 +734,56 @@ export function subjectMatte(weight, frame, plate, w, h, subject, o = MATTE_SUBJ
  *   掉了的（前后多数有、这一帧没有）补到中位数；
  *   冒出来的（前后多数没有、这一帧有）压到中位数——但这一帧那里和背景反差大（≥ strong）就留着：
  *   那是她动得快的细东西（呆毛、手指），前后几帧已经不在这个位置了。
+ * 成片的变化（宽 2·thin + 1 个像素以上）另算：多半是她的手脚在动——走路时后面那条腿一帧一个位置，和地毯反差又小，
+ * 按上面的规则会被当成「冒出来一帧」整条压掉（第一版就是这样，腿一截一截地消失）。成片的只看那里这一帧是不是背景
+ * （和背景差不到 same）：冒出来的是背景就压掉，掉了的不是背景就补上。
  * 她正常移动时边界是一路推过去的（0,0,1,1,1），中位数就是这一帧自己，不受影响。
  * around 是前后各 1 帧或各 2 帧的权重（2 个或 4 个；各 2 帧能压掉连着闪两帧的），cur 是这一帧的，frame、plate 是这一帧的 rgb 和干净背景。
  * 返回新的权重，不改传进来的。
  */
-export function steadyWeight(around, cur, frame, plate, strong = MATTE_SUBJECT.strong) {
+export const STEADY = Object.freeze({ strong: MATTE_SUBJECT.strong, thin: 2, step: 0.25, same: 10, shade: MATTE_SUBJECT.shade })
+/** 第 i 个像素像不像影子：三个通道按差不多的比例一起暗下去（背景 × k，lo < k < hi，三个通道的比例相差不到 spread）。range = [lo, hi, spread] */
+export function shadeLike(frame, plate, i, range = MATTE_SUBJECT.shade) {
+  const g = i * 3
+  const r0 = frame[g] / Math.max(1, plate[g]), r1 = frame[g + 1] / Math.max(1, plate[g + 1]), r2 = frame[g + 2] / Math.max(1, plate[g + 2])
+  const k = (r0 + r1 + r2) / 3
+  return k > range[0] && k < range[1] && Math.max(r0, r1, r2) - Math.min(r0, r1, r2) < range[2]
+}
+
+export function steadyWeight(around, cur, frame, plate, w, h, o = STEADY) {
   const out = Float32Array.from(cur)
-  const n = around.length, v = new Float32Array(n + 1), mid = n >> 1
+  const n = around.length
+  if (!n) return out
+  const v = new Float32Array(n + 1), mid = n >> 1
+  const med = new Float32Array(cur.length)
+  const up = new Uint8Array(cur.length), down = new Uint8Array(cur.length)
+  let ups = 0, downs = 0
   for (let i = 0; i < out.length; i++) {
     const c = cur[i]
     let same = true
     for (let k = 0; k < n; k++) { const x = around[k][i]; v[k] = x; if (x !== c) same = false }
-    if (same) continue
+    if (same) { med[i] = c; continue }
     v[n] = c
     v.sort()
     const m = v[mid]
-    if (c < m) out[i] = m
-    else if (c > m) {
-      const p = i * 3
-      const d = (Math.abs(frame[p] - plate[p]) + Math.abs(frame[p + 1] - plate[p + 1]) + Math.abs(frame[p + 2] - plate[p + 2])) / 3
-      if (d < strong) out[i] = m
+    med[i] = m
+    if (m - c > o.step) { up[i] = 1; ups++ } else if (c - m > o.step) { down[i] = 1; downs++ }
+  }
+  // 成片的变化不动：开运算留下厚的，再往外放一圈把它的软边也护住
+  const thick = (bin, count) => (count ? morph(morph(morph(bin, w, h, -o.thin), w, h, o.thin), w, h, o.thin) : null)
+  const keepUp = thick(up, ups), keepDown = thick(down, downs)
+  const diff = (i) => { const p = i * 3; return (Math.abs(frame[p] - plate[p]) + Math.abs(frame[p + 1] - plate[p + 1]) + Math.abs(frame[p + 2] - plate[p + 2])) / 3 }
+  for (let i = 0; i < out.length; i++) {
+    const c = cur[i], m = med[i]
+    if (c < m) {
+      // 成片地掉了一帧：那里这一帧确实就是背景（和背景差不到 same）才由它掉——腿迈过去露出来的地板；
+      // 不然是模型这一帧漏了一块（头上的鳍、发梢），补回来
+      if (!keepUp || !keepUp[i] || diff(i) >= o.same) out[i] = m
+    } else if (c > m) {
+      const d = diff(i)
+      // 成片地冒出一帧：和背景看得出差别的留着（她的腿这一帧正好迈到这儿）；和背景一样、或者只是背景暗了一些（影子）的
+      // 是模型多圈了一块（她坐下那一帧脚边的地毯），压掉
+      if (keepDown && keepDown[i] ? d < o.same || shadeLike(frame, plate, i, o.shade) : d < o.strong) out[i] = m
     }
   }
   return out
