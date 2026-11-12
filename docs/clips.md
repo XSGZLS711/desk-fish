@@ -35,7 +35,12 @@
 ```bash
 node tools/clips/room.mjs kf-import <下载的.mp4> bed rug --keys tools/clips/work/keyframes/stage --window 520,230,960,720
 node tools/clips/room.mjs kf-import <下载的.mp4> rug rug --keys tools/clips/work/keyframes/stage --window 490,426,507,507   # 原地循环
+node tools/clips/room.mjs kf-import <下载的.mp4> bed rug --keys tools/clips/work/keyframes/stage --window 100,150,1408,792 --region full --watermark off   # 她中途会走到「两头姿势的范围」外面去（去书架拿书）：--region full 留整个窗口，或 --region x,y,w,h；不加的话走出去的那几秒画面里没有她；--watermark off：原片左上角没有「AI生成」字样（会员下载的）时加，不然那块会换回底图——她去书架时头正好伸进去，头顶会缺一角
+node tools/clips/room.mjs kf-import <下载的.mp4> bed desk --keys tools/clips/work/keyframes/stage --window 211,154,1268,713 --region full --watermark off --moved 446,373,156,241 --min-coverage 0.85   # 进出书桌（desk bed 同理，--min-coverage 0.8）：椅子会被拉开，--moved 后面是椅子平时待的那一块（底图像素）；她站起来时头伸到两头姿势的范围外面、也伸进左上角，所以留整个窗口、不挖水印角
 ```
+
+抠像分三步：① 在半分辨率上和片子自己的干净背景比，定出她大概在哪（`herMatte`，粗轮廓）；② macOS 自带的主体分割（`tools/clips/lib/subject-mask.swift`，照片里长按抠图的那个模型，第一次用时 `swiftc` 编到 `tools/clips/work/bin/`）逐帧认「哪里是她」；③ 两者合起来（`subjectMatte`）：模型说是她的地方照收（她身上碰巧和背景同色的地方也留着），腿缝、影子、被片子照亮的墙和地不要，边缘换成她自己的颜色。模型要认两遍：整幅画面一遍，再把她那一块裁出来（上一帧的她四周留 40 像素）单独认一遍（`subjectLabelsAt`）——她在整幅画面里太小，举起来的手臂、呆毛第一遍会漏，裁出来就认全了；两遍并起来（`joinSubjects`），只有一遍说是她的一片要有证据（和背景反差大、又不像影子）才留。靠「和她连着、和背景反差大」补回来的只到模型轮廓外 6 个像素（`reach`），像影子的不补：原来不限范围，书架上被片子画变形的相框、柜子上和脚下的影子一帧连得上一帧连不上，就是她身边一块一块地闪。导完先报「n 帧两遍都认出了她；m 帧剔掉了模型多圈进来的背景」。导完会报「主体分割：n / 总帧数 帧用上了」，括号里是三种靠上一帧补救的帧数：模型把她和地毯之类圈在一起、模型没认出她、模型漏了一块。原片左上角没有「AI生成」字样（会员下载的都没有）却没加 `--watermark off`、她又进到了那块，导入会报「有 n 帧她进到了左上角水印那块」——那几帧她缺一角，加上重导。有主体分割时片子自己的干净背景只取「模型说不是主体」的帧（`medianPlateMasked`）。每帧是单独抠的，边界会一帧进一帧出地跳，所以出片前拿前后各两帧取中位数稳一下（`steadyWeight`）：细碎的边照中位数走；成片的变化（5 个像素以上宽）多半是手脚在动，只在那里这一帧就是背景（或者只是背景暗了一些的影子）时才压掉、不是背景时才补上——第一版不分粗细，走路时后面那条腿被当成「冒出来一帧」整条压掉。头尾半秒向停留画面渐变（连透明度一起混，最后一帧就是停留画面的抠图）；灯灭时到书桌 / 离开书桌的那一段由房间页按播放进度把片子压暗 / 放亮（`lib/interact.mjs` 的 `clipTintAt`），导入不管。片子一开头模型就认不出她时（坐在书桌前、椅背挡着），拿起点停留画面里的她当第 0 帧的「上一帧」。片子里家具会动（进出书桌要拉开椅子）加 `--moved x,y,w,h`（家具平时待的那一块，底图像素；也可以写 `keep`，不限范围，那样影子也可能被留下）：框里和背景不一样的都从片子里取，包括椅子挪走以后露出来的地板——不取的话房间里那把椅子还露着半截，和片子里拉开的椅子叠成两把。框里的背景用片子里「椅子在原位」那一头的 12 帧（整段的中位数在那里一半是椅子一半是地板）。别的系统、没装 Xcode 命令行工具，或者加 `--subject off`，退回只按差精修（`refineMatte`：收掉轮廓外多出来的一圈、腿缝和呆毛绕出来的小圈，灯灭那张图盖到的地方收得狠一些）——那样她身边会留着影子和光斑。接着报「她的身子留下了：首帧 x%、尾帧 y%（精修前 …）」：精修前不到 97% 或精修后不到 95% 不写成品（后一个只数停留画面里和空房间不一样的地方；`--min-coverage 0.9` 可以调低——书桌那张停留画面的笔记本屏幕和房间里的不一样，算不到她头上），看 `tools/clips/work/kf-<名字>/matte-first.png`（红 = 停留画面里是她、却没留下的地方）。
+
 
 kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画面）→ 调色（视频里的房间整体偏暗，按背景的均值、标准差对齐）→ **按差异抠她**：视频自己逐像素的时间中位数当干净背景，每帧只取和它明显不一样的地方（她、影子），其余一律用清晰的底图（视频偏糊，整块贴上去会看出一个发雾的方框）。她在一处待了一半以上的帧（比如最后一直趴在床上），中位数在那里就是她，会把她当背景抠掉（身子和床单叠在一起），所以中位数和底图差太多的地方改用底图；导入时还会核对首帧、尾帧里她的轮廓（往里收 12 像素的身体核心）至少留下 97%，不够就报错、不写进素材目录，对比图在 `tools/clips/work/kf-<from>-to-<to>/matte-first.png` / `matte-mid.png` / `matte-last.png`（白 = 用视频，红 = 是她却没留下），干净背景在 `plate.png`；原地循环也一样按差异抠（她一直在，中位数和底图差太多的地方整块换成底图、算成她），再并上停留画面的轮廓 → 左上角水印那块透明 → **把她的颜色往停留画面上拉**（见下）→ 头尾各 0.5 秒向停留画面渐变 → **带透明通道的 VP9**（只有她，别处透明，房间和窗外提亮、雨丝这些效果从底下透上来；不带透明通道的话，片子和姿势图里那块房间会盖住这些效果，看起来像个方框）→ 两头的停留画面做成只有她的 RGBA 姿势图 `poses/<锚点>.png` → 登记 `transitions` + `poses`（循环登记进 `loops`）。
 
@@ -61,7 +66,7 @@ kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画
 |---|---|---|---|
 | `reactions` | `{ <锚点>: { clip, ms, rect, alpha, peakMs } }` | `clips/<锚点>-poke.webm`（6 段：bed、sleep、phone、desk、rug、window） | 「姿势 → 高点 → 倒回姿势」：高点 = 转头看向镜头那一帧，`peakMs` 是它在片子里的时刻；倒回那半是导入时把前半倒过来烘进片子的（`ms` ≈ 2 × `peakMs`），不用另拍回程。房间页正放到 `peakMs` 停 0.5 秒再接着顺放到片尾，速度 0.8~1.2 随机、三成只播前半（停完跳到镜像位置再放）。首帧必须是这一处的姿势图（和 `loops` 一样）；即梦只要做到高点，后面不用 |
 | `actions` | `{ <锚点>: [ { clip, ms, rect, alpha, name? }, … ] }` | `clips/<锚点>-<动作>.webm`（9 段：床沿 `bed-stretch` 伸懒腰揉眼睛、`bed-leg` 晃腿、`bed-whale` 捏鲸鱼；书桌转椅子、伸懒腰；睡觉蹬被子；玩手机笑出声翻面；地毯翻页；窗边 `window-touch` 摸玻璃） | 每处多段小动作，房间页随机轮换、不连播同一段，有 `actions` 的锚点不再播 `loops`。首帧 = 尾帧 = 姿势图（和循环一样）。`name` 省略就是文件名；叫醒后播的是 `actions.bed` 里叫 `bed-stretch` 的那段 |
-| `lamp` | `{ clip, ms, rect, alpha, toggleMs, anchor? }` | `clips/desk-lamp.webm` | 她坐在书桌前伸手按台灯再收回（首帧 = 尾帧 = 书桌姿势图），按一下就是开 / 关、同一段两用。`toggleMs` 是手碰到灯的那一帧（导入时看着登记），房间页在那一刻切光晕；`anchor` 默认 `desk` |
+| `lamp` | `{ clip, ms, rect, alpha, toggleMs, anchor? }` | `clips/desk-lamp.webm` | 她坐在书桌前伸手按台灯再收回（首帧 = 尾帧 = 书桌姿势图），按一下就是开 / 关、同一段两用。即梦拍的原片只有去程，导入时烘成「姿势 → 伸手按灯 → 停 0.5 秒 → 收手」（`lib/media.mjs` 的 `pressPlan`：开头她愣着不动的那段剪掉，接缝往姿势图混 0.25 秒；回程是去程倒放）。`toggleMs` 是手碰到灯的那一帧（导入时看着登记），房间页在那一刻切光晕（0.3 秒淡入淡出）；`anchor` 默认 `desk` |
 | `hotspots` | `{ lamp \| phone \| laptop \| window: { rect: [x, y, 宽, 高] } \| { polygon } }` | — | 家具的点击区域（舞台像素），不是片子；正式场景已登记 |
 
 关键帧（ChatGPT 出图 → `keyframe.py` 对齐抠像）放 `tools/clips/work/keyframes/stage/`：`<锚点>-poke.png`、`desk-lamp.png`、`bed-stretch.png`、`bed-whale.png`、`window-touch.png`，各带 `-mask.png`，全部基于现有停留画面做局部修改。`kf-import` 暂时还是按 `loops` 登记（from = to），这几类要手动挪到对应字段并补 `peakMs` / `toggleMs` / `name`；`npm test` 会校验字段、锚点、片子文件都在。
@@ -74,7 +79,7 @@ kf-import：对齐 → 核对首帧、尾帧（两头都是我们给的停留画
 
 ```bash
 node tools/clips/room.mjs kf-import <mp4> bed bed-poke --keys tools/clips/work/keyframes/stage --window 870,260,609,609 --as reaction      # → clips/bed-poke.webm，登记 reactions.bed（peakMs 自动找「到位」那一帧，--peak <秒> 可指定）
-node tools/clips/room.mjs kf-import <mp4> desk desk-lamp --keys … --window 258,154,425,425 --as lamp                                     # → clips/desk-lamp.webm，登记 lamp（toggleMs = 手碰到灯那一帧，--toggle <秒> 可指定）
+node tools/clips/room.mjs kf-import <mp4> desk desk-lamp --keys … --window 258,154,425,425 --as lamp --start 1.7 --toggle 1.35         # → clips/desk-lamp.webm，登记 lamp。--start = 原片第几秒开始动（不给就自己找，容易把打字的小动作也算进去，最好逐帧看了再给）、--hold = 手按在灯上停几秒（默认 0.5）、--toggle = 烘好的片子里第几秒切灯（默认手到位那一帧）
 node tools/clips/room.mjs kf-import <mp4> bed bed-stretch --keys … --window … --as action [--name stretch]                               # → clips/bed-stretch.webm，登记进 actions.bed[]
 ```
 
@@ -82,6 +87,17 @@ node tools/clips/room.mjs kf-import <mp4> bed bed-stretch --keys … --window �
 按灯那张关键帧的轮廓要**只有她**（手臂伸到台灯上那块按肤色留）：轮廓里要是把台灯、笔记本也算进去，视频里那块不动，核对会报「抠像没把她留全」。
 拍片前的首尾帧和提示词：`python3 tools/clips/keyframes/kfclip.py bed bed-poke`（kfclip 认识这 10 个关键帧名）；下载回来的 mp4 用 `python3 tools/clips/keyframes/identify.py <目录> --pairs a,b,…` 按首尾帧认出是哪段。
 即梦操作上的坑：换不同比例的首尾帧要先把两张都删掉（`[class*=remove-button-container]`）再传；上传槽的位置随提示词长短上下漂，按文字「首帧」「尾帧」找；原片从页面 `<video>` 的 `vlabvod` 地址 fetch 成 blob 再自建 `<a download>`，不用点页面的下载按钮；Chrome 把这个站的下载拦了、什么都落不了盘时（11-10 早上遇到，用户手点下载也没文件），本机 `node tools/clips/keyframes/recv.mjs <目录>` 起个收文件的小服务，页面里把 blob `fetch('http://127.0.0.1:8899/up?name=xx.mp4', { method: 'POST', body: blob })` 过去，第一次 Chrome 弹「允许访问本地网络」要用户点允许。
+
+### 不精抠和灯灭版（2026-11-12）
+
+走动的片子逐帧精抠总有闪和带进来的东西，现在的做法：
+
+- **亮灯版不精抠**：`kf-import … --matte loose[:半径]`（默认 28 像素）。粗轮廓往外放一圈再模糊成软边，她和这一圈都用片子的画面；不跑主体分割。会动的椅子照旧给 `--moved x,y,w,h`。只重导片子时加 `--no-register`（不改 scene2.json）。
+- **灯灭版**：`kf-import … --keys <灯灭的停留画面目录> --matte loose --lamp off`。底图换成灯灭的房间，成品存成 `<名>.off.webm`，不写姿势图、不登记；在 scene2.json 那段片子上手写 `"off":"clips/<名>.off.webm"`。灯灭的停留画面在 `tools/clips/work/keyframes/stage-off/`（床沿、地毯 = 灯灭的房间 + 原姿势图；书桌 = 只把被台灯照暖的木头压暗）。
+- **灯灭版原片怎么拍**：即梦 `--ref 动作=<亮灯版原片> --ref 关灯首帧=… --ref 关灯尾帧=…`（参考视频不能和首尾帧参数混用）。只给首尾帧的话动作会变、会重新穿椅子。
+- **`--align x,y,w[,h]`**：手动给取景（窗口在视频里从哪起、多宽、多高，视频像素；x 为负写 `--align=-…`）。照参考视频重拍的片子房间竖着比横着扁 1.6%~2%，必须给 h，否则背景对不齐、大半个房间被留在片子里。量法：特征点匹配原片几帧和灯灭的房间，拟合各轴独立的比例和平移。
+- **导入后必查**：每帧 alpha 不透明占比（走动的片子 10%~40%），铺纯色底看留下了什么，首尾帧和姿势图的差。
+- **书桌前原地的片子**：`python3 tools/clips/relight.py <亮灯版.webm> <输出.webm> --rect x,y,w,h --lit <亮灯停留画面> --off <灯灭停留画面> [--toggle-ms 1350 --dir off-on|on-off]`，不重拍。和亮灯停留画面一样的地方换成灯灭的颜色，被照暖的木头按比例压暗，她在动的地方不动。
 
 ## 房间：连续生成（只给首帧）
 

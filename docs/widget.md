@@ -82,7 +82,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 | 窗外的雨 | `#rain`（z 5） | `ambient.window.polygon` 里 48 条雨丝循环下落；在所有家具后面 |
 | 物件 | `#things` 里每件家具一个 `.thing`，加上人物 `#actor` | 都用**底边中点** `--x`/`--y` 定位；z-index = 10 + 底边 y（y 越大越靠前），`flat: true` 的（地毯）固定 1 永远垫底。每件家具里两张 `<img class="layer">` 交替做 0.4 秒交叉淡入淡出（空家具 ↔ 合成图），`--s` 是缩放；人物也是两张 `<img>` 交替淡入淡出，高度 `--h` 随脚底 y 近大远小 |
 | 过渡片 | `<video id="clip">`（z 1900） | 铺满舞台的整间房视频，平时透明；登记了 A → B 的过渡片时淡入播放，见下面「过渡片」 |
-| 台灯 | `#lamp`（z 2001） | `ambient.lamp` 的 `radial-gradient` 光晕轻微呼吸；sleep/offline 熄灭，同时 `#stage.lamp-off` 把 `desk` 组件（含坐桌前的合成图）用 CSS filter 压暗 |
+| 台灯 | `#lamp`（z 2001）、`#lampoff`（z 1） | `ambient.lamp` 的 `radial-gradient` 光晕轻微呼吸（只动大小）。灯灭（睡觉 / 离线 / 老大点了灯）时舞台标 `lamp-off`：光晕淡出；`ambient.lamp.off` 登记的那张「灯灭了」的图（`{ image, rect }`，底图里的灯是亮着画的，所以要另一张图盖上去）淡进来，都是 0.3 秒；坐在书桌前的她身边带着一圈亮桌面（`pose-desk` 姿势图、在书桌原地播的片子 `data-clip-desk="1"`），用 `--lamp-off-her`（褪暖色 + `index.html` 里的 SVG 滤镜 `#lamp-off-tint`，红绿压得多、蓝压得少）跟着暗下来。没登记 `off` 就只收光晕 |
 | 氛围 | `#night`、`#stage.offline` | sleep 整体叠 25% 暗蓝；offline 整体 `grayscale(1)` |
 | 气泡 | `#bubble` | 人物头顶，走路时跟着人；坐进合成图时放在合成图顶上 |
 
@@ -116,13 +116,14 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 | `anchors.<名>.sprite` / `flip` / `heightPx` | 普通锚点：站在这里用哪张图（按 `sprites-room2` → `sprites-anim` → `sprites-v2` → `sprites-room` 找）、是否翻转、固定高度 |
 | `floor.polygon` | 能自由走动的地板（脚底能踩到的范围）：去掉家具挡着的地方，也去掉她站进去会和底图里画死的家具穿插、或者被组件整个盖住的地方（床左前方）。有它时走路在这里面寻路，场景多一个锚点 `spot`（自由走动的临时目的地，名字留给它用） |
 | `walk.corridor` / `walk.spurs.<锚点>` | 地板走廊路点、从走廊到锚点（站位）的支路；支路第一个点必须正好是走廊上的点。有 `floor` 时走廊只剩“站位在哪”的作用（合成图锚点的站位 = 支路末端），路线按地板寻 |
-| `ambient.window.polygon` / `ambient.lamp` | 下雨范围；台灯光晕中心和半径 |
+| `ambient.window.polygon` / `ambient.lamp` | 下雨范围；台灯光晕中心和半径，`ambient.lamp.off`（可省略）= 灯灭时盖在底图上的图和它在舞台上的位置 `{ image, rect }` |
 | `animations`（可省略） | 走路/坐下帧；省略时用 `walk-1..4`（6 fps）和 `sit-1..4`（8 fps），`sit-1` 也是站姿 |
 | `transitions`（可省略） | 过渡片登记表，见下面「过渡片」 |
 | `poses`（可省略） | 首尾帧片子两头的姿势图 `{ <锚点>: { image, rect } }`，见 [clips.md](clips.md)「首尾帧」 |
 | `loops`（可省略） | 原地循环片 `{ <锚点>: { clip, ms, rect?, alpha? } }`：坐在这个姿势里闲着时隔 15~45 秒播一遍（`LOOP_GAP_MS`）。登记了 `actions` 的锚点不用它 |
 | `actions`（可省略） | 每处的小动作 `{ <锚点>: [ { clip, ms, rect?, alpha?, name? }, … ] }`，和 `loops` 同形但是数组：随机轮换、不连播同一段；`name` 省略就是文件名（`clips/bed-stretch.webm` → `bed-stretch`，叫醒后按这个名字找），同一处不能重名 |
 | `reactions`（可省略） | 被戳的反应片 `{ <锚点>: { clip, ms, rect?, alpha?, peakMs } }`：片子是导入时烘好的「姿势 → 高点 → 倒回姿势」，`peakMs` 是高点那一帧；房间页正放到高点停半秒再接着顺放到片尾（三成只播前半：停完跳到镜像位置 `ms − end` 再放），不一格格往回拨 currentTime（那样每步都从关键帧重解，慢机器上会定住再跳回）。没登记的锚点被戳时播 `loops` / `actions` 顶着 |
+| 片子条目的 `off`、`poses.<锚点>.off`（可省略） | 灯灭版：片子的 `off` 是灯灭着开始播时改用的 .webm（`lamp` 还有 `toOff` = 灯亮着开始按、按灭）；姿势图的 `off` 是灯灭时她在这儿的图。用了灯灭版就不上压暗滤镜、不做色调渐变；没登记的照旧 |
 | `lamp`（可省略） | 她坐在书桌前伸手按台灯的片 `{ clip, ms, rect?, alpha?, toggleMs, anchor? }`：`toggleMs` 是手碰到灯那一帧，那一刻切灯；`anchor` 默认 `desk`。没登记就只换灯状态 |
 | `hotspots`（可省略） | 家具的点击区域 `{ lamp \| phone \| laptop \| window: { rect: [x, y, 宽, 高] } \| { polygon: [[x, y], …] } }`，只认这四个名字，坐标是舞台像素，见下面「鼠标互动」 |
 
@@ -176,6 +177,8 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 ```bash
 cd apps/widget && npx electron . --room-demo --remote-debugging-port=9222
 ```
+
+不开开发者工具也能让她挪地方：托盘 → 调试 →「房间：去窗边 / 去地毯上看书 / 去书桌 / 回床沿」（主进程推 `room:go`，房间页 `forceGo`，控制台里是 `roomDemo.go('window')`）。她走过去并一直留在那儿，压过作息、状态和自己出去逛，差事（被叫醒、起床按灯）照办；选「房间：她自己定去哪」或「恢复自动（跟随 DSH）」交还给作息。只记在内存里，重启挂件就没了。
 
 挂件没有 Dock 图标和菜单栏，开房间页的开发者工具最稳的办法是远程调试：Chrome 打开 `chrome://inspect`，在房间页下点 inspect。控制台里 `roomDemo.clip('bed', 'desk')`：她先一步到 `bed` 的静态画面，再播 `bed → desk` 的片，播完留在 `desk`（闲着时按“出去逛”待 10 分钟；收到了 life 时按作息去该去的地方，`--room-demo` 的一天演示就是这样）。没登记、或者正熄着灯，会在控制台说一声并返回 `false`。`--room-demo` 一开始演示的是半夜睡觉（熄灯），先 `roomDemo.life(null)`、`roomDemo.state('idle')` 再试；演示脚本 12 秒后会推新的 life，在那之前或之后的白天时段试都行。`roomDemo.clipping()` 看正在播哪段、到了哪一步（`loading` / `playing` / `ending`），`roomDemo.settle()` 让正在播的片一步到位。`--capture` 截图前都会 `settle()`，不会截到视频帧。
 
@@ -367,6 +370,7 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 
 - 点角色（位移小于 4px）打开房间窗口；拖角色或窗口里的空白处移动窗口。
 - 右键或托盘打开菜单：显示/隐藏、跟她说话、打开房间、打开 DSH、翻译 PDF、立即刷新状态、调试和退出。
+- 房间窗口显示着的时候挂件自动藏起来（她在房间里，桌上就不再站一个），关掉房间（其实是藏起来）再回来；自己点过「隐藏啾啾」藏掉的不碰，房间开着时点「显示啾啾」也能提前叫回来（2026-11-10）。
 - 将 PDF 放到角色身上，或通过菜单选 PDF，调用 `packages/pdf-translate`。一次只翻一份。
 - 翻译时换成 `write.png`（坐在小桌前写字），阶段改变时轻轻顿一下。渲染层不订阅 `fish:progress`，不显示进度条或数字；原有 `onProgress` 保留兼容。
 - 真正成功时通过 `fish:translate-done` 换成 `done.png` 递出文件，同时显示「翻好了」，整个动作 2.6 秒。随后回 idle，下一次轮询恢复桥插件状态，并在 Finder 里选中结果。
@@ -421,7 +425,7 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 - **房间**：live 并进 `fish:life` 推给房间页，看视频 / 画图 / 调研 / 发东西去书桌，回话去拿手机（见「跟着她的生活走」）。
 - 旧桥插件没有 `live`、订阅不上（status 里没有这个字段）时一切照旧。
 
-优先级：调试菜单锁定的状态 > 主进程临时状态（translate / happy / 短暂 idle）> 轮询结果。`offline` 的原因（例如 `HTTP 404（桥插件没装？）`、
+优先级：调试菜单锁定的状态 > 主进程临时状态（translate / happy / 短暂 idle）> 轮询结果。锁定时房间页也只跟锁定的状态走（`fish:life` 推 `null`，不然作息会压过它：白天锁成 sleep 她还坐在书桌前）；恢复自动时把作息推回去（2026-11-10）。`offline` 的原因（例如 `HTTP 404（桥插件没装？）`、
 `连不上 127.0.0.1:57544（转发没开？）`）显示在托盘状态行和悬停提示里；睡觉时还会显示 `night.nextWakeText`。
 排查 offline 的顺序见 [ARCHITECTURE.md](ARCHITECTURE.md) 的"转发断了"一节。
 

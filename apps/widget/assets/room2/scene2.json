@@ -262,7 +262,8 @@
       "y": 290,
       "radius": 120,
       "effect": "glow",
-      "comment": "书桌左边的台灯"
+      "off": { "image": "lamp-off", "rect": [0, 0, 776, 687] },
+      "comment": "书桌左边的台灯。off = 灯灭时盖在底图上的那一片（ChatGPT 在底图上只把灯关掉，对齐后按台灯照得到的范围羽化；rect 是它在舞台上的位置），0.3 秒淡入淡出；点灯、睡觉、离线熄灯都用它"
     }
   },
   "hotspots": {
@@ -273,45 +274,45 @@
     "window": { "polygon": [[560, 20], [1040, 20], [1040, 230], [560, 230]] }
   },
   "transitions": [
-    {"from":"bed","to":"desk","clip":"clips/bed-to-desk.webm","ms":5017,"rect":[308,164,1170,702],"alpha":true},
-    {"from":"desk","to":"bed","clip":"clips/desk-to-bed.webm","ms":5017,"rect":[308,164,1170,702],"alpha":true},
-    {"from":"bed","to":"window","clip":"clips/bed-to-window.webm","ms":5017,"rect":[568,114,910,752],"alpha":true},
-    {"from":"window","to":"bed","clip":"clips/window-to-bed.webm","ms":5017,"rect":[568,114,910,752],"alpha":true},
-    {"from":"bed","to":"sleep","clip":"clips/bed-to-sleep.webm","ms":5017,"rect":[846,196,632,670],"alpha":true},
-    {"from":"sleep","to":"bed","clip":"clips/sleep-to-bed.webm","ms":5017,"alpha":true,"rect":[846,196,632,670]},
-    {"from":"sleep","to":"wake","clip":"clips/sleep-to-wake.webm","ms":5017,"rect":[762,184,716,574],"alpha":true},
-    {"from":"wake","to":"sleep","clip":"clips/wake-to-sleep.webm","ms":5017,"alpha":true,"rect":[762,184,716,574]},
-    {"from":"wake","to":"bed","clip":"clips/wake-to-bed.webm","ms":5017,"rect":[788,176,690,690],"alpha":true},
     {"from":"bed","to":"phone","clip":"clips/bed-to-phone.webm","ms":5042,"rect":[808,232,672,670],"alpha":true},
     {"from":"phone","to":"bed","clip":"clips/phone-to-bed.webm","ms":5042,"rect":[808,232,672,670],"alpha":true},
-    {"from":"bed","to":"rug","clip":"clips/bed-to-rug.webm","ms":10042,"rect":[490,230,1018,712],"alpha":true},
-    {"from":"rug","to":"bed","clip":"clips/rug-to-bed.webm","ms":10042,"rect":[490,230,1018,712],"alpha":true}
+    {"from":"bed","to":"window","clip":"clips/bed-to-window.webm","ms":5042,"rect":[568,114,910,752],"alpha":true},
+    {"from":"window","to":"bed","clip":"clips/window-to-bed.webm","ms":5042,"rect":[568,114,910,752],"alpha":true},
+    {"from":"bed","to":"sleep","clip":"clips/bed-to-sleep.webm","ms":5000,"rect":[846,196,632,670],"alpha":true},
+    {"from":"sleep","to":"bed","clip":"clips/sleep-to-bed.webm","ms":5000,"alpha":true,"rect":[846,196,632,670]},
+    {"from":"sleep","to":"wake","clip":"clips/sleep-to-wake.webm","ms":5042,"rect":[762,184,716,574],"alpha":true},
+    {"from":"wake","to":"sleep","clip":"clips/wake-to-sleep.webm","ms":5042,"alpha":true,"rect":[762,184,716,574]},
+    {"from":"wake","to":"bed","clip":"clips/wake-to-bed.webm","ms":5000,"rect":[788,176,690,690],"alpha":true},
+    {"from":"rug","to":"bed","clip":"clips/rug-to-bed.webm","off":"clips/rug-to-bed.off.webm","ms":10042,"rect":[100,150,1408,792],"alpha":true},
+    {"from":"bed","to":"rug","clip":"clips/bed-to-rug.webm","off":"clips/bed-to-rug.off.webm","ms":10042,"rect":[100,150,1408,792],"alpha":true},
+    {"from":"bed","to":"desk","clip":"clips/bed-to-desk.webm","off":"clips/bed-to-desk.off.webm","ms":5042,"rect":[212,154,1266,712],"alpha":true},
+    {"from":"desk","to":"bed","clip":"clips/desk-to-bed.webm","off":"clips/desk-to-bed.off.webm","ms":5042,"rect":[212,154,1266,712],"alpha":true}
   ],
   "poses": {
     "bed": {"image":"poses/bed","rect":[926,298,520,536]},
     "rug": {"image":"poses/rug","rect":[558,460,406,440]},
     "sleep": {"image":"poses/sleep","rect":[914,230,442,496]},
     "phone": {"image":"poses/phone","rect":[824,294,552,452]},
-    "desk": {"image":"poses/desk","rect":[400,188,236,338]},
+    "desk": {"image":"poses/desk","off":"poses/desk-off","rect":[400,188,236,338]},
     "window": {"image":"poses/window","rect":[636,148,208,410]},
     "wake": {"image":"poses/wake","rect":[830,218,616,508]}
   },
   "loops": {
-    "rug": {"clip":"clips/rug-loop.webm","ms":5017,"rect":[490,426,506,506],"alpha":true},
-    "bed": {"clip":"clips/bed-loop.webm","ms":5017,"rect":[876,264,602,602],"alpha":true},
-    "sleep": {"clip":"clips/sleep-loop.webm","ms":5017,"rect":[846,196,542,562],"alpha":true},
-    "phone": {"clip":"clips/phone-loop.webm","ms":5017,"rect":[906,276,502,502],"alpha":true},
-    "window": {"clip":"clips/window-loop.webm","ms":5017,"rect":[602,100,274,490],"alpha":true},
-    "desk": {"clip":"clips/desk-loop.webm","ms":5017,"rect":[342,144,382,494],"alpha":true},
-    "wake": {"clip":"clips/wake-loop.webm","ms":5017,"rect":[762,184,716,574],"alpha":true}
+    "rug": {"clip":"clips/rug-loop.webm","ms":5042,"rect":[490,426,506,506],"alpha":true},
+    "bed": {"clip":"clips/bed-loop.webm","ms":5042,"rect":[876,264,602,602],"alpha":true},
+    "sleep": {"clip":"clips/sleep-loop.webm","ms":5042,"rect":[846,196,542,562],"alpha":true},
+    "phone": {"clip":"clips/phone-loop.webm","ms":5042,"rect":[906,276,502,502],"alpha":true},
+    "window": {"clip":"clips/window-loop.webm","ms":5042,"rect":[602,100,274,490],"alpha":true},
+    "desk": {"clip":"clips/desk-loop.webm","off":"clips/desk-loop.off.webm","ms":5042,"rect":[364,154,304,406],"alpha":true},
+    "wake": {"clip":"clips/wake-loop.webm","ms":5042,"rect":[762,184,716,574],"alpha":true}
   },
   "reactions": {
     "bed": {"clip":"clips/bed-poke.webm","ms":4208,"rect":[870,260,608,608],"alpha":true,"peakMs":2083},
     "sleep": {"clip":"clips/sleep-poke.webm","ms":6208,"rect":[846,196,554,570],"alpha":true,"peakMs":3083},
     "phone": {"clip":"clips/phone-poke.webm","ms":6208,"rect":[756,248,654,530],"alpha":true,"peakMs":3083},
-    "desk": {"clip":"clips/desk-poke.webm","ms":7875,"rect":[358,146,310,416],"alpha":true,"peakMs":3917},
+    "desk": {"clip":"clips/desk-poke.webm","off":"clips/desk-poke.off.webm","ms":7875,"rect":[358,146,310,416],"alpha":true,"peakMs":3917},
     "rug": {"clip":"clips/rug-poke.webm","ms":6208,"rect":[490,426,506,506],"alpha":true,"peakMs":3083},
     "window": {"clip":"clips/window-poke.webm","ms":7708,"rect":[580,80,296,510],"alpha":true,"peakMs":3833}
   },
-  "lamp": {"clip":"clips/desk-lamp.webm","ms":5042,"rect":[294,154,388,424],"alpha":true,"toggleMs":3250}
+  "lamp": {"clip":"clips/desk-lamp.webm","off":"clips/desk-lamp.off.webm","toOff":"clips/desk-lamp.to-off.webm","ms":3708,"rect":[294,154,388,424],"alpha":true,"toggleMs":1350}
 }

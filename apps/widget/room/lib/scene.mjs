@@ -185,6 +185,15 @@ export function parseScene(json) {
   if (am.window) ambient.window = { polygon: points(am.window.polygon, 'ambient.window.polygon', 3), effect: 'rain' }
   if (am.sky) ambient.sky = { polygon: points(am.sky.polygon, 'ambient.sky.polygon', 3) } // 窗玻璃：晴天提亮只盖这块；没有就用 window
   if (am.lamp) ambient.lamp = { x: num(am.lamp.x, 'ambient.lamp.x'), y: num(am.lamp.y, 'ambient.lamp.y'), radius: positive(am.lamp.radius, 'ambient.lamp.radius'), effect: 'glow' }
+  // 灯灭时盖在底图上的那一片（可省略）：底图里台灯是亮着画的，光晕收掉以后灯罩和桌面还是亮的，要另外一张「灯灭了」的图盖上去
+  if (am.lamp?.off != null) {
+    const o = am.lamp.off, r = o?.rect
+    if (!o || typeof o.image !== 'string' || !o.image) throw new Error(`ambient.lamp.off.image 要是图名：${JSON.stringify(o?.image ?? null)}`)
+    if (!Array.isArray(r) || r.length !== 4 || r.some((v) => !Number.isFinite(Number(v))) || !(Number(r[2]) > 0) || !(Number(r[3]) > 0)) {
+      throw new Error(`ambient.lamp.off.rect 要是 [x, y, 宽, 高]：${JSON.stringify(r ?? null)}`)
+    }
+    ambient.lamp.off = { image: o.image, rect: r.map(Number) }
+  }
   if (am.mug) ambient.mug = { x: num(am.mug.x, 'ambient.mug.x'), y: num(am.mug.y, 'ambient.mug.y'), effect: 'steam' }
   // 连续生成的姿势图（tools/clips/room.mjs seq-import 登记）：她在这个锚点时的样子是生成视频的最后一帧（局部画面，边缘渐变进底图）。
   // 展开成一件只有这块大小的组件 pose-<锚点>（空的时候是透明图 <image>-empty），锚点变成合成图锚点，原来的合成图 / sprite 不再用。
@@ -204,6 +213,11 @@ export function parseScene(json) {
     const a = anchors[name]
     anchors[name] = { x: a.x, y: a.y, flat: a.flat, component: comp.name, composite: p.image, compositeScale: 1, pose: true }
     poses[name] = { image: p.image, rect }
+    // off（可省略）：台灯灭着时她在这儿的样子（另一张同样大小的图，房间页不再给它上滤镜）
+    if (p.off != null) {
+      if (typeof p.off !== 'string' || !p.off) throw new Error(`poses.${name} 的 off 要是图名：${JSON.stringify(p.off)}`)
+      poses[name].off = p.off
+    }
   }
   let floor = null
   if (json.floor != null) {
@@ -233,6 +247,17 @@ export function parseScene(json) {
 }
 
 const CLIP_PATH_RE = /^[/\\]|^[a-z][a-z0-9+.-]*:|(^|[/\\])\.\.([/\\]|$)/i
+/**
+ * 片子的灯灭版（可省略）：台灯灭着时改播这个文件（片子里她身边带着的桌面、椅子已经是灯灭的样子，房间页不再给它上滤镜）。
+ * field 是字段名（off；按灯的片还有 toOff）。没写返回 null。
+ */
+function parseOffClip(value, what, field = 'off') {
+  if (value == null) return null
+  if (typeof value !== 'string' || !/\.webm$/i.test(value) || CLIP_PATH_RE.test(value)) {
+    throw new Error(`${what} 的 ${field} 要是 assets/room2 下的 .webm 相对路径：${JSON.stringify(value)}`)
+  }
+  return value
+}
 /** 一段片子的公共字段：{ clip, ms, rect?, alpha? }（peak 时还要 peakMs：反应片的高点）。what 是报错时的名字，比如 loops.rug。 */
 function parseClipEntry(l, what, { peak = false } = {}) {
   if (!l || typeof l !== 'object') throw new Error(`${what} 不是对象`)
@@ -240,6 +265,8 @@ function parseClipEntry(l, what, { peak = false } = {}) {
     throw new Error(`${what} 的 clip 要是 assets/room2 下的 .webm 相对路径：${JSON.stringify(l.clip ?? null)}`)
   }
   const item = { clip: l.clip, ms: positive(l.ms, `${what}.ms`) }
+  const off = parseOffClip(l.off, what)
+  if (off) item.off = off
   if (l.alpha != null && typeof l.alpha !== 'boolean') throw new Error(`${what} 的 alpha 要是 true/false：${JSON.stringify(l.alpha)}`)
   if (l.alpha === true) item.alpha = true
   if (l.rect != null) {
@@ -301,7 +328,7 @@ function parseActions(value, anchors) {
   return out
 }
 /**
- * 校验 scene2.json 的 lamp（可省略）：她坐在书桌前伸手按台灯的片 { clip, ms, rect?, alpha?, toggleMs, anchor? }。
+ * 校验 scene2.json 的 lamp（可省略）：她坐在书桌前伸手按台灯的片 { clip, ms, rect?, alpha?, toggleMs, anchor?, off?, toOff? }。
  * toggleMs 是她的手碰到灯的那一帧（导入时登记），房间页在那一刻切灯的亮灭；anchor 默认 desk。
  */
 function parseLampClip(value, anchors) {
@@ -312,6 +339,9 @@ function parseLampClip(value, anchors) {
   const anchor = value.anchor == null ? LAMP_ANCHOR : value.anchor
   if (!anchors[anchor] || anchors[anchor].spot) throw new Error(`lamp.anchor 不是锚点：${JSON.stringify(anchor)}`)
   item.anchor = anchor
+  // 按灯的片有两份灯灭版：off = 灯灭着开始按（按亮），toOff = 灯亮着开始按（按灭）；片子里那一刻前后各是一种样子
+  const toOff = parseOffClip(value.toOff, 'lamp', 'toOff')
+  if (toOff) item.toOff = toOff
   return item
 }
 /**
@@ -373,6 +403,8 @@ function parseTransitions(value, anchors) {
     if (out.some((o) => o.from === from && o.to === to)) throw new Error(`过渡 ${from} → ${to} 重复登记`)
     const item = { from, to, clip, ms, holdFrom: t.holdFrom !== false }
     if (t.via != null) item.via = t.via
+    const off = parseOffClip(t.off, `过渡 ${i}（${from} → ${to}）`)
+    if (off) item.off = off
     if (t.alpha != null && typeof t.alpha !== 'boolean') throw new Error(`过渡 ${i}（${from} → ${to}）的 alpha 要是 true/false：${JSON.stringify(t.alpha)}`)
     if (t.alpha === true) item.alpha = true // 带透明通道的片子：只有她，房间从底下透上来（kf-import 做的）
     if (t.rect != null) {
@@ -446,11 +478,7 @@ export function rectsOverlap(a, b) { return a[0] < b[0] + b[2] && a[0] + a[2] > 
 /** 场景登记的全部过渡片（相对 assets/room2/），预加载和校验用。 */
 export function sceneClips(scene) {
   return [...new Set([
-    ...(scene?.transitions ?? []).map((t) => t.clip),
-    ...Object.values(scene?.loops ?? {}).map((l) => l.clip),
-    ...Object.values(scene?.reactions ?? {}).map((l) => l.clip),
-    ...Object.values(scene?.actions ?? {}).flat().map((l) => l.clip),
-    ...(scene?.lamp ? [scene.lamp.clip] : []),
+    ...sceneClipEntries(scene).flatMap((t) => [t.clip, t.off, t.toOff]).filter(Boolean),
   ])]
 }
 /** 场景里全部局部片（过渡 + 循环 + 反应 + 小动作 + 按灯），熄灯时判断哪些片盖着书桌用。 */
@@ -484,6 +512,7 @@ export function sceneComponentImages(scene) {
   const names = new Set()
   for (const c of scene.components ?? []) names.add(c.image)
   for (const a of Object.values(scene.anchors)) if (a.composite) names.add(a.composite)
+  for (const p of Object.values(scene.poses ?? {})) if (p.off) names.add(p.off)
   return [...names]
 }
 /** 组件图路径（页面在 room/ 下所以 base 是 ../）。 */
@@ -974,13 +1003,30 @@ export function thingOrder(things) {
 
 /**
  * 她坐在 seated（锚点名；没坐进合成图就是 null）时，每件组件显示哪张图、缩放多少。
- * @returns {Record<string, { image: string, scale: number, composite: boolean }>}
+ * lampOff 为真时，登记了灯灭版的姿势图（poses.<锚点>.off）换成灯灭版，并带上 dark: true。
+ * @returns {Record<string, { image: string, scale: number, composite: boolean, dark?: boolean }>}
  */
-export function componentImages(scene, seated = null) {
+/**
+ * 片子盖不住整张姿势图时（趴床玩手机的姿势图带着床头柜上「空充电座」那一小块，原地循环片的框只到她身边），片子播着也不能把姿势图整张藏起来：
+ * 藏了那一小块就露出底图（充电座上又冒出一只手机）。返回姿势图里要挖掉的那个洞（片子盖着的部分，姿势图自己的像素坐标）；片子盖得住整张 → null（照旧整张藏）。
+ */
+export function poseHole(poseRect, clipRect) {
+  if (!poseRect || !clipRect) return null
+  const [px, py, pw, ph] = poseRect, [cx, cy, cw, ch] = clipRect
+  if (cx <= px && cy <= py && cx + cw >= px + pw && cy + ch >= py + ph) return null
+  const x1 = Math.max(0, cx - px), y1 = Math.max(0, cy - py), x2 = Math.min(pw, cx + cw - px), y2 = Math.min(ph, cy + ch - py)
+  if (x2 <= x1 || y2 <= y1) return null // 片子和姿势图不挨着：没什么可挖的，照旧整张藏
+  return { x1, y1, x2, y2, w: pw, h: ph }
+}
+
+export function componentImages(scene, seated = null, { lampOff = false } = {}) {
   const a = seated ? scene.anchors[seated] : null
+  const dark = lampOff && a?.pose ? scene.poses?.[seated]?.off ?? null : null
   const out = {}
   for (const c of scene.components ?? []) {
-    out[c.name] = a?.composite && a.component === c.name ? { image: a.composite, scale: a.compositeScale, composite: true } : { image: c.image, scale: c.scale, composite: false }
+    if (!(a?.composite && a.component === c.name)) out[c.name] = { image: c.image, scale: c.scale, composite: false }
+    else if (dark) out[c.name] = { image: dark, scale: a.compositeScale, composite: true, dark: true }
+    else out[c.name] = { image: a.composite, scale: a.compositeScale, composite: true }
   }
   return out
 }

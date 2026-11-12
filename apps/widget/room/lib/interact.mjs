@@ -56,6 +56,48 @@ export const PHONE_MESSAGE_CHARS = 20
 export const LAPTOP_STATE_TEXT = Object.freeze({ watch: '在忙呢', translate: '在写译稿' })
 
 /** 上报给桥插件的互动种类（成长 + 当日汇总记忆）。 */
+/**
+ * 灯灭时坐在书桌前的她（姿势图、原地片）整个压暗褪色：room.css 的 --lamp-off-her = saturate(0.5) 再过 #lamp-off-tint（红 ×0.50、绿 ×0.58、蓝 ×0.82）。
+ * 这是两步合成一个 3×3 矩阵（行 = 出来的红绿蓝，列 = 进去的红绿蓝），给走到书桌 / 离开书桌的过渡片用：
+ * 过渡片不能一步切成压暗的样子（她正走着），也不能一直不压（片子最后半秒已经渐变成姿势图那一团，亮着的桌面和笔记本
+ * 会闪一下，切到姿势图又一下子暗下去——2026-11-12 用户录屏的 54 秒）。按 clipTintAt 给的 k 在「不压」和这个矩阵之间插值。
+ */
+export const LAMP_TINT = Object.freeze([
+  0.5 * 0.6065, 0.5 * 0.3575, 0.5 * 0.036,
+  0.58 * 0.1065, 0.58 * 0.8575, 0.58 * 0.036,
+  0.82 * 0.1065, 0.82 * 0.3575, 0.82 * 0.536,
+])
+/** 片子头尾向姿势图渐变的那一段（kf-import 的 --ease 默认值），和它前面 / 后面用来把她压暗 / 放亮的那一段。 */
+export const CLIP_TINT_EASE_MS = 500
+export const CLIP_TINT_RAMP_MS = 500
+
+/** feColorMatrix 的 values：k = 0 不变，k = 1 是 LAMP_TINT。 */
+export function lampTintValues(k) {
+  const t = Math.min(1, Math.max(0, Number(k) || 0))
+  const m = (i, identity) => +(identity + (LAMP_TINT[i] - identity) * t).toFixed(4)
+  return [
+    m(0, 1), m(1, 0), m(2, 0), 0, 0,
+    m(3, 0), m(4, 1), m(5, 0), 0, 0,
+    m(6, 0), m(7, 0), m(8, 1), 0, 0,
+    0, 0, 0, 1, 0,
+  ].join(' ')
+}
+
+/**
+ * 过渡片播到 elapsedMs 时该压多少（0..1）。只有一头是台灯那个锚点（anchor，书桌）的过渡片才压：
+ *   走到书桌：片尾渐变成姿势图之前压完——[ms − 渐变 − 压暗, ms − 渐变] 从 0 到 1，之后保持 1；
+ *   离开书桌：开头渐变的那一段保持 1，接着 [渐变, 渐变 + 压暗] 从 1 到 0。
+ * 两头都不是书桌、或者是原地的片子（from = to，房间页另有规则）返回 0。
+ */
+export function clipTintAt(elapsedMs, ms, { from, to, anchor = 'desk', easeMs = CLIP_TINT_EASE_MS, rampMs = CLIP_TINT_RAMP_MS } = {}) {
+  if (from === to) return 0
+  const t = Math.max(0, Number(elapsedMs) || 0)
+  const clamp = (v) => Math.min(1, Math.max(0, v))
+  if (to === anchor) return clamp((t - (ms - easeMs - rampMs)) / rampMs)
+  if (from === anchor) return clamp(1 - (t - easeMs) / rampMs)
+  return 0
+}
+
 export const INTERACT_KINDS = Object.freeze(['poke', 'lamp', 'phone', 'laptop', 'window'])
 
 const between = ([lo, hi], random) => lo + Math.max(0, Math.min(1, random())) * (hi - lo)

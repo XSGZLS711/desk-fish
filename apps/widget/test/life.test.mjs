@@ -389,3 +389,59 @@ test('main：life 跟状态一起轮询（60 秒），smoke / capture / 演示�
   assert.match(source, /if \(shot\.life\) \{ life = sampleLife\(Date\.now\(\), shot\.life\); pushLife\(\) \}/)
   assert.match(read('preload.cjs'), /onLife: \(cb\) => on\('fish:life', cb\)/)
 })
+
+test('main：调试菜单锁定状态时房间也只跟状态走（fish:life 推 null），恢复自动再把作息推回去', async () => {
+  const { app } = mainForRoom()
+  app.handlers['fish:open-room']()
+  const room = app.windows[0]
+  app.handlers['room:ready']({}, { hasScene: true })
+  const body = { ok: true, at: '2026-11-06T00:00:00.000Z', clock: { phase: 'day', wakeAt: '2026-11-05T21:00:00.000Z', bedAt: '2026-11-06T12:00:00.000Z' }, activity: { kind: 'watch', since: '2026-11-05T23:55:00.000Z', detail: '看 BV1xx' }, weather: { kind: 'clear', updatedAt: '2026-11-05T23:30:00.000Z' } }
+  app.run(`readBridgeKey = () => 'k3y'; fetch = async () => ({ ok: true, status: 200, json: async () => (${JSON.stringify(body)}) })`)
+  await app.run('pollLife()')
+  assert.deepEqual(plain(room.sent.at(-1)), ['fish:life', normalizeLife(body)], '平时推作息')
+  app.run("setDebugState('sleep')")
+  const afterLock = room.sent.slice(-2)
+  assert.deepEqual(plain(afterLock[0]).slice(0, 1).concat([afterLock[0][1].state]), ['fish:state', 'sleep'], '先推锁定的状态')
+  assert.deepEqual(plain(afterLock[1]), ['fish:life', null], '再推 null：房间不跟作息，照状态去睡')
+  await app.run('pollLife()')
+  assert.deepEqual(plain(room.sent.at(-1)), ['fish:life', null], '锁定期间每分钟拉到的作息也不推给房间')
+  app.run('setDebugState(null)')
+  assert.deepEqual(plain(room.sent.at(-1)), ['fish:life', normalizeLife(body)], '恢复自动：作息推回去')
+  assert.equal(room.sent.at(-2)[1].state, 'offline', '状态也回到轮询结果（测试里没轮询过 = offline）')
+})
+
+test('main：房间窗口显示时挂件藏起来、藏起房间再放回来；用户自己藏的不动、自己叫回来的不重复显示；--capture 不动挂件', () => {
+  const { app } = mainForRoom()
+  app.run('win = new BrowserWindow({}); win.visible = true')
+  app.handlers['fish:open-room']()
+  const room = app.windows[1]
+  const widget = () => app.run('win.visible')
+  room.emit('show')
+  assert.equal(widget(), false, '房间出来了，挂件藏起来')
+  room.emit('hide')
+  assert.equal(widget(), true, '房间藏起来（关闭就是藏），挂件回来')
+  // 用户先自己藏了挂件：开关房间都不碰它
+  app.run('toggleWindow()')
+  assert.equal(widget(), false)
+  room.emit('show')
+  room.emit('hide')
+  assert.equal(widget(), false, '用户藏的，关房间也不叫出来')
+  // 房间开着时用户点「显示啾啾」：关房间不会再显示一次（已经显示着）
+  room.emit('show')
+  app.run('win.visible = true; toggleWindow()') // 先让它显示着再 toggle → 藏；再 toggle → 显示（模拟用户叫回来）
+  app.run('toggleWindow()')
+  assert.equal(widget(), true)
+  room.emit('hide')
+  assert.equal(widget(), true)
+  // 房间窗口真的关掉（退出）也算藏
+  room.emit('show')
+  assert.equal(widget(), false)
+  room.emit('closed')
+  assert.equal(widget(), true)
+  // --capture：自动截图，不藏挂件
+  const cap = mainForRoom(['electron', '.', '--capture=/tmp/x'])
+  cap.app.run('win = new BrowserWindow({}); win.visible = true')
+  cap.app.handlers['fish:open-room']()
+  cap.app.windows[1].emit('show')
+  assert.equal(cap.app.run('win.visible'), true)
+})

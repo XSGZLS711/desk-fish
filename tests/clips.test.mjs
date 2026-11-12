@@ -21,6 +21,7 @@ import { parseSize, parseShift, driftFilter } from '../tools/clips/fake.mjs'
 import { mediaFiles } from '../apps/widget/scripts/dist.mjs'
 
 // 动画素材链（tools/clips/）：纯函数直接测；最后一段在有 ffmpeg（带 libvpx-vp9）时用假片子把两条链各跑一遍。
+// 打包清单另用临时素材目录，核对灯灭版 .off / .to-off 文件进包、未完成片排除，并检查真实素材均有场景登记。
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const CLASSIC_SCENE_PATH = path.join(ROOT, 'apps/widget/test/fixtures/scene2-classic.json') // 旧的整套场景（合成图、sprite），工具链测试拿它测
@@ -323,8 +324,8 @@ test('clips dist: media files are the .webm in assets/anim and assets/room2/clip
   try {
     fs.mkdirSync(path.join(tmp, 'assets/anim'), { recursive: true })
     fs.mkdirSync(path.join(tmp, 'assets/room2/clips'), { recursive: true })
-    for (const f of ['assets/anim/idle.webm', 'assets/anim/sleep.webm.part.webm', 'assets/anim/source.mp4', 'assets/anim/.gitkeep', 'assets/room2/clips/bed-to-desk.webm']) fs.writeFileSync(path.join(tmp, f), '')
-    assert.deepEqual(mediaFiles(tmp), ['assets/anim/idle.webm', 'assets/room2/clips/bed-to-desk.webm'])
+    for (const f of ['assets/anim/idle.webm', 'assets/anim/sleep.webm.part.webm', 'assets/anim/source.mp4', 'assets/anim/.gitkeep', 'assets/room2/clips/bed-to-desk.webm', 'assets/room2/clips/bed-to-desk.off.webm', 'assets/room2/clips/desk-lamp.to-off.webm', 'assets/room2/clips/desk-lamp.off.part.webm', 'assets/room2/clips/desk-lamp.to-off.part.webm']) fs.writeFileSync(path.join(tmp, f), '')
+    assert.deepEqual(mediaFiles(tmp), ['assets/anim/idle.webm', 'assets/room2/clips/bed-to-desk.off.webm', 'assets/room2/clips/bed-to-desk.webm', 'assets/room2/clips/desk-lamp.to-off.webm'])
     assert.deepEqual(mediaFiles(path.join(tmp, 'nope')), [])
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
   // 仓库里提交的片子（真片子才提交，假片子别提交）：挂件动画得是认得的名字，房间过渡片得登记在 scene2.json
@@ -332,12 +333,12 @@ test('clips dist: media files are the .webm in assets/anim and assets/room2/clip
   // 首尾帧片子登记在 scene2.json（或者还在试的预览场景 scene2-kf.json，有的话），原地循环片登记在 loops
   const kfFile = path.join(ROOT, 'apps/widget/assets/room2/scene2-kf.json')
   const scenes = [committed(), ...(fs.existsSync(kfFile) ? [loadScene(kfFile)] : [])]
-  // 2026-11-10 起还有被戳反应（reactions）、小动作（actions）、按台灯（lamp）
-  const registered = new Set(scenes.flatMap((s) => [...(s.transitions ?? []), ...Object.values(s.loops ?? {}), ...Object.values(s.reactions ?? {}), ...Object.values(s.actions ?? {}).flat(), ...(s.lamp ? [s.lamp] : [])]).map((t) => t.clip).filter(Boolean).map((f) => path.basename(f)))
+  // 包括被戳反应、小动作、按台灯，以及各条目登记的灯灭版和按灭版。
+  const registered = new Set(scenes.flatMap((s) => [...(s.transitions ?? []), ...Object.values(s.loops ?? {}), ...Object.values(s.reactions ?? {}), ...Object.values(s.actions ?? {}).flat(), ...(s.lamp ? [s.lamp] : [])]).flatMap((t) => [t.clip, t.off, t.toOff]).filter(Boolean).map((f) => path.basename(f)))
   for (const f of mediaFiles()) {
     const m = f.match(/^assets\/anim\/([a-z-]+)\.webm$/)
     if (m) { assert.ok(known.has(m[1]), `${f}：不认得的动画名`); continue }
-    assert.match(f, /^assets\/room2\/clips\/[a-z]+-(to-[a-z]+|loop|poke|[a-z]+)\.webm$/, `${f}：不该在这`)
+    assert.match(f, /^assets\/room2\/clips\/[a-z]+-(to-[a-z]+|loop|poke|[a-z]+)(\.(off|to-off))?\.webm$/, `${f}：不该在这`)
     assert.ok(registered.has(path.basename(f)), `${f}：没登记进 scene2.json 的 transitions / loops / reactions / actions / lamp`)
   }
 })

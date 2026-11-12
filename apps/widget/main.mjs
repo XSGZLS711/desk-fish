@@ -14,6 +14,8 @@
  *   `--room-demo` 启动直接开房间并自动演示（最后一段按一天作息走一遍）；`--capture` 多截 room-* 十张；`--smoke` 还要房间页报 room:ready（hasScene）。
  * - 她的生活：每 60 秒 GET /desk-fish/life（作息、在做什么、天气），normalizeLife 后推给两个窗口 fish:life（房间页用）；
  *   拿不到（旧桥插件没有这条路由、离线）就推 null，房间照旧只跟状态走。托盘第二行显示一句摘要。
+ *   调试菜单锁定了状态时也推 null：房间只跟锁定的状态走（不然作息压过它，房间里看不出切换）。
+ * - 房间窗口显示时挂件藏起来，房间关了（藏起来）再放回来；用户自己点「隐藏啾啾」藏掉的不碰。
  * - 她此刻在干什么：status 的 fish.live（桥订阅 DSH 会话事件）新鲜时 mapStatus 优先用它选表情、拿 detail 弹气泡（最近弹过的同一句不再弹）；
  *   刚开始回话（replying）就接上看手机（fish:chat-incoming），她的回复照旧从 chat.latest 来；
  *   live 并进 fish:life 一起推给房间页（life.live，变了才推），房间按它去书桌 / 拿手机。旧桥插件没有 live 时一切照旧。
@@ -218,6 +220,20 @@ function setActivity(activity) {
 function setDebugState(state) {
   fish.debugState = STATES.includes(state) ? state : null
   pushState()
+  pushLife() // 锁定时推 null（房间只跟状态走），恢复自动时把作息推回去
+}
+
+// 调试：房间里直接让她去某个地方（压过作息和「出去逛」），null = 她自己定。只记在内存里，重启就没了。
+const ROOM_GO = [['window', '去窗边'], ['rug', '去地毯上看书'], ['desk', '去书桌'], ['bed', '回床沿']]
+let roomGo = null
+function pushRoomGo() {
+  if (roomWin && !roomWin.isDestroyed() && roomReady) roomWin.webContents.send('room:go', { target: roomGo })
+}
+function setRoomGo(target) {
+  roomGo = ROOM_GO.some(([t]) => t === target) ? target : null
+  if (roomGo) openRoom() // 房间没开就开起来（开好后 room:ready 里再推一次），不然看不到
+  pushRoomGo()
+  refreshTray()
 }
 
 function readBridgeKey() {
@@ -359,7 +375,8 @@ async function fetchLife() {
  * 房间页按它推算墙上时间（每 5 秒重推也不会把时间拨回去）。没有 live 就是原样的 life。
  */
 function lifePayload() {
-  if (!life) return null
+  // 调试菜单锁定了状态时房间也只跟锁定的状态走：有 life 时作息会压过状态（白天锁成 sleep 她还坐在书桌前），房间里看不出切换
+  if (!life || fish.debugState) return null
   return fish.live ? { ...life, at: fish.liveAt ?? life.at, live: fish.live } : life
 }
 function pushLife() { send('fish:life', lifePayload()) }
@@ -691,7 +708,23 @@ function savePositionSoon() {
 function toggleWindow() {
   if (!win) return
   if (win.isVisible()) win.hide()
-  else win.showInactive()
+  else { win.showInactive(); widgetHiddenForRoom = false } // 房间开着时自己叫回挂件：关房间就不再多显示一次
+  refreshTray()
+}
+
+// 房间窗口开着时挂件藏起来（她在房间里，桌上就不用再站一个），房间关了（藏起来）再放回来。
+// 用户自己点「隐藏啾啾」藏掉的不算，关房间也不会把它叫出来。--smoke / --capture 是自动跑的，不动挂件。
+let widgetHiddenForRoom = false
+function onRoomShown() {
+  if (!SMOKE && !CAPTURE_DIR && win && !win.isDestroyed() && typeof win.isVisible === 'function' && win.isVisible()) {
+    win.hide()
+    widgetHiddenForRoom = true
+  }
+  refreshTray()
+}
+function onRoomHidden() {
+  if (widgetHiddenForRoom && win && !win.isDestroyed() && typeof win.isVisible === 'function' && !win.isVisible()) win.showInactive()
+  widgetHiddenForRoom = false
   refreshTray()
 }
 
@@ -796,11 +829,11 @@ function openRoom({ show = true, demo = false } = {}) {
     roomWin.hide()
     refreshTray()
   })
-  roomWin.on('closed', () => { roomWin = null; roomReady = false })
+  roomWin.on('closed', () => { roomWin = null; roomReady = false; onRoomHidden() })
   roomWin.on('resize', savePositionSoon)
   roomWin.on('moved', savePositionSoon)
-  roomWin.on('show', refreshTray)
-  roomWin.on('hide', refreshTray)
+  roomWin.on('show', onRoomShown)
+  roomWin.on('hide', onRoomHidden)
   roomWin.once('ready-to-show', () => { if (show) roomWin.show() })
   roomWin.loadFile(path.join(HERE, 'room', 'index.html'), demo ? { query: { demo: '1' } } : undefined)
   console.log(`[room] 房间窗口 ${bounds.width}x${bounds.height} @ ${bounds.x},${bounds.y}${demo ? '（演示）' : ''}`)
@@ -860,12 +893,20 @@ function buildMenu() {
     {
       label: '调试',
       submenu: [
-        { label: '恢复自动（跟随 DSH）', type: 'radio', checked: fish.debugState === null, click: () => setDebugState(null) },
+        { label: '恢复自动（跟随 DSH）', type: 'radio', checked: fish.debugState === null, click: () => { setDebugState(null); setRoomGo(null) } },
         ...STATES.map((s) => ({
           label: `切到 ${s}（${LABELS[s]}）`,
           type: 'radio',
           checked: fish.debugState === s,
           click: () => setDebugState(s),
+        })),
+        { type: 'separator' },
+        { label: '房间：她自己定去哪', type: 'radio', checked: roomGo === null, click: () => setRoomGo(null) },
+        ...ROOM_GO.map(([target, label]) => ({
+          label: `房间：${label}`,
+          type: 'radio',
+          checked: roomGo === target,
+          click: () => setRoomGo(target),
         })),
         { type: 'separator' },
         { label: '发一句测试气泡', click: () => bubble('咕噜咕噜～我是啾啾，这是一句测试气泡！') },
@@ -933,6 +974,7 @@ ipcMain.on('room:ready', (_event, info) => {
   pushChatLatest(fish.chatLatest ?? null, true)
   pushGrowth()
   pushLife()
+  if (roomGo) pushRoomGo() // 新开 / 重新加载的房间页本来就是「她自己定」，指定了去处才补推
   for (const resolve of roomReadyWaiters.splice(0)) resolve(roomReadyInfo)
 })
 /** 等房间页报 room:ready（已经报过就立刻返回）。 */
