@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>啾啾的桌边时光</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; color: #27294e; background: #efedf7; min-height: 100svh; display: grid; align-content: center;
+    font: 15px/1.6 -apple-system, "PingFang SC", sans-serif }
+  main { width: min(988px,94vw); margin: 28px auto }
+  header, nav, .buttons, .track, footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+  header, footer, .buttons { justify-content: space-between }
+  h1, h2, p { margin: 0 }
+  h1 { font-size: 25px; font-weight: 650; letter-spacing: .04em }
+  h2 { font-size: 18px }
+  button, a { font: inherit; color: inherit; cursor: pointer }
+  button { padding: 6px 12px; border: 0; border-radius: 10px; background: transparent }
+  button:hover { background: #dfe4f6 }
+  button:focus-visible, input:focus-visible { outline: 3px solid #6776c8; outline-offset: 2px }
+  button[aria-pressed="true"], #play { background: #393d71; color: #fff }
+  article { display: grid; grid-template-columns: minmax(0,1fr) 279px; background: #fff; margin: 20px 0 14px;
+    border-radius: 20px; overflow: hidden; box-shadow: 0 12px 35px #2521610a }
+  section { display: grid; align-content: center; background: #faf6ef; padding: 16px }
+  video { width: min(257px,100%); aspect-ratio: 257/310; margin: auto; display: block; cursor: pointer }
+  video.large { width: min(514px,100%) }
+  .controls { display: none; width: min(520px,100%); margin: 15px auto 0 }
+  .track { flex-wrap: nowrap; font-variant-numeric: tabular-nums; font-size: 13px }
+  .track input { flex: 1; min-width: 0; accent-color: #4d548e }
+  .buttons { margin-top: 9px; font-size: 14px }
+  .buttons button { flex: 1 0 auto; border: 1px solid #43427321 }
+  aside { padding: 26px 20px; display: flex; flex-direction: column; gap: 8px }
+  aside p, footer { font-size: 13px; color: #666783 }
+  #marks { display: grid; gap: 4px; margin: 8px 0 }
+  #marks button { display: flex; align-items: center; gap: 14px; text-align: left; padding: 8px 10px }
+  #marks button[aria-current="true"] { color: #343868; background: #ebeffc; font-weight: 600 }
+  #marks span { color: #626793; font-size: 13px; font-variant-numeric: tabular-nums }
+  footer a { text-underline-offset: 4px }
+  .collection { grid-template-columns: minmax(0,1fr) 388px }
+  .collection #marks { grid-template-columns: repeat(2, minmax(0,1fr)) }
+  .collection #marks button { gap: 9px; font-size: 14px; padding: 7px 8px }
+  @media(max-width:840px) {
+    article, .collection { grid-template-columns: 1fr }
+    aside { padding: 18px }
+    #marks { grid-template-columns: repeat(auto-fit,minmax(135px,1fr)) }
+    #marks button { gap: 6px; font-size: 14px; padding: 6px 3px }
+    button { padding: 6px 9px }
+  }
+  @media(max-width:405px) {
+    .collection #marks button { gap: 4px; padding: 6px 0; font-size: 13px }
+    .collection #marks span { font-size: 11px }
+  }
+</style>
+<main>
+  <header>
+    <h1>啾啾的桌边时光</h1>
+    <nav aria-label="选择样片">
+      <button data-clip="day" aria-pressed="true">连看 18 段</button>
+      <button data-clip="shore" aria-pressed="false">从熟睡到收工</button>
+      <button data-clip="dream" aria-pressed="false">犯困和睡醒</button>
+      <button data-clip="reverse" aria-pressed="false">反向换场</button>
+    </nav>
+  </header>
+  <article class="collection">
+    <section aria-label="看片">
+      <video controls muted playsinline preload="auto" src="day.mp4" aria-label="啾啾桌边动作"></video>
+      <div class="controls">
+        <div class="track">
+          <output id="time">0.00 秒</output>
+          <input id="frame" type="range" aria-label="样片帧号" value="0" min="0" max="4859" step="1">
+          <output id="counter">1 / 4860</output>
+        </div>
+        <div class="buttons">
+          <button id="play">播放</button><button id="back">上一帧</button><button id="next">下一帧</button>
+          <button id="slow" aria-pressed="false">半速</button><button id="zoom" aria-pressed="false">放大</button>
+        </div>
+      </div>
+    </section>
+    <aside>
+      <h2 id="title">啾啾的一天</h2>
+      <p id="intro">睡醒接稿，忙完了画一只小鲸鱼给你看。</p>
+      <div id="marks" aria-label="跳到动作起点"></div>
+      <p id="note">连看 2 分 42 秒，包含每次换场。</p>
+    </aside>
+  </article>
+  <footer>
+    <span>默认按桌面中号显示。点动作可跳转，左右方向键逐帧看。</span>
+    <span><a href="day.mp4">完整样片</a>　<a href="shore.mp4">换场原片</a>　<a href="dream.mp4">起居原片</a>　<a href="reverse.mp4">反向原片</a></span>
+  </footer>
+</main>
+<script>
+  const clips = {
+    day: {
+      route: '啾啾的一天　·　2 分 42 秒',
+      intro: '睡醒接稿，忙完了画一只小鲸鱼给你看。',
+      note: '每一段都从交接处开始。翻译、分享和回复只演示动作。途中的纸船还在试验。',
+      marks: [
+        [0, '01 望远发呆'], [5, '02 犯困揉眼'], [16.6, '03 抱鲸熟睡'], [19, '04 睡醒伸腰'],
+        [28, '05 接过文件'], [38, '06 认真翻译'], [51.8, '07 递回译稿'], [58, '08 刷视频'],
+        [65, '09 捧近读字幕'], [70, '10 分享视频'], [76, '11 回应轻触'], [81, '12 收到消息'],
+        [88, '13 回复消息'], [94, '14 查资料'], [106, '15 写日记'], [122, '16 画小鲸鱼'],
+        [136, '17 等你确认'], [146, '18 举手欢呼'],
+      ]
+    },
+    shore: {
+      route: '03 → 06 → 08 → 03',
+      intro: '小鲸鱼先游走。翻译写到一半，啾啾收好笔，给纸船让路。',
+      note: '纸船仍是试验方案。',
+      marks: [[0, '抱鲸鱼睡觉'], [1, '睁眼坐起'], [2.8, '鲸尾入水'], [4.4, '拉桌取笔'], [9, '收笔推桌'], [10.5, '躲开纸船'], [11.7, '接平板'], [16, '收平板'], [18, '接鲸鱼入怀']]
+    },
+    dream: {
+      route: '02 → 03 → 04',
+      intro: '困了轻擦两下眼角，掩嘴打个哈欠。醒来先慢慢睁眼，再伸懒腰。',
+      note: '样片缩短了熟睡时间。第 9 秒轻触，第 12 秒开始醒来。',
+      marks: [[0, '打瞌睡'], [1.4, '抬手揉眼'], [3, '掩嘴打哈欠'], [5, '放下手'], [7.5, '抱紧鲸鱼'], [12, '睡醒'], [13.5, '轻揉眼角'], [15.2, '伸懒腰'], [17.6, '整理鬓发']]
+    },
+    reverse: {
+      route: '03 → 08 → 06 → 03',
+      intro: '先看一会儿平板，接着拿笔翻译。写完一段，收桌回软垫。',
+      note: '这次先收平板再拿笔，收笔后直接回去睡觉。',
+      marks: [[0, '睡觉'], [1, '坐起送鲸鱼'], [3.5, '收脚躲浪'], [4.8, '双手接平板'], [8, '送走平板'], [9.8, '接桌子'], [11.4, '取笔写字'], [14, '放好笔'], [16, '回软垫']]
+    }
+  }
+  const get = id => document.getElementById(id)
+  const video = document.querySelector('video')
+  const choices = document.querySelectorAll('[data-clip]')
+  const frame = get('frame')
+  const fps = 30
+  const rate = () => get('slow').getAttribute('aria-pressed') === 'true' ? .5 : 1
+  function update() {
+    const i = Math.min(Number(frame.max), Math.floor(video.currentTime * fps + .0001))
+    frame.value = i
+    get('time').textContent = (i / fps).toFixed(2) + ' 秒'
+    get('counter').textContent = (i + 1) + ' / ' + (+frame.max + 1)
+    for (const mark of get('marks').children) {
+      const current = +mark.dataset.start <= i && (!mark.nextElementSibling || +mark.nextElementSibling.dataset.start > i)
+      mark.setAttribute('aria-current', String(current))
+    }
+  }
+  function seek(i) {
+    video.pause()
+    // 定位到目标帧内，避开视频解码器在相邻帧边界的舍入差异。
+    video.currentTime = (Math.max(0, Math.min(+frame.max, i)) + .25) / fps
+    update()
+  }
+  function choose(key) {
+    const clip = clips[key]
+    document.querySelector('article').classList.toggle('collection', key === 'day')
+    video.pause()
+    // 换片会取消上一段排队中的暂停事件，立即同步按钮与时间轴。
+    cancelAnimationFrame(request)
+    get('play').textContent = '播放'
+    for (const button of choices) button.setAttribute('aria-pressed', String(button.dataset.clip === key))
+    get('title').textContent = clip.route
+    get('intro').textContent = clip.intro
+    get('note').textContent = clip.note
+    get('marks').replaceChildren(...clip.marks.map(([start, label]) => {
+      const button = document.createElement('button')
+      button.dataset.start = Math.round(start * fps)
+      const stamp = document.createElement('span')
+      stamp.textContent = key === 'day'
+        ? Math.floor(start / 60) + ':' + String(Math.floor(start % 60)).padStart(2, '0')
+        : start.toFixed(1).padStart(4, '0') + ' 秒'
+      button.append(stamp, label)
+      button.onclick = () => seek(+button.dataset.start)
+      return button
+    }))
+    if (video.getAttribute('src') !== key + '.mp4') video.src = key + '.mp4'
+    else if (video.currentTime) video.currentTime = 0
+    video.defaultPlaybackRate = rate()
+    video.playbackRate = rate()
+    update()
+  }
+  for (const button of choices) button.onclick = () => choose(button.dataset.clip)
+  video.onloadedmetadata = () => {
+    frame.max = Math.round(video.duration * fps) - 1
+    video.playbackRate = rate()
+    update()
+  }
+  let request
+  function tick() {
+    update()
+    if (!video.paused) request = requestAnimationFrame(tick)
+  }
+  video.onplay = () => { get('play').textContent = '暂停'; cancelAnimationFrame(request); tick() }
+  video.onpause = () => { get('play').textContent = '播放'; update() }
+  video.onseeked = update
+  video.onclick = get('play').onclick = () => video.paused ? video.play() : video.pause()
+  frame.oninput = () => seek(+frame.value)
+  get('back').onclick = () => seek(+frame.value - 1)
+  get('next').onclick = () => seek(+frame.value + 1)
+  document.addEventListener('keydown', e => {
+    if (e.target === frame || e.metaKey || e.ctrlKey || e.altKey) return
+    if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return
+    e.preventDefault()
+    seek(+frame.value + (e.key === 'ArrowRight' ? 1 : -1))
+  })
+  get('slow').onclick = () => {
+    get('slow').setAttribute('aria-pressed', String(rate() === 1))
+    video.playbackRate = rate()
+  }
+  get('zoom').onclick = () => get('zoom').setAttribute('aria-pressed', String(video.classList.toggle('large')))
+  video.controls = false
+  document.querySelector('.controls').style.display = 'block'
+  choose('day')
+</script>
+</html>

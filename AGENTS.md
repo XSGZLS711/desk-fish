@@ -2,6 +2,10 @@
 
 desk-fish 把 Windows 上的 DSH 鱼（啾啾）接到 Mac 桌面。整体分工见 [README.md](README.md) 和 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。回复和注释用中文。
 
+新会话先读[项目记忆](docs/PROJECT_MEMORY.md)，核对目标版本、已定方向与授权边界。交接时按文末约定更新，提案和历史验收不能当作新指令。
+
+先按[素材说明](docs/ASSETS.md)区分公开代码、私有资源和本地原件。只在新检出副本还原，不覆盖旧工作区，不强制添加被忽略的文件。缺素材时报告完整测试受阻的范围，公开子集单列，不弱化现有断言。
+
 ## 怎么跑
 
 - 测试：`npm test`（node:test，Node 22 以上，零依赖，不需要 `npm install`）

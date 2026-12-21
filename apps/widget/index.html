@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob:; media-src 'self'">
   <title>啾啾</title>
   <link rel="stylesheet" href="fish.css">
   <script src="renderer.js" type="module"></script>
@@ -11,12 +11,14 @@
   <form id="chat-form" hidden><label class="sr-only" for="chat-input">给啾啾留言</label><input id="chat-input" maxlength="2000" placeholder="跟啾啾说句话…" autocomplete="off"><button type="submit">发送</button><button id="chat-close" type="button" aria-label="关闭输入框">×</button></form>
   <div id="bubble" role="status" aria-live="polite"><span class="text"></span></div>
   <div id="fish" title="点我打开房间 · 拖我挪位置 · 把 PDF 交给我翻译">
+    <canvas id="desk" role="img" aria-label="啾啾。轻点头部互动，点身体打开房间，右键可换回经典原画。"></canvas>
     <div id="whale-wrap">
       <!-- 人物：一张 sprite，src 由 renderer.js 按状态从 lib/sprites.mjs 取（默认 idle.png，先在这里写上让首屏就开始加载）。
            上面盖一段动画（assets/anim/<名>.webm，VP9 带透明通道）：这个姿势有动画就播，没有就一直是 sprite；见 docs/clips.md。 -->
       <div id="whale" role="img" aria-label="啾啾，大头 Q 版的鲸鱼娘女仆">
         <img id="sprite" src="assets/sprites-v2/idle.png" alt="" draggable="false">
         <video id="anim" muted playsinline preload="auto" disablepictureinpicture disableremoteplayback aria-hidden="true"></video>
+        <canvas id="tablet" width="480" height="500" aria-hidden="true" hidden></canvas>
       </div>
     </div>
     <svg id="overlay" viewBox="0 0 240 270" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">

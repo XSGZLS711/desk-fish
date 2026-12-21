@@ -234,6 +234,7 @@ export function parseScene(json) {
   const actions = parseActions(json.actions, anchors)
   const lamp = parseLampClip(json.lamp, anchors)
   const hotspots = parseHotspots(json.hotspots)
+  const rigs = parseRigs(json.rigs, poses)
   const animations = {}
   for (const [name, anim] of Object.entries(json.animations ?? DEFAULT_ANIMATIONS)) {
     if (name === 'comment') continue
@@ -242,8 +243,26 @@ export function parseScene(json) {
   }
   return {
     version: 2, shell: json.shell, width, height, depth, baseHeight,
-    components, anchors, walk: { corridor, spurs }, floor, poses, ambient, animations, transitions, loops, reactions, actions, lamp, hotspots,
+    components, anchors, walk: { corridor, spurs }, floor, poses, ambient, animations, transitions, loops, reactions, actions, lamp, hotspots, rigs,
   }
+}
+
+/**
+ * 校验 scene2.json 的 rigs（可省略，2026-11-14）：{ <锚点>: <骨骼名> }，骨骼在 assets/room2/rigs/<名>.json。
+ * 登记了的锚点上，她坐定以后由代码动（room/lib/puppet.mjs + motion.mjs），不再播原地循环片；被戳优先用骨骼的 poke 动作。
+ * 只能挂在有姿势图（poses）的锚点上：骨骼是从那张姿势图拆出来的。
+ */
+export function parseRigs(value, poses) {
+  if (value == null) return {}
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error(`rigs 要是对象：${JSON.stringify(value)}`)
+  const out = {}
+  for (const [anchor, name] of Object.entries(value)) {
+    if (anchor === 'comment') continue
+    if (!poses[anchor]) throw new Error(`rigs.${anchor} 不是有姿势图的锚点`)
+    if (typeof name !== 'string' || !/^[\w-]+$/.test(name)) throw new Error(`rigs.${anchor} 要是骨骼名（字母数字和 -）：${JSON.stringify(name)}`)
+    out[anchor] = name
+  }
+  return out
 }
 
 const CLIP_PATH_RE = /^[/\\]|^[a-z][a-z0-9+.-]*:|(^|[/\\])\.\.([/\\]|$)/i

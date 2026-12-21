@@ -1,0 +1,136 @@
+// 全部画面来自同一场景。先存线性光和真实深度，再由附近表面的距离、朝向估算间接光遮蔽。
+// 半分辨率计算遮蔽与亮源，显示时按深度重新采样，避免把桌沿的影子拖到窗外。
+import * as T from 'three'
+const vertex=`
+varying vec2 coord;
+void main(){
+  coord=uv;
+  gl_Position=vec4(position.xy,0.,1.);
+}`
+const common=`
+varying vec2 coord;
+uniform vec2 texel;
+uniform sampler2D image;
+uniform highp sampler2D depthImage;
+uniform vec4 lens;
+float depthAt(vec2 uv){return lens.x/(lens.y-texture2D(depthImage,uv).r);}
+vec3 positionAt(vec2 uv){
+  // 半尺寸片元中心在偶数宽度下恰落到全尺寸深度纹素的边界。
+  // 显式对准同一个纹素中心，法线的差分和实际读取位置保持一致。
+  vec2 center=(floor(uv/texel+.002)+.5)*texel;
+  return vec3((center*2.-1.)*lens.zw,-1.)*depthAt(center);
+}
+float luminance(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+`
+const sample=`
+void main(){
+  vec3 p=positionAt(coord);
+  vec3 glow=vec3(0.);
+  for(int j=0;j<4;++j){
+    vec2 q=vec2(mod(float(j),2.),float(j/2))-.5;
+    vec3 c=texture2D(image,coord+q*texel*1.8).rgb;
+    glow+=min(vec3(2.6),c)*smoothstep(.87,2.72,luminance(c));
+  }
+  glow*=.25;
+  if(-p.z>9.0){gl_FragColor=vec4(glow,1.);return;}
+  vec2 u=vec2(texel.x,0.);
+  vec2 v=vec2(0.,texel.y);
+  vec3 xl=p-positionAt(coord-u),xr=positionAt(coord+u)-p;
+  vec3 yb=p-positionAt(coord-v),yt=positionAt(coord+v)-p;
+  vec3 normal=normalize(cross(abs(xl.z)<abs(xr.z)?xl:xr,abs(yb.z)<abs(yt.z)?yb:yt));
+  float turn=6.283185*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  vec2 dir=vec2(cos(turn),sin(turn));
+  float occlusion=0.;
+  float footprint=2.*texel.y*lens.w*(-p.z);
+  float radius=clamp(footprint*64.,.061,.221);
+  vec2 radScreen=radius*texel/footprint;
+  for(int i=0;i<16;i++){
+    // 螺旋布点。近距离把采样集中到接触处，远景覆盖一条桌腿或缝隙。
+    float t=(float(i)+.5)/16.;
+    float f=.033+.94*t*t;
+    vec2 uv=coord+dir*max(f*radScreen,1.6*texel);
+    vec3 delta=positionAt(uv)-p;
+    float d=length(delta);
+    float nDot=max(0.,(dot(delta,normal)-max(.00042,.38*footprint))/max(d,.0001)-.057);
+    occlusion+=nDot*(1.-smoothstep(.34,1.,d/radius));
+    dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
+  }
+  float ao=exp(-occlusion*.281);
+  gl_FragColor=vec4(glow,clamp(ao,.36,1.));
+}
+`
+const output=`
+uniform sampler2D nearby;
+uniform sampler2D halo;
+void main(){
+  float z=depthAt(coord), gain=0., total=0.;
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+    vec2 f=vec2(float(i),float(j));
+    vec2 st=coord+f*texel*2.1;
+    float weight=(1.-smoothstep(.001,.014,abs(depthAt(st)-z)/max(z,.2)))/(1.+.48*dot(f,f));
+    gain+=weight*texture2D(nearby,st).a;
+    total+=weight;
+  }
+  vec3 color=texture2D(image,coord).rgb;
+  float ao=gain/max(.001,total);
+  vec3 light=texture2D(halo,coord).rgb;
+  float spec=smoothstep(.45,1.7,luminance(color));
+  color*=mix(vec3(.97,1.,1.03)*ao+vec3(.03,0.,-.03),vec3(1.),.14+.47*spec);
+  color+=light*.13;
+  gl_FragColor=vec4(color,1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`
+const blur=`
+uniform sampler2D glow;
+uniform vec2 axis;
+void main(){
+  vec3 c=texture2D(glow,coord).rgb*.20;
+  for(int i=1;i<=4;i++){
+    float w=i==1?.168:(i==2?.125:(i==3?.073:.034));
+    vec2 d=axis*(float(i)*3.1-.8);
+    c+=w*(texture2D(glow,coord+d).rgb+texture2D(glow,coord-d).rgb);
+  }
+  gl_FragColor=vec4(c,1.);
+}`
+export function optics(renderer,scene,camera) {
+  if(!renderer.capabilities.isWebGL2||!renderer.extensions.has('EXT_color_buffer_float'))return ()=>renderer.render(scene,camera)
+  const make=(depthBuffer=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer,generateMipmaps:false})
+  const main=make(true),near=make(),h=make(),v=make()
+  main.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
+  const quad=new T.OrthographicCamera(-1,1,1,-1,0,1)
+  const plane=new T.PlaneGeometry(2,2)
+  const texel=new T.Vector2(),lens=new T.Vector4(),size=new T.Vector2()
+  const uni={texel:{value:texel},lens:{value:lens},image:{value:main.texture},depthImage:{value:main.depthTexture}}
+  function pass(fragment,extra={}){
+    const m=new T.ShaderMaterial({depthWrite:false,depthTest:false,vertexShader:vertex,fragmentShader:common+fragment,uniforms:{...uni,...extra}})
+    const mesh=new T.Mesh(plane,m)
+    mesh.frustumCulled=false
+    return target=>{renderer.setRenderTarget(target);renderer.render(mesh,quad)}
+  }
+  const ambient=pass(sample)
+  const ax=new T.Vector2(),ay=new T.Vector2()
+  const horizontal=pass(blur,{glow:{value:near.texture},axis:{value:ax}})
+  const vertical=pass(blur,{glow:{value:h.texture},axis:{value:ay}})
+  const canvas=pass(output,{nearby:{value:near.texture},halo:{value:v.texture}})
+  renderer.info.autoReset=false
+  let ready=false
+  renderer.domElement.addEventListener('webglcontextrestored',()=>{ready=false})
+  return ()=>{
+    const {x:w,y:hgt}=renderer.getDrawingBufferSize(size)
+    if(main.width!==w||main.height!==hgt){
+      main.setSize(w,hgt);near.setSize(Math.ceil(w/2),Math.ceil(hgt/2))
+      h.setSize(Math.ceil(w/5),Math.ceil(hgt/5));v.setSize(h.width,h.height)
+      texel.set(1/w,1/hgt);ax.set(1.7/w,0);ay.set(0,1.7/hgt)
+    }
+    const {near:n,far:f,aspect}=camera
+    const tan=Math.tan(camera.fov*Math.PI/360)
+    lens.set(f*n/(f-n),f/(f-n),tan*aspect,tan)
+    renderer.info.reset()
+    renderer.setRenderTarget(main)
+    // 同一渲染目标下预编译一次，包括开场由近墙遮住的材质。
+    if(!ready){renderer.compile(scene,camera);ready=true}
+    renderer.render(scene,camera)
+    ambient(near);horizontal(h);vertical(v);canvas(null)
+  }
+}

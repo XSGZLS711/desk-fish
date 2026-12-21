@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>啾啾 · 抬头看你</title>
+<style>
+  * { box-sizing: border-box }
+  body { --paper: #faf6ef; --ink: #2c2a51; --faint: #746c7f; --line: #30245020; --solid: #393465; --button: #fff;
+    color-scheme: light; margin: 0; min-height: 100svh; display: grid; align-items: center;
+    color: var(--ink); background: var(--paper); font: 15px/1.55 -apple-system, "PingFang SC", sans-serif }
+  body:has(#night:checked) { color-scheme: dark; --paper: #202034; --ink: #fbf7f6; --faint: #bcb7d3;
+    --line: #dfdef62c; --solid: #d3d8ff; --button: #202034 }
+  main { width: min(1100px,94vw); margin: auto; padding: 32px 0; text-align: center }
+  h1 { font-size: 25px; margin: 0 0 20px; letter-spacing: .06em; font-weight: 600 }
+  .film { width: min(910px,100%); margin: auto }
+  .versions { display: grid; grid-template-columns: 1fr 1fr; margin: 12px 0; font-size: 16px }
+  video { display: block; width: 100%; aspect-ratio: 1360/500; border-radius: 16px }
+  video:not([controls]) { cursor: pointer }
+  .playback:not([hidden]) { display: flex; align-items: center; margin: 16px auto; gap: 12px; max-width: 570px }
+  .playback input { flex: 1; min-width: 0; accent-color: var(--solid); cursor: pointer }
+  button { color: var(--ink); background: none; font: inherit; border: 1px solid var(--line); cursor: pointer;
+    border-radius: 10px; min-width: 70px; padding: 8px 12px }
+  button:first-child, button[aria-pressed="true"] { color: var(--button); background: var(--solid) }
+  nav { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px 26px; margin: 24px 0 }
+  a { color: var(--solid); text-underline-offset: 5px }
+  details { border-top: 1px solid var(--line); margin: 26px auto 0 }
+  summary { padding: 18px 0; font-size: 14px; cursor: pointer; color: var(--faint) }
+  form, fieldset, section { display: flex; align-items: center; justify-content: center }
+  form { flex-wrap: wrap; gap: 12px }
+  fieldset { padding: 3px; margin: 0; border: 1px solid var(--line); border-radius: 12px; min-width: 0 }
+  label { position: relative; display: block; cursor: pointer; font-size: 14px }
+  fieldset input { position: absolute; opacity: 0; width: 1px; height: 1px }
+  span { display: block; border-radius: 8px; padding: 6px 15px }
+  :checked + span { color: var(--button); background: var(--solid); font-weight: 550 }
+  :focus-visible + span { outline: 3px solid #7d85da; outline-offset: 2px }
+  section { gap: clamp(12px,6vw,84px); margin: 45px 0 28px }
+  figure { margin: 0; width: min(257px,45%) }
+  figure img { display: none; width: 100%; object-fit: contain }
+  body:has(#desktop:checked):has(#now:checked) img.full.new,
+  body:has(#desktop:checked):has(#old:checked) img.full.before,
+  body:has(#close:checked):has(#now:checked) img.detail.new,
+  body:has(#close:checked):has(#old:checked) img.detail.before { display: block }
+  body:has(#close:checked) figure { width: min(515px,46%) }
+  img.detail { aspect-ratio: 515/228 }
+  figcaption { padding-top: 16px; letter-spacing: .08em }
+  footer { font-size: 13px; color: var(--faint); padding-top: 18px; border-top: 1px solid var(--line) }
+  @media(max-width: 730px) {
+    body:has(#close:checked) section { flex-direction: column }
+    body:has(#close:checked) figure { width: min(515px,100%) }
+    section { margin: 22px 0 }
+    span { padding: 5px 10px }
+  }
+</style>
+<main>
+  <h1>啾啾 · 抬头看你</h1>
+  <div class="film">
+    <div class="versions"><b>上一版</b><b>这次</b></div>
+    <video controls muted loop playsinline preload="metadata" poster="comparison.png" src="comparison.mp4"
+      aria-label="左侧是上一版，右侧是这次的表情。同步播放同一段抬头动作，共四秒。">
+      <a href="comparison.mp4">打开两版动作对比</a>
+    </video>
+    <div class="playback" hidden>
+      <button type="button" id="play">播放</button>
+      <input type="range" aria-label="对比视频进度（秒）" min="0" max="4" value="0" step="0.01">
+      <button type="button" id="slow" aria-pressed="false">半速</button>
+    </div>
+    <nav aria-label="本次桌边动作">
+      <a href="response.mp4">看完整的 8 秒动作</a>
+      <a href="response.png">看低头、对视和笑眼三张定帧</a>
+    </nav>
+  </div>
+  <details>
+  <summary>回看上次的光线和眼神调整</summary>
+  <form autocomplete="off">
+    <fieldset aria-label="版本">
+      <label><input name="version" type="radio" id="old"><span>最初</span></label>
+      <label><input name="version" type="radio" id="now" checked><span>上一版</span></label>
+    </fieldset>
+    <fieldset aria-label="取景">
+      <label><input name="crop" type="radio" id="desktop" checked><span>桌面尺寸</span></label>
+      <label><input name="crop" type="radio" id="close"><span>面部细节</span></label>
+    </fieldset>
+    <fieldset aria-label="背景">
+      <label><input name="theme" type="radio" id="day" checked><span>浅色</span></label>
+      <label><input name="theme" type="radio" id="night"><span>深色</span></label>
+    </fieldset>
+  </form>
+  <section aria-label="同一只啾啾的两个姿势">
+    <figure>
+      <img class="full new" src="down.png" alt="啾啾翘腿看平板">
+      <img class="full before" src="before-down.png" alt="调整前的低头姿势">
+      <img class="detail new" src="down-detail.png" alt="低头时的眼神">
+      <img class="detail before" src="before-down-detail.png" alt="调整前低头时的眼神">
+      <figcaption>低头看平板</figcaption>
+    </figure>
+    <figure>
+      <img class="full new" src="look.png" alt="啾啾歪头微笑">
+      <img class="full before" src="before-look.png" alt="调整前的抬头姿势">
+      <img class="detail new" src="look-detail.png" alt="抬头时的眼神">
+      <img class="detail before" src="before-look-detail.png" alt="调整前抬头时的眼神">
+      <figcaption>抬头看你</figcaption>
+    </figure>
+  </section>
+  <footer>两版取自同一段动作的第 0 秒和第 6.36 秒。窗口足够宽时，每只啾啾按桌面预览的 257 × 310 像素显示。</footer>
+  </details>
+</main>
+<script>
+  // 控制条放在画面外，暂停时也能看到眼睛和嘴角。
+  const video = document.querySelector('video')
+  const play = document.querySelector('#play')
+  const slow = document.querySelector('#slow')
+  const progress = document.querySelector('.playback input')
+  const toggle = () => video.paused ? video.play().catch(() => { video.controls = true }) : video.pause()
+  play.onclick = video.onclick = toggle
+  video.onplay = () => { play.textContent = '暂停' }
+  video.onpause = () => { play.textContent = '播放' }
+  video.ontimeupdate = () => { progress.value = video.currentTime }
+  progress.oninput = () => {
+    video.pause()
+    video.currentTime = Math.min(Number(progress.value), 4 - 1 / 30)
+  }
+  slow.onclick = () => {
+    video.playbackRate = video.playbackRate === 1 ? .5 : 1
+    slow.setAttribute('aria-pressed', String(video.playbackRate === .5))
+  }
+  video.controls = false
+  document.querySelector('.playback').hidden = false
+</script>
+</html>

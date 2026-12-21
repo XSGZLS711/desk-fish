@@ -7,6 +7,8 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
+    "preview3d": "electron desktop3d/main.mjs",
+    "preview-room": "electron scripts/preview-room.mjs",
     "smoke": "electron . --smoke",
     "test": "node --test test/*.test.mjs",
     "dist": "node scripts/dist.mjs"

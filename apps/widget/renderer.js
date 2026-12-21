@@ -1,4 +1,6 @@
 import { READING_MS, REPLY_MS, truncateBubble } from './lib/room.mjs'
+import { createTablet, TABLET_LABELS } from './lib/tablet.mjs'
+import { embedDesk } from './desktop3d/embed.mjs'
 import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc, spriteSources, animSpec, animSrc, animPlan, idleActionDelay, pickIdleAction } from './lib/sprites.mjs'
 /*
  * 挂件渲染层：只管画和交互。所有对外动作（打开 DSH、翻译、拖窗口、菜单）都经 window.fish（preload.cjs）交给主进程。
@@ -12,7 +14,9 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
   const CLICK_SLOP_PX = 4
 
   const noop = () => {}
-  const api = window.fish ?? {
+  // 普通浏览器会把 id="fish" 的元素挂到 window.fish，不能拿它当 Electron 接口。
+  const connected = typeof window.fish?.onState === 'function'
+  const api = connected ? window.fish : {
     onState: noop,
     onWritingPhase: noop,
     onTranslateDone: noop,
@@ -36,10 +40,13 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
   const bubbleText = bubbleEl.querySelector('.text')
   const sprite = document.getElementById('sprite')
   let handoffTimer = null
+  let afterHandoff = 'idle'
   let surprisedTimer = null
   let sheetTimer = null
   let readingTimer
   let reading = false
+  let tabletAction = null
+  let tabletBubble = false
   const form = document.getElementById('chat-form')
   const input = document.getElementById('chat-input')
 
@@ -48,6 +55,7 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
   const preloaded = spriteSources().map((src) => { const img = document.createElement('img'); img.src = src; img.decode?.().catch(() => {}); return img })
   /** 按当前 body 上的状态、递文件、看手机、刚收到消息选姿势，交给 goPose（有动画播动画，没有换 sprite）。 */
   function refreshSprite() {
+    if (desk?.active || desk?.hidden || document.hidden) return
     const view = spriteFor({
       state: body.dataset.state,
       handoff: body.classList.contains('handoff'),
@@ -56,6 +64,22 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
     })
     sprite.classList.toggle('gray', view.gray)
     animEl?.classList.toggle('gray', view.gray)
+    // 来信、递文件和翻译仍有优先权。它们结束时取最近的状态，不恢复过时的动作。
+    const action = view.name === 'watch' ? tabletAction : null
+    if (tablet) {
+      if (tabletBubble && canvas.dataset.action !== action) hideBubble()
+      canvas.dataset.action = action ?? ''
+      tablet.set(action)
+      if (action) {
+        clearTimeout(idleTimer)
+        idleTimer = null
+        stopAnim()
+        queue = []
+        wantPose = restPose = null
+        setSprite('watch')
+        return
+      }
+    }
     goPose(view.name)
     scheduleIdleAction()
   }
@@ -73,13 +97,45 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
   // 页面上没有 #anim（测试替身）或减少动态效果时只用 sprite。
   const animEl = document.getElementById('anim')
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null
+  // 拼接坐姿只留在浏览器试验页。正常挂件沿用原画，收到活动也不切到试作。
+  const canvas = connected ? null : document.getElementById('tablet')
+  const defaultTitle = fishEl.title
+  const deskCanvas = connected ? document.getElementById('desk') : null
+  const desk = deskCanvas && api.onDesk && embedDesk({
+    canvas: deskCanvas, api, reduced: reducedMotion,
+    visible(active) {
+      body.classList.toggle('desk', active)
+      fishEl.title = active ? '摸摸头 · 点身体打开房间 · 拖我挪位置 · 拖入 PDF 翻译' : defaultTitle
+      resetAnimation()
+    },
+  })
+  const tablet = canvas && createTablet(canvas, reducedMotion, (visible) => {
+    canvas.hidden = !visible
+    body.classList.toggle('tablet', visible)
+    fishEl.title = visible ? '点平板问我在做什么 · 点身体打开房间 · 拖我挪位置' : defaultTitle
+  })
   const missingAnims = new Set()
   let wantPose = null // spriteFor 选出来、要停住的姿势
   let restPose = null // 画面上现在停着的姿势（sprite 或循环段）；一次性段正在播是 null
   let queue = [] // 还没播的段
   let current = null // { spec, phase: 'loading' | 'starting' | 'playing', timer }
   let idleTimer = null
-  const animEnabled = () => Boolean(animEl) && !reducedMotion?.matches
+  const animEnabled = () => Boolean(animEl) && !reducedMotion?.matches && !desk?.active && !desk?.hidden && !document.hidden
+
+  // 窗口隐藏、系统休眠或三维接管时停掉循环视频和闲时动作。恢复时只按最新状态选姿势。
+  function resetAnimation() {
+    body.classList.toggle('desk-hidden', Boolean(desk?.hidden || document.hidden))
+    clearTimeout(idleTimer)
+    idleTimer = null
+    stopAnim()
+    queue = []
+    wantPose = restPose = null
+    if (!animEnabled() && animEl?.src) {
+      animEl.removeAttribute('src')
+      animEl.load()
+    }
+    refreshSprite()
+  }
 
   /** 换姿势：没动画就直接换图；有动画按 animPlan 排段（一次性段播到一半被打断就直接切）。 */
   function goPose(name) {
@@ -188,7 +244,8 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
     animEl.addEventListener('error', () => { if (current) animFailed(current.spec) })
   }
   // 减少动态效果的开关变了：按当前姿势重来一遍（开了就停动画、只用 sprite）
-  reducedMotion?.addEventListener?.('change', () => { const pose = wantPose; wantPose = null; goPose(pose ?? 'idle') })
+  reducedMotion?.addEventListener?.('change', resetAnimation)
+  document.addEventListener('visibilitychange', resetAnimation)
   /** 首屏的 idle.png 加载完（或出错、或等了 3 秒）再向主进程报 ready，smoke 的 hasFish 才有意义。 */
   function whenSpriteLoaded() {
     if (sprite.complete && sprite.naturalWidth > 0) return Promise.resolve()
@@ -265,6 +322,9 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
     body.classList.add(state)
     body.classList.toggle('wait', badge)
     body.dataset.state = state
+    // 递稿期间主进程推来的姿势仍然有效，尤其是调试锁定的「开心」。相同状态不会反复推送。
+    if (body.classList.contains('handoff')) afterHandoff = state
+    tabletAction = tablet && state === 'watch' && Object.hasOwn(TABLET_LABELS, view?.tablet) ? view.tablet : null
     if (state !== 'happy') {
       clearTimeout(handoffTimer)
       body.classList.remove('handoff')
@@ -278,9 +338,10 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
 
   // ───────── 气泡 ─────────
   let bubbleTimer = null
-  function showBubble(text, ms = 4000) {
+  function showBubble(text, ms = 4000, localTablet = false) {
     const str = String(text ?? '').trim()
     if (!str) return
+    tabletBubble = localTablet
     bubbleText.textContent = str
     bubbleEl.title = str
     bubbleEl.classList.add('show')
@@ -288,6 +349,7 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
     bubbleTimer = setTimeout(hideBubble, Math.max(800, Number(ms) || 4000))
   }
   function hideBubble() {
+    tabletBubble = false
     clearTimeout(bubbleTimer)
     bubbleEl.classList.remove('show')
   }
@@ -306,12 +368,13 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
   function translateDone() {
     if (reading) stopReading()
     applyState({ state: 'happy', badge: body.classList.contains('wait') })
+    afterHandoff = 'idle'
     body.classList.add('handoff') // done.png：举着打勾的译稿递出去
     refreshSprite()
     clearTimeout(handoffTimer)
     handoffTimer = setTimeout(() => {
       body.classList.remove('handoff')
-      applyState({ state: 'idle', badge: body.classList.contains('wait') })
+      applyState({ state: afterHandoff, badge: body.classList.contains('wait') })
     }, 2600)
   }
 
@@ -321,7 +384,7 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
   let press = null
   fishEl.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
-    press = { x: e.screenX, y: e.screenY, moved: false, id: e.pointerId }
+    press = { x: e.screenX, y: e.screenY, moved: false, id: e.pointerId, head: desk?.onHead(e.clientY), tablet: tablet?.hit(e.clientX, e.clientY) }
     fishEl.setPointerCapture?.(e.pointerId)
     api.dragStart()
   })
@@ -340,7 +403,14 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
     fishEl.classList.remove('dragging')
     api.dragEnd()
     if (cancelled || p.moved) return
-    if (Math.hypot(e.screenX - p.x, e.screenY - p.y) < CLICK_SLOP_PX) (api.openRoom ?? api.openDsh)()
+    if (Math.hypot(e.screenX - p.x, e.screenY - p.y) >= CLICK_SLOP_PX) return
+    if (p.head) {
+      desk.touch()
+    } else if (p.tablet) {
+      const label = tablet.poke(e.clientX)
+      // 只做本地回应，不覆盖她刚发来的话，也不触发留言、发帖等操作。
+      if (label && (tabletBubble || !bubbleEl.classList.contains('show'))) showBubble(label, 1800, true)
+    } else (api.openRoom ?? api.openDsh)()
   }
   fishEl.addEventListener('pointerup', (e) => endPress(e, false))
   fishEl.addEventListener('pointercancel', (e) => endPress(e, true))
@@ -408,15 +478,19 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
   window.setFishState = (s) => api.setState(s)
 
   function ready() {
-    if (!window.fish) {
+    if (!connected) {
       const q = new URLSearchParams(location.search)
-      applyState({ state: q.get('state') || 'idle', badge: q.get('badge') === '1' })
+      window.roomDemo.tablet = (action) => applyState({ state: 'watch', tablet: action })
+      applyState({ state: q.get('state') || (q.has('tablet') ? 'watch' : 'idle'), tablet: q.get('tablet'), badge: q.get('badge') === '1' })
       if (q.get('bubble')) showBubble(q.get('bubble'), 60_000)
       if (q.get('done') === '1') translateDone()
     }
     refreshSprite()
     // hasFish：sprite 真的解码出来了（naturalWidth > 0），主进程 --smoke 靠它判断。
-    whenSpriteLoaded().then(() => api.ready({ hasFish: Boolean(sprite && sprite.naturalWidth > 0) }))
+    whenSpriteLoaded().then(() => api.ready({
+      hasFish: Boolean(sprite && sprite.naturalWidth > 0),
+      ...(desk && !reducedMotion?.matches ? { expectsDesk: true } : {}),
+    }))
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready)
   else ready()

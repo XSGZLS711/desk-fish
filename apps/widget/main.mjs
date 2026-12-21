@@ -2,7 +2,7 @@
  * desk-fish 桌面挂件主进程。
  *
  * - 挂件只有紧凑模式：透明、无边框、置顶的 250×310 小窗口画啾啾；托盘菜单：显示/隐藏、打开房间、打开 DSH、翻译 PDF、调试、退出。
- * - 每 5 秒 GET http://127.0.0.1:57544/desk-fish/status（桥插件，带 X-Desk-Fish-Key），
+ * - 空闲每 5 秒、思考和读写时每秒 GET http://127.0.0.1:57544/desk-fish/status（桥插件，带 X-Desk-Fish-Key），
  *   用 lib/state.mjs 的 mapStatus 翻成表情推给渲染层。
  * - 拖 PDF 到鱼身上 → packages/pdf-translate 的 translatePdf；模块还没合并时用 3 秒的假实现。
  * - `--smoke`：渲染层报 ready（人物 sprite 解码完）就打印 smoke ok 退出 0；10 秒没报打印 smoke timeout 退出 1。
@@ -35,8 +35,13 @@ import { mapStatus, extractNote, statusLive, STATES } from './lib/state.mjs'
 import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS, READING_MS } from './lib/room.mjs'
 import { normalizeGrowth, normalizeGrowthRecord, growthNews, celebrationText, growthNextText, sampleGrowth, GROWTH_POLL_MS } from './lib/room.mjs'
 import { normalizeInteractions, addInteraction, mergeInteractions, hasInteractions, INTERACT_DEBOUNCE_MS, INTERACT_RETRY_MS } from './lib/room.mjs'
+import { SHARE_LIMIT, sharedVideos, shareVideoUrl } from './lib/shares.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 import { resolveTranslatorUrl } from './lib/translator-path.mjs'
+import { signalTranslation } from './lib/translation-signal.mjs'
+import { widgetDesk } from './desktop3d/widget.mjs'
+import { statusInterval } from './desktop3d/follow.mjs'
+import { roomSignals } from './room3d/activity.mjs'
 import { SCENE_FILE, SCENE_SPRITE_DIRS, parseScene } from './room/lib/scene.mjs'
 import { normalizeLife, sampleLife, IDLE_ROTATE_MS } from './room/lib/scene.mjs'
 
@@ -48,7 +53,6 @@ const DESK_FISH_HOME = path.join(os.homedir(), '.desk-fish')
 const KEY_FILE = path.join(DESK_FISH_HOME, 'bridge.key')
 const POSITION_FILE = path.join(DESK_FISH_HOME, 'widget.json')
 const PDF_TRANSLATE_URL = resolveTranslatorUrl(import.meta.url) // 打包后用 vendor/pdf-translate，仓库里回退到 packages/pdf-translate
-const POLL_MS = 5_000
 const FETCH_TIMEOUT_MS = 5_000
 const SMOKE_TIMEOUT_MS = 10_000
 const HANDOFF_MS = 2_600
@@ -86,8 +90,16 @@ let quitting = false
 /** @type {Tray|null} */
 let tray = null
 let rendererReady = false
+const desk = widgetDesk()
+const roomSignal = roomSignals()
+let translationSerial = 0, roomJobId = null
+let useDesk = true, deskHidden = false, deskFailed = false
+let pollDelay = 0
 let pollTimer = null
 let polling = false
+let suspended = false, pollEpoch = 0
+let awaitingStatus = false, awaitingLife = false
+let lastPollLog
 let translating = false
 let dragOrigin = null
 let saveTimer = null
@@ -102,6 +114,7 @@ let chatLatestKey = null // 上次推给房间页的 chat.latest
 let chatSeeded = false // 第一次拿到 chat 只记下来，不把启动前的旧消息/旧回复演一遍
 let lastIncomingSeen = null
 let lastReplySeen = null // replyKey(chat.latest)
+let lastInbox, clearingLetter = false
 let localReadingSince = null
 let localReadingTimer = null
 let phoneReading = false // 挂件 / 房间正在演看手机（fish:chat-incoming 之后、回复或 60 秒之前）
@@ -123,6 +136,7 @@ function chatReply(exchange) {
   localReadingSince = null
   clearTimeout(localReadingTimer)
   phoneReading = false
+  if (exchange?.channel === '挂件' && lastInbox > 0) clearingLetter = true
   clearTimeout(phoneReadingTimer)
   send('fish:chat-reply', { ...exchange, fish: truncateBubble(exchange.fish) })
 }
@@ -161,6 +175,7 @@ async function say(text) {
     clearTimeout(localReadingTimer)
     localReadingTimer = setTimeout(() => { localReadingSince = null }, 60_000)
     chatIncoming({ local: true })
+    if (pollTimer) poll()
     return { ok: true, sessionId: result.sessionId }
   } catch (error) { return { ok: false, error: describeFetchError(error) } }
 }
@@ -192,7 +207,9 @@ const LIVE_LABELS = { thinking: '在想事情', working: '在忙', watching: '�
 
 function currentView() {
   if (fish.debugState) return { state: fish.debugState, badge: fish.debugState === 'wait' }
-  return { state: fish.activity ?? fish.polled.state, badge: fish.polled.badge }
+  const view = { state: fish.activity ?? fish.polled.state, badge: fish.polled.badge }
+  if (!fish.activity && view.state === 'watch' && fish.polled.tablet) view.tablet = fish.polled.tablet
+  return view
 }
 
 /** 推给挂件窗口和房间窗口（都只在各自报过 ready 之后）。 */
@@ -201,9 +218,44 @@ function send(channel, payload) {
   if (roomWin && !roomWin.isDestroyed() && roomReady) roomWin.webContents.send(channel, payload)
 }
 
-function pushState() {
+function pushDesk(json, force = false) {
+  if (!win || win.isDestroyed() || !rendererReady) return
+  const update = desk.update({
+    json, force, hidden: deskHidden || suspended,
+    enabled: useDesk && !deskFailed && !CHAT_DEMO && !CAPTURE_DIR,
+    packaged: Boolean(app.isPackaged), debug: fish.debugState, activity: fish.activity,
+    delivering: fish.activity === 'happy' && !celebrating,
+  })
+  if (update) win.webContents.send('fish:desk', update)
+}
+
+function pushRoomActivity(json, force = false, completedId = null) {
+  if (SMOKE || CHAT_DEMO || ROOM_DEMO || CAPTURE_DIR) return
+  const ready = roomReady && roomWin && !roomWin.isDestroyed()
+  const paused = !ready || !roomWin.isVisible?.() || suspended || !!fish.debugState
+  const update = roomSignal({ json, force, paused, jobId: roomJobId, completedId })
+  if (ready && update) roomWin.webContents.send('room:activity', update)
+}
+
+// 状态图标按窗口分别去重，重载的页面单独补发。每次读取仍要交给三维判断新信、分享和过期。
+const sentState = new WeakMap()
+function pushWindowState(target) {
+  if (!target || target.isDestroyed()) return
   const hour = new Date().getHours()
-  send('fish:state', { ...currentView(), night: hour < 7 || hour >= 19 })
+  // 开盖后的临时待机只属于桌面。不要改写小屋和托盘共用的状态，也不要打断本地任务。
+  const view = target === win && awaitingStatus && !fish.debugState && !fish.activity
+    ? { state: 'offline', badge: fish.polled.badge } : currentView()
+  const state = { ...view, night: hour < 7 || hour >= 19 }
+  const key = JSON.stringify(state)
+  if (sentState.get(target) === key) return
+  target.webContents.send('fish:state', state)
+  sentState.set(target, key)
+}
+function pushState(json, completedId = null, forceRoom = false) {
+  if (rendererReady) pushWindowState(win)
+  if (roomReady) pushWindowState(roomWin)
+  pushDesk(json)
+  pushRoomActivity(json, forceRoom, completedId)
   refreshTray()
 }
 
@@ -212,9 +264,9 @@ function bubble(text, ms = 4000) {
   send('fish:bubble', { text: String(text), ms })
 }
 
-function setActivity(activity) {
+function setActivity(activity, completedId = null) {
   fish.activity = activity
-  pushState()
+  pushState(undefined, completedId)
 }
 
 function setDebugState(state) {
@@ -258,7 +310,7 @@ async function fetchStatus() {
   const key = readBridgeKey()
   if (key) headers['X-Desk-Fish-Key'] = key
   try {
-    const res = await fetch(STATUS_URL, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+    const res = await fetch(STATUS_URL, { headers, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
     if (!res.ok) {
       const hint = res.status === 401 || res.status === 403 ? '（钥匙不对？）' : res.status === 404 ? '（桥插件没装？）' : ''
       return { json: null, error: `HTTP ${res.status}${hint}` }
@@ -292,8 +344,12 @@ function updateLive(live, at) {
 }
 
 /** 她刚开始回话：没在演看手机就接上（每次回话只接一次）。返回有没有接。 */
-function startLiveReply(live) {
+function startLiveReply(live, count) {
+  const removed = count < lastInbox
+  if (lastInbox !== count) clearingLetter = false
+  lastInbox = count
   if (live?.phase !== 'replying' || live.since === fish.liveReplySince) return false
+  if (live.detail === '在看老大的挂件留言' && (removed || clearingLetter || (count === 0 && live.tool !== 'read'))) return false
   fish.liveReplySince = live.since
   if (phoneReading || localReadingSince) return false
   chatIncoming({ live: true })
@@ -301,10 +357,14 @@ function startLiveReply(live) {
 }
 
 async function poll() {
-  if (polling) return
+  if (polling || suspended || quitting) return
+  const epoch = pollEpoch
   polling = true
   try {
     const { json, error } = await fetchStatus()
+    if (epoch !== pollEpoch || quitting) return
+    const resumed = awaitingStatus
+    awaitingStatus = false
     const view = mapStatus(json, fish.prevNote, { seenLive: liveSeenTexts() })
     fish.polled = view
     fish.lastError = view.state === 'offline' ? (error ?? '状态格式不对') : null
@@ -320,25 +380,64 @@ async function poll() {
     if (view.bubble && live) rememberLiveBubble(view.bubble) // 这次被看手机、回复压下去没弹的也算过了，免得过后补一句旧的
     const liveChanged = updateLive(live, json?.at)
     if (fish.activity === 'idle') fish.activity = null
-    pushState()
-    const replyStarted = !CHAT_DEMO && startLiveReply(live)
+    pushState(json)
+    const replyStarted = !CHAT_DEMO && startLiveReply(live, json?.inbox?.pending)
     const chatChanged = !CHAT_DEMO && view.state !== 'offline' && processChat(json.chat)
     if (view.state !== 'offline') pushChatLatest(json.chat?.latest ?? null)
-    if (liveChanged && life) pushLife() // 没有 life（旧桥插件、拉不到）时房间只跟状态走，不单独推 live
-    console.log(`[poll] state=${view.state}${view.badge ? ' badge' : ''}${live ? ' live=' + live.phase : ''}${fish.lastError ? ' error=' + fish.lastError : ''}`)
+    updateShareSource(json?.chat?.latest, view.state === 'offline')
+    if ((liveChanged && life) || (resumed && lifeTimer)) pushLife()
+    const log = `[poll] state=${view.state}${view.badge ? ' badge' : ''}${live ? ' live=' + live.phase : ''}${fish.lastError ? ' error=' + fish.lastError : ''}`
+    if (log !== lastPollLog) console.log(log)
+    lastPollLog = log
     const reading = localReadingSince || (live && phoneReading) // 看手机时不插 live 的气泡，回复气泡会来
     if (view.bubble && fish.activity !== 'happy' && !chatChanged && !replyStarted && !reading) bubble(view.bubble, 6000)
   } finally {
     polling = false
+    if (pollTimer && !quitting && !suspended) {
+      if (epoch !== pollEpoch) poll()
+      else setPollInterval()
+    }
   }
+}
+
+function setPollInterval() {
+  const delay = statusInterval(fish.live)
+  if (pollTimer && delay === pollDelay) return
+  if (pollTimer) clearInterval(pollTimer)
+  pollDelay = delay
+  pollTimer = setInterval(poll, delay)
 }
 
 function startPolling() {
   if (pollTimer || SMOKE || CAPTURE_DIR || ROOM_DEMO) return
+  setPollInterval()
   poll()
-  pollTimer = setInterval(poll, POLL_MS)
   startLifePolling() // life 和状态一起轮询（60 秒一次）
   startGrowthPolling() // 养成 5 分钟一次
+}
+
+// 合盖前的请求可能在唤醒后才返回。每路仍只允许一次读取，旧请求结束后立即补读。
+function suspendPolling() {
+  suspended = true
+  pollEpoch++
+  updateShareSource(null, true)
+  pushDesk(null)
+  pushRoomActivity(null)
+  refreshTray()
+}
+function resumePolling() {
+  suspended = false
+  pollEpoch++
+  awaitingStatus = Boolean(pollTimer)
+  awaitingLife = Boolean(lifeTimer)
+  pushRoomActivity(null)
+  if (pollTimer) {
+    if (rendererReady) pushWindowState(win)
+    pushDesk(null)
+    poll()
+  } else pushDesk()
+  if (lifeTimer) pollLife()
+  if (growthTimer) pollGrowth()
 }
 
 // ───────────────────────── 她的生活（/desk-fish/life） ─────────────────────────
@@ -379,13 +478,19 @@ function lifePayload() {
   if (!life || fish.debugState) return null
   return fish.live ? { ...life, at: fish.liveAt ?? life.at, live: fish.live } : life
 }
-function pushLife() { send('fish:life', lifePayload()) }
+function pushLife() {
+  // 开盖的两路读取都已返回再合并作息和活动，避免把新活动配给旧作息，或把旧活动补回去。
+  if (!awaitingStatus && !awaitingLife) send('fish:life', lifePayload())
+}
 
 async function pollLife() {
-  if (lifePolling) return
+  if (lifePolling || suspended || quitting) return
+  const epoch = pollEpoch
   lifePolling = true
   try {
     const result = await fetchLife()
+    if (epoch !== pollEpoch || quitting) return
+    awaitingLife = false
     life = result.life
     if (result.error && result.error !== lifeError) console.log(`[life] 拿不到：${result.error}（房间照旧只跟状态走）`)
     lifeError = result.error
@@ -394,6 +499,7 @@ async function pollLife() {
     refreshTray()
   } finally {
     lifePolling = false
+    if (lifeTimer && epoch !== pollEpoch && !suspended && !quitting) pollLife()
   }
 }
 
@@ -447,8 +553,8 @@ function maybeCelebrate() {
   saveWidgetState()
   console.log(`[growth] 庆祝：${text}`)
   clearTimeout(activityTimer)
-  setActivity('happy')
   celebrating = text
+  setActivity('happy')
   bubble(text, 5000)
   activityTimer = setTimeout(() => {
     celebrating = null
@@ -458,10 +564,12 @@ function maybeCelebrate() {
 }
 
 async function pollGrowth() {
-  if (growthPolling) return
+  if (growthPolling || suspended || quitting) return
+  const epoch = pollEpoch
   growthPolling = true
   try {
     const result = await fetchGrowth()
+    if (epoch !== pollEpoch || quitting) return
     growth = result.growth
     if (result.error && result.error !== growthError) console.log(`[growth] 拿不到：${result.error}（房间不显示状态条）`)
     growthError = result.error
@@ -471,6 +579,7 @@ async function pollGrowth() {
     refreshTray()
   } finally {
     growthPolling = false
+    if (growthTimer && epoch !== pollEpoch && !suspended && !quitting) pollGrowth()
   }
 }
 
@@ -511,6 +620,73 @@ function pushChatLatest(latest, force = false) {
   chatLatestKey = key
   send('fish:chat-latest', value)
 }
+
+// 小屋书桌只在展开时读取笔记。复用状态轮询来发现新记录，合起后不留视频列表，也不上报互动。
+const ROOM_PAGE = new URL('./room/index.html', import.meta.url).href
+let sharePanel = null, shareSerial = 0
+let shareSource = [null, null, null]
+function roomRequest(event) {
+  if (!roomReady || !roomWin || roomWin.isDestroyed() || !roomWin.isVisible()) return false
+  if (SMOKE || CAPTURE_DIR || ROOM_DEMO || CHAT_DEMO || quitting) return false
+  return event.sender === roomWin.webContents && event.senderFrame === event.sender.mainFrame &&
+    event.senderFrame?.url === ROOM_PAGE
+}
+
+function resetRoomShares(watching = false) {
+  sharePanel?.controller?.abort()
+  sharePanel = watching ? { videos: new Map() } : null
+}
+
+function updateShareSource(latest, offline) {
+  // 手机的去重键没有渠道和视频号。同一时刻、同一句话也可能分享两条不同视频。
+  const next = offline ? null : [chatLatestKey, latest?.channel ?? null, latest?.bv ?? null]
+  if (next === shareSource || (next && shareSource && next.every((value, i) => value === shareSource[i]))) return
+  shareSource = next
+  if (!sharePanel) return
+  resetRoomShares(true)
+  roomWin.webContents.send('room:shares-changed', { offline })
+}
+
+async function roomShares(event) {
+  if (!roomRequest(event)) return { ok: false }
+  resetRoomShares(true)
+  const panel = sharePanel
+  if (suspended || awaitingStatus || !shareSource) return { ok: false }
+  const key = readBridgeKey()
+  if (!key) return { ok: false }
+  panel.controller = new AbortController()
+  try {
+    const response = await fetch(`${DSH_URL}desk-fish/chat?limit=${SHARE_LIMIT}`, {
+      method: 'GET', headers: { Accept: 'application/json', 'X-Desk-Fish-Key': key },
+      redirect: 'error', signal: AbortSignal.any([panel.controller.signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]),
+    })
+    if (!response.ok) return { ok: false }
+    const json = await response.json()
+    if (panel !== sharePanel || json?.ok !== true || !Array.isArray(json.exchanges)) return { ok: false }
+    const items = sharedVideos(json.exchanges).map(video => {
+      const id = ++shareSerial
+      panel.videos.set(id, video.bv)
+      return { id, ...video }
+    })
+    return { ok: true, items }
+  } catch {
+    return { ok: false }
+  }
+}
+
+// 桌边菜单和书桌卡片共用固定地址。房间页只能选择本次返回的记录，不能指定视频号或网址。
+async function openSharedVideo(bv) {
+  const url = shareVideoUrl(bv)
+  if (!url) return false
+  try { await shell.openExternal(url); return true } catch { return false }
+}
+async function openRoomShare(event, id) {
+  const panel = sharePanel
+  if (!roomRequest(event) || suspended || !panel || panel.opening || !panel.videos.has(id)) return false
+  panel.opening = true
+  try { return await openSharedVideo(panel.videos.get(id)) } finally { panel.opening = false }
+}
+
 const INTERACT_URL = `${DSH_URL}desk-fish/interact`
 /** 房间页报上来一下互动：攒着，去抖后一起报。 */
 function queueInteraction(kind) {
@@ -589,6 +765,79 @@ function normalizeProgress(p) {
   }
 }
 
+// stat 会跟随软链接，用完整的设备号、文件号也能认出原稿的硬链接。
+function pdfStat(file) {
+  try { return fs.statSync(file, { bigint: true, throwIfNoEntry: false }) }
+  catch { return null }
+}
+
+function beginPdfCheck(file) {
+  // 只查 BabelDOC 的两个约定目标（docs/pdf-translate.md），不遍历桌面。
+  const stem = path.basename(file, path.extname(file))
+  const previous = new Map()
+  for (const suffix of ['.zh.dual.pdf', '.no_watermark.zh.dual.pdf']) {
+    const target = path.join(os.homedir(), 'Desktop', stem + suffix)
+    previous.set(target, pdfStat(target))
+  }
+  return { file, source: pdfStat(file), previous, started: Date.now() }
+}
+
+function samePdf(a, b) {
+  return a && b && a.dev === b.dev && a.ino === b.ino
+}
+
+function samePdfVersion(a, b) {
+  return samePdf(a, b) && a.size === b.size && (a.mtimeNs ?? a.mtimeMs) === (b.mtimeNs ?? b.mtimeMs)
+}
+
+// PyMuPDF 可以写普通交叉引用表或交叉引用流。仅按 startxref 定位检查
+// 索引开头和结束标志，加上文件头尾总共最多读取 2,057 字节。
+function hasPdfIndex(fd, size) {
+  function read(at, length) {
+    const bytes = Buffer.alloc(length)
+    return fs.readSync(fd, bytes, 0, length, at) === length ? bytes.toString('latin1') : ''
+  }
+  if (!/^%PDF-[12]\.\d[\r\n]/.test(read(0, 9))) return false
+  const tailAt = Math.max(0, size - 1024)
+  const tail = read(tailAt, size - tailAt)
+  const footer = /[\r\n]startxref\s+(\d+)\s+%%EOF[\0\t\r\n ]*$/.exec(tail)
+  if (!footer) return false
+  const offset = Number(footer[1])
+  const length = tailAt + footer.index - offset
+  if (!Number.isSafeInteger(offset) || offset < 9 || length <= 0) return false
+  const index = read(offset, Math.min(1024, length))
+  const end = tail.slice(0, footer.index).trimEnd()
+  if (index.startsWith('xref')) {
+    return /^xref\s+\d+\s+[1-9]\d*\s+\d{10}\s+\d{5}\s+[nf]\b/.test(index) && end.endsWith('>>')
+  }
+  return /^\d+\s+\d+\s+obj\s*<</.test(index) && /\/Type\s*\/XRef\b/.test(index) &&
+    /endstream\s+endobj$/.test(end)
+}
+
+function hasNewPdf(job, output) {
+  if (!job?.source?.isFile() || typeof output !== 'string' || !/\.pdf$/i.test(output)) return false
+  const target = path.resolve(output)
+  if (target === path.resolve(job.file)) return false
+  const info = pdfStat(target)
+  if (!info?.isFile() || samePdf(job.source, info) || samePdf(pdfStat(job.file), info)) return false
+  const previous = job.previous.get(target)
+  if (samePdfVersion(previous, info)) return false
+  // 同毫秒完成也算。仅在确知目标刚新建或改写时，兼容只记到整秒的文件系统。
+  const modified = Number(info.mtimeMs)
+  const coarse = job.previous.has(target) && previous !== null && modified % 1000 === 0
+  const earliest = coarse ? Math.floor(job.started / 1000) * 1000 : job.started
+  if (!Number.isFinite(modified) || modified < earliest) return false
+  const size = Number(info.size)
+  if (!Number.isSafeInteger(size) || size < 14) return false
+  // 打开后和读完时都要核对，避免把途中被替换的文件当成结果。
+  const fd = fs.openSync(target, 'r')
+  try {
+    return samePdfVersion(info, fs.fstatSync(fd, { bigint: true })) &&
+      hasPdfIndex(fd, size) &&
+      samePdfVersion(info, pdfStat(target))
+  } finally { fs.closeSync(fd) }
+}
+
 async function translate(filePath) {
   if (typeof filePath !== 'string' || !filePath) return
   if (!/\.pdf$/i.test(filePath)) return bubble('把 PDF 交给我就好啦')
@@ -596,13 +845,18 @@ async function translate(filePath) {
   if (translating) return bubble('上一份还没写完，等等我～')
 
   translating = true
+  const skip = skipTranslation
   clearTimeout(activityTimer)
+  celebrating = null
   setActivity('translate')
   send('fish:progress', { stage: 'start', percent: 0, message: `开始翻译 ${path.basename(filePath)}` })
+  let stopSignal
+  let running = true
   try {
     const { translatePdf, fake } = await loadTranslator()
     let writingStage = null
     const options = { onProgress: (p) => {
+      if (!running) return // 已结束的任务不能再让下一份稿子翻页
       const progress = normalizeProgress(p)
       send('fish:progress', progress) // preserve the existing IPC contract
       if (progress.stage !== writingStage) {
@@ -610,26 +864,53 @@ async function translate(filePath) {
         send('fish:writing-phase', { stage: writingStage })
       }
     } }
-    if (skipTranslation) options.skipTranslation = true
+    if (skip) options.skipTranslation = true
+    if (!fake && !skip) {
+      roomJobId = ++translationSerial
+      pushRoomActivity()
+      stopSignal = signalTranslation(process.env.DESK_FISH_HOME || DESK_FISH_HOME)
+    }
+    const check = fake ? null : beginPdfCheck(filePath)
     const result = await translatePdf(filePath, options)
+    running = false
     const outputPath = result?.outputPath
+    const finished = roomJobId
+    roomJobId = null
+    // 进度到 100% 甚至进程正常退出都不能代替译稿。跳过翻译时照旧展示
+    // 离线处理的文件，但不把它说成译稿，也不触发任何窗口的递稿动作。
+    const produced = hasNewPdf(check, outputPath)
     if (fake) {
       bubble('翻译模块还没接上', 5000)
       setActivity(null)
+    } else if (skip) {
+      bubble('已跳过翻译', 4000)
+      setActivity(null)
+    } else if (!produced) {
+      bubble('没有找到译稿，请检查输出文件', 5000)
+      setActivity(null)
     } else {
-      setActivity('happy')
+      setActivity('happy', finished)
       send('fish:translate-done')
+      // 两个页面收到递稿后会自行切换姿势，下一次仍要同步主进程的实际状态（含调试锁定）。
+      sentState.delete(win)
+      sentState.delete(roomWin)
       bubble('翻好了', HANDOFF_MS)
       activityTimer = setTimeout(() => {
         if (fish.activity === 'happy') setActivity('idle')
       }, HANDOFF_MS)
-      if (outputPath) shell.showItemInFolder(outputPath)
+    }
+    if (produced) {
+      try { shell.showItemInFolder(outputPath) } catch { bubble('暂时打不开输出文件夹') }
     }
   } catch (err) {
+    roomJobId = null
     console.error('[widget] 翻译失败：', err)
     setActivity(null)
-    bubble(`翻译失败：${err?.message || err}`, 8000)
+    const cancelled = err?.name === 'AbortError' || err?.message === '已取消'
+    bubble(cancelled ? '已取消翻译' : `翻译失败：${err?.message || err}`, 8000)
   } finally {
+    running = false
+    stopSignal?.()
     translating = false
     send('fish:progress', null)
   }
@@ -664,6 +945,7 @@ function onSomeDisplay(x, y) {
 function initialPosition() {
   try {
     const saved = JSON.parse(fs.readFileSync(POSITION_FILE, 'utf8'))
+    if (!SMOKE && !CAPTURE_DIR) useDesk = saved?.appearance !== 'classic'
     growthSeen = normalizeGrowthRecord(saved?.growth)
     soundEnabled = saved?.sound?.enabled !== false // 没写过就是开
     interactPending = normalizeInteractions(saved?.interact)
@@ -683,6 +965,7 @@ function saveWidgetState() {
   try {
     fs.mkdirSync(DESK_FISH_HOME, { recursive: true })
     const saved = { x: floating.x, y: floating.y }
+    if (!useDesk) saved.appearance = 'classic'
     if (roomBounds) saved.room = { x: roomBounds.x, y: roomBounds.y, width: roomBounds.width, height: roomBounds.height }
     if (growthSeen) saved.growth = { level: growthSeen.level, titles: [...growthSeen.titles] }
     saved.sound = { enabled: soundEnabled }
@@ -720,9 +1003,12 @@ function onRoomShown() {
     win.hide()
     widgetHiddenForRoom = true
   }
+  pushRoomActivity()
   refreshTray()
 }
 function onRoomHidden() {
+  resetRoomShares()
+  pushRoomActivity()
   if (widgetHiddenForRoom && win && !win.isDestroyed() && typeof win.isVisible === 'function' && !win.isVisible()) win.showInactive()
   widgetHiddenForRoom = false
   refreshTray()
@@ -771,8 +1057,8 @@ function createWindow() {
   win.once('ready-to-show', () => {
     if (!SMOKE) win.showInactive()
   })
-  win.on('show', refreshTray)
-  win.on('hide', refreshTray)
+  win.on('show', () => { deskHidden = false; pushDesk(); refreshTray() })
+  win.on('hide', () => { deskHidden = true; pushDesk(); refreshTray() })
   win.on('moved', savePositionSoon)
   win.loadFile(path.join(HERE, 'index.html'))
   console.log(`[widget] 窗口 ${bounds.width}x${bounds.height} @ ${bounds.x},${bounds.y}`)
@@ -852,11 +1138,11 @@ function sceneConfig() {
   const sprites = {}
   for (const dir of SCENE_SPRITE_DIRS) for (const name of listing[dir]) if (!(name in sprites)) sprites[name] = `${dir}/${name}.png`
   try {
-    return { scene: parseScene(JSON.parse(fs.readFileSync(path.join(HERE, SCENE_FILE), 'utf8'))), sprites, error: null }
+    return { scene: parseScene(JSON.parse(fs.readFileSync(path.join(HERE, SCENE_FILE), 'utf8'))), sprites, packaged: Boolean(app.isPackaged), error: null }
   } catch (err) {
     const error = `读 ${SCENE_FILE} 失败：${err?.message || err}`
     console.warn(`[room] ${error}`)
-    return { scene: null, sprites, error }
+    return { scene: null, sprites, packaged: Boolean(app.isPackaged), error }
   }
 }
 
@@ -871,19 +1157,37 @@ function statusText() {
   return text
 }
 
-function buildMenu() {
+function menuLines(video) {
   const { state } = currentView()
   const lines = [{ label: statusText(), enabled: false }]
+  if (video) lines.push({ label: '在 B 站打开这条分享', click: async () => {
+    if (desk.video() !== video) return
+    if (!await openSharedVideo(video.bv)) bubble('暂时打不开这条分享')
+  } })
+  if (deskFailed && useDesk) lines.push({ label: '三维加载失败，已用原画', enabled: false })
   if (state === 'sleep' && fish.night?.nextWakeText) lines.push({ label: `下次醒来：${fish.night.nextWakeText}`, enabled: false })
   if (fish.live) lines.push({ label: `现在：${fish.live.detail ?? LIVE_LABELS[fish.live.phase] ?? fish.live.phase}`, enabled: false })
-  if (lifeText()) lines.push({ label: lifeText(), enabled: false })
-  if (growthText()) lines.push({ label: growthText(), enabled: false })
+  for (const label of [lifeText(), growthText()]) if (label) lines.push({ label, enabled: false })
+  return lines
+}
+
+function buildMenu(lines = menuLines(desk.video())) {
   return Menu.buildFromTemplate([
     ...lines,
     { type: 'separator' },
     { label: win?.isVisible() ? '隐藏啾啾' : '显示啾啾', click: toggleWindow },
     { label: '跟她说话…', click: openChat },
     { label: '打开房间', click: () => openRoom() },
+    { label: '桌面形象', submenu: ['三维啾啾', '经典原画'].map((label, index) => ({
+      label, type: 'radio', checked: useDesk === (index === 0),
+      click: () => {
+        useDesk = index === 0
+        deskFailed = false
+        saveWidgetState()
+        pushDesk(undefined, true)
+        refreshTray()
+      },
+    })) },
     { label: '房间音效', type: 'checkbox', checked: soundEnabled, click: (item) => setRoomSound(item.checked) },
     { type: 'separator' },
     { label: '打开 DSH', click: openDsh },
@@ -916,6 +1220,7 @@ function buildMenu() {
           checked: skipTranslation,
           click: (item) => {
             skipTranslation = item.checked
+            refreshTray()
           },
         },
         { label: '打开开发者工具', click: () => win?.webContents.openDevTools({ mode: 'detach' }) },
@@ -926,10 +1231,18 @@ function buildMenu() {
   ])
 }
 
+let trayKey
 function refreshTray() {
-  if (!tray || tray.isDestroyed()) return
-  tray.setToolTip(statusText())
-  tray.setContextMenu(buildMenu())
+  if (quitting || !tray || tray.isDestroyed() || win?.isDestroyed()) return
+  const video = desk.video()
+  const lines = menuLines(video)
+  // 两条分享的显示文字一样，点击时绑定的记录却不同。把本次分享序号也纳入比较。
+  const key = JSON.stringify([lines.map(line => line.label), video?.id, win?.isVisible(),
+    useDesk, soundEnabled, fish.debugState, roomGo, skipTranslation])
+  if (key === trayKey) return
+  tray.setToolTip(lines[0].label)
+  tray.setContextMenu(buildMenu(lines))
+  trayKey = key
 }
 
 function createTray() {
@@ -947,6 +1260,8 @@ function createTray() {
 ipcMain.on('fish:ready', () => {
   const first = !rendererReady
   rendererReady = true
+  sentState.delete(win)
+  if (!first) pushDesk(undefined, true)
   pushState()
   startPolling()
   if (first && CHAT_DEMO && !SMOKE && !CAPTURE_DIR) {
@@ -958,18 +1273,30 @@ ipcMain.on('fish:ready', () => {
   }
   if (first && TRANSLATE_ARG && !SMOKE && !CAPTURE_DIR) translate(path.resolve(TRANSLATE_ARG))
 })
+ipcMain.on('fish:desk-ready', (event, ok) => {
+  if (event.sender !== win?.webContents) return
+  deskFailed = ok !== true
+  if (deskFailed) pushDesk()
+  console.log(deskFailed ? '[桌边] 加载失败，已保留原画' : '[桌边] 三维首帧就绪')
+  refreshTray()
+})
 ipcMain.handle('fish:say', (_event, text) => say(text))
 ipcMain.on('fish:open-dsh', openDsh)
 ipcMain.on('fish:open-room', () => openRoom())
 ipcMain.handle('fish:scene-config', () => sceneConfig())
+ipcMain.handle('room:shares', roomShares)
+ipcMain.handle('room:open-share', openRoomShare)
+ipcMain.on('room:close-shares', event => { if (roomRequest(event)) resetRoomShares() })
 ipcMain.on('room:interact', (_event, kind) => queueInteraction(String(kind ?? '')))
 let roomReadyInfo = null
 const roomReadyWaiters = []
 ipcMain.on('room:ready', (_event, info) => {
+  resetRoomShares()
   roomReady = true
+  sentState.delete(roomWin)
   roomReadyInfo = info ?? {}
   console.log(`[room] 房间页就绪：scene=${info?.hasScene ? `有（${info?.scene ?? 'v2'}）` : '没读到场景文件'}，sprite=${info?.hasSprites ? '有' : '无'}`)
-  pushState() // 让新开的房间窗口拿到当前状态
+  pushState(undefined, null, true) // 让新开的房间窗口拿到当前状态
   pushRoomSound()
   pushChatLatest(fish.chatLatest ?? null, true)
   pushGrowth()
@@ -1111,6 +1438,7 @@ if (CAPTURE_DIR) {
 }
 
 if (SMOKE) {
+  const firstFrame = new Promise(resolve => ipcMain.once('fish:desk-ready', (_event, ok) => resolve(ok)))
   const timer = setTimeout(() => {
     console.log('smoke timeout')
     app.exit(1)
@@ -1129,6 +1457,12 @@ if (SMOKE) {
     if (!room?.hasScene || (room.scene != null && room.scene !== 'v2')) {
       clearTimeout(timer)
       console.log(room?.hasScene ? `smoke fail: 房间页默认用了 ${room.scene}，应该是 v2（scene2.json）` : `smoke fail: 房间页没读到场景文件 ${SCENE_FILE}`)
+      app.exit(1)
+      return
+    }
+    if (info.expectsDesk && !(await firstFrame)) {
+      clearTimeout(timer)
+      console.log('smoke fail: 三维画面未就绪')
       app.exit(1)
       return
     }
@@ -1157,8 +1491,7 @@ if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !ROOM_DEMO && !app.requestSingleInst
     createWindow()
     createTray()
     if (ROOM_DEMO) { fish.debugState = 'idle'; openRoom({ demo: true }) }
-    powerMonitor.on('resume', () => poll())
-    powerMonitor.on('resume', () => pollLife())
-    powerMonitor.on('resume', () => pollGrowth())
+    powerMonitor.on('suspend', suspendPolling)
+    powerMonitor.on('resume', resumePolling)
   })
 }

@@ -12,6 +12,16 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 /* 紧凑模式（挂件唯一的模式）：#fish 240×270，人物贴底、高约 250px。 */
 #fish { position: absolute; width: 240px; height: 270px; left: 5px; bottom: 7px; cursor: pointer; -webkit-app-region: no-drag; transition: filter .2s; }
 #fish.dragging { cursor: grabbing; }
+/* 保留原来的紧凑窗口和气泡，三维画面真的画出第一帧后才换掉原画。 */
+#desk { position: absolute; width: 250px; height: 278px; bottom: -7px; left: -5px; visibility: hidden; transform-origin: center bottom; transition: transform .25s; }
+body.desk #desk { visibility: visible; }
+body.desk #whale-wrap, body.desk #overlay .zzz, body.desk #overlay .sparkles { display: none; }
+/* 窗口藏起时卸下原画和角标的循环动画，保留画布尺寸，以便恢复时立即画出第一帧。 */
+body.desk-hidden #whale-wrap, body.desk-hidden #overlay { display: none; }
+body.desk #whale, body.desk #sprite, body.desk .zzz text, body.desk .sparkles,
+body.desk-hidden #fish * { animation: none !important; }
+body.desk #chat-form:not([hidden]) ~ #fish #desk { transform: translateY(-49px) scale(.86); }
+body.desk.offline #desk { filter: grayscale(.75); opacity: .8; }
 body.drop-hover #fish { filter: drop-shadow(0 0 8px #90d7ff); }
 #whale-wrap, #whale, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
 #overlay { pointer-events: none; }
@@ -21,6 +31,9 @@ body.compact #whale { top: 20px; height: auto; }
 #whale { transform-origin: 50% 100%; }
 #sprite, #anim { position: absolute; left: 0; bottom: 0; display: block; width: 100%; object-fit: contain; object-position: 50% 100%; pointer-events: none; transform-origin: 50% 100%; filter: drop-shadow(0 3px 2px #41647c2e); }
 #sprite { height: 100%; image-rendering: auto; }
+/* B 站活动复用原版坐姿。画好第一帧才隐藏底图，加载失败时仍能看见她。 */
+#tablet { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: drop-shadow(0 3px 2px #1b2c572b); }
+body.tablet #sprite, body.tablet #anim { display: none; }
 /* 动画画布 480×600 = #whale（240×250）往上多留 50px（举手、跳起来不出画）：高 120%、贴底；平时透明，视频真出画面了才换上来。 */
 #anim { height: 120%; opacity: 0; }
 body.anim #anim { opacity: 1; }

@@ -1,0 +1,99 @@
+// 每件道具有各自的取放路径。脚边的浪单独计时，贯穿两段道具动作。
+import { motion, smooth } from './motion.mjs'
+import { sceneOf } from './routine.mjs'
+import { surf } from './surf.mjs'
+import { blendPages, putDown } from './pages.mjs'
+
+const seconds = { sleep: 2.28, translate: 2.21, tablet: 1.54, quiet: 1.08, phone: 1.48, laptop: 2.16 }
+const mix = (a, b, k) => a + (b - a) * k
+const step = (t, a, b) => smooth((t - a) / (b - a))
+
+export function between(a, b, k, paper = k) {
+  if (!k) return a
+  if (k >= 1) return b
+  const p = { ...b }
+  for (const key in b) {
+    if (typeof b[key] === 'number') p[key] = mix(a[key] ?? 0, b[key], k)
+  }
+  if (a.script && b.script) p.script = blendPages(a.script, b.script, paper)
+  if (a.bed || b.bed) {
+    p.bed = {}
+    for (const key of ['rise', 'hand', 'scrub', 'cover', 'brush', 'stretch', 'reachR', 'nod', 'yawn']) {
+      p.bed[key] = mix(a.bed?.[key] ?? 0, b.bed?.[key] ?? 0, k)
+    }
+    // 掩嘴时被打断，先沿原手势落下。腕部不必在半空同时反转回揉眼姿势。
+    if (!b.bed?.hand) p.bed.cover = a.bed?.cover ?? 0
+  }
+  return p
+}
+
+export function passage(activity, endpoint = motion(0, -Infinity, activity)) {
+  const kind = sceneOf(activity)
+  // 从熟睡转去工作要先睁眼坐起。已经醒着时直接松手，避免再伸一次懒腰。
+  const ready = kind === 'sleep' ? motion(9, -Infinity, 'wake') : endpoint
+  const prepare = kind === 'sleep' ? 1.12 - .82 * (endpoint.bed?.rise ?? 0)
+    + .53 * Math.max(endpoint.bed?.hand ?? 0, endpoint.bed?.stretch ?? 0, endpoint.bed?.brush ?? 0) : 0
+  const duration = prepare + seconds[kind]
+  const timing = kind === 'laptop' ? seconds.translate : kind === 'phone' || kind === 'quiet' ? seconds.tablet : seconds[kind]
+  function frame(elapsed, arriving, beat) {
+    if (elapsed <= 0) return endpoint
+    const t = Math.max(0, elapsed - prepare) * timing / seconds[kind]
+    const cue = (a, b) => step(t, a, b)
+    const p = { ...between(endpoint, ready, prepare ? smooth(elapsed / prepare) : 1) }
+    const sleep = kind === 'sleep', desk = kind === 'translate' || kind === 'laptop'
+    const bodies = sleep ? cue(1.12, 2.21) : desk ? cue(.76, 2.14) : cue(.15, 1.48)
+    const arms = sleep ? cue(.23, .84) : desk ? cue(.54, 1.13) : cue(.19, .87)
+    const release = sleep ? cue(.48, 1.94) : desk ? cue(1.22, 2.16) : cue(.41, 1.4)
+    const sink = sleep ? cue(.98, 2.12) : desk ? cue(.88, 1.76) : release
+    const ripple = sleep ? cue(.36, 1.16) : desk ? cue(.48, 1.24) : cue(.06, .85)
+    const grippingPage = p.script?.picking || p.script?.turning
+    if (grippingPage) p.script = putDown(p.script, cue(0, .53))
+    // 笔座和松指各有一段加减速，不在同一小段时间里叠用两次缓动。
+    const grip = desk && !grippingPage ? (kind === 'laptop' ? cue(0, .57) : Math.min(1, t / .63)) : 0
+    const attention = sleep ? cue(0, .64) : desk ? cue(0, .48) : cue(0, .33)
+    const tracking = sleep ? cue(.52, 1.21) * (1 - cue(1.53, 2.18)) * (arriving ? 1 : -1) : 0
+    const bob = Math.sin(Math.PI * bodies)
+    for (const key of ['look', 'notice', 'joy', 'delight', 'hairTurn', 'flick', 'close', 'reach', 'kick',
+      'intent', 'parted', 'round', 'laugh']) {
+      p[key] *= 1 - attention
+    }
+    p.breath *= 1 - bodies
+    p.down = mix(p.down, .66, attention)
+    p.gaze = mix(p.gaze, 8 * tracking, attention)
+    p.smile = mix(p.smile, .18, attention)
+    if (sleep && arriving) {
+      // 鲸鱼回到腿上，先低头迎它，再把脸靠下去。入睡前不再抬头看一次观众。
+      const hug = step(elapsed, 0, prepare * .72) * (1 - cue(.18, .93))
+      p.down = mix(p.down, .87, hug)
+      p.smile += .19 * hug
+      p.snuggle += .51 * hug
+      p.close = endpoint.close * (1 - step(elapsed, .2, prepare + .42))
+    }
+    const wave = surf((duration - elapsed) * (arriving ? 1 : -1), beat)
+    // 提示已经响起后若临时改去桌前或床上，从同一个交接点逐渐放下双腿。
+    if (wave.perch && (sleep || desk)) wave.perch = bodies
+    // 眼睛先找到鲸鱼或纸船，再跟着转头。困了就只眯眼，不再蹦起来。
+    p.gaze = mix(p.gaze, wave.listen == null ? wave.glance * 9.8 : 10 - 6 * wave.follow, wave.peer)
+    p.down *= 1 - .86 * Math.max(wave.tuck, wave.surprise, wave.listen ?? 0)
+    p.close = Math.max(p.close, wave.close)
+    p.delight = Math.max(p.delight, wave.close * wave.laugh)
+    p.flick += .93 * wave.splash - .41 * wave.follow
+    p.notice = Math.max(p.notice, wave.surprise)
+    const question = wave.question ?? (.89 * wave.surprise)
+    const laugh = wave.laugh * (1 - question)
+    p.round = Math.max(p.round, question)
+    p.laugh = Math.max(p.laugh, laugh)
+    p.parted = Math.max(p.parted, .93 * question, laugh)
+    p.smile = Math.max(0, Math.min(1, p.smile + .78 * laugh - .14 * wave.surprise))
+    p.travel = { kind, arriving, bodies, arms, release, sink, grip, ripple, tracking, bob, wave,
+      // 平板靠近时，托住底角的一侧早一点合拢，另一只手等平板落稳再扶住。
+      catchR: kind === 'tablet' && arriving ? cue(.191, .808) : arms,
+      catchL: kind === 'tablet' && arriving ? cue(.12, .83) : arms,
+      lower: kind === 'tablet' ? cue(0, .45) : 0,
+      slide: desk ? cue(.94, 1.57) : 0, lift: desk ? cue(.48, .85) : 0,
+      clear: desk ? cue(kind === 'laptop' ? .86 : 1.15, 1.82) : 0,
+      push: desk ? cue(.53, .91) * (1 - cue(1.01, 1.43)) : 0 }
+    return p
+  }
+  return { kind, activity, duration, frame }
+}

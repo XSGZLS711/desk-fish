@@ -30,6 +30,16 @@ const BUNDLE_ID = 'com.lucian.desk-fish.widget'
 const ARCHS = ['arm64', 'x64']
 /** 进包的动画目录（相对 apps/widget）：挂件动画、房间过渡片。 */
 const MEDIA_DIRS = ['assets/anim', 'assets/room2/clips']
+const MODELS = ['standing/jiujiu-h35.glb', 'props/phone.glb', 'props/laptop.glb']
+
+// 只带运行时使用的三个模型。源工程、绕拍和试验模型不进应用。
+export function copyDeskModels(buildPath, source = path.join(REPO_ROOT, 'docs/blender/tripo')) {
+  for (const file of MODELS) {
+    const target = path.join(buildPath, 'desktop3d/models', file)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.copyFileSync(path.join(source, file), target)
+  }
+}
 
 function fail(message) {
   console.error(`[dist] ${message}`)
@@ -68,6 +78,15 @@ export function mediaFiles(root = WIDGET_DIR) {
   return out
 }
 
+/** 房间的骨架、镜头和物件与应用一起发放。模型源工程留在工作区。 */
+export function room3dFiles(root = WIDGET_DIR) {
+  const dir = path.join(root, 'room3d')
+  return fs.readdirSync(dir, { recursive: true })
+    .filter(name => /\.(mjs|js|css|glb|json|webp|png|jpg)$/i.test(name) && !name.endsWith('.test.mjs'))
+    .map(name => path.join('room3d', name))
+    .sort()
+}
+
 async function loadPackager() {
   try {
     const mod = await import('@electron/packager')
@@ -82,6 +101,10 @@ async function main() {
   copyTranslator()
   const packager = await loadPackager()
   const media = mediaFiles()
+  const room = room3dFiles()
+  for (const file of ['controller.mjs', 'stage.mjs', 'controls.css', 'actor/index.mjs', 'scene/index.mjs', 'scene/room.glb']) {
+    if (!room.includes(path.join('room3d', file))) fail(`立体小屋缺少 ${file}`)
+  }
   const count = (dir) => media.filter((f) => f.startsWith(`${dir}/`)).length
   console.log(`[dist] 动画：挂件 ${count('assets/anim')} 段、房间过渡片 ${count('assets/room2/clips')} 段${media.length ? '' : '（还没有，挂件和房间都用静态图）'}`)
   const icon = fs.existsSync(ICON) ? ICON : undefined
@@ -96,6 +119,8 @@ async function main() {
     appBundleId: BUNDLE_ID,
     appCategoryType: 'public.app-category.utilities',
     platform: 'darwin',
+    electronZipDir: process.env.DESK_FISH_ELECTRON_ZIP_DIR,
+    afterCopy: [({ buildPath }) => copyDeskModels(buildPath)],
     arch,
     icon,
     overwrite: true,
@@ -108,6 +133,9 @@ async function main() {
       /^\/test(\/|$)/,
       /^\/scripts(\/|$)/,
       /^\/dist(\/|$)/,
+      /^\/spike3d\/(?!vendor(?:\/|$))/,
+      /^\/desktop3d\/启动啾啾\.command$/,
+      /\.blend\d*$/i,
       /^\/package-lock\.json$/,
       /\.md$/,
       /\.test\.mjs$/,
@@ -131,6 +159,17 @@ async function main() {
     if (!fs.existsSync(vendored)) fail(`包里没找到翻译模块：${vendored}`)
     const missing = media.filter((f) => !fs.existsSync(path.join(app, 'Contents', 'Resources', 'app', f)))
     if (missing.length) fail(`包里少了动画：${missing.join('、')}`)
+    const runtime = path.join(app, 'Contents/Resources/app')
+    for (const file of room) {
+      const dest = path.join(runtime, file)
+      if (!fs.existsSync(dest) || !fs.readFileSync(dest).equals(fs.readFileSync(path.join(WIDGET_DIR, file)))) fail(`立体小屋文件不一致：${file}`)
+    }
+    console.log(`[dist] 立体小屋已核对 ${room.length} 个运行文件`)
+    for (const file of MODELS) {
+      const dest = path.join(app, 'Contents/Resources/app/desktop3d/models', file)
+      if (!fs.existsSync(dest) || !fs.statSync(dest).size) fail(`包里少了模型：${file}`)
+    }
+    console.log('[dist] 啾啾、手机和小电脑已装入应用')
   }
   console.log('[dist] 试跑：open dist/*/啾啾.app；装成登录自启：bash mac/install-widget.sh')
 }

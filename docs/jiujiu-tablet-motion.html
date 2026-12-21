@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'self' file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>啾啾的桌角 · 看视频</title>
+  <style>
+    * { box-sizing: border-box }
+    :root {
+      --air:#dce5f4; --window:#fff8ef; --haze:#f4f2f7; --desk:#bbcce5; --rim:#fff;
+      --near:#e0e6f4; --ink:#203954; --sub:#536783; --glass:#ffffffde; --stroke:#21335d20;
+      --hover:#7991bf21; --accent:#264576; --on:#fff; --track:#cbd6e8; --shadow:#3550701c;
+      --height:min(72svh, max(250px, 100svh - 224px), 96vw, 800px)
+    }
+    :root[data-night] {
+      --air:#10192f; --window:#536a95; --haze:#2c3c60; --desk:#131e38; --rim:#7c99c2;
+      --near:#273c60; --ink:#f0f5ff; --sub:#ccdaee; --glass:#12213de8; --stroke:#b8d3ff38;
+      --hover:#b0caff26; --accent:#c6dcff; --on:#132646; --track:#435575; --shadow:#0a10224d
+    }
+    :root[data-small] { --height:250px }
+    body { margin:0; color:var(--ink); background:var(--air); font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif }
+    main {
+      display:grid; grid-template-rows:auto 1fr auto; min-height:100svh; overflow:hidden; isolation:isolate;
+      background:radial-gradient(ellipse 75% 68% at 32% 46%,var(--window),transparent 88%),linear-gradient(135deg,var(--air),var(--haze) 85%)
+    }
+    header, .brand, nav, .controls, .playback, button, a, .about { display:flex; align-items:center }
+    header { justify-content:space-between; padding:24px clamp(18px,4vw,60px) 10px; gap:10px }
+    .brand { gap:12px }
+    .seal { width:38px; height:36px; color:var(--accent) }
+    h1 { margin:0; font-size:17px; font-weight:650; letter-spacing:.04em }
+    small, .about { color:var(--sub); font-size:12px; letter-spacing:.03em }
+    nav { gap:5px }
+    button, a { justify-content:center; gap:7px; color:inherit; background:none; border:none; cursor:pointer; padding:9px 12px;
+      text-decoration:none; font:inherit; font-weight:550; font-size:13px; border-radius:22px; white-space:nowrap; touch-action:manipulation }
+    button:disabled { opacity:.6; cursor:default }
+    button:focus-visible, a:focus-visible, input:focus-visible { outline:3px solid #6492d4; outline-offset:3px }
+    nav button:hover, nav a:hover, nav button[aria-pressed=true], .again:hover { background:var(--hover) }
+    svg { width:18px; height:18px; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; fill:none }
+    .sun, [data-night] .moon, .play, [data-paused] .pause { display:none }
+    [data-night] .sun, [data-paused] .play { display:block }
+    figure { align-self:center; display:grid; place-items:center; margin:0; padding:10px 0 12px }
+    .pose { position:relative; width:calc(var(--height) * .96); height:var(--height) }
+    .pose::before {
+      content:""; position:absolute; top:80%; left:50%; width:100vw; height:100vh; transform:translateX(-50%);
+      border-top:1px solid var(--rim); background:linear-gradient(var(--near),var(--desk) 43%); z-index:-2
+    }
+    .pose::after {
+      content:""; position:absolute; width:77%; left:11%; height:9%; top:76%;
+      background:radial-gradient(closest-side, #10193559, #2331571c 60%,transparent);
+      transform:rotate(-1deg); z-index:-1
+    }
+    .actor, .still { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:block }
+    .actor { padding:0; border-radius:34%; -webkit-tap-highlight-color:transparent }
+    .actor canvas { width:100%; height:100%; display:block }
+    [hidden] { display:none !important }
+    footer { display:grid; justify-items:center; align-content:end; gap:12px; padding:10px 12px 22px }
+    .controls { border-radius:38px; border:1px solid var(--stroke); box-shadow:0 5px 22px var(--shadow); background:var(--glass);
+      padding:6px; gap:9px; max-width:100% }
+    .playback { gap:12px }
+    .primary { background:var(--accent); color:var(--on); border-radius:50%; padding:12px }
+    .primary:hover { filter:brightness(1.1) }
+    .primary svg { fill:currentColor; stroke:none }
+    input {
+      width:clamp(72px,23vw,215px); margin:0; accent-color:var(--accent); cursor:pointer; height:30px;
+      appearance:none; background:linear-gradient(to right,var(--accent) var(--played,0%),var(--track) var(--played,0%)) center / 100% 4px no-repeat
+    }
+    input::-webkit-slider-thumb { appearance:none; width:14px; height:14px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 3px var(--glass) }
+    input::-moz-range-thumb { width:14px; height:14px; border:none; border-radius:50%; background:var(--accent) }
+    .again { padding:11px; border-radius:50% }
+    .pet { padding:10px 16px; background:var(--hover) }
+    .pet:hover { color:var(--on); background:var(--accent) }
+    .about { margin:0; gap:8px; min-height:19px }
+    .about a { color:inherit; font-size:12px; padding:0; font-weight:500; text-decoration:underline; text-underline-offset:3px }
+    @media (max-width:550px) {
+      header { padding:16px 14px 5px }
+      h1 { font-size:15px }
+      .brand { gap:7px }
+      .seal { width:28px }
+      .size-text, .night-text { display:none }
+      nav button { padding:10px }
+      .controls { gap:5px }
+      .playback { gap:8px }
+      .pet { padding:10px 13px }
+      .about { font-size:11px; gap:6px }
+    }
+  </style>
+</head>
+<body data-paused>
+  <main>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 40 34" class="seal" aria-hidden="true">
+          <path fill="currentColor" stroke="none" d="M3 21C3 9 17 6 24 16c3 4 6 4 9 0-4-1-6-4-5-8 4 0 6 2 7 5 1-2 3-3 5-3-1 5-2 6-5 8-2 10-11 13-20 12C8 29 3 26 3 21Z"/>
+          <circle cx="10" cy="20" r="1.5" stroke="none" fill="var(--air)"/>
+          <path d="M13 7q0-4-4-4M17 7q1-5 5-5" stroke-width="2.2"/>
+        </svg>
+        <div><h1>啾啾的桌角</h1><small>看视频 · 动作样片</small></div>
+      </div>
+      <nav aria-label="显示选项">
+        <button id="actual" aria-label="挂件大小" aria-pressed="false" title="切换挂件大小">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="3"/><path d="M8 21h8m-4-3v3"/><rect x="12" y="10" width="6" height="5" rx="1"/></svg>
+          <span class="size-text">挂件大小</span>
+        </button>
+        <button id="night" aria-label="深色背景" aria-pressed="false" title="切换深浅背景">
+          <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg>
+          <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg>
+          <span class="night-text">深色背景</span>
+        </button>
+      </nav>
+    </header>
+    <figure>
+      <div class="pose">
+        <img class="still" src="img/jiujiu-tablet-study.png" alt="低头看着小鲸鱼平板的啾啾">
+        <button class="actor" hidden aria-label="摸摸啾啾的头" title="摸摸头"><canvas width="1440" height="1500"></canvas></button>
+      </div>
+    </figure>
+    <footer>
+      <div class="controls" role="group" aria-label="样片控制">
+        <div class="playback">
+          <button id="play" class="primary" aria-label="播放" disabled>
+            <svg viewBox="0 0 20 20" class="play" aria-hidden="true"><path d="M5 3q0-1 1-.5l11 7q1 .5 0 1l-11 7Q5 18 5 17Z"/></svg>
+            <svg viewBox="0 0 20 20" class="pause" aria-hidden="true"><rect x="4" y="3" width="4" height="14" rx="1"/><rect x="12" y="3" width="4" height="14" rx="1"/></svg>
+          </button>
+          <input type="range" id="time" min="0" max="8" step="0.01" value="0" aria-label="拖动查看动作" disabled>
+          <button class="again" id="again" aria-label="从头播放" title="从头播放" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.7 10a8.5 8.5 0 1 1 .8 6"/></svg>
+          </button>
+        </div>
+        <button id="pet" class="pet" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20C5 15 2 12 2 8.3 2 3 8 1.6 12 6c4-4.4 10-3 10 2.3C22 12 19 15 12 20Z"/></svg>摸摸头</button>
+      </div>
+      <p class="about"><span id="note">本地样片 · 不连接 B 站</span><span>·</span><a href="jiujiu-tablet-study.html">看原画</a></p>
+    </footer>
+  </main>
+  <script src="jiujiu-tablet-motion.js"></script>
+</body>
+</html>

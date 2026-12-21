@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>啾啾在看平板 · 桌面原画</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif }
+    main {
+      --top: #e6edf8; --wall: #f6f8fb; --edge: #c1cee3; --desk: #d8e2f1; --ink: #233958;
+      --soft: #50647f; --bar: #ffffffd9; --mark: #243e69; --accent: white; --line: #344e731f;
+      --height: min(74svh, max(250px, 100svh - 220px), 104vw, 820px);
+      color: var(--ink); background: linear-gradient(var(--top),var(--wall) 80%);
+      min-height: max(100svh, 420px); display: grid; grid-template-rows: auto 1fr auto;
+      overflow: hidden; isolation: isolate
+    }
+    main:has(#dark:checked) {
+      --top: #142039; --wall: #324b6d; --edge: #56729b; --desk: #192943; --ink: #f3f7ff;
+      --soft: #c1cee5; --bar: #102038e6; --mark: #c9defe; --accent: #162747; --line: #b5d1fe38
+    }
+    main:has(#desk:checked) { --height: 250px }
+    header, footer, .name, .link, .options, label { display: flex; align-items: center }
+    header { justify-content: space-between; padding: 24px clamp(20px,4vw,60px) 8px; gap: 16px }
+    .name { gap: 12px }
+    .name svg { width: 36px; height: 34px }
+    h1 { font-size: 17px; letter-spacing: .04em; margin: 0; font-weight: 650 }
+    small { color: var(--soft); font-size: 12px; letter-spacing: .04em }
+    .link { gap: 8px; text-decoration: none; color: var(--ink); font-size: 13px; padding: 8px 0 }
+    .link:hover { text-decoration: underline }
+    figure { display: grid; place-items: center; margin: 0; padding: 12px 0; align-self: center }
+    .pose { position: relative; width: calc(var(--height) * .96); height: var(--height) }
+    .pose::before {
+      content: ""; position: absolute; top: 78%; left: 50%; width: 100vw; height: 100vh;
+      transform: translateX(-50%); border-top: 1px solid var(--edge);
+      background: var(--desk); box-shadow: inset 0 1px #fff2; z-index: -2
+    }
+    .pose::after {
+      content: ""; position: absolute; top: 76%; width: 64%; height: 6%; left: 18%;
+      border-radius: 50%; background: radial-gradient(ellipse,#0b1c4840,transparent 70%); z-index: -1
+    }
+    img { width: 100%; height: 100%; object-fit: contain; object-position: center bottom; display: block }
+    footer { flex-direction: column; gap: 11px; padding: 8px 12px 24px }
+    .options { padding: 5px; border-radius: 16px; border: 1px solid var(--line); background: var(--bar); gap: 3px }
+    label { position: relative; cursor: pointer; padding: 8px 15px; border-radius: 11px; font-size: 13px; font-weight: 550; white-space: nowrap }
+    input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer }
+    label:has(input:checked) { background: var(--mark); color: var(--accent) }
+    label:focus-within, a:focus-visible { outline: 2px solid #6297e0; outline-offset: 2px }
+    i { width: 1px; background: var(--line); height: 20px; margin: 0 5px }
+    .actual, main:has(#desk:checked) .large { display: none }
+    main:has(#desk:checked) .actual { display: inline }
+    @media (max-width: 430px) {
+      header { padding: 18px 16px 4px }
+      label { padding: 8px 10px }
+      .name { gap: 8px }
+      .name svg { width: 27px }
+      .link { font-size: 12px }
+      h1 { font-size: 15px }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="name">
+        <svg viewBox="0 0 40 34" fill="currentColor" aria-hidden="true">
+          <path d="M3 21C3 9 17 6 24 16c3 4 6 4 9 0-4-1-6-4-5-8 4 0 6 2 7 5 1-2 3-3 5-3-1 5-2 6-5 8-2 10-11 13-20 12C8 29 3 26 3 21Z"/>
+          <circle cx="10" cy="20" r="1.5" fill="var(--top)"/>
+          <path d="M13 7q0-4-4-4M17 7q1-5 5-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+        </svg>
+        <div><h1>啾啾在看平板</h1><small>桌面角色 · 静态样稿</small></div>
+      </div>
+      <a class="link" href="img/jiujiu-tablet-study.png">查看原图 ↗</a>
+    </header>
+    <figure>
+      <div class="pose"><img src="img/jiujiu-tablet-study.png" alt="啾啾坐在桌沿，低头看平板，一只手托住平板，一只手正要划屏。"></div>
+    </figure>
+    <footer>
+      <div class="options" role="group" aria-label="预览选项">
+        <label><input type="radio" name="size" id="zoom" checked>放大看</label>
+        <label><input type="radio" name="size" id="desk">挂件大小</label>
+        <i aria-hidden="true"></i>
+        <label><input type="radio" name="theme" id="light" checked>浅色</label>
+        <label><input type="radio" name="theme" id="dark">深色</label>
+      </div>
+      <small class="large">原画 1122 × 1402 像素 · 透明背景</small>
+      <small class="actual">人物区域 240 × 250 像素 · 与挂件一致</small>
+    </footer>
+  </main>
+</body>
+</html>

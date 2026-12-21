@@ -6,7 +6,8 @@
  *   { ok, at, fish: { name, state: 'sleep'|'awake'|'watching'|'busy', lastLog: { at, kind, note }|null,
  *                     night: { window, nextWakeText }|null, live?: { phase, tool, detail, since, at } },
  *     plans: [ { id, status, brief } ] }
- * 输出：{ state, badge, bubble }
+ * 输出：{ state, badge, bubble, tablet? }
+ *   tablet — 仅桥明确识别出正在使用的 B 站工具时，传给桌面的动作名
  *   state  — 挂件状态：'offline' | 'sleep' | 'watch' | 'idle'（'translate'/'happy' 由主进程临时叠加，不从这里来）
  *   badge  — 有没有待确认的方案（头顶红色小角标，即 'wait'）；她在等你批准 / 回答时也亮
  *   bubble — 需要弹出的新一句话；没有新话就是 null
@@ -48,6 +49,30 @@ export const LIVE_STATE_MAP = Object.freeze({
 /** 这些阶段的 detail 才弹气泡。 */
 export const LIVE_BUBBLE_PHASES = Object.freeze(['watching', 'drawing', 'researching', 'posting', 'waiting', 'error'])
 
+// 与桥的 biliCall 对齐。只认正在运行的工具，不靠上次的日志、分享计数或一句话猜动作。
+export function tabletActivity(live) {
+  if (live?.phase === 'watching') {
+    switch (live.tool) {
+      case 'bili.mjs feed':
+      case 'bili.mjs search': return 'browse'
+      case 'read_image':
+      case 'video_frames':
+      case 'video_watch':
+      case 'bili.mjs frames':
+      case 'bili.mjs video':
+      case 'bili.mjs watch-video':
+      case 'bili.mjs debrief': return 'view'
+      case 'bili.mjs subtitles': return 'subtitles'
+      case 'bili.mjs comments': return 'comments'
+    }
+  }
+  if (live?.phase === 'posting') {
+    if (live.tool === 'bili.mjs comment') return 'comment'
+    if (live.tool === 'bili.mjs reply-draft') return 'draft'
+  }
+  return null
+}
+
 const OFFLINE = Object.freeze({ state: 'offline', badge: false, bubble: null })
 
 function isObject(v) {
@@ -82,7 +107,7 @@ export function liveBubbleText(live) {
  * @param {object|null} json      桥插件响应；拿不到（网络错、超时、非 2xx、解析失败）时传 null
  * @param {string|null} prevNote  上一次已经弹过的 note，用来去重
  * @param {{ seenLive?: string[]|string|null, now?: number }} options seenLive：最近弹过的 live detail（同一句不重复弹）
- * @returns {{ state: string, badge: boolean, bubble: string|null }}
+ * @returns {{ state: string, badge: boolean, bubble: string|null, tablet?: string }}
  */
 export function mapStatus(json, prevNote = null, { seenLive = null, now = Date.now() } = {}) {
   if (!isObject(json) || json.ok !== true || !isObject(json.fish)) return { ...OFFLINE }
@@ -94,8 +119,10 @@ export function mapStatus(json, prevNote = null, { seenLive = null, now = Date.n
   if (live) {
     const seen = Array.isArray(seenLive) ? seenLive : typeof seenLive === 'string' ? [seenLive] : []
     const said = liveBubbleText(live)
+    const tablet = tabletActivity(live)
     return {
       state: LIVE_STATE_MAP[live.phase] ?? 'watch',
+      ...(tablet && { tablet }),
       badge: pending || live.phase === 'waiting',
       bubble: said !== null && !seen.includes(said) ? said : null,
     }

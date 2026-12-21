@@ -18,6 +18,11 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #070c18; }
 body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
 
+#room3d-replay { display: flex; align-items: center; gap: .4em; }
+@media (max-width: 440px) {
+  #room3d-replay span { display: none; }
+}
+
 #stage {
   position: absolute;
   left: 50%;
@@ -263,7 +268,10 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
  * 命中由 room.js 按舞台坐标判断（她按姿势图的不透明像素），元素本身都不接指针事件。
  * 悬停在她身上：手型光标 + 1 像素柔光描边（drop-shadow 沿着透明通道走，就是她的轮廓）；悬停在家具的点击区域上也是手型。 */
 #stage.hover-her, #stage.hover-spot { cursor: pointer; }
-#stage.hover-her .thing.her .layer.active, #stage.hover-her #actor:not(.away) .pose.active {
+/* 代码画她的时候（room.js 的 live）：姿势图那两张 <img> 藏起来，canvas 里画的就是同一张图 */
+.thing.live .layer { visibility: hidden; }
+.thing canvas.live { position: absolute; pointer-events: none; }
+#stage.hover-her .thing.her .layer.active, #stage.hover-her #actor:not(.away) .pose.active, #stage.hover-her .thing.her canvas.live {
   filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.95)) drop-shadow(0 0 1px rgba(255, 240, 200, 0.6));
   transition: opacity var(--fade-ms) ease, filter 150ms ease;
 }
@@ -327,6 +335,86 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 #laptop-screen .task { position: absolute; left: 24px; right: 24px; top: 50%; transform: translateY(-50%); font-size: 26px; line-height: 1.4; text-align: center; }
 #laptop-screen .task[hidden] { display: none; }
 #laptop-screen.desktop .task { display: none; }
+
+/* 书桌左侧抽屉上的小纸签。右边缘在舞台 x=410，上边缘在 y=396，避开台灯、笔记本和椅子。 */
+#desk-shares {
+  position: absolute;
+  right: calc(50% + 358px * var(--scale));
+  top: calc(50% - 116px * var(--scale));
+  transform: rotate(-5deg);
+  display: flex;
+  align-items: center;
+  gap: .36em;
+  padding: .34em .66em;
+  min-height: 25px;
+  border: 1px solid #75452f;
+  border-radius: .34em;
+  background: linear-gradient(155deg, #fff4d3, #f8d58f);
+  box-shadow: inset 0 1px #fffbeb, 0 2px 1px #603523, 0 3px 6px #26183670;
+  color: #2b416c;
+  font: 600 clamp(11px, 22px * var(--scale), 17px)/1.2 -apple-system, "PingFang SC", sans-serif;
+  cursor: pointer;
+}
+#desk-shares[hidden] { display: none; }
+#desk-shares svg { width: 1.15em; height: 1.15em; }
+#stage.lamp-off + #desk-shares { filter: brightness(.82) saturate(.7); }
+#desk-shares:hover, #stage + #desk-shares:focus-visible { filter: brightness(1.1); }
+#desk-shares:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+
+/* 用独立的原生对话框接住指针和键盘。仅列表滚动，收起、刷新始终能点。 */
+#share-panel {
+  box-sizing: border-box;
+  width: min(410px, 100vw - 24px);
+  max-height: calc(100vh - 24px);
+  padding: 0;
+  border: 1px solid #b6d1f570;
+  border-radius: 20px;
+  color: #fff7e8;
+  background: linear-gradient(150deg, #304a79, #172746 80%);
+  box-shadow: 0 12px 36px #04091980;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#share-panel[open] { display: flex; flex-direction: column; }
+#share-panel::backdrop { background: rgb(7 15 38 / 34%); }
+#share-panel header { display: flex; align-items: center; gap: 6px; margin: 16px 16px 4px 20px; }
+#share-heading { flex: 1; margin: 0; color: #ffda96; font-size: 19px; }
+#share-panel button { color: inherit; font: inherit; cursor: pointer; border: 0; }
+#share-panel button:focus-visible { outline: 2px solid #ffda96; outline-offset: 2px; }
+#share-panel header button { background: #cfddff20; border-radius: 10px; padding: 5px 11px; }
+#share-panel header button:hover { background: #cfddff40; }
+#share-panel header button:disabled { opacity: .6; cursor: wait; }
+#share-scope { margin: 0 20px 12px; color: #d0ddf5; font-size: 13px; }
+#share-status { margin: 0 20px 18px; }
+#share-status:empty, #share-list:empty { display: none; }
+#share-list { padding: 4px 15px 16px; overflow-y: auto; overscroll-behavior: contain; }
+#share-list button[aria-disabled="true"] { opacity: .6; pointer-events: none; }
+#share-list button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 7px;
+  width: 100%;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: #fff7e7;
+  text-align: left;
+  color: #1d2b44;
+}
+#share-list button + button { margin-top: 10px; }
+#share-list button:hover { background: #fffdfa; }
+.share-meta, .share-quote { grid-column: 1 / -1; }
+.share-meta, .share-bv { color: #556480; font-size: 12px; }
+.share-quote { font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; unicode-bidi: plaintext; }
+.share-bv { font-family: ui-monospace, monospace; }
+.share-action { color: #285599; font-size: 13px; font-weight: 600; }
+@media (max-width: 400px), (max-height: 330px) {
+  #share-panel header { margin: 9px 10px 4px 14px; }
+  #share-heading { font-size: 17px; }
+  #share-scope, #share-status { margin: 0 14px 6px; font-size: 12px; }
+  #share-list { padding: 4px 10px 10px; }
+  #share-list button { padding: 10px 12px; gap: 4px; }
+}
 
 /* ───── 养成状态条：舞台底部居中，右键她时出来（room.js 的 updateGrowthBar）─────
  * .celebrate：刚升级 / 拿到称号，金边、轻轻弹两下。 */

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>啾啾想给你看个视频</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100svh; display: grid; align-items: center; background: #eaf1f6;
+    color: #24334f; font: 15px/1.6 -apple-system, "PingFang SC", sans-serif }
+  main { width: min(910px,94vw); margin: 24px auto }
+  main.large { width: min(1120px,96vw) }
+  header, footer, nav, .track { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; justify-content: space-between }
+  h1, p, figure { margin: 0 }
+  h1 { font-weight: 650; font-size: 27px; letter-spacing: .04em }
+  p, small, footer { color: #536682; font-size: 14px }
+  article { margin-top: 18px; background: #faf6ef; box-shadow: 0 12px 35px #1735560b; border-radius: 22px; overflow: hidden }
+  section { display: grid; grid-template-columns: 1fr 1fr }
+  figure { display: grid; justify-items: center; align-content: center; padding: 16px 0 8px; min-width: 0 }
+  figure+figure { border-left: 1px solid #dedad6 }
+  figcaption { font-weight: 600; padding: 4px 10px; border-radius: 8px; background: #fae3ce; color: #7e4e2e }
+  figure+figure figcaption { background: #e2eafa; color: #315479 }
+  video { width: min(257px,100%); aspect-ratio: 257/310; display: block; cursor: pointer }
+  .large video { width: min(514px,100%) }
+  button { border: none; color: inherit; font: inherit; background: transparent; border-radius: 10px;
+    padding: 8px 14px; cursor: pointer }
+  button:hover { background: #dfeaf3 }
+  button:focus-visible, input:focus-visible { outline: 3px solid #5883b1; outline-offset: 1px }
+  #marks { background: white; padding: 12px; justify-content: space-evenly; gap: 2px }
+  #marks button { display: grid; gap: 2px; padding: 6px 13px; font-weight: 550 }
+  time, output { font-size: 14px; font-variant-numeric: tabular-nums }
+  time { color: #576e90; font-weight: 400 }
+  #marks button[aria-current=true] { background: #e4f0f8; color: #154e76 }
+  #play, button[aria-pressed=true] { background: #2c4268; color: white }
+  #play { min-width: 82px }
+  .track { margin: 14px 6px 0 }
+  input { flex: 1; min-width: 60px; cursor: pointer; accent-color: #345880 }
+  #controls { justify-content: center; margin: 8px auto 22px }
+  a { color: #335e8e; text-underline-offset: 4px }
+  footer span { display: flex; gap: 18px }
+  @media (max-width: 700px) {
+    h1 { font-size: 23px }
+    #marks { display: grid; grid-template-columns: repeat(3,1fr); padding: 8px }
+    #marks button { padding: 4px }
+    #controls, footer { justify-content: center; gap: 4px }
+    button { padding: 7px; font-size: 14px }
+    #zoom { display: none }
+    figcaption { font-size: 13px }
+  }
+</style>
+<main>
+  <header>
+    <div><h1>啾啾想给你看个视频</h1><p>两段从同一刻开始。第 10 秒，左边点她一下，右边让她自己等。</p></div>
+    <small>模拟分享　·　18 秒　·　无声</small>
+  </header>
+  <article>
+    <section>
+      <figure><figcaption>点她一下</figcaption>
+        <video muted playsinline preload="auto" aria-label="啾啾回应你的轻触，点头眯眼笑" src="tap.mp4"></video>
+      </figure>
+      <figure><figcaption>不打扰她</figcaption>
+        <video muted playsinline preload="auto" aria-label="啾啾歪头等了一会儿，再把平板收回来" src="wait.mp4"></video>
+      </figure>
+    </section>
+    <nav id="marks" aria-label="跳到动作">
+      <button data-start="0"><time>00:00</time>刷视频</button>
+      <button data-start="150"><time>00:05</time>发现了</button>
+      <button data-start="210"><time>00:07</time>转过来</button>
+      <button data-start="285"><time>00:09.5</time>等你回应</button>
+      <button data-start="324"><time>00:10.8</time>两种表情</button>
+      <button data-start="384"><time>00:12.8</time>收回来</button>
+    </nav>
+  </article>
+  <div class="track">
+    <input type="range" min="0" max="539" value="0" aria-label="逐帧选择时间" id="frame">
+    <output for="frame" id="clock"></output>
+  </div>
+  <nav id="controls" aria-label="播放控制">
+    <button id="play">播放</button>
+    <button id="back">上一帧</button><button id="next">下一帧</button>
+    <button id="slow" aria-pressed="false">半速</button><button id="zoom" aria-pressed="false">放大</button>
+  </nav>
+  <footer>
+    <p>默认按桌面中号显示。空格播放或暂停，左右键逐帧看。</p>
+    <span><a href="tap.mp4">单看点按</a><a href="wait.mp4">单看等待</a><a href="../chat/index.html">回看收信</a></span>
+  </footer>
+</main>
+<script>
+  const get = id => document.getElementById(id)
+  const videos = [...document.querySelectorAll('video')]
+  const [left, right] = videos, frame = get('frame')
+  const marks = [...get('marks').children]
+  let request
+  function display(i) {
+    frame.value = i
+    get('clock').value = (i / 30).toFixed(2).padStart(5, '0') + ' / 18.00 秒'
+    const active = marks.filter(button => +button.dataset.start <= i).pop()
+    for (const button of marks) button.setAttribute('aria-current', String(button === active))
+  }
+  function pause() {
+    cancelAnimationFrame(request)
+    for (const video of videos) video.pause()
+    get('play').textContent = '播放'
+  }
+  function seek(i) {
+    pause()
+    const index = Math.min(+frame.max, Math.max(0, i))
+    for (const video of videos) video.currentTime = (index + .25) / 30
+    display(index)
+  }
+  function update() {
+    if (left.ended) return
+    if (!right.seeking && !left.seeking && Math.abs(left.currentTime - right.currentTime) > .08) {
+      right.currentTime = left.currentTime
+    }
+    const index = Math.min(+frame.max, Math.floor(left.currentTime * 30))
+    if (index !== +frame.value) display(index)
+    request = requestAnimationFrame(update)
+  }
+  get('play').onclick = () => {
+    if (!left.paused) return pause()
+    if (left.ended || +frame.value === +frame.max) seek(0)
+    get('play').textContent = '暂停'
+    for (const video of videos) video.play().catch(e => {
+      if (e.name !== 'AbortError') { pause(); get('clock').value = '请检查同目录下的两段视频' }
+    })
+    update()
+  }
+  for (const video of videos) video.onclick = () => get('play').click()
+  left.onended = () => seek(+frame.max)
+  frame.oninput = () => seek(+frame.value)
+  get('back').onclick = () => seek(+frame.value - 1)
+  get('next').onclick = () => seek(+frame.value + 1)
+  for (const mark of marks) mark.onclick = () => seek(+mark.dataset.start)
+  get('slow').onclick = () => {
+    const speed = left.playbackRate === 1 ? .5 : 1
+    for (const video of videos) video.playbackRate = speed
+    get('slow').setAttribute('aria-pressed', String(speed === .5))
+  }
+  get('zoom').onclick = () => get('zoom').setAttribute('aria-pressed', String(document.querySelector('main').classList.toggle('large')))
+  document.addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    if (e.code === 'Space' && e.target.tagName !== 'BUTTON') get('play').click()
+    else if (e.key === 'ArrowLeft') get('back').click()
+    else if (e.key === 'ArrowRight') get('next').click()
+    else return
+    e.preventDefault()
+  })
+  display(0)
+</script>
+</html>

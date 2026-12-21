@@ -1,0 +1,296 @@
+// 用同一个时钟控制动作、布景和道具。暂停、缩放、后台挂起都不会让其中一层先走。
+import { ASLEEP_AT, AWAKE_AT, inComments, motion, penTime, smooth } from './motion.mjs'
+import { isDemo, playback, sceneOf } from './routine.mjs'
+import { activitiesDemo } from './activities.mjs'
+import { between, passage } from './passage.mjs'
+import { crossing } from './surf.mjs'
+import { conversationDemo, phoneReaction } from './conversation.mjs'
+import { invitation, sharingDemo } from './sharing.mjs'
+
+// 右键连播和样片用同一条时间线。每段都给收放道具留出时间，最后回到空手发呆。
+const reel = [
+  [5, 'drowse'], [16.6, 'sleep'], [19, 'wake'],
+  [28, 'receive'], [38, 'translate'], [51.8, 'deliver'],
+  [58, 'browse'], [65, 'subtitles'], [70, 'share'], [76, 'respond'],
+  [81, 'message'], [88, 'reply'], [94, 'research'],
+  [106, 'diary'], [122, 'draw'], [136, 'confirm'], [146, 'celebrate'], [151, 'idle'],
+]
+
+function sample(name) {
+  if (name === 'activities') return activitiesDemo()
+  if (name === 'conversation') return conversationDemo()
+  if (name === 'sharing') return sharingDemo()
+  return null
+}
+
+export function player(initial) {
+  let demo = sample(initial)
+  let cue = demo ? 1 : initial === 'showcase' ? 0 : -1, elapsedReel = 0
+  let activity = demo ? demo[0][1].activity : cue === 0 ? 'idle' : initial
+  let time = 0, phase = 0, touched = -Infinity, stopped = 0, exchange
+  let showing, lastShare, outcome
+  let previous, changed, afterWake, blend = .56, settling = 0
+  let route, target, elapsed, arriving, replayOnReturn, beat, tap = Infinity, notified = false
+  function state() {
+    if (route) return route.frame(elapsed, arriving, beat)
+    const p = motion(time, touched, activity, stopped, phase, notified)
+    if (showing && activity === 'share') showing.pose(p, time)
+    if (exchange && p.phone) phoneReaction(p, time, activity === 'reply', time - exchange.finish, exchange.rest)
+    if (!previous) return p
+    const fraction = (settling ? blend - settling : time - changed) / blend
+    // 合本换画纸时，笔座、手指各自已有缓动，把退腕留在完整的松指时间内。
+    const turning = settling && previous.script?.diary && p.script?.draw
+    return between(previous, p, smooth(fraction), turning ? fraction : undefined)
+  }
+  function frame() {
+    const p = state()
+    if (tap >= .64) return p
+    // 换场时双手还要接东西，用鳍耳回应触碰。
+    const hello = smooth(tap / .16) * (1 - smooth((tap - .18) / .46))
+    return { ...p, flick: p.flick + .81 * hello, smile: p.smile + .18 * hello }
+  }
+  function change(next, replay) {
+    if (route) {
+      // 退场期间只换目的地。若新活动赶在入场结束前到来，沿已经走过的路径退回水面。
+      target = next
+      // 还没看向浪花时，来得及换动作。已经出现的纸船要让它划完。
+      if (!arriving && route.duration - elapsed > 1.06 && sceneOf(next) !== route.kind &&
+        (route.kind !== 'tablet' || elapsed <= .15)) {
+        beat = crossing(route.kind, sceneOf(next))
+      }
+      replayOnReturn = replay && !arriving && next === activity
+      return
+    }
+    if (activity === next && !replay) return
+    const before = state()
+    if (sceneOf(activity) !== sceneOf(next)) {
+      target = next
+      route = passage(activity, before)
+      beat = crossing(route.kind, sceneOf(next))
+      elapsed = 0
+      arriving = false
+      replayOnReturn = false
+      return
+    }
+    const kind = sceneOf(activity)
+    notified = false
+    blend = kind === 'translate' ? 1.3 : kind === 'quiet' ? .81 : kind === 'phone' ? .69 : .56
+    settling = 0
+    if (kind === 'sleep') {
+      const sleeping = activity === 'sleep' || (activity === 'drowse' && time >= ASLEEP_AT)
+      const continuing = !previous && sleeping && (next === 'wake' || next === 'sleep')
+      phase += time
+      touched = continuing ? touched - time : -Infinity
+      time = 0
+      previous = continuing ? null : before
+    } else {
+      previous = before
+      phase += time
+      time = stopped = 0
+      touched = -Infinity
+      // 桌上的笔先抬起，放好新纸再开始计时，避免接文件时漏掉开头。
+      if (kind === 'translate') settling = blend
+    }
+    changed = time
+    activity = next
+  }
+  function advance(dt) {
+    tap += dt
+    if (route) {
+      const back = sceneOf(target) === route.kind
+      elapsed += back ? -dt : dt
+      if (back && elapsed <= 0) {
+        route = null
+        change(target, replayOnReturn)
+        // 入场中途从回复改成读信，仍算同一次提示。按最后一次选择判断。
+        if (arriving) notified = (beat === 'ring' || beat === 'chime') && target === 'message'
+        time -= elapsed
+      } else if (!back && elapsed >= route.duration) {
+        elapsed -= route.duration
+        activity = target
+        phase = stopped = time = settling = 0
+        touched = -Infinity
+        previous = null
+        route = passage(target)
+        elapsed = route.duration - elapsed
+        arriving = true
+        replayOnReturn = false
+      }
+      return
+    }
+    if (settling) {
+      const step = Math.min(dt, settling)
+      settling -= step
+      phase += step
+      dt -= step
+      if (!settling) previous = null
+    }
+    time += dt
+    if (time - changed >= blend) previous = null
+    if (afterWake !== undefined && time >= AWAKE_AT) {
+      change(afterWake)
+      afterWake = undefined
+    }
+  }
+  // 桥只报告进展。换道具、读完、敲完和笑完的时机由画面决定，快回复也不会跳过拿手机。
+  function converse({ activity: resume, chat }) {
+    // 等人回答时，已经开始演的完整回复可以演完。其它信件只记进度，避免反复响铃。
+    const fresh = chat && chat.id !== exchange?.id
+    if (resume === 'confirm' && (fresh || exchange?.held || exchange?.stage !== 'written')) {
+      afterWake = undefined
+      if (fresh) exchange = { ...chat, finish: Infinity, rest: 0, held: 'new' }
+      else if (!chat) exchange = null
+      else if (exchange) {
+        if (chat) exchange.stage = chat.stage
+        exchange.held ??= activity === 'reply' || (activity === 'message' && time >= 3.55) ? 'reply' : 'message'
+      }
+      change('confirm')
+    } else if (fresh) {
+      afterWake = undefined
+      // 为这封留言查过资料后，直接回到打字。读信的提示只响一次。
+      change(chat.resume ? 'reply' : 'message', true)
+      if (!route) notified = true
+      exchange = { ...chat, resume, finish: Infinity, rest: 0 }
+    } else if (exchange) {
+      exchange.resume = resume
+      if (chat) exchange.stage = chat.stage
+      if (!chat && (exchange.held || exchange.stage !== 'written')) {
+        change(resume)
+        exchange = null
+      } else if (exchange.held) {
+        const resumeReply = exchange.held === 'reply' && exchange.stage !== 'read'
+        change(resumeReply ? 'reply' : 'message', true)
+        if (exchange.held !== 'new' && route && !arriving && elapsed === 0) beat = 'rest'
+        if (resumeReply && exchange.stage === 'wait') exchange.rest = 1
+        exchange.held = null
+      }
+    } else change(resume)
+  }
+  function offerVideo(id, resume) {
+    lastShare = id
+    afterWake = undefined
+    change('share', true)
+    showing = invitation(resume)
+  }
+  function play(dt) {
+    advance(dt)
+    const progress = activity === 'deliver' ? penTime(time, touched, stopped) : time
+    if (outcome && !route && activity === outcome.activity && progress >= outcome.duration) {
+      const next = outcome.next
+      outcome = null
+      if (next) request(next)
+    }
+    if (showing && !route && time >= showing.end) {
+      change(showing.resume)
+      showing = null
+    }
+    if (!exchange || exchange.held || route) return
+    if (activity === 'message' && time >= 3.55 && ['write', 'written'].includes(exchange.stage)) change('reply')
+    // 写入信号消失时停指核对，等记录真正出现后再笑。再次编辑时可以接着打字。
+    if (activity === 'reply' && exchange.stage !== 'written') {
+      const delta = exchange.stage === 'wait' ? dt : -dt
+      exchange.rest = Math.max(0, Math.min(1, exchange.rest + delta / .26))
+    }
+    if (activity !== 'reply' || exchange.stage !== 'written' || time < 2.27) return
+    if (exchange.finish === Infinity) exchange.finish = time
+    if (time - exchange.finish >= 2.26) {
+      if (exchange.nextShare) offerVideo(exchange.nextShare, exchange.resume)
+      else change(exchange.resume)
+      exchange = null
+    }
+  }
+  function follow(data) {
+    if (data.chat || exchange) {
+      converse(data)
+      if (data.cancelShare && exchange) exchange.nextShare = null
+      // 同一轮就读到完整回复时，画面可能还在举手机。把下一次分享接在回信的笑容后面。
+      if (exchange?.stage === 'written' && data.shareId && data.shareId !== lastShare) {
+        exchange.nextShare = data.shareId
+      }
+      showing = null
+      return
+    }
+    // 正在递平板时继续记下最新活动。一次记录只演一遍，更新浏览状态不会把平板拽回去。
+    if (data.shareId && data.shareId !== lastShare) {
+      offerVideo(data.shareId, data.activity)
+    } else if (showing && !data.cancelShare) {
+      // 右键菜单的原片入口只留片刻。入口消失时，已经开始的点头和收屏可以演完。
+      showing.resume = data.activity
+    } else {
+      change(data.activity)
+      showing = null
+    }
+  }
+  function request(data) {
+    // 正式挂件的气泡会先结束。把递稿和庆祝的时长从道具到位后算起，再接最新状态。
+    // 新任务、留言、确认和手动切换随时可以打断，离线时也能把本地译稿递完。
+    if (outcome && !data.finish && !data.manual && !data.chat && !data.shareId &&
+        data.activity !== 'translate' && data.activity !== 'confirm') {
+      outcome.next = data
+      return
+    }
+    outcome = data.finish ? { activity: data.activity, duration: data.activity === 'deliver' ? 3.35 : 3.42 } : null
+    if (data.activity === 'showcase' || isDemo(data.activity)) {
+      if (!data.manual && cue !== -1) return
+      demo = sample(data.activity)
+      elapsedReel = 0
+      cue = demo ? 1 : 0
+      afterWake = undefined
+      change(demo ? demo[0][1].activity : 'idle', true)
+      exchange = showing = lastShare = null
+      return
+    }
+    if (demo) lastShare = null
+    demo = null
+    cue = -1
+    if (!data.manual && !data.interrupt && (data.chat || exchange || showing || data.shareId)) return follow(data)
+    const { play, afterWake: queued } = playback(afterWake, data)
+    afterWake = queued
+    const replay = data.manual && play != null
+    if (play !== undefined) change(play, replay)
+    exchange = showing = null
+  }
+  function tick(dt) {
+    // 从任意动作开始连播时，等手上的物件收好再计时。暂停和隐藏窗口也暂停整条时间线。
+    const sequence = demo ?? reel
+    if (cue < 0 || cue >= sequence.length || (elapsedReel === 0 && route)) return play(dt)
+    const [at, next] = sequence[cue]
+    elapsedReel += dt
+    if (elapsedReel < at) return play(dt)
+    const remainder = elapsedReel - at
+    play(dt - remainder)
+    if (demo) follow(next)
+    else change(next, false)
+    cue++
+    play(remainder)
+  }
+  function touch() {
+    if (route || settling) {
+      if (tap >= .64) tap = 0
+      return
+    }
+    if (showing) {
+      if (showing.acknowledge(time)) tap = 0
+      return
+    }
+    if (frame().look > 0 || time - touched < 2.33) return
+    if (sceneOf(activity) === 'translate' || inComments(activity)) {
+      stopped = time - penTime(time, touched, stopped)
+    }
+    touched = time
+  }
+  return {
+    frame, request, advance: tick, touch,
+    get clock() { return time + phase },
+    get activity() { return activity },
+    get moving() { return !!route },
+    // 只改变采样密度。换道具、同一场景内的过渡、触碰和连播保持原来的绘制速度。
+    get fps() {
+      if (route || previous || tap < .64 || time - touched < 2.33 || demo || cue >= 0) return 30
+      if (activity === 'sleep' || (activity === 'drowse' && time >= ASLEEP_AT)) return 6
+      if (activity === 'idle' || (activity === 'celebrate' && time > 3.42)) return 12
+      if (['browse', 'view', 'subtitles', 'comments', 'confirm'].includes(activity)) return 15
+      return 30
+    },
+  }
+}

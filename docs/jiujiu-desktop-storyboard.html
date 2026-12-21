@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>啾啾在看什么？ · 大肥鱼互动分镜</title>
+  <style>
+    :root { color-scheme: light; --ink: #17294a; --muted: #52627d; --line: #d9dee8; --blue: #254e9b; }
+    * { box-sizing: border-box }
+    body { margin: 0; font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--ink); background: #fafaf8 }
+    main { max-width: 1040px; margin: auto; padding: 35px 38px 32px }
+    header, footer, nav, .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+    header, footer { font-size: 13px; color: var(--muted) }
+    header { padding-bottom: 15px; border-bottom: 1px solid var(--line) }
+    header strong { color: var(--ink); font-weight: 650 }
+    h1, h2, p { margin: 0 }
+    h1 { font-size: clamp(29px,4vw,41px); letter-spacing: -.04em; line-height: 1.3; margin: 25px 0 8px }
+    .intro { color: var(--muted); margin-bottom: 24px }
+    button { cursor: pointer; font: inherit; color: inherit; border: 0; background: none; padding: 0 }
+    button:focus-visible, a:focus-visible { outline: 3px solid #95600b; outline-offset: 4px }
+    nav { gap: 0; border-bottom: 1px solid var(--line) }
+    nav button { flex: 1; padding: 11px 3px; color: var(--muted); font-size: 15px; border-bottom: 3px solid transparent }
+    nav button span { font: 12px ui-monospace, monospace; padding-right: 8px }
+    nav button[aria-pressed=true] { color: var(--blue); font-weight: 650; border-color: currentColor }
+    nav button:hover, .plain:hover { color: var(--blue); background: #e9eff9 }
+    .spread { display: grid; grid-template-columns: 1.22fr 1fr; align-items: stretch; gap: clamp(25px,4vw,54px); padding: 25px 0 }
+    .scene { position: relative; height: 372px; overflow: hidden; border-radius: 18px; background: #e8eefb; display: grid; place-items: center; isolation: isolate }
+    .scene::before { content: ""; position: absolute; height: 2px; top: calc(50% + 71px); width: 100%; background: #c7d4ed; z-index: -1 }
+    .seat { width: 208.4px; height: 250px; background: url("img/jiujiu-tablet-poses.png") no-repeat 0 0/300% 100%; border-radius: 8px }
+    .hint { position: absolute; bottom: 15px; font-size: 13px; color: var(--muted); text-align: center }
+    .bubble { position: absolute; top: 12px; max-width: calc(100% - 26px); border-radius: 14px; padding: 6px 14px; background: white; font-size: 14px; font-weight: 530; pointer-events: none; text-align: center }
+    .scene.home { background: #142644 }
+    .home .hint { color: white; background: #142644ed; padding: 4px 14px; border-radius: 10px; bottom: 9px }
+    .room { position: relative; width: 100%; aspect-ratio: 3/2; background: url("../apps/widget/assets/room2/shell.png") center/100% 100% }
+    .home .bubble { z-index: 1 }
+    .room::after { content: "1"; position: absolute; left: 28%; top: 22%; border-radius: 50%; background: #ffe1a6; color: #503417; font: bold 14px/24px ui-monospace, monospace; width: 24px; height: 24px; border: 2px solid white }
+    .lost::before, .home::before { display: none }
+    .lost { background: #e8edf2 }
+    #offline { width: 100%; aspect-ratio: 3/2; object-fit: contain; filter: grayscale(1); opacity: .55 }
+    .lost .hint { background: white; padding: 4px 14px; border-radius: 10px }
+    .copy { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 13px; min-width: 0 }
+    .kicker { color: var(--blue); font-size: 13px; font-weight: 650; letter-spacing: .04em }
+    h2 { font-size: clamp(22px,2.6vw,27px); line-height: 1.4 }
+    .aside { font-size: 14px; color: var(--muted); border-left: 2px solid #a7bbdc; padding-left: 13px }
+    .bar { margin-top: 8px; width: 100%; flex-wrap: wrap }
+    #next { background: var(--ink); color: white; padding: 10px 19px; border-radius: 12px; font-weight: 560 }
+    #next:hover { background: var(--blue) }
+    .plain { padding: 8px; border-radius: 10px; font-size: 14px; color: var(--muted) }
+    footer { border-top: 1px solid var(--line); padding-top: 15px; flex-wrap: wrap }
+    footer a { color: var(--blue); text-underline-offset: 3px }
+    [hidden] { display: none !important }
+    @media (max-width: 740px) {
+      main { padding: 20px 18px 28px }
+      header, footer { font-size: 12px }
+      h1 { margin-top: 18px }
+      .intro { margin-bottom: 13px; font-size: 14px }
+      .spread { grid-template-columns: 1fr; gap: 18px; padding: 18px 0 }
+      .scene { height: 344px }
+      .hint { bottom: 9px }
+      .bubble { top: 6px; font-size: 13px }
+      nav button { font-size: 14px }
+      nav button span { display: block; padding: 0 0 4px }
+      .copy { gap: 10px }
+    }
+    @media (max-width: 370px) {
+      header { flex-direction: column; align-items: flex-start; gap: 2px }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header><strong>大肥鱼　/　旧版分镜</strong><span>离线演示 · 鳍耳下移的造型已弃用</span></header>
+    <h1>啾啾在看什么？</h1>
+    <p class="intro">啾啾已经会刷 B 站、回复你和分享视频。这里仅演示桌面如何表现这些活动，视频和台词均为示例。</p>
+    <nav aria-label="选择分镜">
+      <button aria-pressed="true"><span>01</span>挑视频</button>
+      <button aria-pressed="false"><span>02</span>认真看</button>
+      <button aria-pressed="false"><span>03</span>递给你</button>
+      <button aria-pressed="false"><span>04</span>留在小屋</button>
+    </nav>
+    <div class="spread">
+      <section class="scene" aria-label="拟议中的桌面交互">
+        <button class="seat" aria-label="问啾啾正在做什么" aria-expanded="false"></button>
+        <button class="room" hidden aria-label="翻看书桌上留下的推荐" aria-expanded="false"></button>
+        <img id="offline" src="../apps/widget/assets/room2/shell.png" alt="暂时没有啾啾的消息" hidden>
+        <p class="bubble" role="status" hidden></p>
+        <p class="hint"></p>
+      </section>
+      <section class="copy" aria-live="polite" aria-atomic="true">
+        <p class="kicker"></p>
+        <h2></h2>
+        <p id="action"></p>
+        <p class="aside"></p>
+        <div class="bar"><button id="next"></button><button class="plain" id="network">模拟断线</button></div>
+      </section>
+    </div>
+    <footer>
+      <span>桌面分镜按 250 像素高展示关键姿势。这里没有接入真实活动，也不会保存或发送内容。</span>
+      <a href="img/jiujiu-tablet-poses.png">看旧稿（仅留档）↗</a>
+    </footer>
+  </main>
+  <script>
+    // 每一幕都可独立预览。只切换本页的图文，不读取账号或调用任何服务。
+    const scenes = [
+      ['桌面 · 浏览推荐', '一只脚还在晃', '她坐在边沿，一只手托着平板，另一只手划走一条。你不碰她，她就安静地挑下一条。', '浏览时只知道她在挑视频。等她真的打开某条内容，再把那条视频和动作关联起来。', '让我挑挑，今天看点什么好呢？', '看看她挑了什么 →'],
+      ['桌面 · 正在读字幕', '脚停了，她往前凑了一点', '手指悬住，平板抬高。读字幕时视线顺着一行字滑过去。你点她，她抬眼答一句，接着读。', '这里假设已经拿到示例标题。只有视频编号时，可以直接说「在读这条的字幕」，不用猜标题。', '在读《鲸鱼为什么跃出水面》的字幕。', '她想给你看 →'],
+      ['桌面 · 啾啾已分享视频', '这一次，她先抬头找你', '她把平板转向你，等你看一眼。你在忙，她就把视频留在小屋里，今天不再为同一条打断你。', '只有啾啾确实选给你的内容才触发。看了画面、翻了评论或写完草稿，都不会自动变成推荐。', '老大，快看它跃出水面的那一下！', '先放书桌上 →'],
+      ['小屋 · 一条待看', '回来时，还能找到那一条', '点书桌，看看她留下的视频。以后可以从这里打开原视频，或接着问她为什么挑了它。', '小屋保留雨窗、暖灯和鲸鱼地毯。消息到了就更新桌上的内容，不要求她先走完一段路。', '《鲸鱼为什么跃出水面》 · 留给你了', '从头再看 ↺']
+    ]
+    const offline = ['桌面 · 同步中断', '暂时没收到新消息', '收起「正在看」，保留明确的离线提示。不能把断线演成她睡着了，也不替她继续刷下一条。', '正式版重连时先核对最新状态，过期推荐留在小屋。这里恢复演示会回到刚才那一幕。', '', '恢复演示 →']
+    const el = selector => document.querySelector(selector)
+    const tabs = [...document.querySelectorAll('nav button')]
+    const seat = el('.seat'), room = el('.room'), bubble = el('.bubble')
+    let step = 0, lost = false
+    function show(index, disconnected = false) {
+      step = index
+      lost = disconnected
+      const home = step === 3 && !lost
+      const [where, title, action, note, line, next] = lost ? offline : scenes[step]
+      tabs.forEach((tab, n) => tab.setAttribute('aria-pressed', String(n === step && !lost)))
+      el('.scene').className = 'scene' + (lost ? ' lost' : home ? ' home' : '')
+      seat.hidden = lost || home
+      seat.style.backgroundPosition = Math.min(2, step) * 50 + '% 0'
+      room.hidden = !home
+      el('#offline').hidden = !lost
+      for (const button of [seat, room]) button.setAttribute('aria-expanded', 'false')
+      bubble.hidden = true
+      bubble.textContent = line
+      el('.hint').textContent = lost ? '暂时离线' : home ? '点书桌，翻出那条视频' : '点一下啾啾，看看她怎么说'
+      el('.kicker').textContent = where
+      el('h2').textContent = title
+      el('#action').textContent = action
+      el('.aside').textContent = note
+      el('#next').textContent = next
+      el('#network').textContent = lost ? '重新开始' : '模拟断线'
+    }
+    tabs.forEach((tab, index) => { tab.onclick = () => show(index) })
+    for (const button of [seat, room]) button.onclick = () => {
+      bubble.hidden = !bubble.hidden
+      button.setAttribute('aria-expanded', String(!bubble.hidden))
+    }
+    el('#next').onclick = () => show(lost ? step : (step + 1) % scenes.length)
+    el('#network').onclick = () => lost ? show(0) : show(step, true)
+    show(0)
+  </script>
+</body>
+</html>

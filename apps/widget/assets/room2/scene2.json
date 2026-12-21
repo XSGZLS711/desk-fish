@@ -266,6 +266,10 @@
       "comment": "书桌左边的台灯。off = 灯灭时盖在底图上的那一片（ChatGPT 在底图上只把灯关掉，对齐后按台灯照得到的范围羽化；rect 是它在舞台上的位置），0.3 秒淡入淡出；点灯、睡觉、离线熄灯都用它"
     }
   },
+  "rigs": {
+    "comment": "2026-11-14：这些锚点上她坐定以后由代码动（assets/room2/rigs/<名>.json，room/lib/puppet.mjs + motion.mjs），不再播原地循环片；被戳用骨骼的 poke 动作",
+    "bed": "bed", "phone": "phone", "sleep": "sleep", "wake": "wake", "desk": "desk", "rug": "rug", "window": "window"
+  },
   "hotspots": {
     "comment": "2026-11-09 鼠标互动：家具的点击区域（舞台像素，rect = [x, y, 宽, 高]）。台灯 = 灯罩 + 灯座；手机 = 床头柜充电座上那只（她躺着看手机时在她手里，这块不响应）；笔记本 = 屏幕 + 键盘；窗户 = 下雨范围那块玻璃。反应片 reactions、小动作 actions、按灯片 lamp 等片子做好后由 kf-import 登记",
     "lamp": { "rect": [332, 232, 86, 125] },

@@ -2,16 +2,27 @@
  * 测试替身：可控时钟、假 DOM 元素、在 vm 里跑真实的 renderer.js / room/room.js / main.mjs（Electron 和翻译模块换成替身）。
  * animation.test.mjs、scene.test.mjs 共用；本文件不是测试（没有 .test. 后缀）。
  */
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { resolveTranslatorUrl } from '../lib/translator-path.mjs'
 import * as room from '../lib/room.mjs'
+import * as shares from '../lib/shares.mjs'
 import * as sprites from '../lib/sprites.mjs'
+import { TABLET_LABELS } from '../lib/tablet.mjs'
+import { widgetDesk } from '../desktop3d/widget.mjs'
+import { statusInterval } from '../desktop3d/follow.mjs'
+import { roomSignals, roomActivity } from '../room3d/activity.mjs'
+import { createRoomLife } from '../room3d/life.mjs'
+import { explainWalkStyle } from '../room3d/walk-style.mjs'
 import * as scene from '../room/lib/scene.mjs'
 import * as interact from '../room/lib/interact.mjs'
 import * as sound from '../room/lib/sound.mjs'
+import * as puppet from '../room/lib/puppet.mjs'
+import * as motion from '../room/lib/motion.mjs'
 
 export const here = fileURLToPath(new URL('..', import.meta.url))
 export const read = (name) => readFileSync(path.join(here, name), 'utf8')
@@ -78,6 +89,7 @@ export function video() {
     play() { this.plays++; if (this.playRejects) return Promise.reject(new Error('NotAllowedError')); this.paused = false; return Promise.resolve() },
     pause() { this.pauses++; this.paused = true },
     load() { this.loads++; this.readyState = 0; this.currentTime = 0 },
+    removeAttribute(name) { if (name === 'src') src = '' },
     fire(name) { this.listeners[name]?.({ type: name, target: this }) },
   })
   Object.defineProperty(el, 'src', { get: () => src, set: (value) => { src = String(value); el.sources.push(src) }, enumerable: true })
@@ -86,9 +98,9 @@ export function video() {
 
 /**
  * 在 vm 里跑 renderer.js（挂件窗口，只有紧凑模式）。
- * @param {{ readyState?: string, naturalWidth?: number }} options
+ * @param {{ readyState?: string, naturalWidth?: number, tabletFactory?: Function, deskFactory?: Function, withClip?: boolean }} options
  */
-export function renderer({ readyState = 'loading', naturalWidth = 328 } = {}) {
+export function renderer({ readyState = 'loading', naturalWidth = 328, tabletFactory, deskFactory, withClip = false } = {}) {
   const time = clock()
   const body = element(), fish = element(), bubble = element(), text = element()
   fish.hidden = false // 真实 DOM 里 #fish 和 #bubble 不是 hidden；替身默认 hidden 是给输入框用的
@@ -113,11 +125,18 @@ export function renderer({ readyState = 'loading', naturalWidth = 328 } = {}) {
   const submit = element()
   extra['chat-form'].querySelector = () => submit
   extra.sprite.naturalWidth = naturalWidth
+  if (tabletFactory) extra.tablet = element()
+  if (withClip) extra.anim = video()
+  if (deskFactory) {
+    extra.desk = element()
+    api.onDesk = cb => { callbacks['fish:desk'] = cb }
+    api.deskReady = ok => { api.deskLoaded = ok }
+  }
   const created = []
   const docListeners = {}
   const windowListeners = {}
   const context = vm.createContext({
-    ...room, ...sprites, Date, Math,
+    ...room, ...sprites, TABLET_LABELS, createTablet: tabletFactory, embedDesk: deskFactory, Date, Math,
     window: { fish: api, addEventListener(name, fn) { windowListeners[name] = fn } }, console, ...time,
     document: { body, readyState, getElementById: (id) => ({ fish, bubble, ...extra })[id], createElement: () => { const el = element(); created.push(el); return el }, addEventListener(name, fn) { docListeners[name] = fn } },
   })
@@ -172,6 +191,32 @@ export function browserWindowDouble(dispatch = () => {}) {
   return { BrowserWindow, instances }
 }
 
+// 旧挂件测试给翻译替身的路径都是虚构的。拖入时登记原稿，成功返回时才登记
+// 对应的输出，两者文件号不同。内容来自仓库样本，不打开虚构路径上的真实文件。
+function translationFiles() {
+  let sample, ino = 0n
+  const files = new Map()
+  function writePdf(file) {
+    sample ??= readFileSync(new URL('../../../tests/fixtures/sample-en.pdf', import.meta.url))
+    const mtimeMs = BigInt(Date.now())
+    files.set(path.resolve(file), {
+      dev: 1n, ino: ++ino, isFile: () => true, size: BigInt(sample.length),
+      mtimeMs, mtimeNs: mtimeMs * 1_000_000n,
+    })
+  }
+  return {
+    writePdf,
+    fs: {
+      existsSync(file) { if (!files.has(path.resolve(file))) writePdf(file); return true },
+      statSync: file => files.get(path.resolve(file)),
+      openSync: file => files.get(path.resolve(file)),
+      fstatSync: handle => handle,
+      readSync: (_handle, buffer, offset, length, position) => sample.copy(buffer, offset, position, position + length),
+      closeSync() {},
+    },
+  }
+}
+
 export function main(ui, argv = ['electron', '.']) {
   const logs = []
   const handlers = {}
@@ -179,12 +224,15 @@ export function main(ui, argv = ['electron', '.']) {
   const appHandlers = {}
   const exits = []
   const windows = browserWindowDouble(ui.send)
+  const pdf = translationFiles()
   const context = vm.createContext({
     ...room, ...scene, Date, AbortSignal, JSON, Buffer, ...ui.time, console: { log: (...s) => logs.push(s.join(' ')), warn: (...s) => logs.push(s.join(' ')), error: (...s) => logs.push(s.join(' ')) },
     BrowserWindow: windows.BrowserWindow,
-    URL, path, fileURLToPath, resolveTranslatorUrl, os: { homedir: () => '/tmp' }, fs: { existsSync: () => true, readFileSync, readdirSync },
+    URL, path, fileURLToPath, AbortController, ...shares, resolveTranslatorUrl, os: { homedir: () => '/tmp' },
+    fs: { ...pdf.fs, readFileSync, readdirSync }, writePdf: pdf.writePdf,
+    signalTranslation: () => () => {}, widgetDesk, statusInterval, roomSignals,
     process: { argv, env: {}, platform: 'darwin' },
-    app: { requestSingleInstanceLock: () => true, on(name, fn) { appHandlers[name] = fn }, whenReady: () => ({ then() {} }), getAppPath: () => here, exit(code) { exits.push(code) }, quit() { exits.push('quit') } },
+    app: { requestSingleInstanceLock: () => true, on(name, fn) { appHandlers[name] = fn }, whenReady: () => ({ then(fn) { appHandlers.ready = fn } }), getAppPath: () => here, exit(code) { exits.push(code) }, quit() { exits.push('quit') } },
     ipcMain: { on(ch, fn) { handlers[ch] = fn }, handle(ch, fn) { handlers[ch] = fn }, once(ch, fn) { onceHandlers[ch] = fn } }, shell: { showItemInFolder() {} },
     screen: { on() {} },
     STATES: ['idle', 'sleep', 'watch', 'translate', 'wait', 'happy', 'offline'],
@@ -200,10 +248,40 @@ export function main(ui, argv = ['electron', '.']) {
     loadTranslator = async () => ({ fake: false, translatePdf: async (_file, options) => {
       options.onProgress({ stage: 'Translate Paragraphs', percent: 10, message: 'hidden' })
       options.onProgress({ stage: 'Translate Paragraphs', percent: 80, message: 'hidden' })
-      return new Promise((resolve, reject) => { resolveTranslation = resolve; rejectTranslation = reject })
+      const result = await new Promise((resolve, reject) => { resolveTranslation = resolve; rejectTranslation = reject })
+      if (result?.outputPath) writePdf(result.outputPath)
+      return result
     } })
   `, context)
   return { logs, handlers, onceHandlers, appHandlers, exits, windows: windows.instances, run: (code) => vm.runInContext(code, context) }
+}
+
+// 用同一个窗口的主框架转发 preload 消息。只传给对应的页面，不把小屋事件串给挂件。
+export function preloadRoom(app, win, sceneJson = JSON.parse(read('assets/room2/scene2.json'))) {
+  const sender = win.webContents
+  sender.mainFrame = { url: new URL('../room/index.html', import.meta.url).href }
+  const event = { sender, senderFrame: sender.mainFrame }
+  const ipcRenderer = new EventEmitter()
+  const sent = []
+  const activation = { isActive: true }
+  let api, room
+  sender.send = (channel, payload) => {
+    win.sent.push([channel, payload])
+    ipcRenderer.emit(channel, {}, payload)
+  }
+  ipcRenderer.send = (channel, ...args) => {
+    sent.push([channel, ...args])
+    return app.handlers[channel](event, ...args)
+  }
+  ipcRenderer.invoke = async (...args) => ipcRenderer.send(...args)
+  const contextBridge = { exposeInMainWorld(name, value) { if (name === 'fish') api = value } }
+  vm.runInNewContext(read('preload.cjs'), {
+    require(name) { assert.equal(name, 'electron'); return { ipcRenderer, contextBridge } },
+    navigator: { userActivation: activation },
+    get document() { return room?.run('document') },
+  })
+  room = roomRenderer({ fish: api, random: () => .5, sceneJson })
+  return { room, api, sent, event, activation }
 }
 
 /**
@@ -214,9 +292,28 @@ export function main(ui, argv = ['electron', '.']) {
  */
 export function roomRenderer({ search = '', sceneJson = JSON.parse(read(CLASSIC_SCENE)), fetchOk = true, fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true, withClip = true, random = null } = {}) {
   const time = clock()
-  const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'rain', 'lamp', 'lampoff', 'lamp-tint-clip', 'steam', 'bubble', 'growth', 'phone-screen', 'laptop-screen']
-  const els = Object.fromEntries(ids.map((id) => [id, element()]))
+  const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'rain', 'lamp', 'lampoff', 'lamp-tint-clip', 'steam', 'bubble', 'growth', 'phone-screen', 'laptop-screen',
+    'desk-shares', 'share-panel', 'share-list', 'share-status', 'share-refresh', 'share-close']
+  let activeElement = null
+  function focus() { activeElement = this }
+  const els = Object.fromEntries(ids.map((id) => [id, Object.assign(element(), { focus })]))
   for (const el of Object.values(els)) el.hidden = false
+  // 模拟原生对话框自动聚焦「收起」。关掉时立即改变 open，close 事件排到下一轮。
+  els['desk-shares'].hidden = true
+  Object.assign(els['share-panel'], {
+    open: false,
+    showModal() { this.open = true; els['share-close'].focus() },
+    close() {
+      if (!this.open) return
+      this.open = false
+      els['desk-shares'].focus()
+      time.setTimeout(() => this.listeners.close?.(), 0)
+    },
+  })
+  els['share-list'].replaceChildren = function (...children) {
+    if (this.children.includes(activeElement)) activeElement = null
+    this.children = children
+  }
   if (withClip) els.clip = video()
   els['pose-a'].classList.add('active')
   const text = element()
@@ -238,19 +335,21 @@ export function roomRenderer({ search = '', sceneJson = JSON.parse(read(CLASSIC_
   const created = []
   const documentElement = element()
   const windowListeners = {}
+  const docListeners = {}
   const fetched = []
   const context = vm.createContext({
-    ...scene, ...room, ...interact, ...sound, Date, Math: random ? Object.create(Math, { random: { value: random } }) : Math, JSON, URLSearchParams, console, Uint8Array, Number, Boolean, String, Object, Array, // random：固定随机数（走路弯度、循环间隔……）
+    ...scene, ...room, ...interact, ...sound, ...puppet, ...motion, roomActivity, createRoomLife, explainWalkStyle, Date, Math: random ? Object.create(Math, { random: { value: random } }) : Math, JSON, URLSearchParams, console, Uint8Array, Number, Boolean, String, Object, Array, // random：固定随机数（走路弯度、循环间隔……）
     setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, requestAnimationFrame: (fn) => time.requestAnimationFrame(fn), cancelAnimationFrame: (id) => time.cancelAnimationFrame(id),
     performance: { now: time.now },
     location: { search },
     fetch: async (url) => { fetched.push(url); if (!fetchOk) throw new Error('fetch 不可用'); return { ok: true, json: async () => sceneJson } },
     window: { fish: api, innerWidth: screen.width, innerHeight: screen.height, addEventListener(name, fn) { windowListeners[name] = fn }, matchMedia: () => ({ matches: reduced, addEventListener() {} }) },
     document: {
-      readyState: 'complete', documentElement,
+      readyState: 'complete', visibilityState: 'visible', documentElement,
+      get activeElement() { return activeElement },
       getElementById: (id) => els[id],
-      createElement: (tag) => { const el = element(); el.tag = tag; el.hidden = false; if (tag === 'img') { el.complete = imagesLoad; el.naturalWidth = imagesLoad ? 300 : 0; el.naturalHeight = imagesLoad ? 400 : 0 } created.push(el); return el },
-      addEventListener() {},
+      createElement: (tag) => { const el = element(); el.tag = tag; el.hidden = false; el.focus = focus; if (tag === 'img') { el.complete = imagesLoad; el.naturalWidth = imagesLoad ? 300 : 0; el.naturalHeight = imagesLoad ? 400 : 0 } created.push(el); return el },
+      addEventListener(name, fn) { (docListeners[name] ??= []).push(fn) },
     },
   })
   vm.runInContext(read('room/room.js').replace(/^import \{[\s\S]*?\} from '[^']+'\n/gm, ''), context)
@@ -259,6 +358,10 @@ export function roomRenderer({ search = '', sceneJson = JSON.parse(read(CLASSIC_
     time, els, text, api, callbacks, readyInfo, created, documentElement, windowListeners, fetched, interactions, screenParts,
     clip: els.clip ?? null, stage: els.stage, actor: els.actor, poses: [els['pose-a'], els['pose-b']], bubble: els.bubble, rain: els.rain, lamp: els.lamp, lampOff: els.lampoff, tintClip: els['lamp-tint-clip'], steam: els.steam, growth: els.growth,
     send: (name, payload) => callbacks[name]?.(payload),
+    visible(shown) {
+      context.document.visibilityState = shown ? 'visible' : 'hidden'
+      for (const fn of docListeners.visibilitychange ?? []) fn()
+    },
     demo: roomDemo,
     /** 当前显示的那张图的 src */
     shown: () => { const active = els['pose-a'].classList.contains('active') ? els['pose-a'] : els['pose-b']; return active.src },

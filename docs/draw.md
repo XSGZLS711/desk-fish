@@ -132,7 +132,7 @@ node draw.mjs doctor
 ```
 
 - 描述只写画面。脚本拼 prompt：这次带参考图时是「参考图里的角色就是啾啾（<character>）。保持…画一张新的图。画面：<描述>」，不带时是「<character>\n画面：<描述>」。`--no-character` 什么都不拼。
-- 默认形象文字写在脚本里的 `DEFAULT_CHARACTER`（Q 版、大头、深蓝长卷发、呆毛、鳍状头饰、黑裙白围裙带小鲸鱼）；`draw.json` 的 `character` 可覆盖。
+- 默认形象文字写在脚本里的 `DEFAULT_CHARACTER`。啾啾是大头 Q 版，深蓝长卷发，头顶一根呆毛，戴白色荷叶边发箍，黑裙配鲸鱼图案白围裙。她唯一的一对耳朵是头部两侧的灰蓝至深蓝色鳍耳。脸颊两侧紧贴鬓发，不画人耳或第二对耳朵。有参考图时沿用原图中鳍耳的位置和比例，不设统一高度。自定义 `draw.json` 的 `character` 会完整覆盖默认描述，旧配置需单独核对。
 - 图片写到 `%USERPROFILE%\.dsh\whale-work\draw\<时间>-<描述片段>.png`（`DSH_HOME` 可改），和 persona「配图」那节说的目录一致；返回 jpg/webp 就按内容改后缀。stdout 最后一行是完整路径，鱼直接给 `comment-pic.mjs` / `dynamic-post.mjs` 的 `--pic`。
 - 一天最多 `dailyLimit` 张（默认 6，按 `draw.log` 里成功的条数算），超了退出码 4，`--force` 越过。
 - 退出码：2 参数错、3 没配置、4 到上限、5 接口失败 / 没拿到图。日志 `%USERPROFILE%\.desk-fish\draw.log`（JSON 行：ok / fail / limit；ok 带 `provider`、`endpoint`、`refs`）。`--size` 对 openai / seedream 有效。

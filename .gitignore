@@ -16,3 +16,27 @@ apps/widget/dist/
 
 # 打包时 scripts/dist.mjs 复制进来的翻译模块副本
 apps/widget/vendor/
+
+# 仅本地原件和从 desk-fish-assets 恢复的私有资源，见 docs/ASSETS.md
+/apps/widget/assets/room2/rigs/
+/apps/widget/room3d/scene/*.glb
+/apps/widget/spike3d/*.glb
+/docs/blender/**/*.glb
+/docs/blender/**/*.blend*
+/docs/blender/**/*.png
+/docs/blender/**/*.jpg
+/docs/blender/**/*.webp
+/docs/blender/**/blender_assets.cats.txt
+/docs/img/architecture.html
+/docs/img/architecture.png
+/docs/img/jiujiu-*.png
+/docs/img/jiujiu-*.mp4
+/docs/img/jiujiu-*/**/*.mp4
+/docs/img/jiujiu-*/**/*.png
+/docs/img/jiujiu-*/**/*.zip
+/prototypes/lighthouse/studio/models/
+/prototypes/lighthouse/studio/pigment/*.png
+/prototypes/lighthouse/art/*.jpg
+/prototypes/lighthouse/motion/studio/greeting.json
+/prototypes/lighthouse/reflection-data.mjs
+/docs/blender/**/*.mp4
