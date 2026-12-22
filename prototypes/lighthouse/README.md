@@ -11,7 +11,7 @@ node tools/assets.mjs verify
 node prototypes/lighthouse/build.mjs
 ```
 
-打开输出的 `prototypes/lighthouse/灯塔画室.html`。生成页约 81.8 MiB，内嵌 91 个本地模块和全部模型，仅供获准的本地使用，不要提交或外传。使用 `--out=/path/to/preview.html` 可输出到其他目录。
+打开输出的 `prototypes/lighthouse/灯塔画室.html`。生成页约 81.8 MiB，内嵌 93 个本地模块和全部模型，仅供获准的本地使用，不要提交或外传。使用 `--out=/path/to/preview.html` 可输出到其他目录。
 
 - `2` 窗边读书，`3` 摸布偶，`4` 画画，`5` 上床睡觉。再按一次结束对应活动，也可以直接点选别处。
 - 点地板走动，点啾啾打招呼。拖动绕看，滚轮缩放。`I` 切换室内与岛外，`1` 俯看，`0` 复位，空格暂停。
@@ -19,7 +19,7 @@ node prototypes/lighthouse/build.mjs
 
 ## 源码和本地验证
 
-`main.mjs` 是入口，单页和挂件都从它的 `start(assets, host)` 打开，挂件多传的 `host` 在文件开头有说明。`activity/`、`motion/`、`art/` 和 `portrait/` 分别负责活动、动作、美术和角色局部造型。模块里的 `three` 和 `@desk/` 由构建脚本内嵌，在挂件里由房间页的 import map 指到挂件自带的文件，在命令行测试里由 `motion/alias.mjs` 解析。
+`main.mjs` 是入口，单页和挂件都从它的 `start(assets, host)` 打开，挂件多传的 `host` 在文件开头有说明。`activity/`、`motion/`、`art/` 和 `portrait/` 分别负责活动、动作、美术和角色局部造型。手臂摆动的节奏取自 Quaternius 的 Universal Animation Library（CC0），见 `motion/gait.mjs`。模块里的 `three` 和 `@desk/` 由构建脚本内嵌，在挂件里由房间页的 import map 指到挂件自带的文件，在命令行测试里由 `motion/alias.mjs` 解析。
 
 还原后的 `studio/models/` 保留页面所用的九组导出模型与 SHA-256 摘要，角色使用还原后的 `docs/blender/tripo/standing/jiujiu-h35.glb`。需要使用其他检出目录时可设置 `DESK_SOURCE`，可用 `DESK_ACTOR` 和 `STUDIO_EYES` 指定同哈希的角色和眼部 GLB（三维模型包）。
 
@@ -30,7 +30,7 @@ shasum -a 256 -c prototypes/lighthouse/desk-inputs.sha256
 (cd prototypes/lighthouse && sh evidence/check.sh)
 ```
 
-`b534e58` 及以前的源码重建出来与布偶动作版逐字节一致，SHA-256 为 `29d3848c01ff5987b87469b479c9ed62e42b2a37077281a36e19c4b703236828`。之后换了蓝鲸、收窄了走路时两手的间距，并接进挂件，生成页不再相同。
+`b534e58` 及以前的源码重建出来与布偶动作版逐字节一致，SHA-256 为 `29d3848c01ff5987b87469b479c9ed62e42b2a37077281a36e19c4b703236828`。之后换了蓝鲸、重做了走路和小跑的姿势，并接进挂件，生成页不再相同。
 
 ## Blender 建模
 

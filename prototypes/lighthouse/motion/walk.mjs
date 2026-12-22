@@ -3,7 +3,7 @@
 // 由灯塔样屋传入可行走范围和起点。
 import {layout} from '../layout.mjs'
 import {Vector3} from 'three'
-import {rollStep} from './stride.mjs'
+import {reach,rollStep,support} from './stride.mjs'
 import { foot, left, limitHeight, phase } from '@desk/room3d/actor/steps.mjs'
 import { hairMotion, hairRate } from '@desk/room3d/actor/hair.mjs'
 
@@ -34,7 +34,8 @@ export function plant({ x, z, yaw, width = .069, gather = false }, sign, floorY)
   // 从长步收脚时，鞋尖极外缘可能只擦过地毯包边，按窄尖斜面而非整块鞋掌承重。
   const rim=gather ? .0052 : .0014
   const ground = Math.max(sole(.116, 0), sole(.102, .027), sole(.102, -.027), sole(.088, 0),
-    sole(.086, .042) - .0028, sole(.086, -.042) - .0028,
+    // 鞋掌里侧比外侧宽约一厘米。
+    sole(.086, sign * .033) - .0028, sole(.086, -sign * .042) - .0028,
     gather ? sole(.119, .010) - .0014 : 0, gather ? sole(.119, -.010) - .0014 : 0,
     sole(.119, .014) - rim, sole(.119, -.014) - rim)
   // 毯面织纹略高于名义平面，给鞋底留出不到一毫米。
@@ -145,11 +146,14 @@ function plan(state, target, floorY, changing) {
       if (reverse) step({ ...pivot, yaw: from.yaw + turn * .78, width: .108 }, -side, .43, .66)
     }
     // 转身后的头一步比直行短，后续两脚自然拉开。按行程均分，避免终点前补碎步。
-    const count = style === 'sleepy' ? Math.ceil(distance / .176)
+    // 小跑一步迈得更远，头一步蹬起来，末两步收小刹住。
+    const jog = style === 'run' ? 1 + Math.ceil((distance - .20) / .34) : 0, running = jog >= 3
+    const count = running ? jog : style === 'sleepy' ? Math.ceil(distance / .176)
       : distance <= .22 ? 1 : 1 + Math.ceil((distance - .16) / .25)
     const lead = from.width ? .16 : .244 - .084 * phase(size, .18, .86)
-    const first = count === 1 ? distance : Math.min(lead, distance / count)
+    const first = count === 1 ? distance : Math.min(running ? .8 * distance / (count - .6) : lead, distance / count)
     const stride = count > 1 ? (distance - first) / (count - 1) : first
+    const reachAt = i => running ? first + stride * i + .10 * stride * Math.sin(Math.PI * i / (count - 1)) : first + stride * i
     // 多换一次支撑不能平白多等一整拍。让相邻几步分担转角附近的减速和再起步。
     const adjust = brake + .40 * (phase(size, .37, 1.43) - Number(open)) +
       .43 * (phase(size, 1.59, 2.53) - Number(reverse))
@@ -159,7 +163,7 @@ function plan(state, target, floorY, changing) {
     finish = Math.min(.10, Math.max(0, adjust - correction * span))
     if (open && !reverse) last.at += finish * tempo
     for (let i = 0; i < count; i++) {
-      const part = (first + stride * i) / distance
+      const part = reachAt(i) / distance
       const mark = i === count - 1 ? { ...to, yaw } : { x: mix(from.x, to.x, part), z: mix(from.z, to.z, part), yaw }
       if(clearance&&i<count-1){
         // 横开后用接下来的两三步回到原路。短步走法若在第二脚收尽，落点会在身后。
@@ -167,7 +171,7 @@ function plan(state, target, floorY, changing) {
         mark.x-=.68*arc
         mark.z-=1.18*arc
       }
-      const length = i === 0 ? first : stride
+      const length = i === 0 ? first : reachAt(i) - reachAt(i - 1)
       // 窗前的右脚跟紧邻垂毯。先迈出右脚，避免左脚走完后再拖出右脚。
       const windowHeel = from.exit==='window' && from.z< -1.32 && Math.abs(from.yaw)<.1
       const sign = last.active ? -last.sign : windowHeel ? -1 : side || -(last.sign ?? -1)
@@ -176,10 +180,9 @@ function plan(state, target, floorY, changing) {
       const approach = style === 'curious' && to === route.at(-1) ? .18 * phase(i, count - 3, count - 1) : 0
       const duration = pace + (i < span ? correction : 0) + approach
       const effort = (.54 + .46 * phase(length, .05, .22)) * Math.sqrt(pace / duration)
-      // 直道达到两个步幅才起跑。折角与窄处预先收腿，末步无腾空，原落脚点和朝向不变。
-      const run=style==='run'&&count>=3?phase(length,.10,.194)*(1-phase(size,.4,1.23)*(1-phase(i,0,2))):0
-      const suspension=run*(i<count-1?1:0)
-      step(mark, sign, duration*(1-.401*run), Math.min(1, effort),suspension)
+      // 直道够三步才起跑，折角处先收着。末步只放缓，不再腾空。
+      const run = running ? (i < count - 1 ? 1 : .45) * (1 - phase(size, .4, 1.23) * (1 - phase(i, 0, 2))) : 0
+      step(mark, sign, duration * (1 - .39 * run), Math.min(1, effort), run)
     }
   }
   // 生活动作有指定朝向。小角度在最后一脚顺带转完，大角度先站定再换支撑。
@@ -207,6 +210,22 @@ function plan(state, target, floorY, changing) {
   // 好奇时只在抵达目标处放慢收脚，途中转弯仍按正常节拍换支撑。
   close(style === 'curious' && target ? .10 : 0)
   for (let i = start; i < steps.length - 1; i++) link(steps[i - 1], steps[i], steps[i + 1])
+  for (let i = start - 1; i < steps.length; i++) roll(state, i)
+}
+
+// 脚跟在下一步抬脚以前就要离地，先看好那只脚接下来往前走多远。
+// 已经抬起来的脚跟不因改道落回去，新的一步从它现在的样子接着走。
+function roll({ steps, time }, i) {
+  const a = steps[i - 1], b = steps[i], c = steps[i + 1]
+  // 脚掌跨着地毯边时整只放平，脚跟先落会磕进毯边。
+  if (a && b.sign) b.land = b.active && !b.probe && b[leg(b.sign)].edge < .001
+    ? phase(reach(a[leg(b.sign)], b[leg(b.sign)]).stride, 0, .8) : 0
+  if (a && time > a.at + .14 * (b.at - a.at) && b.heel != null) return
+  b.heel = b.loft = 0
+  if (!c?.sign || c.sign !== -b.sign || !b.active) return
+  const { stride, room } = reach(b[leg(c.sign)], c[leg(c.sign)])
+  b.heel = room * (.45 + .55 * stride)
+  b.loft = room * Math.min(b.run ?? 0, c.run ?? 0)
 }
 
 function curve(a, b, v, next, duration, u) {
@@ -234,23 +253,13 @@ function poseAt([a, b = a, c = b], t, mood) {
   const { hurry, happy, sleepy } = mood
   const duration = b.at - a.at
   const u = duration ? Math.max(0, Math.min(1, (t - a.at) / duration)) : 0
-  const flight = duration ? Math.max(0, Math.min(1, (t - a.at - .036) / (duration - .072))) : 0
-  const sign = b.probe ? 0 : b.sign
-  const L = sign > 0 ? rollStep(a.L, b.L, flight, 1,mood) : a.L
-  const R = sign < 0 ? rollStep(a.R, b.R, flight, -1,mood) : a.R
-  const start=a.run??0,end=b.run??0
-  const run=mix(start,end,phase(u,0,1))
-  // 小跑腾空发生在换脚时，足印、头部和髋部同一时基。支撑腿触地后要沉下再弹起。
-  const air=.031*(start*(1-phase(u,0,.201))+end*phase(u,.799,1))
-  if(sign&&flight>0&&flight<1&&run){
-    const kick=sign>0?L:R
-    // 蹬离后脚跟先向身后收，膝盖带脚向前跨，着地前重新展平。
-    const fold=run*phase(flight,.01,.31)*(1-phase(flight,.36,.67))
-    const lift=run*phase(flight,.09,.39)*(1-phase(flight,.53,.91))
-    kick.position.addScaledVector(new Vector3(Math.sin(kick.yaw),0,Math.cos(kick.yaw)),-.091*fold)
-    kick.position.y+=.062*fold+.062*lift
-    kick.pitch+=.49*fold+.109*lift
-  }
+  const sign = b.probe || !duration ? 0 : b.sign
+  const run = mix(a.run ?? 0, b.run ?? 0, phase(u, 0, 1))
+  // 摆动脚接着上一步末尾的样子走。支撑脚先从脚跟滚平，身子越过去后脚跟抬起。
+  const shoe = side => side === sign
+    ? rollStep(a[leg(side)], b[leg(side)], u, side, mood, { heel: a.heel, loft: a.loft, land: b.land, run })
+    : support(a[leg(side)], u, side, { landed: a.sign === side ? a.land : 0, heel: sign ? b.heel : 0, loft: sign ? b.loft : 0 }, mood)
+  const L = shoe(1), R = shoe(-1)
   const yaw = facing(a, b, t)
   const spin = duration ? (b.yaw - a.yaw) * 6 * u * (1 - u) / duration +
     (1 - u) * (1 - 3 * u) * a.spin + u * (3 * u - 2) * b.spin : 0
@@ -270,21 +279,17 @@ function poseAt([a, b = a, c = b], t, mood) {
   p.z += curve(a.z, b.z, a.vz, b.vz, duration, u)
   p.y = .475 - (.024 - .021 * rise) * active + mix(floor(a), floor(b), w)
   p.y += active * (happy * (.017 * rise - .010) - sleepy * (.004 + .009 * rise))
-  p.y-=.005*load*load+run*(.054*rise-.005)
+  p.y -= .005 * load * load
+  // 走着时身子略领先两脚中点。小跑更靠前，触地后沉下，再蹬起腾空。
+  p.addScaledVector(new Vector3(Math.sin(yaw), 0, Math.cos(yaw)), .016 * active + .062 * run)
+  p.y += run * (-.030 + .026 * Math.cos(2 * Math.PI * (u - .79)) + (.024 - .021 * rise) * active)
   limitHeight(p, L, R, yaw + twist, sway, active)
-  const float=shoe=>{
-    if(!air)return shoe
-    const position=shoe.position.clone()
-    position.y+=air
-    return {...shoe,position}
-  }
-  p.y+=air
   // 眼睛先找前方，头随后转，肩膀只跟一小段。转回正前方时不额外甩头。
   const lead = at => (at <= b.at ? facing(a, b, at) : facing(b, c, at)) - yaw
   const look = .47 * Math.tanh(.16 * spin + 1.8 * lead(t + .172))
   const eyes = .53 * Math.tanh(2.3 * lead(t + .24))
   const shoulders = .112 * Math.tanh(.13 * spin + 2.2 * lead(t + .09))
-  return { p, L:float(L), R:float(R), run, mood, ...center(a, b, duration, u), yaw, active, beat, sway, twist, cycle,
+  return { p, L, R, run, mood, ...center(a, b, duration, u), yaw, active, beat, sway, twist, cycle,
     eyes, look, shoulders, turning:phase(Math.abs(spin),.07,1.07), sit: 0, shift: 0, back: .522 }
 }
 

@@ -4,6 +4,7 @@ import {Matrix4,Quaternion,Vector3} from 'three'
 import {rotate} from '@desk/room3d/actor/rig.mjs'
 import {layout} from '../../layout.mjs'
 import {phase} from '@desk/room3d/actor/steps.mjs'
+import {swingOf} from '../gait.mjs'
 const V=(...a)=>new Vector3(...a)
 const Q=()=>new Quaternion()
 const joint=(rig,name)=>rig.bones[name]
@@ -119,12 +120,14 @@ export function restHands(rig,p,a){
      x.addScaledVector(y,-x.dot(y)).normalize()
      return Q().setFromRotationMatrix(new Matrix4().makeBasis(x,y,x.clone().cross(y)))
    }
-   const loose=V(-.245+.004*breathe,.025+.005*settle,.147+.013*settle)
+   const loose=V(-.262+.003*breathe,.004+.003*settle,.068+.009*settle)
    loose.x+=.039*a.drawHem
    loose.z+=.057*a.drawHem
    loose.y+=.042*a.drawHem
    const right=loose.lerp(V(-.101,.096+.006*settle,.194),touch)
-   const q=rotate(.083,-.21,Math.PI+.19).slerp(palms(-1),touch)
+   // 从裙侧收到身前要绕过撑开的裙摆，走直线会擦过围裙。
+   right.addScaledVector(V(-.35,.55,.80),.055*Math.sin(Math.PI*touch))
+   const q=rotate(-.27,.22,Math.PI-.24).slerp(palms(-1),touch)
    guideArm(rig,'R',world(right),q,a.hold,.24,-.025,.019)
    easeBend(rig,'R',.713+.267*touch,a.hold)
    const v=V(.1081,.1334+.006*settle,.209)
@@ -165,23 +168,40 @@ export function supportArms(rig){
    }
  }
 }
-// 走路时手臂贴着身侧，上臂、前臂和指尖依次晚半拍。背后两侧有腰结，肘和手不往那里收，
-// 摆幅让给身前，后摆到头略张开一点就能让过去，不必一路架着胳膊。
-// 小跑屈肘收在胸腰之间，后摆时肘绕出腰结和发梢，指节松握。
+// 垂手时四指并拢微弯，小指弯得最多，拇指收到食指旁。原来的站姿母版五指张开，直接用会像爪子。
+const curls={Index:[-.08,.22,.40],Middle:[0,.26,.43],Ring:[.12,.30,.46],Little:[.26,.34,.50]}
+export function loosen(rig,w=1,fist=0){
+ if(!w)return
+ for(const side of ['L','R']){
+   const n=side==='L'?1:-1
+   for(const [name,[fan,root,tip]] of Object.entries(curls)){
+     joint(rig,name+'01'+side).quaternion.multiply(rotate(fan*w,0,-n*(root+.66*fist)*w))
+     joint(rig,name+'02'+side).quaternion.multiply(rotate(0,0,-n*(tip+.80*fist)*w))
+   }
+   joint(rig,'Thumb01'+side).quaternion.multiply(rotate(-.42*w,0,-n*(.12+.10*fist)*w))
+ }
+}
+// 走跑时的摆臂沿用现成动作的节奏，上臂先走，前臂和手依次跟上，身前身后都摆到。
+// 裙子撑得宽，手经过胯旁时要让开裙摆，摆到身前才收回来。小跑屈肘，肘从腰结上方往后带。
 export function swingArms(rig,p){
  if(!p.active)return
- const r=p.run??0,w=p.active*(1-.78*(p.turning??0))
+ const r=p.run??0,w=p.active
+ const {happy=0,hurry=0,sleepy=0}=p.mood
  const yaw=rig.root.quaternion
  const [x,,z]=layout.contact.plush.top,dx=x-p.p.x,dz=z-p.p.z
  const near=1-phase(Math.hypot(dx,dz),.46,.715)
  const sideways=dx*Math.cos(p.yaw)-dz*Math.sin(p.yaw)
+ const mix=(walk,run)=>walk*(1-r)+run*r
+ const size=mix(1.08+.28*happy+.12*hurry-.45*sleepy,.80)
+ const bent=.26*hurry+.13*happy-.06*sleepy
  for(const side of ['L','R']){
    const n=side==='L'?1:-1
-   const wave=lag=>n*Math.cos(p.cycle-lag)*(1-.32*p.mood.sleepy)
-   const drive=wave(.08),swing=wave(.33),flick=wave(.53)
-   const arm=joint(rig,'UpperArm'+side),elbow=joint(rig,'Forearm'+side),palm=joint(rig,'Hand'+side)
+   const turn=name=>mix(swingOf('walk',name,p.cycle,side),swingOf('run',name,p.cycle,side))*size
+   const arm=turn('arm'),fore=turn('fore'),lag=turn('hand')
+   const ahead=arm/mix(.36,.60)
+   const upper=joint(rig,'UpperArm'+side),elbow=joint(rig,'Forearm'+side),palm=joint(rig,'Hand'+side)
    const current=b=>b.getWorldQuaternion(Q()).premultiply(yaw.clone().invert())
-   const up=current(arm),fore=current(elbow),hand=current(palm)
+   const up=current(upper),down=current(elbow),hand=current(palm)
    const model=(b,q)=>b.quaternion.copy(b.parent.getWorldQuaternion(Q()).invert().multiply(yaw).multiply(q))
    const aim=(b,q,angle,x)=>{
      const d=V(x*n,-Math.cos(angle),Math.sin(angle)).normalize()
@@ -190,19 +210,13 @@ export function swingArms(rig,p){
    }
    // 只收靠近布偶的那一侧。跑动中本身已收肘。
    // 困倦时手臂低垂，赶路急停时转弯的手肘仍向外摆，给这两段多留一点空间。
-   const margin=.17+.23*p.mood.sleepy+.39*p.mood.hurry*(p.turning??0)
+   const margin=.17+.23*sleepy+.39*hurry*(p.turning??0)
    const close=near*phase(n*sideways,.194,.396)*(1-r)*margin
-   const pumping=.24*p.mood.hurry+.12*p.mood.happy
-   const mix=(walk,run)=>walk*(1-r)+run*r
-   aim(arm,up,mix(.21+.07*p.mood.happy+.24*drive,-.214+.704*drive)+.021*pumping,mix(.74-.20*drive,.781-.22*drive)-.67*close)
-   aim(elbow,fore,mix(.54+.38*swing,1.611+.598*swing)+pumping,mix(.46-.18*swing,-.07-.264*swing)-close)
-   const trail=mix(.36+.40*flick,1.49+.53*flick)+pumping
-   const goal=rotate(-trail,n*(.09-.22*r),Math.PI+n*(.261-.067*flick-.354*r))
+   const out=mix(.385+.04*happy-.13*ahead-.025*ahead**2,-.10-.225*ahead)
+   aim(upper,up,mix(-.07-.06*hurry-.05*sleepy,-.47)+arm,mix(.62-.10*ahead,.645-.13*ahead)-.67*close)
+   aim(elbow,down,mix(.36,1.28)+bent+fore,out-close)
+   const goal=rotate(-(mix(.40,1.36)+bent+.8*lag),n*mix(-.24,-.16),Math.PI+n*(.62*out-.5*close))
    model(palm,hand.slerp(goal,w))
-   alignPalm(rig,side,w,.234+.125*r,.72+.19*r)
-   for(const [i,name] of ['Index','Middle','Ring','Little'].entries()){
-     const curl=(.28+.052*i+.056*flick)*r
-     for(const part of ['01','02'])joint(rig,name+part+side).quaternion.multiply(rotate(0,0,-n*curl*(part==='01'?.7:1)))
-   }
+   alignPalm(rig,side,w,mix(.234,.359),mix(.72,.91))
  }
 }
