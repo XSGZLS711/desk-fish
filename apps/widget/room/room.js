@@ -94,6 +94,7 @@ import { createRoomLife } from '../room3d/life.mjs'
 
   let scene = null
   let packaged = false
+  let has3d = true
   let preview = null, previewing = false
   const sprites = {} // 图名 → 真正加载到的路径
   const natural = {} // 组件图名 → { width, height }（算气泡位置用）
@@ -185,6 +186,7 @@ import { createRoomLife } from '../room3d/life.mjs'
     try {
       const data = await api.sceneConfig()
       packaged = data?.packaged === true
+      has3d = data?.has3d !== false
       for (const [name, rel] of Object.entries(data?.sprites ?? {})) if (typeof rel === 'string') sprites[name] = `../${rel}`
     } catch { /* 没有就逐目录试 */ }
   }
@@ -1374,7 +1376,7 @@ import { createRoomLife } from '../room3d/life.mjs'
   }
 
   function setupPreview() {
-    if (!$('room3d-toggle') || DEMO) return
+    if (!$('room3d-toggle') || DEMO || !has3d) return
     const caption = $('room3d-caption')
     const labels = {
       idle: '跟随啾啾', sleep: '休息中', receive: '接过原稿', translate: '在写译稿', deliver: '递回译稿',

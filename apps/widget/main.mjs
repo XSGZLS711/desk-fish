@@ -38,6 +38,7 @@ import { normalizeInteractions, addInteraction, mergeInteractions, hasInteractio
 import { SHARE_LIMIT, sharedVideos, shareVideoUrl } from './lib/shares.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 import { resolveTranslatorUrl } from './lib/translator-path.mjs'
+import { missingModels } from './lib/models.mjs'
 import { signalTranslation } from './lib/translation-signal.mjs'
 import { widgetDesk } from './desktop3d/widget.mjs'
 import { statusInterval } from './desktop3d/follow.mjs'
@@ -93,6 +94,8 @@ let rendererReady = false
 const desk = widgetDesk()
 const roomSignal = roomSignals()
 let translationSerial = 0, roomJobId = null
+// 没有私有素材时打出来的包只有经典原画。用户选过的形象照旧保留，换回三维版就恢复。
+const has3d = !app.isPackaged || !missingModels(HERE, 'packaged').length
 let useDesk = true, deskHidden = false, deskFailed = false
 let pollDelay = 0
 let pollTimer = null
@@ -222,7 +225,7 @@ function pushDesk(json, force = false) {
   if (!win || win.isDestroyed() || !rendererReady) return
   const update = desk.update({
     json, force, hidden: deskHidden || suspended,
-    enabled: useDesk && !deskFailed && !CHAT_DEMO && !CAPTURE_DIR,
+    enabled: has3d && useDesk && !deskFailed && !CHAT_DEMO && !CAPTURE_DIR,
     packaged: Boolean(app.isPackaged), debug: fish.debugState, activity: fish.activity,
     delivering: fish.activity === 'happy' && !celebrating,
   })
@@ -1138,11 +1141,11 @@ function sceneConfig() {
   const sprites = {}
   for (const dir of SCENE_SPRITE_DIRS) for (const name of listing[dir]) if (!(name in sprites)) sprites[name] = `${dir}/${name}.png`
   try {
-    return { scene: parseScene(JSON.parse(fs.readFileSync(path.join(HERE, SCENE_FILE), 'utf8'))), sprites, packaged: Boolean(app.isPackaged), error: null }
+    return { scene: parseScene(JSON.parse(fs.readFileSync(path.join(HERE, SCENE_FILE), 'utf8'))), sprites, packaged: Boolean(app.isPackaged), has3d, error: null }
   } catch (err) {
     const error = `读 ${SCENE_FILE} 失败：${err?.message || err}`
     console.warn(`[room] ${error}`)
-    return { scene: null, sprites, packaged: Boolean(app.isPackaged), error }
+    return { scene: null, sprites, packaged: Boolean(app.isPackaged), has3d, error }
   }
 }
 
@@ -1178,8 +1181,8 @@ function buildMenu(lines = menuLines(desk.video())) {
     { label: win?.isVisible() ? '隐藏啾啾' : '显示啾啾', click: toggleWindow },
     { label: '跟她说话…', click: openChat },
     { label: '打开房间', click: () => openRoom() },
-    { label: '桌面形象', submenu: ['三维啾啾', '经典原画'].map((label, index) => ({
-      label, type: 'radio', checked: useDesk === (index === 0),
+    { label: '桌面形象', submenu: [has3d ? '三维啾啾' : '三维啾啾（这个版本没有）', '经典原画'].map((label, index) => ({
+      label, type: 'radio', checked: (has3d && useDesk) === (index === 0), enabled: has3d,
       click: () => {
         useDesk = index === 0
         deskFailed = false
@@ -1460,7 +1463,7 @@ if (SMOKE) {
       app.exit(1)
       return
     }
-    if (info.expectsDesk && !(await firstFrame)) {
+    if (has3d && info.expectsDesk && !(await firstFrame)) {
       clearTimeout(timer)
       console.log('smoke fail: 三维画面未就绪')
       app.exit(1)

@@ -13,6 +13,7 @@ import * as room from '../lib/room.mjs'
 import * as shares from '../lib/shares.mjs'
 import * as sprites from '../lib/sprites.mjs'
 import { TABLET_LABELS } from '../lib/tablet.mjs'
+import { missingModels } from '../lib/models.mjs'
 import { widgetDesk } from '../desktop3d/widget.mjs'
 import { statusInterval } from '../desktop3d/follow.mjs'
 import { roomSignals, roomActivity } from '../room3d/activity.mjs'
@@ -217,7 +218,8 @@ function translationFiles() {
   }
 }
 
-export function main(ui, argv = ['electron', '.']) {
+/** packaged：当成打好的包，值是包里有没有三维模型（{ models: false } = 经典原画版）。 */
+export function main(ui, argv = ['electron', '.'], { packaged = null } = {}) {
   const logs = []
   const handlers = {}
   const onceHandlers = {}
@@ -230,9 +232,10 @@ export function main(ui, argv = ['electron', '.']) {
     BrowserWindow: windows.BrowserWindow,
     URL, path, fileURLToPath, AbortController, ...shares, resolveTranslatorUrl, os: { homedir: () => '/tmp' },
     fs: { ...pdf.fs, readFileSync, readdirSync }, writePdf: pdf.writePdf,
+    missingModels: packaged ? () => packaged.models ? [] : ['desktop3d/models/standing/jiujiu-h35.glb'] : missingModels,
     signalTranslation: () => () => {}, widgetDesk, statusInterval, roomSignals,
     process: { argv, env: {}, platform: 'darwin' },
-    app: { requestSingleInstanceLock: () => true, on(name, fn) { appHandlers[name] = fn }, whenReady: () => ({ then(fn) { appHandlers.ready = fn } }), getAppPath: () => here, exit(code) { exits.push(code) }, quit() { exits.push('quit') } },
+    app: { isPackaged: Boolean(packaged), requestSingleInstanceLock: () => true, on(name, fn) { appHandlers[name] = fn }, whenReady: () => ({ then(fn) { appHandlers.ready = fn } }), getAppPath: () => here, exit(code) { exits.push(code) }, quit() { exits.push('quit') } },
     ipcMain: { on(ch, fn) { handlers[ch] = fn }, handle(ch, fn) { handlers[ch] = fn }, once(ch, fn) { onceHandlers[ch] = fn } }, shell: { showItemInFolder() {} },
     screen: { on() {} },
     STATES: ['idle', 'sleep', 'watch', 'translate', 'wait', 'happy', 'offline'],
