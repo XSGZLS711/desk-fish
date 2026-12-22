@@ -19,6 +19,7 @@ const first=V(.008,level,.383)         // 第一行开头
 const along=V(-cos(slant),0,sin(slant)),down=V(-sin(slant),0,-cos(slant))
 const middle=first.clone().addScaledVector(along,width/2-margin).addScaledVector(down,depth/2-head)
 const pile=V(-.13,.4062,.757),askew=.11 // 写好的收在桌子里侧，画纸和笔记本之间
+const lap=V(0,level+.0004,.325)         // 举起之前拖到身前正中，近身那边伸出桌沿
 const tilt=1.30                        // 举稿时纸面立起多少
 const palmHeight=.2*grips.press.wrist[1] // 手搁在纸上时手腕离纸多高
 const lengths=[1,.94,.61,1,.83,.72]    // 每行写多宽，都停在词末，段末的短一些
@@ -78,16 +79,18 @@ function tipAt({kind,row,u,lift,next,think}) {
   return tip
 }
 
-// 举稿给你看的时间，从停笔算起：左手把稿子转半圈朝向你，双手接住纸边，举起，看着你，放平，推到成稿堆上。
-const swing=[.4,1.4],take=[1.55,2.4],raise=[2.3,3.12],lower=[5.15,5.95],push=[6.1,7.0]
+// 举稿给你看的时间，从停笔算起：左手把稿子转半圈朝向你，双手按住近身的两角，拖出桌沿，
+// 拇指伸到纸底下夹住，举起，看着你，放平，松开拇指，推到成稿堆上。
+const swing=[.4,1.4],take=[1.55,2.25],pull=[2,2.5,6,6.8],clip=[2.35,2.72,5.75,6.1]
+const raise=[2.5,3.3],lower=[5.15,5.95],push=[6.1,7.0]
 const thanked=5.0,shown=7.3
 const showing=t=>phase(t,...raise)*(1-phase(t,...lower))
-// up 是稿纸立起多少，held 是手指扣住纸边多少。纸一离桌就扣好，手指不会从纸面穿出来。
+// up 是稿纸立起多少，held 是手指夹住纸边多少。夹住和松开都在桌沿外面，手不会碰到桌子。
 const hands=t=>{
   if(!t)return {left:0,right:0,grip:0,up:0,held:0,shove:0}
   const up=showing(t)
   return {left:pulse(t,.9,1.34,6.4,7.1),right:pulse(t,1.05,1.55,6.4,7.1),
-    grip:phase(t,...take),up,held:phase(up,0,.4),shove:pulse(t,5.95,6.3,6.35,6.9)}
+    grip:phase(t,...take),up,held:pulse(t,...clip),shove:pulse(t,5.95,6.3,6.35,6.9)}
 }
 
 /** 写稿的先后。取笔、写、换页、还笔各走自己的钟，want 是眼下这份活，没有就收工。 */
@@ -260,13 +263,13 @@ export function manuscript(desk) {
   function hold(state) {
     const glide=state.turn?phase(state.turn,.3,1.5):phase(state.offer,...push)
     const up=showing(state.offer),spin=phase(state.offer,...swing)
-    const yaw=PI*(1-spin)+mix(slant,askew,glide)*(1-up)
+    const near=pulse(state.offer,...pull),lay=mix(slant,askew,glide)*(1-near)*(1-up),yaw=PI*(1-spin)+lay
     const q=new T.Quaternion().setFromEuler(new T.Euler(tilt*up,yaw,0,'XYZ'))
     const top=pile.clone().setY(pile.y+.0034+.0011*min(5,state.pages))
-    const p=middle.clone().setY(level+.0004).lerp(V(0,.512,.262),up).lerp(top,glide)
+    const p=middle.clone().setY(level+.0004).lerp(lap,near).lerp(V(0,.512,.262),up).lerp(top,glide)
     p.x+=.02*sin(PI*spin)
     p.y+=.024*sin(PI*glide)+.012*sin(PI*spin)
-    return {p,q,yaw,spin,glide,up}
+    return {p,q,yaw,lay,spin,glide,up}
   }
   function update(dt,state,wanted) {
     const target=wanted||state?.busy?1:0
@@ -301,16 +304,20 @@ export function manuscript(desk) {
       heap.position.y=pile.y-.0012+.0006*min(5,state.pages)
     }
   }
-  // 双手扶在纸的两侧。放平时从近身的两角按住纸边，立起来换成捧平板那样从两边托住。
+  // 双手扶在纸的两侧。放平时按住近身的两角，再绕到纸边底下夹住，举起来以后四指扶在朝外的一面，拇指在自己这一面。
+  // 纸还斜着时夹在上角、手指顺着纸面朝外，立直以后滑到两边中间，手腕一路都跟着小臂。
   function grip(rig,state,side) {
-    const {p,up}=hold({...state,offer:min(state.offer,lower[1]),turn:0})
-    const sign=side==='L'?1:-1,lay=slant*(1-up),{held,shove}=state.hold
+    const {p,q,up,lay}=hold({...state,offer:min(state.offer,lower[1]),turn:0})
+    const sign=side==='L'?1:-1,{held,shove}=state.hold
     const flat=V(sign*(width/2+.018),palmHeight+.004*shove,-.112+.022*shove).applyAxisAngle(V(0,1,0),lay).add(p)
-    const face=rotate(tilt*up-PI/2,0,0)
-    // 举起来以后和桌面版递画一样，四指扶在朝外的一面，拇指在自己这一面，捏着两边。
-    const show=onto(side,grips.paperShow)
-    const edge=show.at.multiplyScalar(.2).add(V(sign*width/2,0,0)).applyQuaternion(face).add(p)
-    return {wrist:flat.lerp(edge,held),palm:rotate(0,lay,0).multiply(restHand(side,.32)).slerp(face.multiply(show.turn),held)}
+    const face=q.multiply(rotate(-PI/2,0,0)),{at,turn}=onto(side,grips.letter)
+    const corner=1-phase(up,.2,1),swivel=rotate(0,0,sign*.6*corner)
+    // 手绕着夹住的地方转。换手的半路往外让开，拇指从纸角外面绕过去。
+    const pinch=V(-sign*.028,-.01,0),aside=V(sign*.04,.03,.03).multiplyScalar(sin(PI*held))
+    const edge=at.multiplyScalar(.2).sub(pinch).applyQuaternion(swivel).add(pinch).add(aside)
+      .add(V(sign*width/2,.07*corner,0)).applyQuaternion(face).add(p)
+    return {wrist:flat.lerp(edge,held),
+      palm:rotate(0,lay,0).multiply(restHand(side,.75)).slerp(face.multiply(swivel).multiply(turn),held)}
   }
   return {update,grip}
 }

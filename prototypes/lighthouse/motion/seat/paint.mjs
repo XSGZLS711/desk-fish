@@ -202,8 +202,8 @@ export function stationery(scene,layout,source) {
     hand('R',w,palm,right)
     rig.hands.R.toward('pen',right).toward('letGo',right*open)
     rig.hands.L.toward('press',left)
-    // 举着稿子时先按住两角，纸离了桌面再从两边夹住。
-    for(const side of ['L','R'])rig.hands[side].toward('press',hold.grip).toward('paperShow',hold.held)
+    // 举稿子时先按住两角，拖出桌沿以后再从两边夹住。
+    for(const side of ['L','R'])rig.hands[side].toward('press',hold.grip).toward('letter',hold.held)
   }
   return {paint,tidy,dispose(){desk.removeFromParent();desk.traverse(m=>{m.geometry?.dispose();m.material?.dispose()})}}
 }

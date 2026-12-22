@@ -5,6 +5,8 @@ import { flatHand } from '@desk/desktop3d/desk-hands.mjs'
 import { V,pulse,local,mix } from './rest.mjs'
 import {alignPalm,easeBend} from './arms.mjs'
 import {weightHand} from './fit.mjs'
+import {grips} from '@desk/hands/grips.mjs'
+import {place} from '@desk/hands/rig.mjs'
 const {PI,sin}=Math
 const at=(s,p)=>local(s.p,s.yaw,p.x,p.y,p.z)
 const page=(s,v)=>v.applyQuaternion(s.book.quaternion).add(s.book.position)
@@ -78,7 +80,7 @@ function left(rig,s){
  // 书放到双膝时，手掌滑进封皮之下，拇指留在左边缘，另外四指平着垫在底下。
  const lap=phase(t,7.717,8.245)
  grip.x+=.036*lap
- grip.y+=.0075*lap
+ grip.y+=.0053*lap
  q.premultiply(rotate(0,PI,0).multiply(rotate(.03*lap,.0375*lap,-.0325*lap)).multiply(rotate(0,PI,0)))
  const p=at(s,g.p).lerp(page(s,grip),load)
  p.y+=.093*sin(PI*load)
@@ -106,10 +108,11 @@ function right(rig,s){
    // 与真实活动页相同的卷曲曲线，取书脊向外第 5/24 处、靠近身体的真实边缘点。
    const a=PI*s.book.turn,arc=a+sin(a)*(.143*(1-5/24)-.091*.51)
    const tip=V(.03452*Math.cos(arc),.03394+.04292*sin(arc),.08491+.00033*(1-Math.cos(arc)))
-   const raised=rotate(0,0,.132*(1-phase(s.book.turn,.015,.325))+.147*phase(s.book.turn,.765,.972))
-   const pointing=axis(s).multiply(raised).multiply(rotate(0,PI,-.28)).multiply(rotate(.31,.06,-.161)).multiply(flatHand('R',1.09)).multiply(rotate(0,1.04,0))
-   target.lerp(tip.add(V(.097,.062+.0006*(1-sin(a)),.0328).applyQuaternion(raised)),flip)
-   target.y+=.037*sin(PI*flip)
+   // 手腕跟着这一点走。页贴着书的两头，手往外侧抬一点，弯着的几根手指不碰到书。
+   const raised=rotate(0,0,.157*(1-phase(s.book.turn,.015,.325))+.096*phase(s.book.turn,.765,.972))
+   const {at:wrist,turn}=place('R',grips.leaf),pointing=axis(s).multiply(raised).multiply(turn)
+   target.lerp(tip.add(wrist.multiplyScalar(.2).add(V(0,.0079*(1-sin(a)),0)).applyQuaternion(raised)),flip)
+   target.y+=.045*sin(PI*flip)
    palm.slerp(pointing,flip)
    // 还书的回拂先带起外沿，过中缝后腕向书边顺势掠出；拂动时食指仍锁定书页局部坐标。
    target.x+=.026*s.brush-.012*s.catchLeaf

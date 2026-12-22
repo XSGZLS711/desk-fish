@@ -55,11 +55,11 @@ export function petArms(rig,a,p,layout){
   const to=top.clone().add(V(-.085+.023*f,.097-(.094-.003*f)*settle-layout.contact.plush.press*pet+.013*h,.024-.038*f+.089*h))
   to.x-=0.11*retract
   to.y+=0.012*free+0.002*retract
-  const palm=Q.multiply(rotate(.104-.266*f,0,.089-.16*f)).multiply(rotate(-.218,1.796,-.058+.104*f)).multiply(flatHand('R',.128))
+  const palm=Q.multiply(rotate(.356-.34*f,0,.189-.24*f)).multiply(rotate(-.218,1.236,-.058+.104*f)).multiply(flatHand('R',.128))
   weightHand(rig,'R',to,palm,reach,.94,-.021)
   const knee=rig.bones.ShinL.getWorldPosition(V())
   const rest=local(knee,p.yaw,.164,.136,.118)
-  weightHand(rig,'L',rest,rotate(1.14,-.091,-.131).multiply(flatHand('L',.26)),crouch,.16,.034)
+  weightHand(rig,'L',rest,rotate(.94,.659,-.131).multiply(flatHand('L',.26)),crouch,.16,.034)
   // 四指沿鲸背依序搭下，拇指微微向外让开。另一只手扶着膝盖。
   rig.hands.R.toward('pet',reach)
   rig.hands.L.toward('lap',crouch)

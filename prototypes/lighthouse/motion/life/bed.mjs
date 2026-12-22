@@ -96,9 +96,9 @@ function arms(rig,s){
  const w=cover.weight,lead=s.leadElbow
  const tuck=phase(t,4.96,6.54)*(1-view),fold=phase(t,5.54,5.78)*(1-.72*release)
  const wake=sin(awake*PI)
- // 左手平放着，右手捏住被边，放好以后手指松一点。
+ // 左手平放着，右手捏住被边，放好以后手指松开，搭在被子上。
  rig.hands.L.toward('lap',hand)
- rig.hands.R.toward('lap',hand).toward('quilt',grip).toward('relaxed',.3*grip*release)
+ rig.hands.R.toward('lap',hand).toward('quilt',grip).toward('drape',grip*release)
  for(const side of ['L','R']){
    const n=side==='L'?1:-1,near=side==='R'
    const pressure=pulse(t,2.66,3.33,4.68,5.31)
