@@ -75,8 +75,9 @@ function readChecked(base, entry, optional = false) {
 
 function checkIgnored(files) {
   const input = files.map(f => f.path + '\0').join('')
-  const git = (...args) => execFileSync('git', args, { input, encoding: 'utf8' })
-  if (git('rev-parse', '--show-prefix').trim() || git('check-ignore', '-z', '--stdin') !== input)
+  const git = (args, input) => execFileSync('git', args, { input, encoding: 'utf8' })
+  // 路径只喂给要读它的那条。rev-parse 不读输入，先退出的话这边会写到断开的管道上，报 EPIPE。
+  if (git(['rev-parse', '--show-prefix']).trim() || git(['check-ignore', '-z', '--stdin'], input) !== input)
     throw Error('请在公开仓库根目录执行，确保清单中所有资源已被 Git 忽略且未跟踪')
 }
 
