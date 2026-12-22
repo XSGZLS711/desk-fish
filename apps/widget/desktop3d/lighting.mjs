@@ -251,10 +251,11 @@ function trace(root) {
   const parts = []
   root.traverse(mesh => {
     if (!mesh.isSkinnedMesh || !/^\d\d__/.test(mesh.name) || mesh.material.isMeshBasicMaterial) return
-    const kind = category(mesh.material)
+    // 手指挨在一起时颜色一样，全靠线分开，手臂和手的线比脸上的深一点。
+    const arm = /^3[01]__/.test(mesh.name), kind = arm ? 'arm' : category(mesh.material)
     const skin = kind === 'skin', light = kind === 'fabric'
-    const width = skin ? .008 : light ? .009 : .0132
-    const color = skin ? 0xbd7c70 : light ? 0xa99bb5 : kind === 'hair' ? 0x1e2143 : 0x29264e
+    const width = skin || arm ? .008 : light ? .009 : .0132
+    const color = arm ? 0xa4645a : skin ? 0xbd7c70 : light ? 0xa99bb5 : kind === 'hair' ? 0x1e2143 : 0x29264e
     if (!outlines.has(kind)) {
       const line = new MeshBasicMaterial({ color, side: BackSide })
       line.customProgramCacheKey = () => 'line-' + kind
@@ -342,7 +343,7 @@ export function lightDesk(renderer, scene, model) {
   const pad = { value: new Vector3() }
   const contactPass = createContactPass(renderer, scene, model)
   const desk = model.getObjectByName('翻译')
-  const anchors = ['Index02L', 'Thumb02L', 'Index02R', 'Thumb02R', 'Little02R', '铅笔']
+  const anchors = ['Index03L', 'Thumb03L', 'Index03R', 'Thumb03R', 'Little03R', '铅笔']
     .map(name => model.getObjectByName(name))
   const shadowPoints = anchors.map(() => new Vector3())
   contactPass.uniforms.contactPoints = { value: shadowPoints }
@@ -361,7 +362,7 @@ export function lightDesk(renderer, scene, model) {
     camera.updateMatrixWorld()
     if (desk?.visible) {
       anchors.forEach((bone, i) => {
-        const p = shadowPoints[i].set(0, i === 5 ? .018 : .081, 0)
+        const p = shadowPoints[i].set(0, i === 5 ? .018 : .055, 0)
         p.applyMatrix4(bone.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
       })
     }

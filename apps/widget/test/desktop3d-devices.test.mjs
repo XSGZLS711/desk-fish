@@ -21,7 +21,7 @@ const pose = seated(model, { phone, laptop })
 const part = name => model.scene.getObjectByName(name)
 const point = name => part(name).getWorldPosition(new Vector3())
 const lid = part('Lid')
-const hands = [['31__左臂和手', '35__左指末节'], ['30__右臂和手', '38__右指末节']]
+const hands = [['31__左臂和手'], ['30__右臂和手']]
 const lap = ['02__百褶裙', '05__下摆荷叶边', '06__围裙与白腰带', '10__左腿', '12__右腿']
 
 function vertices(names, device, visit) {

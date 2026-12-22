@@ -5,14 +5,15 @@ import {
 import { shapeHair } from './hair.mjs'
 import { eyelidClosure, smooth } from './motion.mjs'
 import { bedding, bedside } from './sleep.mjs'
-import { flatHand, handLibrary } from './desk-hands.mjs'
+import { flatHand } from './desk-hands.mjs'
 import { study } from './translation.mjs'
 import { pool } from './tide.mjs'
-import { viewing, scroll, swipeFingers } from './viewing.mjs'
+import { viewing, scroll, gripAt, gripTablet } from './viewing.mjs'
 import { quietArms } from './quiet.mjs'
 import { standing } from './stand.mjs'
 import { devices } from './devices.mjs'
 import { foam } from './foam.mjs'
+import { aim, rigHands } from '../hands/rig.mjs'
 
 const point = (x, y, z) => new Vector3(x, y, z)
 const rotate = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ'))
@@ -177,53 +178,18 @@ export function seated(gltf, models) {
   const water = pool(root)
   const froth = foam(root, bones.Head)
   lining(root, bones.Spine)
+  const hands = rigHands(bones)
   const mixer = new AnimationMixer(root)
   mixer.clipAction(gltf.animations.find(a => a.name === 'Watching')).play()
   mixer.setTime(0)
   root.updateMatrixWorld(true)
   const base = {}
   for (const [key, bone] of Object.entries(bones)) base[key] = orientation(bone)
-  // 每次从持平板时的指节角度计算，松开以后手指能完全复原。
-  const fingers = []
-  // 持板手本身已经弯曲。揉眼时食指略伸直，余下三指依次多弯一点，拇指收进掌侧。
-  // 每行依次是两节指骨的轻握角和伸展角、张手时的侧向角、触脸时的弯曲比例。
-  const gesture = {
-    Index:  [1.0, .96, -.41, -.36, .18, -.025],
-    Middle: [.95, .99, -.57, -.38, .105, .11],
-    Ring:   [1.07, 1.12, -.31, -.33, -.05, .18],
-    Little: [1.49, 1.11, .04, -.35, -.21, .2],
-    Thumb:  [.05, .06, -.15, -.08, .14, .62],
-  }
-  for (const side of ['L', 'R']) {
-    const palm = base['Hand' + side]
-    for (const finger of ['Index', 'Middle', 'Ring', 'Little', 'Thumb']) {
-      for (const joint of ['01', '02']) {
-        const name = finger + joint + side
-        const sign = side === 'L' ? 1 : -1
-        const thumb = finger === 'Thumb'
-        const local = base[name].clone().invert().multiply(palm)
-        const axis = (thumb ? point(-.53, sign * .75, sign * .41).normalize() : point(0, 0, -sign)).applyQuaternion(local)
-        const bone = bones[name]
-        const spread = point(1, 0, 0).applyQuaternion(local)
-        const across = point(0, sign, 0).applyQuaternion(local)
-        const tuck = thumb ? point(0, 0, sign).applyQuaternion(local) : null
-        const j = joint === '01' ? 0 : 1
-        const angles = gesture[finger]
-        fingers.push({ bone, axis, spread, across, side, rest: bone.quaternion.clone(),
-          tuck, bend: j ? .1 : .22, soften: angles[5],
-          thumbTurn: thumb ? (j ? 1.17 : .50) : (j ? 0 : -.24),
-          curl: angles[j], open: angles[j + 2], fan: j ? 0 : angles[4] })
-      }
-    }
-  }
-  const deskHands = handLibrary(bones, base)
   const padPos = position(tablet), padRot = orientation(tablet)
   const origin = position(bones.Spine)
   const left = ['UpperArmL', 'ForearmL', 'HandL'].map(n => position(bones[n]))
   const upper = left[0].distanceTo(left[1]), lower = left[1].distanceTo(left[2])
-  const hand = tablet.worldToLocal(left[2].clone())
-  const grips = { L: hand, R: tablet.worldToLocal(position(bones.HandR)) }
-  const watch = viewing(tablet, grips)
+  const watch = viewing(tablet)
   const stand = standing(bones, rest)
   const segment = (a, b, v) => direction(rest[b].p.clone().sub(rest[a].p), v).multiply(rest[a].q)
   function leg(side, hip, knee, delta, foot, body, wave) {
@@ -286,12 +252,14 @@ export function seated(gltf, models) {
     const targetElbow = direction(position(hand).sub(position(elbow)), fore).multiply(elbowQ)
     turn(arm, armQ.slerp(targetArm, weight))
     turn(elbow, elbowQ.slerp(targetElbow, weight))
-    // 手腕绕过抱枕时，目标朝向偶尔和小臂几乎垂直。让手掌跟着小臂顺势转动。
-    const forward = point(0, 1, 0).applyQuaternion(palm)
-    const angle = forward.angleTo(fore)
-    if (angle > .6 && ease > 0) {
-      const cap = .6 + .22 * (1 - Math.exp((.6 - angle) / .22))
-      palm.premultiply(new Quaternion().slerp(direction(forward, fore), (1 - cap / angle) * smooth(ease / .054)))
+    // 手腕往掌心或手背能弯五十多度，往两侧只能偏二十来度。快到头时手掌跟着小臂一起转，
+    // 不会在腕上折出一个角。
+    if (ease > 0) {
+      const along = fore.clone().applyQuaternion(palm.clone().invert())
+      const strain = Math.hypot(Math.atan2(along.x, along.y) / .95, Math.atan2(along.z, along.y) / .42)
+      const reach = .7 + .3 * (1 - Math.exp((.7 - strain) / .3))
+      if (strain > .7) palm.premultiply(new Quaternion().slerp(
+        direction(point(0, 1, 0).applyQuaternion(palm), fore), (1 - reach / strain) * smooth(ease / .054)))
     }
     turn(hand, palm)
   }
@@ -313,7 +281,9 @@ export function seated(gltf, models) {
     const device = p.phone || p.laptop
     tablet.visible = !sleep && !script && !device && !p.quiet && release < 1
     nest(p)
-    const wrists = desk(p)
+    hands.L.set('relaxed')
+    hands.R.set('relaxed')
+    const wrists = desk(p, hands)
     // 上半身和道具绕同一个支点移动，让握持的手留在边框上。
     const torso = sleep ? rotate(.067 - .026 * breath, .12, .168 + .027 * snuggle)
       : p.laptop ? rotate(.04 + .042 * p.compose - .1 * p.lift, .107, .014 * soft)
@@ -393,7 +363,7 @@ export function seated(gltf, models) {
           free.set(sign * (p.phone ? 1.014 : .728), -.63 + .103 * recoil, 1.29)
         } else {
           // 先顺着平板的左右边框向外松手，拇指让开以后平板才往下走。
-          const grip = grips[side].clone()
+          const grip = gripAt(side)
           grip.x += sign * (right && travel.arriving ? .61 : .43) * smooth(arms / .46)
           free.set(sign * .96, right ? -.70 : -.55, 1.23)
           free.lerp(tablet.localToWorld(grip), 1 - smooth((arms - .27) / .59))
@@ -431,27 +401,27 @@ export function seated(gltf, models) {
           wrist.z -= .11 * clearStack
         }
         pole.lerp(point(sign * .93, -.65, .26), arms)
-        const relax = side === 'R' ? rotate(-.12 - .23 * guide, .26, .09) : rotate(-.21 - .2 * guide, .18, -.28)
-        relax.premultiply(rotate(-.39 * recoil, .055 * wave.glance, sign * .225 * recoil))
-        if (side === 'L' && script) relax.slerp(rotate(-.57, -.18, .549), travel.push)
-        const softPalm = relax.multiply(base['Hand' + side])
+        const softPalm = rotate(-.39 * recoil, .055 * wave.glance, sign * .225 * recoil)
+          .multiply(rotate(-.22 * guide, 0, 0)).multiply(aim(side, [-.45, -.28, .85], [-.83, -.4, -.39]))
         const turnOver = pad || p.phone ? rest[side] + (1 - rest[side]) * .77 * smooth((arms - .29) / .71) : rest[side]
         softPalm.slerp(flatHand(side, right ? .72 : .37), turnOver)
         palm.slerp(softPalm, arms)
+        hands[side].toward('relaxed', arms).toward('lap', rest[side])
       }
       const support = wrists?.support(side, arms)
       hold(side, wrist, pole, palm, weight, ease + arms * (.075 - ease), support)
     }
-    useDevice(p, base, releaseHand)
+    useDevice(p, hands, releaseHand)
     if (script) {
-      releaseHand('R', wrists.writing, point(-1, -.65 + .43 * wrists.arch, .17), wrists.right)
-      releaseHand('L', wrists.reading, point(1, -.58 + .28 * wrists.raise, .07), wrists.left)
+      releaseHand('R', wrists.writing, point(-1, -.65 + .43 * wrists.arch + 1.1 * wrists.wing, .17), wrists.right)
+      releaseHand('L', wrists.reading, point(1, -.58 + .28 * wrists.raise + 1.1 * wrists.wing, .07), wrists.left)
     } else if (!sleep && !p.quiet && !device) {
       if (readingGrip) for (const side of ['L', 'R']) {
         const pole = position(bones['Forearm' + side]).sub(position(bones['UpperArm' + side]))
-        hold(side, readingGrip.wrist(side), pole, readingGrip.turn.clone().multiply(orientation(bones['Hand' + side])))
+        hold(side, readingGrip.wrist(side), pole, readingGrip.palm(side))
       }
-      if (p.reach > .0001) scroll(p, { tablet, hand: grips.L, bones, hold })
+      gripTablet(p, hands)
+      if (p.reach > .0001) scroll(p, { tablet, bones, hold })
       if (arms || travel?.catchL || travel?.catchR) for (const side of ['L', 'R']) {
         const hand = bones['Hand' + side]
         releaseHand(side, position(hand), point(side === 'L' ? 1 : -1, -.7, .2), orientation(hand), smooth(travel['catch' + side] * 3))
@@ -486,31 +456,12 @@ export function seated(gltf, models) {
       head.premultiply(rotate(-.058 * p.round + .037 * p.laugh, .046 * p.round, -.071 * p.round + .053 * p.laugh).slerp(new Quaternion(), bodies))
     }
     turn(bones.Head, head.clone().multiply(base.Head))
-    if (sleep) bedside(p, orientation(bones.Head), position(bones.Head), base, releaseHand)
+    if (sleep) bedside(p, orientation(bones.Head), position(bones.Head), hands, releaseHand)
     if (p.quiet) {
       const middle = position(bones.Spine)
       const chest = v => v.sub(origin).applyQuaternion(torso).add(middle)
-      quietArms(p, { head: orientation(bones.Head), chin: position(bones.Head), torso, chest, waist: stand.waist }, base, releaseHand)
+      quietArms(p, { head: orientation(bones.Head), chin: position(bones.Head), torso, chest, waist: stand.waist }, hands, releaseHand)
     }
-    for (const { bone, axis, side, rest, curl, open, spread, fan, across, thumbTurn, tuck, bend, soften } of fingers) {
-      const extend = side === 'L' ? stretch : reachR
-      const unfold = (p.quiet ? p['open' + side] * (1 - arms) : smooth((extend - .23) / .7)) + .58 * arms
-      const touch = side === 'L' ? hand * (1 - .52 * cover) : 0
-      const fist = (side === 'L' ? p.fistL : p.fistR) ?? 0
-      const fold = touch * soften + .26 * Math.sin(Math.PI * extend) + fist * (1 - arms)
-      bone.quaternion.copy(rest)
-      if (fold) bone.rotateOnAxis(across, fold * thumbTurn)
-      if (fold || unfold) bone.rotateOnAxis(axis, fold * curl + unfold * open)
-      if (fan && unfold) bone.rotateOnAxis(spread, fan * unfold)
-      if (touch && tuck) bone.rotateOnAxis(tuck, touch * bend)
-      if (device && arms < 1) {
-        const press = (1 - arms) * p['tap' + side]
-        if (p.phone && tuck) bone.rotateOnAxis(tuck, (side === 'L' ? -.4 : -.32) * (1 - arms) + (side === 'L' ? .364 : .29) * press)
-        if (p.laptop && !tuck) bone.rotateOnAxis(axis, -.136 * (1 - arms) + (bone.name.startsWith('Index') ? .11 : -.04) * press)
-      }
-    }
-    if (tablet.visible) swipeFingers(p, bones, base)
-    if (script || rest.R || rest.L) deskHands(wrists, arms, rest.R, rest.L)
     // 转头时后发稍晚跟上，发尾在转动中轻微反向摆动。
     const drift = look - p.hairTurn
     const hair = sleep ? rotate(.028 * breath, .18, .08)
@@ -585,6 +536,7 @@ export function seated(gltf, models) {
       root.position.x += .108 * wave.glance
     }
     water(root.position, travel)
+    hands.apply()
     sleeve(position(bones.UpperArmR), position(bones.ForearmR), position(bones.HandR), script || p.laptop ? 1 - arms : 0)
     root.updateMatrixWorld(true)
     froth(p)

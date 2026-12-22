@@ -3,6 +3,8 @@ import { Euler, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { smooth } from './motion.mjs'
 import { group } from './props.mjs'
 import { flatHand } from './desk-hands.mjs'
+import { grips } from '../hands/grips.mjs'
+import { place } from '../hands/rig.mjs'
 
 const point = (x, y, z) => new Vector3(x, y, z)
 const turn = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ'))
@@ -89,7 +91,7 @@ export function devices(root, models) {
       sticker.add(copy)
     }
   }
-  return (p, base, hold) => {
+  return (p, hands, hold) => {
     const { release = 0, arms = 0, slide = 0, grip = 0, arriving } = p.travel ?? {}
     if (phone) phone.visible = !!p.phone && release < 1
     if (laptop) laptop.visible = !!p.laptop && release < 1
@@ -108,10 +110,12 @@ export function devices(root, models) {
       }
       for (const side of ['L', 'R']) {
         const sign = side === 'L' ? 1 : -1
-        const grip = point(sign * (.575 + .29 * ramp(arms, 0, .46)), -.067 - .015 * sign,
-          -.205 + .095 * ramp(arms, 0, .24))
-        const wrist = grip.applyQuaternion(axis).add(origin)
-        const palm = axis.clone().multiply(turn(-.477, 0, 0)).multiply(base['Hand' + side])
+        const { at: wrist, turn: grasp } = place(side, grips.phone)
+        // 两手一高一低，指尖在机背错开。取放时先往两侧让出机身。
+        wrist.add(point(sign * .29 * ramp(arms, 0, .46), -.036 * sign, .095 * ramp(arms, 0, .24)))
+          .applyQuaternion(axis).add(origin)
+        const palm = axis.clone().multiply(grasp)
+        hands[side].set('phone').toward('phoneTap', p['tap' + side], { only: ['Thumb'] })
         if (side === 'R') {
           // 读完把空出的手从膝边绕到手机另一侧。落手时指腹贴着边框，不掠过背盖。
           const idle = point(-.71, -.727 + .007 * p.breath, 1.235)
@@ -120,6 +124,7 @@ export function devices(root, models) {
           wrist.addScaledVector(point(-1, 0, .1).applyQuaternion(axis), .29 * sin(PI * type))
           wrist.y += .087 * sin(PI * type)
           palm.slerp(flatHand('R', .72), 1 - approach)
+          hands.R.toward('lap', 1 - approach)
         }
         hold(side, wrist, point(sign, -.57, .21), palm, 1, .005)
       }
@@ -140,13 +145,17 @@ export function devices(root, models) {
       const tap = p['tap' + side] * (1 - off)
       // 正在滑动触控板时先抬指回到键区，再向外收肘，避开围裙和合下来的屏盖。
       const slideFinger = side === 'R' ? p.doubleTap * (1 - ramp(grip, 0, .29)) : 0
-      const wrist = point(sign * (.687 - .062 * tap - .203 * slideFinger + .74 * off),
-        .295 + .011 * sign + .057 * p.read * (1 - slideFinger) + .149 * slideFinger - .065 * tap + .234 * off + .114 * p.lift,
-        -1.081 + .079 * tap - .078 * slideFinger + .048 * p.compose - (.1 + .2 * sign) * off)
+      const { at: wrist, turn: typing } = place(side, grips['keys' + side]), pad = place(side, grips.trackpad)
+      wrist.y += .045 * (1 - p.compose) - .012 * tap
+      wrist.lerp(pad.at, slideFinger)
+      wrist.x += sign * .74 * off
+      wrist.y += .057 * p.read * (1 - slideFinger) + .234 * off + .114 * p.lift
+      wrist.z += .048 * p.compose - (.1 + .2 * sign) * off
       wrist.applyQuaternion(axis).add(center)
       if (side === 'R') wrist.z += .162 * Math.sin(Math.PI * off)
-      const typing = turn(-.7 + .459 * slideFinger, -sign * (.49 + .813 * slideFinger), sign * 1.36)
-      const palm = axis.clone().multiply(typing).multiply(base['Hand' + side])
+      const palm = axis.clone().multiply(typing.slerp(pad.turn, slideFinger))
+      // 食指和中指轮着敲，手掌几乎不动。
+      hands[side].set('keys').toward('keyTap', tap).toward('trackpad', slideFinger)
       const elbow = point(sign, -.46 - .46 * off + .62 * slideFinger, .07 - .42 * off + .36 * slideFinger)
       hold(side, wrist, elbow, palm, 1, .011)
     }

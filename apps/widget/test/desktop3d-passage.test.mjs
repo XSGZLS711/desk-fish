@@ -13,6 +13,7 @@ import { passage } from '../desktop3d/passage.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { crossing } from '../desktop3d/surf.mjs'
 import { sceneOf } from '../desktop3d/routine.mjs'
+import { tips } from './arms.mjs'
 
 const bytes = readFileSync(new URL('../../../docs/blender/tripo/standing/jiujiu-h35.glb', import.meta.url))
 const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
@@ -32,7 +33,7 @@ function advance(show, seconds) {
 
 test('犯困和睡醒都用松弯的手指轻触闭眼处，掩嘴时手背仍朝外，伸展时才张手', () => {
   const distance = (a, b) => point(a + 'L').distanceTo(point(b + 'L'))
-  const length = () => distance('Hand', 'Middle02')
+  const length = () => distance('Hand', 'Middle03')
   // 手掌局部的负 X 指向手背，头部局部的正 Z 朝前。
   const back = () => new Vector3(-1, 0, 0).applyQuaternion(angle('HandL')).applyQuaternion(angle('Head').invert())
   pose(0, motion(0, -Infinity, 'sleep'))
@@ -44,29 +45,30 @@ test('犯困和睡醒都用松弯的手指轻触闭眼处，掩嘴时手背仍�
       assert.equal(state.close, 1)
       assert.ok(back().z > .85)
       assert.ok(length() > resting * .92 && length() < resting)
-      assert.ok(distance('Thumb02', 'Index02') > .15)
+      assert.ok(distance('Thumb03', 'Index03') > .15)
       // 直接量指尖与睫毛的间距，防止把手停在眼前半空。
       const lashes = []
       vertices('睫毛根部_·_左', v => lashes.push(v.clone()))
       let gap = Infinity
-      vertices('35__左指末节', v => {
+      vertices('31__左臂和手', v => {
         for (const lash of lashes) gap = Math.min(gap, v.distanceToSquared(lash))
-      })
+      }, tips(part('31__左臂和手')))
       assert.ok(gap < .06 ** 2, action + ' ' + t)
     }
   }
-  const relaxed = distance('Index02', 'Little02')
+  const relaxed = distance('Index03', 'Little03')
   pose(4.1, motion(4.1, -Infinity, 'drowse'))
   assert.ok(back().z > .85)
   pose(4.44, motion(4.44, -Infinity, 'wake'))
   assert.ok(length() > resting)
-  assert.ok(distance('Index02', 'Little02') > relaxed + .03)
+  assert.ok(distance('Index03', 'Little03') > relaxed + .03)
 })
 
-function vertices(name, visit) {
+// list 是要看的顶点序号，不给就看整块网格。
+function vertices(name, visit, list) {
   const mesh = part(name), v = new Vector3()
   mesh.skeleton.update()
-  for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+  for (const i of list ?? Array(mesh.geometry.attributes.position.count).keys()) {
     visit(mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld))
   }
 }
@@ -78,10 +80,10 @@ test('盘腿接鲸鱼、松手和重新坐好时，手指不能从围裙底下�
   function check(label) {
     const cloth = []
     vertices(apron, p => cloth.push(p.clone()))
-    for (const hand of ['35__左指末节', '38__右指末节']) {
-      const tips = []
-      vertices(hand, p => tips.push(p.clone()))
-      const box = new Box3().setFromPoints(tips)
+    for (const hand of ['31__左臂和手', '30__右臂和手']) {
+      const ends = []
+      vertices(hand, p => ends.push(p.clone()), tips(part(hand)))
+      const box = new Box3().setFromPoints(ends)
       box.max.y += .16
       for (let i = 0; i < index.length; i += 3) {
         const a = cloth[index[i]], b = cloth[index[i + 1]], c = cloth[index[i + 2]]
@@ -90,7 +92,7 @@ test('盘腿接鲸鱼、松手和重新坐好时，手指不能从围裙底下�
         const x1 = Math.min(a.x, b.x, c.x), x2 = Math.max(a.x, b.x, c.x)
         const z1 = Math.min(a.z, b.z, c.z), z2 = Math.max(a.z, b.z, c.z)
         if (x2 < box.min.x || x1 > box.max.x || z2 < box.min.z || z1 > box.max.z) continue
-        for (const tip of tips) {
+        for (const tip of ends) {
           if (tip.x < x1 || tip.x > x2 || tip.z < z1 || tip.z > z2) continue
           ray.origin.copy(tip)
           if (ray.intersectTriangle(a, b, c, false, hit) && hit.y - tip.y < .16) {
@@ -118,7 +120,7 @@ test('盘腿接鲸鱼、松手和重新坐好时，手指不能从围裙底下�
 
 test('抬手、抱紧和松手时，手臂不钻进鲸鱼腹部，举臂时不碰鬓发', () => {
   const leaving = passage('sleep')
-  const arms = ['30__右臂和手', '31__左臂和手', '35__左指末节', '38__右指末节']
+  const arms = ['30__右臂和手', '31__左臂和手']
   // 在原本会穿过的区域取样，格子对角线小于 .035。腹部用布面内侧的椭球检查，给绒毛留余量。
   const cell = v => Math.floor(v.x * 50) * 65536 + Math.floor(v.y * 50) * 256 + Math.floor(v.z * 50)
   const poses = [
@@ -227,7 +229,7 @@ test('送走鲸鱼、躲纸船和迎回抱枕有不同的抬脚与表情，临�
 
 test('平板斜着入水和回到掌心时，手指让开边框，平板让开双膝和裙边', () => {
   const tablet = part('Tablet')
-  const parts = ['30__右臂和手', '31__左臂和手', '35__左指末节', '38__右指末节',
+  const parts = ['30__右臂和手', '31__左臂和手',
     '02__百褶裙', '05__下摆荷叶边', '06__围裙与白腰带', '10__左腿', '12__右腿']
   const paths = [['browse', 'sleep'], ['translate', 'browse'], ['sleep', 'browse'], ['browse', 'translate']]
   for (const [from, to] of paths) {
@@ -382,7 +384,7 @@ test('推桌和迎桌时两手留在原稿和译稿上方，递稿后同样先�
       pose(start, route.frame(i / 60, arriving, 'boat'))
       const check = pages.map(page => ({ inv: page.matrixWorld.clone().invert(), box: page.geometry.boundingBox }))
       const local = new Vector3()
-      for (const name of ['30__右臂和手', '31__左臂和手', '35__左指末节', '38__右指末节']) vertices(name, v => {
+      for (const name of ['30__右臂和手', '31__左臂和手']) vertices(name, v => {
         for (const { inv, box } of check) {
           const { x, y, z } = local.copy(v).applyMatrix4(inv)
           if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z) continue
@@ -407,9 +409,9 @@ test('桌子经过膝盖之前，松开原稿的左手从纸堆上方绕开', ()
   for (let i = 15; i <= 42; i++) {
     pose(0, route.frame(i / 30, false))
     const bounds = boxes.map(obj => ({ inv: obj.matrixWorld.clone().invert(), box: obj.geometry.boundingBox }))
-    for (const name of ['31__左臂和手', '35__左指末节']) vertices(name, v => {
+    vertices('31__左臂和手', v => {
       for (const { inv, box } of bounds) {
-        if (box.containsPoint(q.copy(v).applyMatrix4(inv))) assert.fail(name + ' 在第 ' + i + ' 帧穿过稿纸')
+        if (box.containsPoint(q.copy(v).applyMatrix4(inv))) assert.fail('左手在第 ' + i + ' 帧穿过稿纸')
       }
     })
   }

@@ -14,6 +14,7 @@ import { passage } from '../desktop3d/passage.mjs'
 import { seated } from '../desktop3d/pose.mjs'
 import { sceneOf, smallActions } from '../desktop3d/routine.mjs'
 import { crossing } from '../desktop3d/surf.mjs'
+import { tips } from './arms.mjs'
 
 const bytes = readFileSync(new URL('../../../docs/blender/tripo/standing/jiujiu-h35.glb', import.meta.url))
 const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
@@ -27,10 +28,11 @@ function draw(activity, time, touched = -Infinity) {
   pose(time, state)
   return state
 }
-function vertices(name, visit) {
+// list 是要看的顶点序号，不给就看整块网格。
+function vertices(name, visit, list) {
   const mesh = part(name), v = new Vector3()
   mesh.skeleton.update()
-  for (let i = 0; i < mesh.geometry.attributes.position.count; ++i) {
+  for (const i of list ?? Array(mesh.geometry.attributes.position.count).keys()) {
     visit(mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld))
   }
 }
@@ -65,7 +67,7 @@ function follow(label) {
   let last
   return () => {
     const now = ['L', 'R'].map((side, i) => {
-      const q = angle('Hand' + side), v = point('Middle02' + side), h = last?.[i]
+      const q = angle('Hand' + side), v = point('Middle03' + side), h = last?.[i]
       if (!h) return { q, v }
       const turn = h.q.angleTo(q), far = h.v.distanceTo(v)
       assert.ok(turn < Math.PI / 7, label() + ' 翻腕 ' + turn)
@@ -89,7 +91,7 @@ test('01 站着，两脚踩在同一块地面上，腿不交叠，双手叠在�
       assert.ok(ankle.clone().sub(hip).angleTo(new Vector3(0, -1, 0)) < .12, '腿没有站直')
       assert.ok(sign * knee.x > .2 && sign * ankle.x > .2, '两腿叠在一起')
     }
-    const left = point('Middle02L'), right = point('Middle02R'), chest = point('Spine')
+    const left = point('Middle03L'), right = point('Middle03R'), chest = point('Spine')
     assert.ok(point('HandL').x > 0 && point('HandR').x < 0 && left.x < right.x, '双手没有交叠')
     assert.ok(point('HandL').y < chest.y && point('HandL').z > chest.z + .5 && rightPalm().z < -.6)
   }
@@ -214,12 +216,12 @@ test('小动作各有各的样子：伸懒腰举过头，哈欠掩住嘴，屈�
   assert.ok(point('HandL').y > head.y + .3 && point('HandR').y > head.y + .3)
   const yawn = small('yawn', 3.2)
   const mouth = part('Head').localToWorld(new Vector3(0, .12, .8))
-  assert.ok(yawn.bed.yawn > .9 && point('Middle02L').distanceTo(mouth) < .45)
+  assert.ok(yawn.bed.yawn > .9 && point('Middle03L').distanceTo(mouth) < .45)
   const bow = small('curtsy', 3.3)
   assert.ok(bow.tiltX > start.tiltX + .2 && point('Head').y < head.y - .05)
   assert.ok(bow.tugL > .9 && bow.tugR > .9 && point('HandL').x > lap.x + .2 && point('HandL').y < lap.y + .4)
   small('look', 2.1)
-  assert.ok(point('Middle02R').y > part('Head').localToWorld(new Vector3(0, .3, 0)).y)
+  assert.ok(point('Middle03R').y > part('Head').localToWorld(new Vector3(0, .3, 0)).y)
   // 眼睛先到，头再跟上。
   const glance = small('glance', .2)
   assert.ok(glance.gaze > 5 && Math.abs(glance.tiltY - start.tiltY) < .03)
@@ -230,7 +232,7 @@ test('小动作各有各的样子：伸懒腰举过头，哈欠掩住嘴，屈�
 
 test('小动作的手、呆毛、发梢和泡泡都在画面里', () => {
   const outer = []
-  model.scene.traverse(m => { if (m.isSkinnedMesh && /^(04|11|14|15|27|30|31|35|38)__/.test(m.name)) outer.push(m.name) })
+  model.scene.traverse(m => { if (m.isSkinnedMesh && /^(04|11|14|15|27|30|31)__/.test(m.name)) outer.push(m.name) })
   assert.ok(outer.length > 6)
   for (const [name, ...times] of [['stretch', 2.4, 2.9, 4.6], ['yawn', 3.2, 6.6], ['curtsy', 3.4], ['look', 2.1, 6.1], ['bubbles', 3.3, 5, 6.65]]) {
     for (const t of times) {
@@ -312,9 +314,9 @@ test('17 食指贴近面颊，右掌稍后朝上邀请，收手后还会再次�
     if (v.x > chin.x && v.y < chin.y + .25 && v.z > chin.z + .25) cheek.push(v.clone())
   })
   let nearest = Infinity
-  vertices('35__左指末节', v => {
+  vertices('31__左臂和手', v => {
     for (const c of cheek) nearest = Math.min(nearest, v.distanceToSquared(c))
-  })
+  }, tips(part('31__左臂和手')))
   assert.ok(nearest < .06 ** 2)
   for (const t of [3, 12.6]) {
     draw('confirm', t)
@@ -381,13 +383,13 @@ test('托腮、举手、挥手时随时切换，掌心不会突然翻面，手�
     const show = player(from)
     show.advance(t)
     pose(show.clock, show.frame())
-    const hands = ['L', 'R'].map(side => ({ side, q: angle('Hand' + side), v: point('Middle02' + side) }))
+    const hands = ['L', 'R'].map(side => ({ side, q: angle('Hand' + side), v: point('Middle03' + side) }))
     show.request({ activity: to, manual: true })
     for (let i = 0; i <= 36; i++) {
       if (i) show.advance(1 / 30)
       pose(show.clock, show.frame())
       for (const h of hands) {
-        const q = angle('Hand' + h.side), v = point('Middle02' + h.side)
+        const q = angle('Hand' + h.side), v = point('Middle03' + h.side)
         assert.ok(q.angleTo(h.q) < Math.PI / 6, from + ' → ' + to + ' 翻腕，帧 ' + i)
         assert.ok(v.distanceTo(h.v) < (i ? .33 : .0001), from + ' → ' + to + ' 跳手，帧 ' + i)
         h.q = q
@@ -409,7 +411,7 @@ test('18 欢呼和点按叠加时，头顶呆毛不越界，双手从鬓发外�
       vertices('15__头顶卷发', v => assert.ok(v.project(camera).y < 1, '呆毛越界，秒数 ' + t))
       const bangs = new Set()
       for (const id of ['07__右鬓角', '03__中分与左鬓角']) vertices(id, v => bangs.add(cell(v)))
-      for (const id of ['30__右臂和手', '31__左臂和手', '35__左指末节', '38__右指末节']) {
+      for (const id of ['30__右臂和手', '31__左臂和手']) {
         vertices(id, v => assert.ok(!bangs.has(cell(v)), id + ' 碰到鬓发，秒数 ' + t))
       }
     }

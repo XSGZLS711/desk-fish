@@ -8,6 +8,7 @@ import { Euler, Group, Quaternion, Vector3 } from '../spike3d/vendor/three.modul
 import { motion, ASLEEP_AT, AWAKE_AT, eyelidClosure } from '../desktop3d/motion.mjs'
 import { playback, schedule, previewArg } from '../desktop3d/routine.mjs'
 import { bedding, bedside } from '../desktop3d/sleep.mjs'
+import { Hand } from '../hands/rig.mjs'
 
 const at = (action, t, tap = -Infinity) => motion(t, tap, action)
 
@@ -101,16 +102,13 @@ test('先眯眼，伸展时左右手错开，收手理发后清醒，长时间�
 })
 
 test('从抱枕抬手、揉眼和整理鬓角时，手腕不会在相邻两帧翻面', () => {
-  const base = {
-    HandL: new Quaternion(-.1201, .4255, .8652, .2367).normalize(),
-    HandR: new Quaternion(.0599, .4411, .856, -.2629).normalize(),
-  }
+  const hands = { L: new Hand(), R: new Hand() }
   const head = new Quaternion().setFromEuler(new Euler(.07, .18, -.13, 'YXZ'))
   for (const action of ['drowse', 'wake']) {
     const last = {}
     for (let i = 0; i < 9 * 30; i++) {
       const state = at(action, i / 30)
-      bedside(state, head, new Vector3(0, .3, .49), base, (side, wrist, pole, palm) => {
+      bedside(state, head, new Vector3(0, .3, .49), hands, (side, wrist, pole, palm) => {
         if (last[side]) {
           assert.ok(palm.angleTo(last[side]) < Math.PI / 6, action + ' ' + side + ' 第 ' + i + ' 帧')
         }

@@ -1,5 +1,6 @@
 // 平板背面小鲸鱼的抱枕版。腹部和脸颊的颜色留在布面上，鳍、尾巴和绣线都有厚度。
 import { Color, Euler, Float32BufferAttribute, Quaternion, SphereGeometry, Vector3 } from '../spike3d/vendor/three.module.js'
+import { aim, Hand } from '../hands/rig.mjs'
 import { smooth } from './motion.mjs'
 import { group, oval, seam, solid } from './props.mjs'
 import { nap } from './pile.mjs'
@@ -154,32 +155,36 @@ const point = (x, y, z) => new Vector3(x, y, z)
 const rotate = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ'))
 
 // 左手抬到脸上揉眼、掩嘴。腕部位置用头部坐标，转脸时手也跟着眼角走。睡前、醒来和待机打哈欠共用。
-export function rubbing(wrist, palm, { hand = 0, scrub = 0, cover = 0, yawn = 0 }, head, chin) {
+export function rubbing(shape, wrist, palm, { hand = 0, scrub = 0, cover = 0, yawn = 0 }, head, chin) {
   if (hand <= 0) return
-  // 指腹顺着下眼睑向外轻扫。离开眼角先让出鼻尖，再把手拢到嘴前。
+  // 指节顺着下眼睑向外轻扫。离开眼角先让出鼻尖，再把手拢到嘴前。
   const local = point(.923 + .074 * scrub, .142 + .022 * scrub, .883 - .025 * scrub)
   local.lerp(point(.45, -.045 + .043 * yawn, 1.111), cover)
   local.z += .151 * Math.sin(Math.PI * cover)
   wrist.lerp(local.applyQuaternion(head).add(chin), hand)
   wrist.x += .306 * Math.sin(Math.PI * hand)
   wrist.z += .143 * Math.sin(Math.PI * hand)
-  const eye = rotate(.05, .04, .725 - .035 * scrub).multiply(rotate(0, 1.79, 0))
-  const mouth = rotate(-.14, .18, 1.19).multiply(rotate(0, 1.57, 0))
+  const eye = aim('L', [-.661 + .027 * scrub, .748 + .022 * scrub, .064], [-.202, -.095, -.975])
+  const mouth = aim('L', [-.923, .368, .115], [-.177, -.139, -.974])
   palm.slerp(head.clone().multiply(eye.slerp(mouth, cover)), hand)
+  shape.toward(new Hand('rub').toward('cover', cover), hand)
 }
 
 // 从原来的拥抱姿势起手，捋头发也用头部坐标。
-export function bedside(p, head, chin, base, hold) {
+export function bedside(p, head, chin, hands, hold) {
   const { snuggle, breath, bed } = p
   const { rise = 0, hand = 0, brush = 0, stretch = 0, reachR = 0 } = bed ?? {}
-  const left = point(.844 - .02 * snuggle, -.615 + .03 * breath, 1.57)
-  const right = point(-.872 + .019 * snuggle, -.643 + .03 * breath, 1.775)
-  const palmL = rotate(-.21, .18, -.21).multiply(base.HandL)
-  const palmR = rotate(-.35, .13, .26).multiply(base.HandR)
+  // 两手从两侧抱住鲸鱼，掌心贴着它。
+  const left = point(.806 - .02 * snuggle, -.619 + .03 * breath, 1.498)
+  const right = point(-.859 + .019 * snuggle, -.637 + .03 * breath, 1.708)
+  const palmL = aim('L', [-.346, -.286, .894], [-.93, -.021, -.366])
+  const palmR = aim('R', [-.618, -.136, .775], [-.784, .033, -.62])
+  hands.L.set('hug')
+  hands.R.set('hug')
   left.addScaledVector(point(.048, -.033, .026), rise)
   // 坐起时鲸鱼转正，右腕也要让开鼓起来的额头。
   right.addScaledVector(point(-.047, -.004, -.05), rise)
-  if (bed) rubbing(left, palmL, bed, head, chin)
+  if (bed) rubbing(hands.L, left, palmL, bed, head, chin)
   if (brush > 0) {
     const lock = point(1.055, .34, .761).applyQuaternion(head).add(chin)
     left.lerp(lock, brush)
@@ -189,16 +194,20 @@ export function bedside(p, head, chin, base, hold) {
   if (stretch > 0) {
     left.lerp(point(1.622, 1.354, 1.187), stretch)
     left.x += .437 * Math.sin(Math.PI * stretch)
-    palmL.slerp(rotate(0, 0, -.51).multiply(rotate(0, -1.54, 0)), stretch)
+    palmL.slerp(aim('L', [.488, .873, 0], [.027, -.015, 1]), stretch)
   }
   if (reachR > 0) {
     right.lerp(point(-1.676, .925, 1.41), reachR)
     right.x -= .521 * Math.sin(Math.PI * reachR)
-    palmR.slerp(rotate(0, 0, .79).multiply(rotate(0, 1.81, 0)), reachR)
+    palmR.slerp(aim('R', [.71, .704, 0], [-.167, .168, .972]), reachR)
   }
   if (brush > 0) {
-    const comb = rotate(.09, .24, .122).multiply(rotate(0, 1.51, 0))
-    palmL.slerp(head.clone().multiply(comb), brush)
+    palmL.slerp(head.clone().multiply(aim('L', [-.097, .989, .116], [-.178, .097, -.979])), brush)
+    hands.L.toward('comb', brush)
+  }
+  // 举起来的路上手松松地握着，到头以后五指才依次张开。
+  for (const [shape, reach] of [[hands.L, stretch], [hands.R, reachR]]) {
+    shape.toward('fist', .7 * smooth(reach / .4)).toward('spread', .85 * smooth((reach - .4) / .6), { roll: .5, lead: -1 })
   }
   hold('L', left, point(1, -.32 - .5 * Math.max(hand, brush), .14 + .45 * stretch), palmL, 1, .058)
   hold('R', right, point(-1, -.32, .18 + .42 * reachR), palmR, 1, .058)

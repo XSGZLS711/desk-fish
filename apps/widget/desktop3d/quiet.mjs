@@ -1,6 +1,7 @@
 // 空手站着的三个片段。眼神、手势和重心分别计时，切换时可从任意一帧接上。
 // 01 的呼吸、眨眼和小动作在 idle.mjs，这里只给站姿、手势的位置和点按后的回应。
-import { Euler, Matrix4, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
+import { Vector3 } from '../spike3d/vendor/three.module.js'
+import { aim } from '../hands/rig.mjs'
 import { smooth } from './motion.mjs'
 import { rubbing } from './sleep.mjs'
 import { footing } from './stand.mjs'
@@ -65,7 +66,6 @@ export function quietMotion(activity, t, touched, p) {
     q.cheek = pulse(s, .16, 1.31, 6.87, 8.26) * (1 - .54 * look)
     q.offer = pulse(s, 1.68, 2.64, 4.8, 6.12) * (1 - .47 * look)
     q.beckon = pulse(s, 3.38, 3.76, 3.84, 4.33) * (1 - look)
-    q.openR = .91 * q.offer - .34 * q.beckon
     q.down = .33 - .28 * q.cheek
     q.tiltX = -.143 - .056 * q.offer
     q.tiltY = .304 + .04 * q.cheek
@@ -91,8 +91,11 @@ export function quietMotion(activity, t, touched, p) {
     q.cheerR = pulse(t, .57, 1.33, 2.31, 3.23)
     q.waveL = sin((t - 1.01) * 8.6) * pulse(t, .95, 1.23, 1.96, 2.43)
     q.waveR = sin((t - 1.21) * 8.6) * pulse(t, 1.09, 1.43, 2.18, 2.57)
-    q.openL = q.cheerL
-    q.openR = q.cheerR
+    // 收在胸前时松松地握着拳，手快举到头才张开，这样甩上去的只是手臂。
+    q.fistL = .72 * pulse(t, .14, .53, .86, 1.2)
+    q.fistR = .72 * pulse(t, .14, .53, .98, 1.32)
+    q.openL = .8 * pulse(t, .92, 1.27, 2.04, 2.9)
+    q.openR = .8 * pulse(t, 1.04, 1.39, 2.31, 3.05)
     q.tiltX = -.162 + .176 * q.gather - .052 * up - .04 * happy
     q.tiltY = .31
     q.tiltZ = .05 - .041 * up + .038 * bounce - .102 * happy
@@ -122,24 +125,15 @@ export function quietMotion(activity, t, touched, p) {
 }
 
 const point = (x, y, z) => new Vector3(x, y, z)
-const rotate = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ'))
-
-// 手掌坐标里 Y 指向指根，掌心在左手的 +X、右手的 -X。给出指尖和掌心各朝哪边即可。
-function open(sign, fingers, facing) {
-  const y = point(sign * fingers[0], fingers[1], fingers[2]).normalize()
-  const x = point(sign * facing[0], facing[1], facing[2])
-  x.addScaledVector(y, -x.dot(y)).normalize().multiplyScalar(sign)
-  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, x.clone().cross(y)))
-}
 
 // 站着时两手叠在围裙前，左手在外。手腕的位置、指尖和掌心的朝向都按左手写，右手沿身体中线镜像。
 export const home = {
-  L: { wrist: [.38, -.61, 1.3], fingers: [-.96, -.24, .08], palm: [-.08, .02, -.99] },
-  R: { wrist: [.37, -.66, 1.18], fingers: [-.96, -.2, .12], palm: [-.12, .02, -.99] },
+  L: { wrist: [.39, -.63, 1.28], fingers: [-.9, -.36, .24], palm: [-.2, -.1, -.97] },
+  R: { wrist: [.39, -.68, 1.17], fingers: [-.9, -.34, .28], palm: [-.24, -.12, -.96] },
 }
 
 // chest 和 waist 把站直时的一点换到此刻跟着上身、跟着裙子走到的位置。
-export function quietArms(p, { head, chin, torso, chest, waist }, base, hold) {
+export function quietArms(p, { head, chin, torso, chest, waist }, hands, hold) {
   const { cheek, offer, beckon, gather, settle, cheerL, cheerR, waveL, waveR } = p
   const release = p.travel?.arms ?? 0
   for (const side of ['L', 'R']) {
@@ -147,26 +141,36 @@ export function quietArms(p, { head, chin, torso, chest, waist }, base, hold) {
     const lift = left ? cheerL : cheerR
     const wave = left ? waveL : waveR
     const rise = left ? p.riseL : p.riseR, trail = left ? p.trailL : p.trailR
-    const at = home[side]
-    const wrist = point(sign * (at.wrist[0] + (left ? p.leftX : p.rightX)),
-      at.wrist[1] + (left ? p.leftY : p.rightY), at.wrist[2] + (left ? p.leftZ : p.rightZ))
-    const pole = point(sign, -.5 + .19 * lift, -.1 + .75 * lift)
-    const palm = open(sign, at.fingers, at.palm)
+    const away = left ? [p.leftX, p.leftY, p.leftZ] : [p.rightX, p.rightY, p.rightZ]
+    const at = home[side], hand = hands[side]
+    const wrist = point(sign * (at.wrist[0] + away[0]), at.wrist[1] + away[1], at.wrist[2] + away[2])
+    // 叠着手时手肘收在身后，手抬起来以后肘尖才朝下、朝外。
+    const free = smooth(Math.hypot(...away) / .25), busy = left ? Math.max(cheek, settle, p.bed?.hand ?? 0) : offer
+    const pole = point(sign, -.1, -.9).lerp(point(sign, -.5 + .19 * lift, -.1 + .75 * lift), Math.max(free, busy, gather, lift))
+    const palm = aim(side, at.fingers, at.palm)
+    // 手一离开身前就松开，之后再看要握住还是张开。
+    hand.set(left ? 'foldOver' : 'foldUnder').toward('relaxed', free)
+      .toward('fist', p['fist' + side], { roll: .4 })
+      .toward('spread', p['open' + side], { roll: .4, lead: -1 })
     // 伸懒腰时掌心朝前举起，放下时手腕先走，指尖拖在后面。
-    palm.slerp(open(sign, [-.12, .96, .1], [-.2, .05, .97]), rise)
-    palm.slerp(open(sign, [.62, .72, .26], [.05, -.35, .93]), trail)
+    palm.slerp(aim(side, [-.12, .96, .1], [-.2, .05, .97]), rise)
+    palm.slerp(aim(side, [.62, .72, .26], [.05, -.35, .93]), trail)
     pole.lerp(point(sign, -.2, -.22), Math.max(rise, trail))
     if (left) {
       wrist.lerp(point(.57, -.235, 1.13), settle)
-      palm.slerp(rotate(-.41, .08, -.37).multiply(base.HandL), settle)
+      palm.slerp(aim('L', [-.606, -.009, .796], [-.737, .385, -.556]), settle)
+      hand.toward('relaxed', settle)
     } else {
       wrist.lerp(point(-.85, -.31 + .124 * beckon, 1.66), offer)
-      palm.slerp(rotate(0, -2.03, -1.49 + .24 * beckon), offer)
+      palm.slerp(aim('R', [.442 - .021 * beckon, .081 + .234 * beckon, .893], [-.036 - .104 * beckon, .997, -.072 - .211 * beckon]), offer)
+      hand.toward('offer', offer).add({ Index: [16, 20], Middle: [18, 22], Ring: [16, 20], Little: [12, 16] }, beckon)
     }
     wrist.lerp(point(sign * .54, -.34, 1.4), gather)
-    wrist.lerp(point(sign * (1.88 + .15 * wave), 1.16 - .09 * wave, 1.71), lift)
-    wrist.x += sign * .44 * sin(PI * lift)
-    palm.slerp(rotate(0, 0, -sign * (.43 + .26 * wave)).multiply(rotate(0, -sign * 1.55, 0)), lift)
+    wrist.lerp(point(sign * (1.94 + .15 * wave), 1.16 - .09 * wave, 1.78), lift)
+    wrist.x += sign * .28 * sin(PI * lift)
+    // 放下时手臂先走，掌心晚一点才转回来。
+    const swing = .43 + .26 * wave
+    palm.slerp(aim(side, [sin(swing), Math.cos(swing), 0], [0, 0, 1]), lift * (1.6 - .6 * lift))
     // 以上都是站直时的位置，弯腰、后仰和呼吸时跟着上身走。
     chest(wrist)
     palm.premultiply(torso)
@@ -176,27 +180,31 @@ export function quietArms(p, { head, chin, torso, chest, waist }, base, hold) {
     if (pinch) {
       wrist.lerp(waist(point(sign * (1.14 + .32 * tug), -.93 + .25 * tug, .78 + .02 * tug)), pinch)
       wrist.x += sign * .1 * sin(PI * pinch)
-      palm.slerp(open(sign, [.06 - .12 * tug, -.97, .1], [-.86, 0, -.5]), pinch)
+      palm.slerp(aim(side, [.06 - .12 * tug, -.97, .1], [-.86, 0, -.5]), pinch)
       pole.lerp(point(sign, -.1, -.6), pinch)
+      hand.toward('pinch', pinch)
     }
     // 碰到脸的几处位置跟着头走。
     if (left) {
-      if (p.bed) rubbing(wrist, palm, p.bed, head, chin)
+      if (p.bed) rubbing(hand, wrist, palm, p.bed, head, chin)
       pole.y -= .25 * (p.bed?.hand ?? 0)
-      wrist.lerp(point(.77, -.225, .886).applyQuaternion(head).add(chin), cheek)
+      // 托腮：手肘朝下，小臂竖着，歪着的脸靠在松松蜷着的手指上。
+      wrist.lerp(point(.41, -.2, .69).applyQuaternion(head).add(chin), cheek)
       wrist.x += .28 * sin(PI * cheek)
       wrist.z += .17 * sin(PI * cheek)
-      const cradle = rotate(.04, .04, .67).multiply(rotate(0, 1.7, 0))
-      palm.slerp(head.clone().multiply(cradle), cheek)
+      palm.slerp(head.clone().multiply(aim('L', [.35, .93, .05], [-.45, .2, -.87])), cheek)
+      pole.lerp(point(.35, -1, .1), cheek)
+      hand.toward('cheek', cheek)
     } else if (p.visor) {
       // 手搭在额前往远处看。抬起和放下时从鬓发外侧绕过去。
       wrist.lerp(point(-.82, .8, 1.02).applyQuaternion(head).add(chin), p.visor)
       const pass = sin(PI * p.visor)
       wrist.x -= .3 * pass
       wrist.z += .06 * pass
-      palm.slerp(head.clone().multiply(open(sign, [-.9, .24, .36], [.08, -.9, -.36])), p.visor)
-      pole.lerp(point(-1, -.42, .16), p.visor)
+      palm.slerp(head.clone().multiply(aim('R', [-.9, .24, .36], [.08, -.9, -.36])), p.visor)
+      pole.lerp(point(-1, .05, .1), p.visor)
       pole.lerp(point(-.55, -1, -.05), .8 * pass) // 手先往上走，手肘随后才抬开。
+      hand.toward('visor', p.visor)
     }
     // 其他道具即将出现时先收肘。托腮手向前离开脸颊，两掌均略抬高，让开正在抬起的膝盖。
     wrist.y += (.22 - .41 * lift) * sin(PI * release)
