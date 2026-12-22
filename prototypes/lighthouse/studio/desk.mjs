@@ -23,6 +23,8 @@ export function attachDesk({parts,scene,layout,register,m}){
   hot.castShadow=hot.receiveShadow=false
   hot.userData.keep=true
   const press=upholstery('desk',[['desk',find('Cushion')]])
+  // 笔记本随桌子合并成一整块，先记下它占的地方，点到这一块就是点它。
+  const laptop=new T.Box3().setFromObject(find('Laptop')).expandByScalar(.004)
   staticSet(lamp);staticSet(bench);staticSet(stool)
   if(upper)register(staticSet(upper),'wall',{azimuth:-Math.PI/2})
   const contact=new T.Group()
@@ -34,5 +36,5 @@ export function attachDesk({parts,scene,layout,register,m}){
   for(const x of [-.765,.765])shade(bench,m.shadow,x,.0012,.12,.747,.675)
   register(bench,'desk')
   register(stool,'stool')
-  return {update:({pose})=>press(pose)}
+  return {laptop,update:({pose})=>press(pose)}
 }

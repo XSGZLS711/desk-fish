@@ -1,6 +1,6 @@
 /**
- * 小屋里的点选（docs/widget.md「戳她、台灯和笔记本」）：
- * - lib/interact.mjs：戳的计数和台词、叫醒的三下、台灯跟作息还是跟你、笔记本上的一句话
+ * 小屋里的点选（docs/widget.md「戳她、灯和笔记本」）：
+ * - lib/interact.mjs：戳的计数和台词、叫醒的三下、笔记本上的一句话
  * - lib/sound.mjs：音量规则、音效配方
  * - 主进程：托盘「房间音效」开关写 widget.json、推 fish:room-sound；room:interact 去抖后 POST /desk-fish/interact，桥不在线攒着并写 widget.json
  * 页面上的点选见 room3d-preview.test.mjs。
@@ -9,7 +9,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   POKE_LINES, POKE_TIRED_LINES, POKE_DAY_LIMIT, POKE_STREAK_MS, WAKE_TAPS, WAKE_TAP_WINDOW_MS, SLEEP_TAP_LINE,
-  LAPTOP_SCREEN_MS, dayKey, createPokes, pokeStep, createLamp, lampIsOn, lampRoutine, lampPress, laptopText,
+  LAPTOP_SCREEN_MS, dayKey, createPokes, pokeStep, laptopText,
 } from '../room/lib/interact.mjs'
 import { SOUND_VOLUME, SOUND_NAMES, soundGain, toneSpec, createSoundPlayer } from '../room/lib/sound.mjs'
 import { INTERACT_DEBOUNCE_MS, INTERACT_RETRY_MS, normalizeInteractions, addInteraction, mergeInteractions, hasInteractions } from '../lib/room.mjs'
@@ -56,21 +56,6 @@ test('pokeStep asleep: the first two taps only make her stir, the third within 1
   // 醒着戳一下，之前睡着时攒的那几下作废
   r = pokeStep(p, { now: 100_000, asleep: false })
   assert.deepEqual(r.pokes.taps, [])
-})
-
-test('lamp: follows the routine, a press overrides it until the routine switches', () => {
-  let l = createLamp()
-  assert.equal(lampIsOn(l), true)
-  l = lampPress(l)
-  assert.deepEqual([lampIsOn(l), l.user], [false, false])
-  assert.equal(lampPress(l).user, null, '按回来：又跟作息了')
-  l = lampRoutine(l, true)
-  assert.deepEqual([lampIsOn(l), l.user], [false, null], '作息睡觉：熄灯')
-  l = lampPress(l)
-  assert.equal(lampIsOn(l), true)
-  assert.equal(lampRoutine(l, true), l, '没变就原样，你开的灯留着')
-  l = lampRoutine(l, false)
-  assert.deepEqual([lampIsOn(l), l.user], [true, null])
 })
 
 test('the laptop shows her task or the desktop', () => {

@@ -4,6 +4,7 @@ import { phase } from '@desk/room3d/actor/steps.mjs'
 import { hairMotion } from '@desk/room3d/actor/hair.mjs'
 import {interruptStep,settleStep,handoff,releaseTime,atSeat,resumeSeat} from '../depart.mjs'
 import { seatFrame, enterTime, landings } from './move.mjs'
+import { writer } from './draft.mjs'
 const pulse=(t,a,b,c,d)=>phase(t,a,b)*(1-phase(t,c,d))
 export const deskDuration=2*enterTime+2.80
 export const drawingDuration=2*enterTime+paintDuration
@@ -12,6 +13,8 @@ export function deskVisit(layout,drawing=false) {
   const pause=drawing?paintDuration:2.80
   const mark=layout.spots.desk
   let play
+  // 有真的译稿时不按画一颗星的时长离席。写到交稿或取消，把笔放回去才起身。
+  const limit=()=>play.leave??(play.work?Infinity:enterTime+pause)
   function start(walk,gesture,time) {
     if(gesture?.name!=='desk'||walk.moving||gesture.until<=time) return
     if(Math.hypot(mark.x-walk.x,mark.z-walk.z)>.002 || Math.cos(walk.yaw-mark.yaw)<.9999) return
@@ -24,13 +27,13 @@ export function deskVisit(layout,drawing=false) {
       const dt=t-stop, brake=.28
       return stop+Math.min(dt,brake)*(1-Math.min(dt,brake)/brake)-Math.max(0,dt-brake)
     }
-    return Math.min(enterTime,t,(play.leave??enterTime+pause)+enterTime-t)
+    return Math.min(enterTime,t,limit()+enterTime-t)
   }
   function bodyAt(t,progress) {
     let age=route(t), elapsed,land
     const interrupted=play.cut!=null&&play.cut<enterTime
     const stop=landings.at(-1)
-    const out=interrupted?play.cut>=stop&&age<stop&&t>play.cut:t>(play.leave??enterTime+pause)
+    const out=interrupted?play.cut>=stop&&age<stop&&t>play.cut:t>limit()
     if(interrupted&&play.cut<stop&&t>=play.cut){
       ({tick:age,elapsed,land}=interruptStep(play.cut,t,landings,'desk'))
     }else if(out){
@@ -45,17 +48,33 @@ export function deskVisit(layout,drawing=false) {
     settleStep(frame,elapsed,land)
     return frame
   }
+  // 译稿接在画画之后。画到一半的星先画完，还笔途中来的稿子就从笔走到的地方折回纸上。
+  function write(t,job){
+    const star=paperTime(t-enterTime)
+    star.age=Math.max(0,star.age)
+    const free=t>=enterTime&&(star.ink===0||star.ink===1)
+    const state=play.work.step(Math.max(0,t-(play.wrote??t)),play.used||free?job:null,star)
+    play.wrote=t
+    play.used||=state.busy
+    return state
+  }
   function update({time,gesture},gait) {
     if(!play)return null
     const stop=landings.at(-1)
-    if(resumeSeat(play,gesture,'desk',stop))play.cut=undefined
+    if(resumeSeat(play,gesture,'desk',stop))play.cut=play.work=play.wrote=play.used=undefined
     const t=time-play.at
     if(t<0){play=null;return null}
-    if(play.cut==null&&(!gesture||gesture.at!==play.at||gesture.until<=time)){
+    const mine=!!gesture&&gesture.at===play.at&&!(gesture.until<=time)
+    if(drawing&&mine&&gesture.job&&play.cut==null)play.work??=writer()
+    if(play.cut==null&&!mine){
       play.cut=gesture?.at===play.at?Math.max(0,gesture.until-play.at):t
-      const release=drawing?enterTime+paperTime(t-enterTime,play.cut-enterTime).finish:play.cut+.35
-      play.leave=Math.min(enterTime+pause,release)
+      if(!play.used){
+        const release=drawing?enterTime+paperTime(t-enterTime,play.cut-enterTime).finish:play.cut+.35
+        play.leave=Math.min(enterTime+pause,release)
+      }
     }
+    const work=play.work&&write(t,mine?gesture.job:null)
+    if(work&&play.cut!=null&&!work.busy)play.leave??=t
     let frame=bodyAt(t)
     if(play.cut==null||play.cut>=stop)frame=atSeat(play,gait,'desk',stop,t,frame,bodyAt)
     if(handoff(gait,frame,'desk')){
@@ -66,11 +85,14 @@ export function deskVisit(layout,drawing=false) {
       play.strands=play.hair(bodyAt(play.tick++/60))
     }
     const cut=play.cut??Infinity, wait=Math.min(enterTime+pause,cut+.35)
-    const draw=drawing?paperTime(t-enterTime,cut-enterTime):null
-    const look=draw?phase(draw.age,0,1.15):pulse(Math.min(t,cut),enterTime,enterTime+.67,enterTime+2,enterTime+pause)*
+    const draw=drawing?play.used?{age:work.age,ink:work.ink}:paperTime(t-enterTime,cut-enterTime):null
+    if(work)draw.work=work
+    const look=work?.busy?Math.max(phase(draw.age,0,1.15),work.hold.left)*(1-.9*work.hold.up):
+      draw?phase(draw.age,0,1.15):pulse(Math.min(t,cut),enterTime,enterTime+.67,enterTime+2,enterTime+pause)*
       (1-phase(t,Math.min(cut,enterTime+pause),wait+.001))
-    return {...frame,draw,look,turn:Math.min(t,cut)-enterTime, strands:play.strands,
-      returning:t>=Math.min(cut,enterTime+pause),time:t}
+    return {...frame,draw,look,turn:Math.min(t,work?.busy?t:cut)-enterTime, strands:play.strands,
+      told:work,papers:!!work&&t>3.1&&!(t>=limit()),
+      returning:t>=Math.min(cut,limit()),time:t}
   }
   return {start,update}
 }
@@ -87,7 +109,37 @@ export function applyDesk(pose,walk,seat) {
   Object.assign(walk,{x:pose.x,z:pose.z,yaw:pose.yaw,moving:false,atDesk:true,returning,seated:seat.sit===1})
 }
 
-export function study(a,{visit:s}) {
+// 写译稿时眼睛跟着笔走，隔两行看一眼原稿，卡住了就抬头想。递稿时把头抬起来看着你。
+function translate(a,{page,offer,turn,hold},look,cameraYaw) {
+  const {u,next,think,check}=page
+  const along=(u*(1-next))*look*(1-check)
+  a.yaw+=-.25*along+.35*check
+  a.eyes+=-2.1*along+2.2*check-3.1*think
+  a.pitch+=-.10*check-.24*think
+  a.roll+=.12*think-.05*check
+  a.down-=.16*check+.55*think
+  a.round+=.38*think
+  a.notice+=.34*think+.12*check
+  a.intent=(a.intent??0)+.36*look*(1-think)*(1-hold.up)
+  a.smile-=.12*look*(1-hold.up)
+  const pleased=turn?pulse(turn,.2,.7,1.2,2):0
+  a.smile+=.26*pleased
+  a.twitch+=.05*pleased+.06*think
+  const {up}=hold
+  if(!up)return
+  const nod=pulse(offer,3.85,4.1,4.16,4.5)
+  a.yaw+=Math.max(-.55,Math.min(.55,cameraYaw))*up
+  a.pitch+=-.37*up+.10*nod
+  a.roll+=.075*up*Math.sin((offer-3)*1.9)
+  a.down*=1-up
+  a.notice+=.42*pulse(offer,2.7,3.1,3.4,4)
+  a.smile+=.62*up
+  a.delight+=.55*pulse(offer,3.5,3.95,4.7,5.2)
+  a.parted+=.30*pulse(offer,3.2,3.5,4.2,4.8)
+  a.twitch+=.11*pulse(offer,3.1,3.3,3.4,3.9)
+}
+
+export function study(a,{visit:s},cameraYaw=0) {
   const {look,turn,sit,tilt,head,bow}=s
   a.tilt+=tilt+.070*look
   a.pitch+=head+.16*look+.052*look*Math.sin(turn*3.6)
@@ -105,5 +157,6 @@ export function study(a,{visit:s}) {
     a.yaw-=.14*look*Math.sin(turn*2.65-.75)+look*(.31-.235*transfer)
     a.shoulders+=.15*look
     a.sweep=.84*look
+    if(s.draw.work?.busy)translate(a,s.draw.work,look,cameraYaw)
   }
 }

@@ -7,7 +7,7 @@ import { createRig, rotate } from '@desk/room3d/actor/rig.mjs'
 import { createHair } from '@desk/room3d/actor/hair.mjs'
 import { flatHand } from '@desk/desktop3d/desk-hands.mjs'
 import { phase } from '@desk/room3d/actor/steps.mjs'
-import {greet,restHands,supportArms,swingArms} from './life/arms.mjs'
+import {greet,loosen,restHands,supportArms,swingArms} from './life/arms.mjs'
 import { hello,notice,presence } from './life/performance.mjs'
 import { fond,petArms } from './life/fish.mjs'
 import { bedVisit } from './life/bed.mjs'
@@ -16,8 +16,11 @@ import { restCycle,blendRest } from './life/rest.mjs'
 import { limbAngles } from './life/fit.mjs'
 import { settle } from './life/cushion.mjs'
 import { fitNeck } from './life/neck.mjs'
+import { yielding } from './life/ribbon.mjs'
 import {canStand,planExit,exits} from '../navigation.mjs'
 import { walkFrame } from './walk.mjs'
+import { carry } from './device.mjs'
+import { flinch } from './life/poke.mjs'
 import { fitPortrait, attend } from '../portrait/eyes/index.mjs'
 import { attachFringe } from '../portrait/fringe/index.mjs'
 import { shadeActor } from './finish.mjs'
@@ -25,7 +28,7 @@ import { deskVisit,applyDesk,study,drawingDuration } from './seat/visit.mjs'
 import { stationery } from './seat/paint.mjs'
 import { lapHands,turnHair } from './seat/move.mjs'
 
-export const gestureDurations = { plush: 5.75, wave: 3.25, notice:4.4, gaze: 7, window: 7, bed: 4, desk: drawingDuration }
+export const gestureDurations = { plush: 5.75, wave: 3.25, notice:4.4, gaze: 7, window: 7, bed: 4, desk: drawingDuration, device: Infinity }
 const release = .42
 const routines={window:windowVisit,bed:bedVisit}
 for(const [k,r] of Object.entries(routines))gestureDurations[k]=2*r.enter+r.stay+(r.leave??.83)
@@ -142,33 +145,43 @@ function poseArms(rig,pose,a) {
     const swing=sign*Math.cos(cycle-.27-.15*happy)*active*(1-.47*sleepy)
     const lift=active*(.42*hurry+.16*happy)+.09*happy*swing+.68*(pose.run??0)
     const width=1.315-.108*swing-.044*swing**2+active*(.105*happy+.063*hurry)
-    const wrist=vec(sign*(width+.14*a.stretch),-1.06,.79-.031*active+(.351+.047*happy)*swing+.13*hurry*active)
+    // 胳膊垂在身侧，手挨着裙边，只比胯略靠前。
+    const wrist=vec(sign*(width+.14*a.stretch),-1.06,.37-.031*active+(.351+.047*happy)*swing+.13*hurry*active)
     const soft=a.sleeve??0
     const open=side==='L'?(a.leftArm??0):0
-    wrist.x+=sign*(.23*open-(.119+.057*sign)*soft+.043*active*Math.sin(cycle-.45))
+    wrist.x+=sign*(.23*open-.018*soft+.043*active*Math.sin(cycle-.45))
     wrist.z-=.54*open
-    wrist.z+=soft*(.134*sign+.073*Math.sin(pose.lifeTime*1.27+.68*sign))
+    wrist.z+=soft*(.052*sign+.046*Math.sin(pose.lifeTime*1.27+.68*sign))
     wrist.z+=(.048+.156*swing)*(pose.run??0)
     const gentle=(a.idle??0)*Math.sin(pose.lifeTime*1.71-.78*sign)
-    wrist.z+=.093*gentle+.072*(a.idle??0)*sign
+    wrist.z+=.056*gentle
     wrist.x+=.043*sign*gentle
-    if(a.loose)wrist.x+=sign*a.loose*(sign<0?.17+.112*(1-a.hold):.117)
+    if(a.loose)wrist.x-=sign*a.loose*.05
     if(side==='L')wrist.z+=.25*a.bow
     rig.poseHand(side,wrist,flatHand(side),0,0,{weight:0,free:1,back:Math.max(0,-swing)**2,
-      bend:.372+.101*gentle+(.14+.14*sign)*soft-.58*open+.042*active-.152*sign*pose.beat+lift+.053*a.breath*(1-active)+.21*a.stretch,
+      bend:.31+.06*gentle+(.035+.025*sign)*soft-.29*open+.042*active-.152*sign*pose.beat+lift+.053*a.breath*(1-active)+.21*a.stretch,
       trail:.086+.061*sign*soft+.09*open+(.147*sign*Math.cos(cycle-.5)-.09)*active})
   }
+  // 小跑松松握拳。两手在身前交叠时手指照旧伸平，蜷着会戳进围裙。
+  rig.grip(1-(a.foldHands??0),(pose.run??0)*active)
   rig.poseFingers(0,0,0,1)
+  rig.grip()
   swingArms(rig,pose)
   if(a.idle)restHands(rig,pose,a)
   if(a.wave)greet(rig,a)
 }
 
-export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=true,painting=true,response,parts,fringeInertia=false}) {
+// social 给出手机和平板的姿势，没有就不拿这两样。
+export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=true,painting=true,response,parts,fringeInertia=false,social}) {
   const pen=seating&&painting?stationery(scene,layout,parts?.desk):null
   const chair=seating?deskVisit(layout,painting):null
   const life=restCycle(layout,routines)
   const rig=createRig(model,.2)
+  // 所有要用到垂手指形的动作都从这里取，中途换姿势时手指不会跳。
+  const {poseFingers}=rig
+  let soft=1,fist=0
+  rig.grip=(relaxed=1,clench=0)=>{soft=relaxed;fist=clench}
+  rig.poseFingers=(fold,open,grasp,free)=>{poseFingers(fold,open,grasp,free);loosen(rig,free*soft,fist)}
   rig.neck=fitNeck(rig,parts?.neck)
   const loungeLegs=limbAngles(rig)
   const gait={start:layout.start}
@@ -178,11 +191,13 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   fitPortrait(rig,parts?.eyes)
   const fringe=attachFringe(model,rig,parts?.fringe)
   const flow=fringeInertia&&fringe?floatingLocks(fringe,parts.fringe):null
+  const device=social?carry(social(rig)):null
   const cushion=settle(rig,layout)
+  const cloth=yielding(rig)
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
   scene.add(rig.root)
   let previous,freeSince=0,lastStill=0
-  function update({time,target=null,reenter=null,style='daily',gesture=null,lookAt=null,cameraPosition=null}) {
+  function update({time,target=null,reenter=null,style='daily',gesture=null,poke=null,lookAt=null,cameraPosition=null}) {
     // 离线重播从头开始时，不能把上一次离场的脚印当作新的初始站位。
     if(time<gait.gait?.time){
       gait.depart=null
@@ -204,11 +219,12 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     let activity=life.update(time,gesture,gait)
     if(routines[previous?.name])previous=null
     const releasing=previous && time>=previous.until
+    const held=device?.step(time,gesture)
     if(!seat&&!activity){
       if(!gait.gait&&gait.start.exit)gait.depart=gait.start.exit
       const leaving=gait.depart
       const automatic=leaving&&gesture?.name===leaving&&gesture.until==null
-      gait.target=leaving?(!target||automatic?exits[leaving]:target):releasing?null:target
+      gait.target=leaving?(!target||automatic?exits[leaving]:target):releasing||(held&&gesture?.name!=='device')?null:target
     }
     gait.style=style
     const {pose,walk}=walkFrame(gait,time,{planWalk:route,floorY})
@@ -231,7 +247,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(previous && previous.cameraYaw==null && !walk.moving && cameraPosition) previous.cameraYaw=lookYaw(cameraPosition,pose)
     pose.lifeTime=time
     // 刚从座位交还导航时先站稳。小动作只在真正闲置后出现，不能从全局时钟中途跳入。
-    const engaged=!!(activity||seat||walk.moving||previous)
+    const engaged=!!(activity||seat||walk.moving||previous||held)
     if(!engaged)lastStill=time
     // 刚才站在家具入口时，原地重新坐下也要先松开手。保存指令到来前最后一帧的空闲秒数。
     pose.idleClock=Math.max(0,(engaged?lastStill:time)-freeSince)
@@ -239,8 +255,10 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(engaged&&time-lastStill>.37)freeSince=time
     const a=expression(pose,time,walk.moving?null:previous,lookAt,cameraPosition,floorY)
     if(activity)routines[activity.site].expression(a,activity)
-    if(seat) study(a,pose)
+    if(seat) study(a,pose,lookYaw(cameraPosition,pose))
     presence(a,pose,time,previous)
+    flinch(a,poke,time)
+    if(held)device.face(a,held)
     const reacting=previous?.name==='notice'&&!walk.moving
     if(reacting)response?.body?.(a,pose,previous,time,lookAt)
     if(activity?.site==='bed')response?.rest?.(a,pose,time)
@@ -248,6 +266,10 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     poseBody(rig,hair,pose,time,a)
     sprintHair(rig,pose,time)
     poseArms(rig,pose,a)
+    if(held){
+      device.hands(held)
+      walk.told=held
+    }
     const support=(a.fish||seat?.lift)?supportArms(rig):null
     if(a.fish){walk.palm=petArms(rig,a,pose,layout);walk.touch=a.fish.push;walk.site='plush';walk.phase=walk.touch>0?'pet':a.fish.feel?'reach':'watch'}
     if(reacting)response?.hands?.(rig,a,pose,previous,time,lookAt)
@@ -259,6 +281,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     }
     if(seat) lapHands(rig,pose)
     if(seat?.draw)pen.paint(rig,seat.draw)
+    pen?.tidy(time,seat)
     if(a.fish)support(a.fish.crouch,a.fish.reach)
     if(seat?.lift)support(seat.lift,seat.lift)
     if(seat?.lift)for(const m of sleeves){
@@ -266,6 +289,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
       m.morphTargetInfluences[0]*=1-.72*seat.lift
     }
     rig.root.updateMatrixWorld(true)
+    cloth(pose)
     cushion(activity,pose,walk)
     // 手指按本帧床面与身体坐标测量，早一帧的逆矩阵会把上一帧的速度再叠给指尖。
     if(activity?.finishHands){
@@ -275,6 +299,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     flow?.follow(time)
     light()
     if(seat){
+      if(seat.told)walk.told=seat.told
       walk.busy=true;walk.site='desk';walk.age=seat.time
       walk.phase=seat.returning?'return':seat.draw?.age>0?'paint':'sit'
     }

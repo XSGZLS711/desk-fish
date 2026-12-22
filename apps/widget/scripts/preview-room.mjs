@@ -1,4 +1,5 @@
-// 本地试演独立进程。直接加载同一张房间页，不装挂件的预加载脚本，不读桥或用户的设置。
+// 本地试看独立进程。直接加载同一张房间页，不装挂件的预加载脚本，不读桥或用户的设置。
+// 加 --activity=translate 之类，推开门时她已经在做这件事。
 import { app, BrowserWindow } from 'electron'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,18 +7,16 @@ import { fileURLToPath } from 'node:url'
 
 const smoke = process.argv.includes('--smoke')
 const option = name => process.argv.find(arg => arg.startsWith('--' + name + '='))?.slice(name.length + 3)
-const query = {}
-if (['wide', 'side', 'close'].includes(option('shot'))) query.shot = option('shot')
-if (Number.isFinite(Number(option('at'))) && Number(option('at')) >= 0) query.at = option('at')
+const query = option('activity') ? { activity: option('activity') } : {}
 
-app.setName('啾啾的立体小屋')
+app.setName('啾啾的灯塔房间')
 app.setPath('userData', join(tmpdir(), 'desk-fish-room-preview'))
 let room
 app.on('window-all-closed', () => app.quit())
 
 app.whenReady().then(async () => {
   room = new BrowserWindow({
-    title: '啾啾的立体小屋', width: 1120, height: 760, minWidth: 320, minHeight: 240,
+    title: '啾啾的灯塔房间', width: 1120, height: 760, minWidth: 320, minHeight: 240,
     show: false, backgroundColor: '#172746',
     webPreferences: {
       contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false,
@@ -42,10 +41,10 @@ app.whenReady().then(async () => {
     check()
     setTimeout(() => resolve(false), 20000)
   })`)
-  if (!ready) throw new Error('立体小屋首帧未完成')
-  console.log('立体小屋首帧通过')
+  if (!ready) throw new Error('灯塔房间首帧未完成')
+  console.log('灯塔房间首帧通过')
   app.exit(0)
 }).catch(error => {
-  console.error('[立体小屋]', error.message)
+  console.error('[灯塔房间]', error.message)
   app.exit(1)
 })

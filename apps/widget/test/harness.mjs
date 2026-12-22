@@ -17,8 +17,7 @@ import { missingModels } from '../lib/models.mjs'
 import { widgetDesk } from '../desktop3d/widget.mjs'
 import { statusInterval } from '../desktop3d/follow.mjs'
 import { roomSignals, roomActivity } from '../room3d/activity.mjs'
-import { createRoomLife } from '../room3d/life.mjs'
-import { explainWalkStyle } from '../room3d/walk-style.mjs'
+import { chooseWalkStyle } from '../room3d/walk-style.mjs'
 import * as life from '../lib/life.mjs'
 import * as interact from '../room/lib/interact.mjs'
 import * as sound from '../room/lib/sound.mjs'
@@ -57,7 +56,7 @@ export function element() {
   const properties = {}
   return {
     listeners, properties, hidden: true, value: '', focus() { this.focused = true },
-    style: { setProperty(name, value) { properties[name] = value } }, dataset: {}, textContent: '', title: '', offsetWidth: 240,
+    style: { setProperty(name, value) { properties[name] = value } }, dataset: {}, textContent: '', title: '', offsetWidth: 240, offsetHeight: 40,
     src: '', complete: true, naturalWidth: 328, children: [],
     appendChild(child) { this.children.push(child); return child },
     querySelector() { return null },
@@ -284,10 +283,48 @@ export function preloadRoom(app, win, options = {}) {
 }
 
 /**
+ * 灯塔画室的替身，它的 create 交给 roomRenderer 当 createStage。记下挂件交来的动作、作息、灯和天色。
+ * 什么时候载好（auto: false 时手动 finish / fail）、她做到哪一步、点中了什么，都由测试决定。
+ */
+export function lighthouse({ auto = true } = {}) {
+  const visits = []
+  function create(host) {
+    const loading = Promise.withResolvers()
+    const visit = {
+      host, calls: [], actions: [], environment: {}, lamps: [], skies: [], held: null, paused: null, opened: 0, freed: null,
+      get current() { return visit.actions.at(-1) },
+      /** 她做到了哪一步。真的画室画完那一帧才会报。 */
+      report(phase, command = visit.current) { host.report({ ...command, phase }) },
+      finish() { loading.resolve(stage) },
+      fail(error = new Error('模拟载入失败')) { loading.reject(error) },
+    }
+    const on = (name, note) => (value) => {
+      assert.equal(visit.freed, null, '房间收回以后不该再碰它：' + name)
+      visit.calls.push(name)
+      note(value)
+    }
+    const stage = {
+      perform: on('perform', (command) => visit.actions.push({ ...command })),
+      setEnvironment: on('environment', (next) => Object.assign(visit.environment, next)),
+      setLamp: on('lamp', (lit) => visit.lamps.push(lit)),
+      setSky: on('sky', (name) => visit.skies.push(name)),
+      hold: on('hold', (held) => { visit.held = held }),
+      pause: on('pause', (paused) => { visit.paused = paused }),
+      open: on('open', () => { visit.opened++ }),
+      dispose: on('dispose', ({ afterPresent = false } = {}) => { visit.freed = { afterPresent } }),
+    }
+    visits.push(visit)
+    if (auto) visit.finish()
+    return loading.promise
+  }
+  return { create, visits, get at() { return visits.at(-1) } }
+}
+
+/**
  * 在 vm 里跑 room/room.js（小屋页面）和真实的 room3d/controller.mjs，元素按 room/index.html 里的 id 建。
  * @param {{ search?: string, fish?: object|null, reduced?: boolean, random?: Function|null, createStage?: Function }} options
  *   fish：window.fish 替身（null = 浏览器直接打开）；search：location.search；random：固定随机数；
- *   createStage：三维画面替身，不给就一直停在载入中。页面要等一轮 settled() 才接好小屋。
+ *   createStage：灯塔画室的替身（见 lighthouse），不给就一直停在载入中。页面要等一轮 settled() 才接好小屋。
  */
 export function roomRenderer({ search = '', fish = {}, reduced = false, random = null, createStage = () => new Promise(() => {}) } = {}) {
   const time = clock()
@@ -325,9 +362,6 @@ export function roomRenderer({ search = '', fish = {}, reduced = false, random =
     view.children = children
     for (const child of children) child.remove = () => { view.children = view.children.filter((el) => el !== child) }
   }
-  const cameras = Array.from(html.matchAll(/data-shot="(\w+)"/g), ([, shot]) => part({ dataset: { shot } }))
-  els['room3d-controls'].querySelectorAll = () => cameras
-  for (const id of ['room3d-walk', 'room3d-replay']) { const label = element(); els[id].querySelector = () => label }
   const text = element(), task = element()
   els.bubble.querySelector = () => text
   els['laptop-screen'].querySelector = () => task
@@ -344,10 +378,10 @@ export function roomRenderer({ search = '', fish = {}, reduced = false, random =
   const media = Object.assign(element(), { matches: reduced })
   const windowListeners = {}, docListeners = {}
   const context = vm.createContext({
-    ...room, ...life, ...interact, ...sound, roomActivity, createRoomLife, explainWalkStyle, Date, JSON, URLSearchParams,
+    ...room, ...life, ...interact, ...sound, roomActivity, chooseWalkStyle, Date, JSON, URLSearchParams,
     console: { ...console, warn() {} },
     Math: random ? Object.create(Math, { random: { value: random } }) : Math,
-    setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, requestAnimationFrame: (fn) => time.requestAnimationFrame(fn), cancelAnimationFrame: (id) => time.cancelAnimationFrame(id),
+    setTimeout: time.setTimeout, clearTimeout: time.clearTimeout,
     performance: { now: time.now },
     location: { search },
     createStage,
@@ -360,17 +394,17 @@ export function roomRenderer({ search = '', fish = {}, reduced = false, random =
       addEventListener(name, fn) { (docListeners[name] ??= []).push(fn) },
     },
   })
-  const controller = read('room3d/controller.mjs').replace(/^import .*$/gm, '').replace(/^export /gm, '')
+  const controller = read('room3d/controller.mjs').replace(/^export /gm, '')
+    .replaceAll('import.meta.url', JSON.stringify(new URL('../room3d/controller.mjs', import.meta.url).href))
   vm.runInContext(`var bindRoom = (() => {\n${controller}\nreturn options => bindRoom(options, createStage)\n})()`, context)
   vm.runInContext(read('room/room.js').replace(/^import \{[\s\S]*?\} from '[^']+'\n/gm, ''), context)
   return {
-    time, els, text, task, api, media, cameras, callbacks, windowListeners, interactions,
-    stage: els.stage, bubble: els.bubble, growth: els.growth,
+    time, els, text, task, api, media, callbacks, windowListeners, interactions, view,
+    stage: els.stage, bubble: els.bubble, growth: els.growth, caption: els['room3d-caption'], notice: els['room3d-notice'],
     ready: () => ready,
     demo: () => context.window.roomDemo,
     mode: () => context.document.body.dataset.room3d,
     send: (name, payload) => callbacks[name]?.(payload),
-    key: (key) => { for (const fn of docListeners.keydown ?? []) fn({ key, target: context.document.body, preventDefault() {} }) },
     visible(shown) {
       context.document.visibilityState = shown ? 'visible' : 'hidden'
       for (const fn of docListeners.visibilitychange ?? []) fn()

@@ -50,6 +50,8 @@ function lamp(scene,objects,key) {
   let on=true,f=1
   return {
     hit(){on=!on;return (reading?'床头灯':'星星灯')+(on?'亮了':'熄了')},
+    set(lit){on=lit},
+    get on(){return on},
     get value(){return f},
     frame(dt) {
       f+=(Number(on)-f)*(1-Math.exp(-dt*9.8))
@@ -62,7 +64,8 @@ function lamp(scene,objects,key) {
     }
   }
 }
-export function livingObjects(scene,registrations){
+// pressed 在按下灯的开关后叫一声，带上两盏灯各自的开关，给挂件配音效和记住你的选择。
+export function livingObjects(scene,registrations,pressed){
   scene.updateMatrixWorld(true)
   const items={}
   let readingAt=-Infinity
@@ -86,7 +89,10 @@ export function livingObjects(scene,registrations){
     function trigger(t){
       if(key==='bedLight')readingAt=t
       t0=t
-      return response?.hit()??(key==='orb'?'灯塔下雪了':'看看墙上的风景')
+      if(!response)return key==='orb'?'灯塔下雪了':'看看墙上的风景'
+      const text=response.hit()
+      pressed?.(Object.fromEntries(Object.entries(items).filter(([,i])=>i.response).map(([k,i])=>[k,i.response.on])))
+      return text
     }
     items[key]={parts,targets,response,trigger,act(t,p,wait){
       if(p&&key==='artwork')chosen=targets.reduce((i,b,j)=>p.distanceTo(b)<p.distanceTo(targets[i])?j:i,0)
@@ -130,5 +136,7 @@ export function livingObjects(scene,registrations){
     lastLight(time){return {age:time-readingAt,state:(items.bedLight?.response?.value??1)>.5}},
     update({time,dt,gesture}){for(const key in items)items[key].frame(dt,time,gesture)},
     power(key){return items[key]?.response?.value??1},
+    // 星星灯和床头灯一起亮或一起熄，跟着她的作息走。kept 里有你按过的，就照你的。
+    light(lit,kept){for(const key in items)items[key].response?.set(kept?.[key]??lit)},
   }
 }

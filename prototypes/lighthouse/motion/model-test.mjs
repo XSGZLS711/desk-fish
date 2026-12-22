@@ -1,21 +1,14 @@
-// 只在命令行测试中注册本地模块别名。载入原骨架和小鲸网格，不联网也不启动挂件。
-import { registerHooks } from 'node:module'
+// 只在命令行测试中载入原骨架和小鲸网格，不联网也不启动挂件。
 import { readFileSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
-const source = process.env.DESK_ROOT || process.env.DESK_SOURCE
-const project = source ? pathToFileURL(source + '/') : new URL('../../../', import.meta.url)
+import { project } from './alias.mjs'
 const actor = 'docs/blender/tripo/standing/jiujiu-h35.glb'
-const widget = new URL('apps/widget/', project)
-registerHooks({ resolve(key, context, next) {
-  if (key === 'three') key = '@desk/spike3d/vendor/three.module.js'
-  if (key==='three/addons/utils/BufferGeometryUtils.js') key='@desk/spike3d/vendor/BufferGeometryUtils.js'
-  if (key.startsWith('@desk/')) key = new URL(key.slice(6), widget).href
-  return next(key, context)
-} })
 export const T = await import('three')
 const { GLTFLoader } = await import('@desk/spike3d/vendor/GLTFLoader.js')
 globalThis.self = globalThis
 globalThis.createImageBitmap = async () => ({width:128,height:128})
+// 译稿的信头和字画在画布上。这里只量几何，画笔落空即可。
+const brush = new Proxy({}, { get: () => () => {}, set: () => true })
+globalThis.document = { createElement: () => ({ getContext: () => brush }) }
 export async function glb(path) {
   const input = new URL(path, project)
   const override = path === actor ? process.env.DESK_ACTOR :
@@ -26,14 +19,6 @@ export async function glb(path) {
   return new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'')
 }
 export const model = await glb(actor)
-export async function oldScene() {
-  const {placeCompanion}=await import('@desk/room3d/actor/companion.mjs')
-  const {scene} = await glb('apps/widget/room3d/scene/room.glb')
-  placeCompanion(scene)
-  scene.getObjectByName('鲸鱼软墩').position.set(.3,0,2.13)
-  scene.updateMatrixWorld(true)
-  return scene
-}
 export function vertices(obj,visit){
   obj.updateWorldMatrix(true,false)
   obj.skeleton?.update()

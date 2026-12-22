@@ -6,16 +6,17 @@
 #weather{top:var(--inset);left:var(--inset)}
 #view{top:var(--inset);right:var(--inset)}
 #trip{bottom:var(--inset);left:var(--inset)}
-button,select,label{font:500 13px/1.35 "PingFang SC",system-ui,sans-serif;color:inherit;cursor:pointer}
-button,select{border:0;padding:0;background:transparent}
-button,label{display:inline-flex;align-items:center;gap:5px;justify-content:center;min-height:33px;padding:0 10px;border-radius:20px;white-space:nowrap;transition:background-color .2s,color .2s}
-button[aria-pressed=true]{background:#ffe0aa;color:#4c2d2c}
-button:hover,label:hover{background-color:#ffffff22}
-button[aria-pressed=true]:hover{background:#ffebc4}
-button:active{transform:translateY(1px)}
-button:focus-visible,select:focus-visible{outline:2px solid #fbd088;outline-offset:2px}
-b{width:1px;height:16px;background:#fff6;margin:0 2px}
-select{font:inherit;max-width:75px;height:33px;color-scheme:dark}
+/* 挂件的房间页还有别的按钮和对话框，元素样式只作用在这层控件里，优先级保持和裸标签一样低。 */
+:where(#hud) :is(button,select,label){font:500 13px/1.35 "PingFang SC",system-ui,sans-serif;color:inherit;cursor:pointer}
+:where(#hud) :is(button,select){border:0;padding:0;background:transparent}
+:where(#hud) :is(button,label){display:inline-flex;align-items:center;gap:5px;justify-content:center;min-height:33px;padding:0 10px;border-radius:20px;white-space:nowrap;transition:background-color .2s,color .2s}
+:where(#hud) button[aria-pressed=true]{background:#ffe0aa;color:#4c2d2c}
+:where(#hud) :is(button,label):hover{background-color:#ffffff22}
+:where(#hud) button[aria-pressed=true]:hover{background:#ffebc4}
+:where(#hud) button:active{transform:translateY(1px)}
+:where(#hud) :is(button,select):focus-visible{outline:2px solid #fbd088;outline-offset:2px}
+:where(#hud) b{width:1px;height:16px;background:#fff6;margin:0 2px}
+:where(#hud) select{font:inherit;max-width:75px;height:33px;color-scheme:dark}
 #story{bottom:var(--inset);right:var(--inset);display:flex;gap:7px;min-height:41px;padding:0 15px;color:var(--gold);background:#352035cf;border-color:#ffdb9c94}
 #story:hover{background:#654255}
 #cue{width:39px;height:39px;padding:0;transform:translate(-50%,-50%);background:none}
@@ -28,14 +29,14 @@ select{font:inherit;max-width:75px;height:33px;color-scheme:dark}
 #tips button{background:#ffe0aa;color:#4c2d2c;padding:0 16px}
 [hidden]{display:none!important}
 @media(max-width:640px),(max-height:450px){
-  button,label{min-height:30px;padding:0 7px;gap:3px;font-size:12px}
-  button svg,label svg{width:16px;height:16px}
+  :where(#hud) :is(button,label){min-height:30px;padding:0 7px;gap:3px;font-size:12px}
+  :where(#hud) :is(button,label) svg{width:16px;height:16px}
   #story{min-height:38px;font-size:12px;padding:0 11px}
   #weather span{display:none}
   #trip b,#trip label svg{display:none}
 
 }
-@media(max-width:390px){#story svg{display:none}#view span{display:none}button,label{padding:0 5px}}
+@media(max-width:390px){#story svg{display:none}#view span{display:none}:where(#hud) :is(button,label){padding:0 5px}}
 @media(prefers-reduced-motion:reduce){#cue::before{animation:none}}
 
 @media(max-width:455px){
@@ -45,7 +46,7 @@ select{font:inherit;max-width:75px;height:33px;color-scheme:dark}
 }
 @media(max-width:340px){
   :root{--inset:7px}
-  button,label{padding:0 4px}
+  :where(#hud) :is(button,label){padding:0 4px}
   #trip{min-width:min(292px,94vw)}
 }
 

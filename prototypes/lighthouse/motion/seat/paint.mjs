@@ -1,6 +1,7 @@
-// 只画纸边的一颗四芒星。坐标从髋心量，正 X 向她的左手，正 Z 朝纸张深处。
+// 平时只画纸边的一颗四芒星，有译稿时改写译稿。坐标从髋心量，正 X 向她的左手，正 Z 朝纸张深处。
 import * as T from 'three'
 import { dressPencil } from './pencil.mjs'
+import { manuscript,steady,tipAt } from './draft.mjs'
 import { phase } from '@desk/room3d/actor/steps.mjs'
 import { rotate } from '@desk/room3d/actor/rig.mjs'
 import { flatHand, guidePen } from '@desk/desktop3d/desk-hands.mjs'
@@ -130,11 +131,14 @@ export function stationery(scene,layout,source) {
   }
   const touch=touchShade(desk)
   const draw=inkRibbon(desk)
+  const letter=manuscript(desk)
   desk.updateMatrixWorld(true)
 
-  function place({age,ink}) {
+  function place({age,ink,work}) {
     const transfer=phase(age,grip,land)
-    const tip=dock.clone().lerp(markAt(ink),transfer)
+    const point=markAt(ink)
+    if(work?.mix)point.lerp(tipAt(work.page),work.mix)
+    const tip=dock.clone().lerp(point,transfer)
     tip.y+=.053*Math.sin(Math.PI*transfer)
     tip.z+=.008*Math.sin(Math.PI*transfer)
     const unit=new T.Object3D()
@@ -147,12 +151,19 @@ export function stationery(scene,layout,source) {
     return {w:tip.clone().addScaledVector(wrist.sub(unit.position),.2),palm,open}
   }
   place({age:0,ink:0})
-  function paint(rig,{age,ink}){
-    const {w,palm,open}=place({age,ink})
-    touch(phase(age,1.01,1.34))
+  let last=null
+  // 桌上的稿纸什么时候铺开、收走。她离开座位以后也要把飘走的那几张收完。
+  function tidy(time,seat){
+    letter.update(last===null?0:Math.max(0,time-last),seat?.draw?.work,!!seat?.papers)
+    last=time
+  }
+  function paint(rig,{age,ink,work}){
+    const {w,palm,open}=place({age,ink,work})
+    touch(phase(age,1.01,1.34)*(1-(work?.mix??0)))
     draw(ink)
-    if(age<=0)return
-    const right=phase(age,.23,reach), left=phase(age,.08,1.34)
+    const hold=work?.hold??{left:0,right:0,grip:0,up:0,held:0,shove:0}
+    if(age<=0&&!hold.left)return
+    const right=Math.max(phase(age,.23,reach),hold.right), left=Math.max(phase(age,.08,1.34),hold.left)
     const hand=(side,goal,rotation,amount)=>{
       if(!amount)return
       const from=desk.worldToLocal(rig.bones['Hand'+side].getWorldPosition(v()))
@@ -162,7 +173,7 @@ export function stationery(scene,layout,source) {
       const q=rotate(.18,0,0).multiply(flatHand(side,.42)).slerp(rotation,amount)
       const world=desk.localToWorld(wrist)
       const target=rig.root.worldToLocal(world)
-      rig.poseHand(side,target,q,1,0,{weight:.83*amount,y:target.y+.015})
+      rig.poseHand(side,target,q,1,0,{weight:.83*amount*(1-hold.up),y:target.y+.015})
       // 中间行程让掌心随前臂抬起。到达纸角与取笔位置时还原精确指姿。
       if(amount<1){
         const hand=rig.bones['Hand'+side]
@@ -174,12 +185,24 @@ export function stationery(scene,layout,source) {
         hand.quaternion.premultiply(new T.Quaternion().slerp(delta,load))
       }
     }
-    hand('L',v(.128,.4434,.285),flatHand('L',.44),left)
+    const rest={wrist:v(.128,.4434,.285),palm:flatHand('L',.44)}
+    if(work?.mix){
+      const page=steady(work)
+      rest.wrist.lerp(page.wrist,work.mix);rest.palm.slerp(page.palm,work.mix)
+    }
+    if(hold.grip){
+      const l=letter.grip(rig,work,'L'),r=letter.grip(rig,work,'R')
+      rest.wrist.lerp(l.wrist,hold.grip);rest.palm.slerp(l.palm,hold.grip)
+      w.lerp(r.wrist,hold.grip);palm.slerp(r.palm,hold.grip)
+    }
+    hand('L',rest.wrist,rest.palm,left)
     hand('R',w,palm,right)
-    rig.poseFingers(1,open,right,0)
+    rig.poseFingers(1,open,right*(1-hold.grip),0)
     const pinky=rig.bones.Little01L
     const axis=v(1,0,0).applyQuaternion(rig.bones.HandL.getWorldQuaternion(new T.Quaternion()).invert().multiply(rig.root.quaternion))
-    pinky.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(axis,.303*left))
+    pinky.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(axis,.303*left*(1-hold.held)))
+    // 举着稿子时手指按捧平板的样子扣住两边。
+    if(hold.held)for(const key in rig.desk.local)if(/0[12][LR]$/.test(key))rig.bones[key].quaternion.slerp(rig.desk.local[key],hold.held)
   }
-  return {paint,dispose(){desk.removeFromParent();desk.traverse(m=>{m.geometry?.dispose();m.material?.dispose()})}}
+  return {paint,tidy,dispose(){desk.removeFromParent();desk.traverse(m=>{m.geometry?.dispose();m.material?.dispose()})}}
 }

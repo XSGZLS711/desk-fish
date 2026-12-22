@@ -1,5 +1,5 @@
 /**
- * 小屋里的点选（纯函数，不碰 DOM）：戳她几下该说什么、睡着时几下才叫得醒、台灯的开关、笔记本上显示什么。
+ * 小屋里的点选（纯函数，不碰 DOM）：戳她几下该说什么、睡着时几下才叫得醒、笔记本上显示什么。
  * 测试：test/interact.test.mjs。
  */
 
@@ -47,22 +47,6 @@ export function pokeStep(p, { now, day = dayKey(now), asleep = false } = {}) {
     : POKE_LINES[Math.min(POKE_LINES.length, next.streak) - 1]
   return { pokes: next, line, wake: false }
 }
-
-// ───────────────────────── 台灯 ─────────────────────────
-/**
- * - routineOff：作息要不要熄灯（睡觉 / 离线）
- * - user：你点灯设的 true / false；null = 跟作息。作息一切换（她入睡 / 醒来）就清掉
- */
-export function createLamp() { return { user: null, routineOff: false } }
-export function lampIsOn(l) { return l.user ?? !l.routineOff }
-/** 作息切换：灯回到作息定的样子，用户设的失效。没变就原样。 */
-export function lampRoutine(l, routineOff) {
-  if (Boolean(l.routineOff) === Boolean(routineOff)) return l
-  return { ...l, routineOff: Boolean(routineOff), user: null }
-}
-const setUser = (l, on) => ({ ...l, user: on === !l.routineOff ? null : on })
-/** 点一下台灯。 */
-export function lampPress(l) { return setUser(l, !lampIsOn(l)) }
 
 // ───────────────────────── 笔记本 ─────────────────────────
 export const LAPTOP_SCREEN_MS = 5_000
