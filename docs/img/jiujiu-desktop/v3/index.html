@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>啾啾的桌边时光 · 第三版</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; color: #27294e; background: #efedf7; min-height: 100svh; display: grid; align-content: center;
+    font: 15px/1.6 -apple-system, "PingFang SC", sans-serif }
+  main { width: min(1100px,94vw); margin: 28px auto }
+  header, nav, .buttons, .track, footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+  header, footer, .buttons { justify-content: space-between }
+  h1, h2, p { margin: 0 }
+  h1 { font-size: 25px; font-weight: 650; letter-spacing: .04em }
+  h2 { font-size: 18px }
+  button, a { font: inherit; color: inherit; cursor: pointer }
+  button { padding: 6px 12px; border: 0; border-radius: 10px; background: transparent }
+  button:hover { background: #dfe4f6 }
+  button:focus-visible, input:focus-visible { outline: 3px solid #6776c8; outline-offset: 2px }
+  button[aria-pressed="true"], #play { background: #393d71; color: #fff }
+  article { display: grid; grid-template-columns: minmax(0,1fr) 279px; background: #fff; margin: 20px 0 14px;
+    border-radius: 20px; overflow: hidden; box-shadow: 0 12px 35px #2521610a }
+  section { display: grid; align-content: center; background: #faf6ef; padding: 16px }
+  video { width: min(257px,100%); aspect-ratio: 257/310; margin: auto; display: block; cursor: pointer }
+  video.large, video.pair { width: min(514px,100%) }
+  video.pair { aspect-ratio: 514/310 }
+  video.pair.large { width: min(1028px,100%) }
+  article:has(.pair.large) { grid-template-columns: 1fr }
+  article:has(.pair.large) #marks { grid-template-columns: repeat(auto-fit,minmax(130px,1fr)) }
+  #legend { font-size: 13px; margin: 0 auto 8px; width: min(514px, 100%); color: #5f537c; letter-spacing: .04em; text-align: center }
+  #legend span { display: inline-block; width: 50% }
+  section:has(video.large) #legend { width: min(1028px,100%) }
+  nav { font-size: 14px; gap: 3px; margin-top: 6px }
+  #still { color: #454a87; text-underline-offset: 4px; margin-top: 10px }
+  footer { gap: 16px }
+  #note { max-width: 42em }
+  article:has(video.pair:not(.large)) { grid-template-columns: minmax(0,1fr) min(34%,340px) }
+  @media (max-width:880px) { article:has(video.pair:not(.large)) { grid-template-columns: 1fr } }
+  .controls { display: none; width: min(520px,100%); margin: 15px auto 0 }
+  .track { flex-wrap: nowrap; font-variant-numeric: tabular-nums; font-size: 13px }
+  .track input { flex: 1; min-width: 0; accent-color: #4d548e }
+  .buttons { margin-top: 9px; font-size: 14px }
+  .buttons button { flex: 1 0 auto; border: 1px solid #43427321 }
+  aside { padding: 26px 20px; display: flex; flex-direction: column; gap: 8px }
+  aside p, footer { font-size: 13px; color: #666783 }
+  #marks { display: grid; gap: 4px; margin: 8px 0 }
+  #marks button { display: flex; align-items: center; gap: 14px; text-align: left; padding: 8px 10px }
+  #marks button[aria-current="true"] { color: #343868; background: #ebeffc; font-weight: 600 }
+  #marks span { color: #626793; font-size: 13px; font-variant-numeric: tabular-nums }
+  footer a { text-underline-offset: 4px }
+  .collection { grid-template-columns: minmax(0,1fr) 388px }
+  .collection #marks { grid-template-columns: repeat(2, minmax(0,1fr)) }
+  .collection #marks button { gap: 9px; font-size: 14px; padding: 7px 8px }
+  @media(max-width:840px) {
+    article, .collection { grid-template-columns: 1fr }
+    aside { padding: 18px }
+    #marks { grid-template-columns: repeat(auto-fit,minmax(135px,1fr)) }
+    #marks button { gap: 6px; font-size: 14px; padding: 6px 3px }
+    button { padding: 6px 9px }
+  }
+  @media(max-width:405px) {
+    .collection #marks button { gap: 4px; padding: 6px 0; font-size: 13px }
+    .collection #marks span { font-size: 11px }
+  }
+</style>
+<main>
+  <header>
+    <h1>啾啾的桌边时光 · 第三版</h1>
+    <nav aria-label="选择样片">
+      <button data-clip="day" aria-pressed="true">连看 18 段</button>
+      <button data-clip="ring" aria-pressed="false">回应与来信</button>
+      <button data-clip="nap" aria-pressed="false">抱鲸鱼</button>
+      <button data-clip="desk" aria-pressed="false">睡醒接稿</button>
+      <button data-clip="wave" aria-pressed="false">递稿与收桌</button>
+      <button data-clip="share" aria-pressed="false">分享视频</button>
+      <button data-clip="laptop" aria-pressed="false">手机换电脑</button>
+      <button data-clip="joy" aria-pressed="false">等你与欢呼</button>
+    </nav>
+  </header>
+  <article class="collection">
+    <section aria-label="看片">
+      <div id="legend" hidden><span>左 · 第二版</span><span>右 · 第三版</span></div>
+      <video controls muted playsinline preload="auto" src="day.mp4" aria-label="啾啾桌边动作"></video>
+      <div class="controls">
+        <div class="track">
+          <output id="time">0.00 秒</output>
+          <input id="frame" type="range" aria-label="样片帧号" value="0" min="0" max="4859" step="1">
+          <output id="counter">1 / 4860</output>
+        </div>
+        <div class="buttons">
+          <button id="play">播放</button><button id="back">上一帧</button><button id="next">下一帧</button>
+          <button id="slow" aria-pressed="false">半速</button><button id="zoom" aria-pressed="false">放大</button>
+        </div>
+      </div>
+    </section>
+    <aside>
+      <h2 id="title">啾啾的一天</h2>
+      <p id="intro">睡醒接稿，忙完了画一只小鲸鱼给你看。</p>
+      <div id="marks" aria-label="跳到动作起点"></div>
+      <p id="note">连看 2 分 42 秒，包含每次换场。</p>
+      <a id="still" href="window.png">看透明窗口取帧</a>
+    </aside>
+  </article>
+  <footer>
+    <span>默认按桌边中号 257 × 310 显示。点击动作定位，按 ← 或 → 逐帧看。</span>
+    <span><a href="day.mp4">第三版完整样片</a>　<a href="faces.png">表情近看</a>　<a href="hands.png">手部三视图</a>　<a href="../v2/day.mp4">第二版原片</a>　<a href="../day.mp4">首版</a></span>
+  </footer>
+</main>
+<script>
+  const clips = {
+    day: {
+      route: '啾啾的一天　·　2 分 42 秒',
+      intro: '睡醒接稿，忙完了画一只小鲸鱼给你看。',
+      note: '点时间可从交接处开始看。嘴形配合眼神和手势变化，全片无声。纸船仍在试验。',
+      marks: [
+        [0, '01 望远发呆'], [5, '02 犯困揉眼'], [16.6, '03 抱鲸熟睡'], [19, '04 睡醒伸腰'],
+        [28, '05 接过文件'], [38, '06 认真翻译'], [51.8, '07 递回译稿'], [58, '08 刷视频'],
+        [65, '09 捧近读字幕'], [70, '10 分享视频'], [76, '11 回应轻触'], [81, '12 收到消息'],
+        [88, '13 回复消息'], [94, '14 查资料'], [106, '15 写日记'], [122, '16 画小鲸鱼'],
+        [136, '17 等你确认'], [146, '18 举手欢呼'],
+      ]
+    },
+    ring: {
+      route: '11 → 12\u3000听见提示 · 01:16–01:28', pair: true, start: 76,
+      intro: '先看 01:21，啾啾把平板送走。眼神先转，右手落在膝边，左手才去接手机。',
+      note: '读到内容后再笑。对比平板离手后两只手的去向、腿的位置和开口的时机。',
+      marks: [[0, "停手等你"], [1.46, "抬眼对视"], [2.1, "弯眼笑"], [5, "换场开始"], [5.4, "察觉提示"], [5.8, "手掌放松"], [6.54, "等手机"], [7.33, "伸手去接"], [9.65, "读信"], [11.1, "看懂了"]]
+    },
+    nap: {
+      route: '01 → 02\u3000困了 · 00:04–00:10', pair: true, start: 4,
+      intro: '从望向远处到抱住鲸鱼。先收起笑意，再放松双手，低头接住它。',
+      note: '看两只手什么时候离开膝边，再看眼睛落在什么地方。',
+      marks: [[0, "望远"], [1, "收手"], [1.86, "合眼"], [2.5, "看向水边"], [3.22, "鲸鱼探头"], [4.26, "抱入怀里"], [5.4, "开始犯困"]]
+    },
+    desk: {
+      route: '04 → 05\u3000接原稿 · 00:28–00:38', pair: true, start: 28,
+      intro: '送走小鲸鱼，躲过水花，抬眼笑一下。桌子上来后再去接稿。',
+      note: '看 00:34–00:36。左手从纸边转到纸面，右手松开，顺势退到笔座。',
+      marks: [[0, "松开抱枕"], [1.7, "躲水花"], [2.2, "笑起来"], [3.46, "等桌子"], [4.8, "看到原稿"], [6.33, "左手接边"], [7.7, "左掌放平"], [8.1, "右手退开"], [9.23, "取笔"]]
+    },
+    wave: {
+      route: '07 → 08\u3000收桌 · 00:52–01:05', pair: true, start: 52,
+      intro: '确认最后一笔，带着笑把译稿推过来，放开纸角再收桌。',
+      note: '纸船和水面仍在试验。比较她看到船时的表情和接平板时手腕的走向。',
+      marks: [[0, "最后一行"], [1.64, "笔落座"], [3.14, "抬眼递稿"], [3.94, "点头"], [6, "收桌"], [7.62, "发现纸船"], [8.2, "抬脚躲水"], [9.36, "接平板"], [11.14, "上滑"]]
+    },
+    share: {
+      route: '09 → 10\u3000给你看 · 01:09–01:16', pair: true, start: 69,
+      intro: '视线离开字幕，先看你，开口后停一下，再把画面转过来。',
+      note: '留意问句般的停顿、笑起来的眼角和收回平板后的合唇。全片无声。',
+      marks: [[0, "读完字幕"], [1, "看过来"], [1.82, "开口"], [2.28, "停顿"], [2.74, "转过来"], [3.66, "笑眼"], [5.31, "收回"]]
+    },
+    laptop: {
+      route: '13 → 14\u3000查资料 · 01:33–01:40', pair: true, start: 93,
+      intro: '拇指停下来，松开手机后两手放低，空出膝前的位置。',
+      note: '在 01:36–01:38 放慢看右肘和屏盖。手腕绕开盖子，再落回键盘。',
+      marks: [[0, "回信"], [1, "松手"], [1.85, "手落膝边"], [2.5, "等电脑"], [3.52, "让开屏盖"], [4.32, "打开"], [4.88, "开始敲键"]]
+    },
+    joy: {
+      route: '17 → 18\u3000等到答复 · 02:18–02:30', pair: true, start: 138,
+      intro: '托腮等一下，摊开手心，歪头等你回应。得到答复才笑着举手。',
+      note: '看疑惑时的圆口、等待时合唇和欢呼时两次笑声般的开合。',
+      marks: [[0, "空手落座"], [1.9, "托腮"], [3.65, "歪头邀请"], [4.99, "勾手指"], [7.4, "放下手"], [8.3, "睁大眼"], [9.13, "欢呼"], [9.84, "再笑一下"], [11.36, "收手"]]
+    }
+  }
+  const get = id => document.getElementById(id)
+  const video = document.querySelector('video')
+  const choices = document.querySelectorAll('[data-clip]')
+  const frame = get('frame')
+  const fps = 30
+  let offset = 0
+  const rate = () => get('slow').getAttribute('aria-pressed') === 'true' ? .5 : 1
+  function update() {
+    const i = Math.min(Number(frame.max), Math.floor(video.currentTime * fps + .0001))
+    frame.value = i
+    const total = i / fps + offset
+    get('time').textContent = Math.floor(total / 60) + ':' + (total % 60).toFixed(2).padStart(5, '0')
+    get('counter').textContent = (i + 1) + ' / ' + (+frame.max + 1)
+    for (const mark of get('marks').children) {
+      const current = +mark.dataset.start <= i && (!mark.nextElementSibling || +mark.nextElementSibling.dataset.start > i)
+      mark.setAttribute('aria-current', String(current))
+    }
+  }
+  function seek(i) {
+    video.pause()
+    // 定位到目标帧内，避开视频解码器在相邻帧边界的舍入差异。
+    video.currentTime = (Math.max(0, Math.min(+frame.max, i)) + .25) / fps
+    update()
+  }
+  function choose(key) {
+    const clip = clips[key]
+    offset = clip.start || 0
+    document.querySelector('article').classList.toggle('collection', key === 'day')
+    video.pause()
+    // 换片会取消上一段排队中的暂停事件，立即同步按钮与时间轴。
+    cancelAnimationFrame(request)
+    get('play').textContent = '播放'
+    for (const button of choices) button.setAttribute('aria-pressed', String(button.dataset.clip === key))
+    video.classList.toggle('pair', !!clip.pair)
+    get('legend').hidden = !clip.pair
+    get('still').href = key === 'ring' ? 'hands.png' : key === 'day' ? 'window.png' : 'faces.png'
+    get('still').textContent = key === 'ring' ? '看手腕和道具的三个角度 ↗' : key === 'day' ? '看透明窗口的 18 个时刻 ↗' : '看放大的表情变化 ↗'
+    get('title').textContent = clip.route
+    get('intro').textContent = clip.intro
+    get('note').textContent = clip.note
+    get('marks').replaceChildren(...clip.marks.map(([start, label]) => {
+      const button = document.createElement('button')
+      button.dataset.start = Math.round(start * fps)
+      const stamp = document.createElement('span')
+      stamp.textContent = key === 'day'
+        ? Math.floor(start / 60) + ':' + String(Math.floor(start % 60)).padStart(2, '0')
+        : Math.floor((offset + start) / 60) + ':' + ((offset + start) % 60).toFixed(2).padStart(5, '0')
+      button.append(stamp, label)
+      button.onclick = () => seek(+button.dataset.start)
+      return button
+    }))
+    const src = key + (clip.pair ? '-pair.mp4' : '.mp4')
+    if (video.getAttribute('src') !== src) video.src = src
+    else if (video.currentTime) video.currentTime = 0
+    video.defaultPlaybackRate = rate()
+    video.playbackRate = rate()
+    update()
+  }
+  for (const button of choices) button.onclick = () => choose(button.dataset.clip)
+  video.onloadedmetadata = () => {
+    frame.max = Math.round(video.duration * fps) - 1
+    video.playbackRate = rate()
+    update()
+  }
+  let request
+  function tick() {
+    update()
+    if (!video.paused) request = requestAnimationFrame(tick)
+  }
+  video.onplay = () => { get('play').textContent = '暂停'; cancelAnimationFrame(request); tick() }
+  video.onpause = () => { get('play').textContent = '播放'; update() }
+  video.onseeked = update
+  video.onclick = get('play').onclick = () => video.paused ? video.play() : video.pause()
+  frame.oninput = () => seek(+frame.value)
+  get('back').onclick = () => seek(+frame.value - 1)
+  get('next').onclick = () => seek(+frame.value + 1)
+  document.addEventListener('keydown', e => {
+    if (e.target === frame || e.metaKey || e.ctrlKey || e.altKey) return
+    if (!['ArrowRight', 'ArrowLeft'].includes(e.key)) return
+    e.preventDefault()
+    seek(+frame.value + (e.key === 'ArrowRight' ? 1 : -1))
+  })
+  get('slow').onclick = () => {
+    get('slow').setAttribute('aria-pressed', String(rate() === 1))
+    video.playbackRate = rate()
+  }
+  get('zoom').onclick = () => get('zoom').setAttribute('aria-pressed', String(video.classList.toggle('large')))
+  video.controls = false
+  document.querySelector('.controls').style.display = 'block'
+  choose(Object.hasOwn(clips, location.hash.slice(1)) ? location.hash.slice(1) : 'ring')
+</script>
+</html>

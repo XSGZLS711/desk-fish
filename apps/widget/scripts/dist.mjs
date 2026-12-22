@@ -12,11 +12,15 @@
  * 动画素材跟着 assets/ 整个进包：挂件动画 assets/anim/*.webm、房间过渡片 assets/room2/clips/*.webm（tools/clips/ 做出来的，见 docs/clips.md）。
  * 误放进 assets/ 的源视频（mp4/mov）和没编完的 *.part.webm 不进包；打完核对包里的 .webm 一个不少。
  *
+ * 三维模型在私有仓 desk-fish-assets（docs/ASSETS.md）。四个都在就打三维版，并逐个核对；一个都没有就警告并打只用经典原画的版本；
+ * 只有一部分多半是没还原完，直接报错，免得悄悄打出降级的包。
+ *
  * @electron/packager 只在这里按需 import：CI 不装依赖，只对本文件 `node --check`。
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { MODELS, missingModels } from '../lib/models.mjs'
 
 const WIDGET_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const REPO_ROOT = path.resolve(WIDGET_DIR, '..', '..')
@@ -30,6 +34,24 @@ const BUNDLE_ID = 'com.lucian.desk-fish.widget'
 const ARCHS = ['arm64', 'x64']
 /** 进包的动画目录（相对 apps/widget）：挂件动画、房间过渡片。 */
 const MEDIA_DIRS = ['assets/anim', 'assets/room2/clips']
+
+/** 打三维版还是经典原画版：{ full, missing }。素材只还原了一部分时抛错。 */
+export function edition(root = REPO_ROOT) {
+  const missing = missingModels(root, 'source')
+  if (missing.length && missing.length < MODELS.length) {
+    throw new Error(`三维素材不完整，缺少 ${missing.join('、')}。请按 docs/ASSETS.md 还原后再打包`)
+  }
+  return { full: !missing.length, missing }
+}
+
+// 只带运行时使用的模型。源工程、绕拍和试验模型不进应用，小屋模型本来就在 room3d/ 里。
+export function copyModels(buildPath, root = REPO_ROOT) {
+  for (const { source, packaged } of MODELS) {
+    const target = path.join(buildPath, packaged)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.copyFileSync(path.join(root, source), target)
+  }
+}
 
 function fail(message) {
   console.error(`[dist] ${message}`)
@@ -68,6 +90,15 @@ export function mediaFiles(root = WIDGET_DIR) {
   return out
 }
 
+/** 房间的骨架、镜头和物件与应用一起发放。模型源工程留在工作区。 */
+export function room3dFiles(root = WIDGET_DIR) {
+  const dir = path.join(root, 'room3d')
+  return fs.readdirSync(dir, { recursive: true })
+    .filter(name => /\.(mjs|js|css|glb|json|webp|png|jpg)$/i.test(name) && !name.endsWith('.test.mjs'))
+    .map(name => path.join('room3d', name))
+    .sort()
+}
+
 async function loadPackager() {
   try {
     const mod = await import('@electron/packager')
@@ -79,9 +110,19 @@ async function loadPackager() {
 
 async function main() {
   const arch = parseArch(process.argv.slice(2))
+  let kind
+  try { kind = edition() } catch (err) { fail(err.message) }
+  const warnClassic = () => {
+    if (!kind.full) console.warn(`[dist] 警告：没有私有三维素材，这个包只用经典原画，没有三维啾啾和立体小屋。要打三维版请先按 docs/ASSETS.md 还原：${kind.missing.join('、')}`)
+  }
+  warnClassic()
   copyTranslator()
   const packager = await loadPackager()
   const media = mediaFiles()
+  const room = room3dFiles()
+  for (const file of ['controller.mjs', 'stage.mjs', 'controls.css', 'actor/index.mjs', 'scene/index.mjs']) {
+    if (!room.includes(path.join('room3d', file))) fail(`立体小屋缺少 ${file}`)
+  }
   const count = (dir) => media.filter((f) => f.startsWith(`${dir}/`)).length
   console.log(`[dist] 动画：挂件 ${count('assets/anim')} 段、房间过渡片 ${count('assets/room2/clips')} 段${media.length ? '' : '（还没有，挂件和房间都用静态图）'}`)
   const icon = fs.existsSync(ICON) ? ICON : undefined
@@ -96,6 +137,8 @@ async function main() {
     appBundleId: BUNDLE_ID,
     appCategoryType: 'public.app-category.utilities',
     platform: 'darwin',
+    electronZipDir: process.env.DESK_FISH_ELECTRON_ZIP_DIR,
+    afterCopy: kind.full ? [({ buildPath }) => copyModels(buildPath)] : [],
     arch,
     icon,
     overwrite: true,
@@ -108,6 +151,9 @@ async function main() {
       /^\/test(\/|$)/,
       /^\/scripts(\/|$)/,
       /^\/dist(\/|$)/,
+      /^\/spike3d\/(?!vendor(?:\/|$))/,
+      /^\/desktop3d\/启动啾啾\.command$/,
+      /\.blend\d*$/i,
       /^\/package-lock\.json$/,
       /\.md$/,
       /\.test\.mjs$/,
@@ -131,7 +177,19 @@ async function main() {
     if (!fs.existsSync(vendored)) fail(`包里没找到翻译模块：${vendored}`)
     const missing = media.filter((f) => !fs.existsSync(path.join(app, 'Contents', 'Resources', 'app', f)))
     if (missing.length) fail(`包里少了动画：${missing.join('、')}`)
+    const runtime = path.join(app, 'Contents/Resources/app')
+    for (const file of room) {
+      const dest = path.join(runtime, file)
+      if (!fs.existsSync(dest) || !fs.readFileSync(dest).equals(fs.readFileSync(path.join(WIDGET_DIR, file)))) fail(`立体小屋文件不一致：${file}`)
+    }
+    console.log(`[dist] 立体小屋已核对 ${room.length} 个运行文件`)
+    if (kind.full) {
+      const lost = missingModels(runtime, 'packaged')
+      if (lost.length) fail(`包里少了模型：${lost.join('、')}`)
+      console.log('[dist] 三维版：啾啾、手机、小电脑和小屋模型已装入应用')
+    }
   }
+  warnClassic()
   console.log('[dist] 试跑：open dist/*/啾啾.app；装成登录自启：bash mac/install-widget.sh')
 }
 

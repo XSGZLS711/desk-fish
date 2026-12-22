@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>啾啾，来消息啦</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100svh; display: grid; align-items: center; background: #eaf1f6; color: #23324f;
+    font: 15px/1.5 -apple-system, "PingFang SC", sans-serif }
+  main { width: min(944px,94vw); margin: 26px auto }
+  header, footer, nav, .track { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap }
+  header { margin: 0 2px 18px }
+  p, h1 { margin: 0 }
+  h1 { font-size: 27px; font-weight: 650; letter-spacing: .04em }
+  header p, footer, small { color: #536682; font-size: 14px }
+  a { color: #335e8e; text-underline-offset: 4px }
+  article { background: white; overflow: hidden; display: grid; grid-template-columns: 1.65fr 1fr;
+    border-radius: 22px; box-shadow: 0 12px 35px #1832590b }
+  section { display: grid; place-items: center; padding: 14px; background: #faf6ef }
+  video { display: block; width: min(257px,100%); aspect-ratio: 257/310; cursor: pointer }
+  video.large { width: min(514px,100%) }
+  aside { display: grid; align-content: center; padding: 22px 16px; gap: 3px }
+  button { font: inherit; background: transparent; color: inherit; border: 0; border-radius: 10px; padding: 8px 12px; cursor: pointer }
+  button:hover { background: #dae6f0 }
+  button:focus-visible, input:focus-visible { outline: 3px solid #5186bf; outline-offset: 1px }
+  aside button { display: grid; text-align: left; align-items: baseline; grid-template-columns: 54px 1fr; padding: 10px 12px }
+  time, output { font-variant-numeric: tabular-nums }
+  time { color: #526787; font-size: 13px }
+  b { font-size: 16px; font-weight: 600 }
+  small { grid-column: 2 }
+  aside button[aria-current=true] { background: #e7f2f9; color: #124f79 }
+  nav { justify-content: center; margin: 10px auto 20px }
+  #play, button[aria-pressed=true] { background: #2d4469; color: #fff }
+  #play { min-width: 82px }
+  .track { margin: 16px 6px 0; font-size: 14px }
+  input { flex: 1; margin: 0; min-width: 80px; accent-color: #31577d; cursor: pointer }
+  @media (max-width: 710px) {
+    article { grid-template-columns: 1fr }
+    section { min-width: 0 }
+    aside { padding: 10px; grid-template-columns: 1fr 1fr }
+    aside button { display: block; padding: 8px }
+    time { display: block }
+    small { display: none }
+    nav { gap: 2px }
+    nav button { font-size: 14px; padding: 8px }
+    footer { justify-content: center }
+  }
+</style>
+<main>
+  <header>
+    <div><h1>啾啾，来消息啦</h1><p>从刷视频到回留言，再回到平板</p></div>
+    <p>模拟状态试播　·　24 秒　·　无声</p>
+  </header>
+  <article>
+    <section>
+      <video muted playsinline preload="auto" aria-label="啾啾在刷视频时收到了你的消息" src="conversation.mp4"></video>
+    </section>
+    <aside id="marks" aria-label="跳到动作">
+      <button data-start="0"><time>00:00</time><b>挑视频</b><small>一只手托着，另一只手划屏</small></button>
+      <button data-start="150"><time>00:05</time><b>来消息了</b><small>先转眼，手里的平板再放下</small></button>
+      <button data-start="240"><time>00:08</time><b>看看你说了什么</b><small>单手举起手机，移开视线想一想</small></button>
+      <button data-start="345"><time>00:11.5</time><b>回一句</b><small>另一只手靠过来，两只拇指交替点按</small></button>
+      <button data-start="450"><time>00:15</time><b>写好了</b><small>停下手指，看过来，眯起眼睛笑</small></button>
+      <button data-start="519"><time>00:17.3</time><b>接着看</b><small>送走手机，等平板靠近再接住</small></button>
+    </aside>
+  </article>
+  <div class="track">
+    <input type="range" min="0" max="719" value="0" aria-label="逐帧选择时间" id="frame">
+    <output for="frame" id="clock"></output>
+  </div>
+  <nav aria-label="播放控制">
+    <button id="play">播放</button>
+    <button id="back">上一帧</button><button id="next">下一帧</button>
+    <button id="slow" aria-pressed="false">半速</button>
+    <button id="zoom" aria-pressed="false">放大</button>
+  </nav>
+  <footer>
+    <span>默认按桌面中号显示。空格播放或暂停，左右键逐帧看。</span>
+    <a href="conversation.mp4">打开视频</a><a href="../v3/index.html">回看第三版</a>
+  </footer>
+</main>
+<script>
+  const get = id => document.getElementById(id)
+  const video = document.querySelector('video'), frame = get('frame')
+  const marks = [...get('marks').children]
+  function display(i) {
+    frame.value = i
+    get('clock').value = (i / 30).toFixed(2).padStart(5, '0') + ' / 24.00 秒'
+    const active = marks.filter(button => +button.dataset.start <= i).pop()
+    for (const button of marks) button.setAttribute('aria-current', String(button === active))
+  }
+  function seek(i) {
+    video.pause()
+    const index = Math.min(+frame.max, Math.max(0, i))
+    video.currentTime = (index + .25) / 30
+    display(index)
+  }
+  function update() {
+    if (!video.paused) {
+      display(Math.min(+frame.max, Math.floor(video.currentTime * 30)))
+      request = requestAnimationFrame(update)
+    }
+  }
+  let request
+  video.onplay = () => { get('play').textContent = '暂停'; update() }
+  video.onpause = () => { cancelAnimationFrame(request); get('play').textContent = '播放' }
+  video.onended = () => display(+frame.max)
+  video.onclick = get('play').onclick = () => {
+    if (video.paused) {
+      if (video.ended || +frame.value === +frame.max) video.currentTime = 0
+      video.play()
+    } else video.pause()
+  }
+  frame.oninput = () => seek(+frame.value)
+  get('back').onclick = () => seek(+frame.value - 1)
+  get('next').onclick = () => seek(+frame.value + 1)
+  for (const mark of marks) mark.onclick = () => seek(+mark.dataset.start)
+  get('slow').onclick = () => {
+    video.playbackRate = video.playbackRate === 1 ? .5 : 1
+    get('slow').setAttribute('aria-pressed', String(video.playbackRate === .5))
+  }
+  get('zoom').onclick = () => get('zoom').setAttribute('aria-pressed', String(video.classList.toggle('large')))
+  document.addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    if (e.code === 'Space' && e.target.tagName !== 'BUTTON') get('play').click()
+    else if (e.key === 'ArrowLeft') get('back').click()
+    else if (e.key === 'ArrowRight') get('next').click()
+    else return
+    e.preventDefault()
+  })
+  display(0)
+</script>
+</html>

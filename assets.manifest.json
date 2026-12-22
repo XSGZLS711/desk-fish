@@ -1,0 +1,937 @@
+[
+  {
+    "path": "apps/widget/assets/room2/rigs/bed.closed.png",
+    "bytes": 7437,
+    "sha256": "b17af30c29203f2925ce52fa570d57f87ce583a4133b0512e788c2c29cf6ccf8"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/bed.her.png",
+    "bytes": 297565,
+    "sha256": "1ec753132de97f356e8ab5380b53b530e4db39b912f6a53f6a50eae0b32fe88e"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/bed.hole.png",
+    "bytes": 23692,
+    "sha256": "8277eb00f2b4fb93217507006218e077f276b02de042b54db73905748f531e32"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/bed.json",
+    "bytes": 6884,
+    "sha256": "7cbf87e4be14ada236a342fe4680cb0971af86357ef196fe0b3151bff01547cf"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/desk.front-off.png",
+    "bytes": 140251,
+    "sha256": "f334e588ecb6fd567d1784cbd31bf5c8cb26cba97761ee3c8d7b3f98a307a211"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/desk.front.png",
+    "bytes": 125250,
+    "sha256": "74069fb1f57dd1b639f5bae4a18da243717774af6174884e2e6ecd6f4111b6c9"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/desk.her.png",
+    "bytes": 127489,
+    "sha256": "f9eed044d619b45922904564fb463c23b392b424ab01f4bfba279d6ba1be4b77"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/desk.hole.png",
+    "bytes": 12022,
+    "sha256": "728590e58b38e7723f313eb19970414aa1e310c523a5213909123dd8c8501fac"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/desk.json",
+    "bytes": 4664,
+    "sha256": "0cbaec6b9f07c9ac7135091d16001845fd8e57b60cb7fb99d5d41bf0a71179d5"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/phone.closed.png",
+    "bytes": 7105,
+    "sha256": "b49354c475e9c2574224c889f28037eb09143b637991ef99ab41804f8e24929a"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/phone.her.png",
+    "bytes": 258709,
+    "sha256": "5ab5cb890d626c21b2bdd9153140f891d72fddac3a7337a36c7264bb0a876694"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/phone.hole.png",
+    "bytes": 22313,
+    "sha256": "f35ad94e66debf4af07f18e457e6ed1c42a1129db44658110a44e9d9e6a738a1"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/phone.json",
+    "bytes": 6861,
+    "sha256": "ab626ac8a63f0c2a051657d4791d26119c602cd533bdbf3b750c2a77abb91f9c"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/rug.closed.png",
+    "bytes": 6982,
+    "sha256": "507c4aee56bbe9d51917e725d4238055f2fb969082794d1f10e664453af97009"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/rug.her.png",
+    "bytes": 244921,
+    "sha256": "6f7c5ac020a2e44cd690a7e0b5d3a28ba13c4377bf11e61f50ef498b6b48f5fd"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/rug.hole.png",
+    "bytes": 23852,
+    "sha256": "012c934c0baf280005b58680fa389409c70ea58f01dd2aeaa0f526df3d67dbda"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/rug.json",
+    "bytes": 5718,
+    "sha256": "78319ce3f03c6a736427066f83130d2b1bc859cb56ad9b1bc02226c15eb0817f"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/sleep.her.png",
+    "bytes": 299660,
+    "sha256": "d84bb75d31f18c9eb26143e6545567e230988211181dab6360f60e967ab248b4"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/sleep.hole.png",
+    "bytes": 22456,
+    "sha256": "896829cb87b83aceb5641dcc310f4d1fd43883d1377f214199ddb473f47463d3"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/sleep.json",
+    "bytes": 2127,
+    "sha256": "c60b1862045b9ff66d4fd6f7e8678a539a07c3d1b34510735a4cf9212aa85261"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/wake.closed.png",
+    "bytes": 7912,
+    "sha256": "6cfea095202df3aec7e46603e5ee78b7c706dbde75474dc1549f1e125be391a5"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/wake.her.png",
+    "bytes": 334132,
+    "sha256": "be65ce3b0123b876b4dc521068d2bd6bca6bab7af21998156da2f20e5d8d7a6e"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/wake.hole.png",
+    "bytes": 26454,
+    "sha256": "501c8610b478900be513bab456bc35a7e3e9aed05be64ac5ffcc865237916d7b"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/wake.json",
+    "bytes": 3953,
+    "sha256": "321ef7f94e5da599d8ced9b1bde4a62091df2ca204a545fff2172ed2f24e2df8"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/window.her.png",
+    "bytes": 125080,
+    "sha256": "75591df2cd54068b44c2a70e659e078babdb83cf9e476c456dbd6ff927bf1b58"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/window.hole.png",
+    "bytes": 13292,
+    "sha256": "9a181fad4624c32191595cbd12065e743d5947ecfc1b57140ccace139e88e840"
+  },
+  {
+    "path": "apps/widget/assets/room2/rigs/window.json",
+    "bytes": 3990,
+    "sha256": "2631ea2c80ac8fc0bc86c6c4dc0d26334be365b78132543075836edd3e6d8b2b"
+  },
+  {
+    "path": "apps/widget/room3d/scene/room.glb",
+    "bytes": 4566572,
+    "sha256": "d435562b14ba010bbc4db53a7f01b6dfe4956cb96074e8998d75b4705f1e0d9f"
+  },
+  {
+    "path": "docs/blender/existing-models.png",
+    "bytes": 1483861,
+    "sha256": "7d67fb25d666d737f004ae833f3ef2e0a1262a291d838eeb81c2bd7260cacf23"
+  },
+  {
+    "path": "docs/blender/freelook/back.png",
+    "bytes": 1575065,
+    "sha256": "167303d3d4fc5e45cf87b1ced1accb32ae9271e12775bcfa15dcbe8e150d4fc9"
+  },
+  {
+    "path": "docs/blender/freelook/hero.png",
+    "bytes": 2810679,
+    "sha256": "7ba5b5cc9a52d29d45fe5a1751de55fddf89cba9c1dbbf1b48485ba75772931e"
+  },
+  {
+    "path": "docs/blender/freelook/jiujiu-freelook.blend",
+    "bytes": 15304085,
+    "sha256": "ad9b3cded404a5cbebdf5a2e6847eccd6d7e2b15730396c84884a5bbafb038e6"
+  },
+  {
+    "path": "docs/blender/freelook/jiujiu-turntable.mp4",
+    "bytes": 4641400,
+    "sha256": "a9dcaa7cf7fcd60faf9dc73769bfca54947c9185d1a40df9092e55c43bd21ce3"
+  },
+  {
+    "path": "docs/blender/freelook/three-quarter.png",
+    "bytes": 1626198,
+    "sha256": "da94fba70e13af04d9f84e12d10096eaefc88c0905d8b0c4e1f2981e2ef34bc1"
+  },
+  {
+    "path": "docs/blender/jiujiu-blender.png",
+    "bytes": 2261987,
+    "sha256": "d4656ecf651d062009030130b8b69024959b6080e75f17cb72e2a3cb276f95f1"
+  },
+  {
+    "path": "docs/blender/jiujiu-orbit.mp4",
+    "bytes": 1240096,
+    "sha256": "fcdf24191c4ca889217b4c2ca1f78381ce94f7ab8d69b1f030e1bf2a522878cd"
+  },
+  {
+    "path": "docs/blender/jiujiu-room.blend",
+    "bytes": 2908308,
+    "sha256": "ca92ee9681d64c1b131665312e3e5b53e55984921d31075de456978c40c74648"
+  },
+  {
+    "path": "docs/blender/jiujiu-side.png",
+    "bytes": 2202257,
+    "sha256": "b360e1e2e6c3f209393f95d9b27a021dd678007d9476da3864ca5bcf7ce8b87d"
+  },
+  {
+    "path": "docs/blender/jiujiu.blend",
+    "bytes": 1426750,
+    "sha256": "8982fc6dc145da3aa7fd4cae31f2d1f5660c08ca49523a43e6fd5b6eb76f2894"
+  },
+  {
+    "path": "docs/blender/portrait/jiujiu-clay.png",
+    "bytes": 1229637,
+    "sha256": "a102ccf5af7baeea4cb2b4f0a9ee2a2636b2f59f0e3d322986d36d5cd4622340"
+  },
+  {
+    "path": "docs/blender/portrait/jiujiu.png",
+    "bytes": 3650108,
+    "sha256": "91f0c1724e9e95ae1f5c4d0561ff59ae201da19894ba8957fb146c3c3de4f81f"
+  },
+  {
+    "path": "docs/blender/portrait/material-study.png",
+    "bytes": 1952472,
+    "sha256": "99cc451d1dc277fe607c44e3975fb2861853d9ea440755facb76af646a80d35b"
+  },
+  {
+    "path": "docs/blender/tripo/gestures/blender_assets.cats.txt",
+    "bytes": 410,
+    "sha256": "3061e550f9d758417eb6586ab00d3bd55de675f23826a0923cc1198cac251aed"
+  },
+  {
+    "path": "docs/blender/tripo/gestures/index.webp",
+    "bytes": 311150,
+    "sha256": "4d764bf16f882970b38e88da0101865c30d57b35833efd5e8f7ea4bfe06c3d3e"
+  },
+  {
+    "path": "docs/blender/tripo/gestures/v2/blender_assets.cats.txt",
+    "bytes": 410,
+    "sha256": "3061e550f9d758417eb6586ab00d3bd55de675f23826a0923cc1198cac251aed"
+  },
+  {
+    "path": "docs/blender/tripo/gestures/v2/index.webp",
+    "bytes": 405976,
+    "sha256": "681319d3cab8f0d8103b924e1006b9033b5dc35f29e56948be02a474ae06e2af"
+  },
+  {
+    "path": "docs/blender/tripo/props/laptop.glb",
+    "bytes": 490868,
+    "sha256": "d54b829c74e5cb6c26cca4e78e01d1be3174f79062e9ad0d204f4cbbab48ae17"
+  },
+  {
+    "path": "docs/blender/tripo/props/phone.glb",
+    "bytes": 378184,
+    "sha256": "6140cbf7249ecd0781db1c4b0ca62e8cfd2beb6e7457d759b1a0c91a128f9ad1"
+  },
+  {
+    "path": "docs/blender/tripo/props/room-low-cabinet.glb",
+    "bytes": 641064,
+    "sha256": "7b57960aebb4b3fc1251861d0f887fe7459b338c610380d457647948f27d1b27"
+  },
+  {
+    "path": "docs/blender/tripo/props/room-monstera.glb",
+    "bytes": 307604,
+    "sha256": "ad5c3e042a9a10f9e63b257c91dd389d07e00630fc146a7942c9c9324c35f83f"
+  },
+  {
+    "path": "docs/blender/tripo/props/room-plush.glb",
+    "bytes": 216288,
+    "sha256": "164964867fc8861c9fec45a719528d48664ac898d9bd58b35a81bbb73524f52b"
+  },
+  {
+    "path": "docs/blender/tripo/standing/back.png",
+    "bytes": 1800784,
+    "sha256": "d5e13f86869df6fc0c4cf73026ccf336348383e121403b1af119ad8bbac6af7a"
+  },
+  {
+    "path": "docs/blender/tripo/standing/compact-watching.png",
+    "bytes": 581855,
+    "sha256": "0240abf728e22bffef2aa6f64fad04781e2ee0e140477ad1c56da226456272e1"
+  },
+  {
+    "path": "docs/blender/tripo/standing/compact-wave.png",
+    "bytes": 598739,
+    "sha256": "0cc9061a4aadce9f187fdbf588f02a81fc055db73c2823a7a8bd879882001ec6"
+  },
+  {
+    "path": "docs/blender/tripo/standing/front.png",
+    "bytes": 1879830,
+    "sha256": "0ca5ef90405f4373c6c574680b2c3f894cf5fc9e1eb965b85fa3992ff769b624"
+  },
+  {
+    "path": "docs/blender/tripo/standing/jiujiu-h35.glb",
+    "bytes": 13738576,
+    "sha256": "36e6a64083494e8f4ffc6516da7c55dabf26a92904447cff3bae1673183bbdd4"
+  },
+  {
+    "path": "docs/blender/tripo/standing/jiujiu-h35.mp4",
+    "bytes": 1236441,
+    "sha256": "4eb6872fda9e35aee9b38e7473598dc816ea9b88ab705262213f09ee6f86109d"
+  },
+  {
+    "path": "docs/blender/tripo/standing/jiujiu-tablet.glb",
+    "bytes": 561276,
+    "sha256": "c7b2c2a5fd2a54501b8185869f5d1ef23d116e6dae626def9af63de48229a847"
+  },
+  {
+    "path": "docs/blender/tripo/standing/nod.png",
+    "bytes": 1822354,
+    "sha256": "9dd7dc2767a5bdb2c421e91e07f2b3f0b1d9558a4a5c77cdbc4dd26ca2cc7a6e"
+  },
+  {
+    "path": "docs/blender/tripo/standing/original.png",
+    "bytes": 552804,
+    "sha256": "fd51f887ac0f06a889f886ef56508345448de6e163505dc1e632c81649608e82"
+  },
+  {
+    "path": "docs/blender/tripo/standing/quarter.png",
+    "bytes": 1849277,
+    "sha256": "1cc46b2d92582707b0322a7dd63e001efac05a4fe3518040c63e7c2b2e8de5fa"
+  },
+  {
+    "path": "docs/blender/tripo/standing/rig-test/greeting.mp4",
+    "bytes": 670333,
+    "sha256": "8b96d924b687aefaf7646fd8ae3a46b819b13ac222b413299a058918456240e7"
+  },
+  {
+    "path": "docs/blender/tripo/standing/rig-test/greeting.png",
+    "bytes": 1898877,
+    "sha256": "429f70bb928f4f58355c1c888ca8964c34ef5c59678d70f53cf84099341f96aa"
+  },
+  {
+    "path": "docs/blender/tripo/standing/rig-test/standing.png",
+    "bytes": 1922683,
+    "sha256": "bbde16cf110861365a0a1fe0ee1138c0558e1935ad7dd28aa2c7ea455450de3d"
+  },
+  {
+    "path": "docs/blender/tripo/standing/standing.png",
+    "bytes": 1856138,
+    "sha256": "108a6a4e864f71430e85e3c8390e8b5b7f3c3eed2fa9cc3c78fdb2805151c870"
+  },
+  {
+    "path": "docs/blender/tripo/standing/tablet.png",
+    "bytes": 774381,
+    "sha256": "f67c7d83cdcebdd534d0a4b2be1855c827aba329b8c127006207511297750b16"
+  },
+  {
+    "path": "docs/blender/tripo/standing/views/back.png",
+    "bytes": 1886381,
+    "sha256": "71c9a49966536386786e70c6313c9cecabe5d89c9e41b623ffd95b406a96fe78"
+  },
+  {
+    "path": "docs/blender/tripo/standing/views/front.png",
+    "bytes": 1723370,
+    "sha256": "66f71269d245bc6b79eac7c3111a521a5a4fa36c714b6253f9016a84d85242a1"
+  },
+  {
+    "path": "docs/blender/tripo/standing/views/left.png",
+    "bytes": 1808187,
+    "sha256": "45ad064fcdecb575c39c1c57e3786668329a9182cbcfc10356c25c17d9b10ab6"
+  },
+  {
+    "path": "docs/blender/tripo/standing/views/right.png",
+    "bytes": 1433416,
+    "sha256": "cf28d2d8e3c90f6ff7e41e0f9a3d6b2b23d1ef1a08a3223cfe12cc8906c3b9f3"
+  },
+  {
+    "path": "docs/blender/tripo/standing/watching.png",
+    "bytes": 1833450,
+    "sha256": "225cf4904d9b19b3bf254181ea13982d1b092feb983a3548c48e44046a5bc428"
+  },
+  {
+    "path": "docs/blender/tripo/standing/wave.png",
+    "bytes": 1870900,
+    "sha256": "f5f5cb8a226b46aa22c10cf586e7043d3b6d4d0e50fbe699794be806ce29516a"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/activities/activities.mp4",
+    "bytes": 15964827,
+    "sha256": "c839d6d8684f39b2864b124e5eef4b5b564d1c0430684fc7c40070a4bedf11b0"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/activities/window.png",
+    "bytes": 1240497,
+    "sha256": "06e62ece6fcf662a199de04799905283ef7aea7f90b71f0378783db73ca3b596"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/bedtime.mp4",
+    "bytes": 7512574,
+    "sha256": "0676336a76d0a5e6778cddffb9271abed2456bf34d9ac74f7d1fa96ef4c6a3a8"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/bedtime.png",
+    "bytes": 310569,
+    "sha256": "647e49ea162f9e53bd1d5139a42d13436842e47e14ae2cf3744d3ba5b7632401"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/chat/conversation.mp4",
+    "bytes": 5288939,
+    "sha256": "e06dafd967d3d1671f5a20a34eaa696bee7fb6491e33a5d29141ceb68b28b870"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/chat/window.png",
+    "bytes": 816968,
+    "sha256": "6f5928e265b57269b1f87e2d168b5cf178cc3f55135d66d664e8296fd8ee79a4"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/cloth.png",
+    "bytes": 439535,
+    "sha256": "fd40fba7bdbab3ae07b44f2e948b682a11540823d74ab32c874079737d9ddc6a"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/day-review-1216.png",
+    "bytes": 886922,
+    "sha256": "773e8aea2447fa970669757c189ba1efe2333fbbb38d705b2926884a9e34edb9"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/day.mp4",
+    "bytes": 31958557,
+    "sha256": "4fe92017dc282f388f90453293c3574af1ca52df120f5bad34a32a7e85e8cce1"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/day.png",
+    "bytes": 843761,
+    "sha256": "e5e1a544d7b597c79209561f6b477ac1b1b901171be87fb68e885ac6fb8286bf"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/dream.mp4",
+    "bytes": 4754277,
+    "sha256": "3c444665401f4807af42f207d717572d6d424830b46f29c6407fa33cdc338868"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/dream.png",
+    "bytes": 398454,
+    "sha256": "5a10ad653c4a885f6436e53fb643c5127cd3756d5686b7ce8792a87bd5c9d806"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/gesture-tail.png",
+    "bytes": 1168027,
+    "sha256": "40c199f9541762c3cd118979b766aa51fcef2e0ffa5c2293f6d397e0f4f5ffe0"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/hands.png",
+    "bytes": 967204,
+    "sha256": "0fb8433449745be63a40ad1632d1db0dcb9097db4e715d466c5a45773b9f0614"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/live/compose.png",
+    "bytes": 159366,
+    "sha256": "c9372870fe85f95289b0d335813cb1e1bea47770ed4ec1e06448b5ae063595a4"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/live/installed.png",
+    "bytes": 218285,
+    "sha256": "8e48f0a0833f424344806761727ffde271c1d2fad0c04ab440bdd9758cf0d933"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/live/replay.mp4",
+    "bytes": 8920675,
+    "sha256": "565646924ba0fe56cb913c1ae4347fb5aa4d836d0204548af91ae7d2e1688239"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/reverse.mp4",
+    "bytes": 5020460,
+    "sha256": "19b68e63c8dca0c5ccc61de866079105d1ab85674859b499a291a985d69826ab"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/sharing/pair.mp4",
+    "bytes": 8167091,
+    "sha256": "356ad778aaaa764776d368ea82d3160d82d5e3f85372a2800c90fbd088a78e46"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/sharing/tap.mp4",
+    "bytes": 3633337,
+    "sha256": "583a16689cb7eb5870ae3a4794f09bc064171d1ca96d60debbf3d4df47e83f2a"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/sharing/wait.mp4",
+    "bytes": 3705609,
+    "sha256": "6ad2b6022275261f61528d790959ca3bf323e1b30e654b4c9834c4afd3f50561"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/sharing/window.png",
+    "bytes": 753945,
+    "sha256": "084be3e7ccd86e102b67c6bc0b5e2feaedc177b8267a526758e7ef8dd134865d"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/shore.mp4",
+    "bytes": 5408799,
+    "sha256": "630f45e1f373fef26750e421dd1f9511067fd63ab0a1e213987e4cd7b7e7a19c"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/shore.png",
+    "bytes": 333588,
+    "sha256": "2964561f07621b849d89891f7af0eda0339616314c70a7279d22f1e69b6c0c75"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/sleep.mp4",
+    "bytes": 3619745,
+    "sha256": "dae33c1b51db287ae2613502c0a069f39aac61b3d159f633e1e331cb37f232e2"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/soft-bedtime.mp4",
+    "bytes": 9151543,
+    "sha256": "4ad37757cb711e9c8717a53098912c58ed6d46fbe39efbe3651b1922d73db5a8"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/soft-bedtime.png",
+    "bytes": 383159,
+    "sha256": "14d4d6143eb58ea95d1439b3f762a1e5971ad1434583daf891d4e77a2d302db6"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/stretch.png",
+    "bytes": 392675,
+    "sha256": "b4ce9e2014a9ee22ed5fea4249ce67beeaeb34a4b8027983141b3dbd898ab489"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/tide.mp4",
+    "bytes": 9917476,
+    "sha256": "bb3650d2b09629c60232be42e930b37ef5c1bc276756027819d6b7cac983b397"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/tide.png",
+    "bytes": 403351,
+    "sha256": "161559ce0d6e8fbf051a979a6128dda7e6aa8603f816645cee1da50b3a84dc50"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/translate.mp4",
+    "bytes": 5800888,
+    "sha256": "f264cec12ce1806aba2092b07d7f994f5276364cab8f184333b53024876ad302"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/bare.mp4",
+    "bytes": 1646745,
+    "sha256": "12a599f3fce6257fd8ec98422341fa5302a46189f840737bd0aa762277d48518"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/day.mp4",
+    "bytes": 32162214,
+    "sha256": "b8ea50c613e9a2d82530c46c23b612bee1dd3cd0a2d1dbadb18ff02542e83f63"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/diary-pair.mp4",
+    "bytes": 3250817,
+    "sha256": "f9ff48b82a7fdaaa446afac42d4aec998c2f1409e6f23a06ae305858c2d095ae"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/diary-views.png",
+    "bytes": 685788,
+    "sha256": "262ac855bedb9e9eb035232bd4c1164c0c824a5eab4d434698c14644f7f360f5"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/drawing-pair.mp4",
+    "bytes": 5080714,
+    "sha256": "c320aea5bf37508389ada91fdc6cf39dbc5308f4f706aef034a728fea2a8f31d"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/drawing-views.png",
+    "bytes": 721979,
+    "sha256": "ae9ac6c883291c309c439ddc2f3c39fb90ea95564a3db36bde7794719c856930"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/offer-pair.mp4",
+    "bytes": 1871418,
+    "sha256": "6a628da97255d67f2774b39dedeb536c3a180a9d1a3b74fe2b05845e9a84df01"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/offer-views.png",
+    "bytes": 707754,
+    "sha256": "2d5c24585c9f74d3fb46e28592f93a5567b19bc2bef966db1ec4d2302c34739e"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/paper-pair.mp4",
+    "bytes": 2490764,
+    "sha256": "af718fc92d5a4dd55764b045c16c4f11b6d1a3391574bf52b8e7745a6a97e606"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/paper-views.png",
+    "bytes": 617106,
+    "sha256": "491948f6a8bb0044556240eff1ed36f11846ba8cd3874807fc323868000b9b70"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/reverse.mp4",
+    "bytes": 3632205,
+    "sha256": "b4637731aee459c59296352073e973a002cd3b66e3df5a35d21c06ae07b0b43c"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/review.png",
+    "bytes": 874492,
+    "sha256": "8ff0d2d554b26787b31e6ac314c6d4c46043124453655042174233c6565d500b"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/tablet-views.png",
+    "bytes": 703429,
+    "sha256": "5b81d7e70f935d328af40cd362527a368d95fae6263e8430437dcaae65fe2b42"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/wave-pair.mp4",
+    "bytes": 3617306,
+    "sha256": "b7bb18af1bae4b9a74a841af4caecadd5877ea90536812a630b2103e5dd8527b"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v2/window.png",
+    "bytes": 1307183,
+    "sha256": "4d1f56fa908869c99160bc45b1f9a4a5767194f83c010682be6ad8991e5e2a1b"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v3/day.mp4",
+    "bytes": 32320719,
+    "sha256": "82562e9eab792822ea3bf8755d9679bf96c9efb3b18e23c2f05d5e7e3903ec5f"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v3/desk-pair.mp4",
+    "bytes": 4530518,
+    "sha256": "7f66b2917ac5db3f1358ce4b13930eceb5735d16253c67de861541520d7b9a67"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v3/faces.png",
+    "bytes": 1307549,
+    "sha256": "b799398076717f0d2cf3176f36f0eb2eba1c71a3b084e95e07ade82e1b58bde7"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v3/hands.png",
+    "bytes": 1619097,
+    "sha256": "4d923a6ad78ed9a28f747ba86ae252e4d14d22092304e7153368a741e0754bf1"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v3/joy-pair.mp4",
+    "bytes": 5542935,
+    "sha256": "8064223f9a5c8be06548588568d388af3df9c4554b25525fae066beace36e4bf"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v3/laptop-pair.mp4",
+    "bytes": 3207687,
+    "sha256": "c8ffdaad3d4547cf52a7caf84f83b1283ce948942a90278f9dc928247967b5d9"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v3/nap-pair.mp4",
+    "bytes": 3185034,
+    "sha256": "6f24f4b0098806590836c86df25b04e59951efd77bc729f5dd6b0c24c48789a5"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v3/ring-pair.mp4",
+    "bytes": 5707122,
+    "sha256": "5a99c93966a5bac33dd6cb2478eb0fe0d51bb01cad30cfcd742c2605725a914c"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v3/share-pair.mp4",
+    "bytes": 3015381,
+    "sha256": "5db44867c1b1f74c58137321161460b876c1ffa9abc33bdb38b5d007617d91eb"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v3/wave-pair.mp4",
+    "bytes": 5589048,
+    "sha256": "3c05f75d9c3729f999513fab747f1bc4b6b28f2ec837a92066c40bbc4152656c"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/v3/window.png",
+    "bytes": 1329778,
+    "sha256": "959fe663a6e7e94a9938c2b1b50b717942448939f8496c9df8e7a44cea1f7194"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/window.png",
+    "bytes": 535813,
+    "sha256": "f97e52f8a4c2dc98cbe75a1f41eaa42508815066a5464ca25b0692b7fd44da38"
+  },
+  {
+    "path": "docs/img/jiujiu-desktop/window18.png",
+    "bytes": 804079,
+    "sha256": "38b7b6a603f117b0239041018f967f48fefc04fe66d9f8cc6a69e5c0d9b26bf6"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/before-down-detail.png",
+    "bytes": 380322,
+    "sha256": "ac1fb84edc77f7b672502a37da3e8541400ff8ec5ca07335c3a72a9f5c52cd87"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/before-down.png",
+    "bytes": 205423,
+    "sha256": "7b6a5732f7a877f5f2abac13e95c1194d270961a525680df13474625024a9496"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/before-look-detail.png",
+    "bytes": 446944,
+    "sha256": "87aa8881d8696659eda439018e1345f8fa73331e2be6a5033c93f7fcd23e60bb"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/before-look.png",
+    "bytes": 220742,
+    "sha256": "e4e877f5d26fd6bee52e38998e9741f28ac0315f561cd543fdc1ca63d19a866c"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/comparison.mp4",
+    "bytes": 2719764,
+    "sha256": "7a0913983399e5aa289cf9f28b945eeab4625f19afffea7de5fa1691b747161b"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/comparison.png",
+    "bytes": 543146,
+    "sha256": "7f1bd3febdc1b83f78227aac21bc65f93776720bee0665060b00b62d2a7c5b9a"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/down-detail.png",
+    "bytes": 337009,
+    "sha256": "9904e05d632bee5aafb1bcccd0ab083d3fedc241926a256c4fae56a8ab93725e"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/down.png",
+    "bytes": 198023,
+    "sha256": "272b34bcdfa8e9fd035480d69c8ec80c8f831419ab03997753418287064a7efe"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/fringe-restored.png",
+    "bytes": 468988,
+    "sha256": "40060fb9e6cc9cbba7b672caca05675838fdc3a6cbe7954b08660a8ab3095240"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/hair-motion.mp4",
+    "bytes": 2364390,
+    "sha256": "83d1855bcc0c92152a89e16174c56b02635bb236e6516bb1167de2760839a351"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/hair-reading.png",
+    "bytes": 492794,
+    "sha256": "744c19e975a46796d2f8561f2f62f7c274f8d276fdab94482aded5d6b38db247"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/hair.png",
+    "bytes": 517399,
+    "sha256": "a9769a27d2e3588940e1fb52cf1e9c1f9eaac8129ad63c3504932297ef401e11"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/look-detail.png",
+    "bytes": 383136,
+    "sha256": "b3809f7030cdacfec8394166347a9e6f30b38a5b8368511a0a92b2f2bbffac89"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/look.png",
+    "bytes": 211701,
+    "sha256": "838d3851e26e720c0ecc4d2dfbb7a47ac9e0c9c4cbae789c7ec304bedd3859a0"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/materials-reading.png",
+    "bytes": 586211,
+    "sha256": "5ced9ff342f49c1c08695d9340f3e4df2fc8d984bd8cdece14fee41a830a8e9f"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/materials.png",
+    "bytes": 640440,
+    "sha256": "193f15c46c696ca7586eb94679c04dc5c8821ecacbc744523681e4a2fc9c7f42"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/pair.png",
+    "bytes": 387546,
+    "sha256": "4f7e34bede6575ebd1d586d9c9178b0da543451a74aad1702e0d497cfcd49005"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/response.mp4",
+    "bytes": 2821074,
+    "sha256": "af4e2ffd638846cc1f9d6289dd4cf518a079ce2902a26fc799d72971dc8bcc57"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/response.png",
+    "bytes": 571250,
+    "sha256": "e5f26f620f96c3dbe4b76c7c400e8c5bac2c850220d9e41d2e6c27d52991125f"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/shadows-detail.png",
+    "bytes": 537652,
+    "sha256": "2e7b541b980974b864bab8c9ae90b63b64ce01b42f2be32e3de9fbb468cf3f83"
+  },
+  {
+    "path": "docs/img/jiujiu-expression/shadows.png",
+    "bytes": 532124,
+    "sha256": "57c0099553c6a9f33e1c692215e6105a8272fb04a400b4b3b61b513f1cf2ee03"
+  },
+  {
+    "path": "docs/img/jiujiu-tablet-look.png",
+    "bytes": 1654879,
+    "sha256": "68a1f21b1b20869bd93d8908da27318d5773ea152654a52405b394ce70a4a203"
+  },
+  {
+    "path": "docs/img/jiujiu-tablet-motion.mp4",
+    "bytes": 2843533,
+    "sha256": "6ced4adc23a12937ec3e2d1c23a907b5c646e80dfabc733e8182b17f26de80cf"
+  },
+  {
+    "path": "docs/img/jiujiu-tablet-poses.png",
+    "bytes": 2112785,
+    "sha256": "012054388878d6d867766550cf3049d05bf0f5126927997eae9fa7106d453008"
+  },
+  {
+    "path": "docs/img/jiujiu-tablet-rest.png",
+    "bytes": 1653871,
+    "sha256": "e938d4cfa1d333ec718fd3b8431cc59cfa88776572db6e5d2a621a6d6959669d"
+  },
+  {
+    "path": "docs/img/jiujiu-tablet-smile.png",
+    "bytes": 1618183,
+    "sha256": "0caf8eeb303889a81de6f823b4a24af2f5e59b419900ac6dbea41bc206e6408a"
+  },
+  {
+    "path": "docs/img/jiujiu-tablet-study.png",
+    "bytes": 1672780,
+    "sha256": "b3b87520203253959d18518d65d2ab5118c8bf4247f582ecd376f9b85a8c9a80"
+  },
+  {
+    "path": "prototypes/lighthouse/art/oak.jpg",
+    "bytes": 737967,
+    "sha256": "6261b74f38392d8fbb41374bc59ed3d32db206c421499d3167e0c2db14cd20cd"
+  },
+  {
+    "path": "prototypes/lighthouse/art/rug.jpg",
+    "bytes": 732533,
+    "sha256": "7eadf75f6ba4a0049731d5ad3a7a5a3d429d79465d9683403fe276f0f27dddfc"
+  },
+  {
+    "path": "prototypes/lighthouse/motion/studio/greeting.json",
+    "bytes": 9609,
+    "sha256": "286dbc5e959d6d039cb3493c6d048a195594539bee4877eaa1775c5e4039cf06"
+  },
+  {
+    "path": "prototypes/lighthouse/reflection-data.mjs",
+    "bytes": 3212651,
+    "sha256": "b13d2baf5e58e1f8dbab39e5aa5890c742c95e4a060ac7afa7dc0b988554fe8f"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/bay.glb",
+    "bytes": 13619788,
+    "sha256": "9bba0d0fe23172c5cdfb8abbd95443e6552b10216bbc4661e4c17fa236090152"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/bay.json",
+    "bytes": 157970,
+    "sha256": "3d1038a5025a4db50799d4137756a578db2f094f41d2bdfbfbc3f34a95a771a1"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/bed.glb",
+    "bytes": 8080240,
+    "sha256": "530a7eef837ebec8daa38b22b9b513d7263b117bddceb51aab0fcfec8a4810c6"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/bed.json",
+    "bytes": 51297,
+    "sha256": "59740a7043e47c334e44d0f83697c4e545027eb2f62092aad555b5a8c7735ead"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/coast.glb",
+    "bytes": 17617608,
+    "sha256": "80d0e0f373a58e48be4d20eb07c808071dac46d5766460dd95827e1e31c9d6de"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/coast.json",
+    "bytes": 448041,
+    "sha256": "da517fb43d08d50aa882564d37018912a0dd648a64875e35cafa2113f1fb7cf6"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/desk.glb",
+    "bytes": 16098856,
+    "sha256": "8e1a3692dc70e1022465da38e04b6a60bcf566d2b80c1019c586495f5a8b69ad"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/desk.json",
+    "bytes": 237531,
+    "sha256": "130eadd92bbbe6431520009c30005916a1cbad930989599bbac9b3295104ceb1"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/eyes.glb",
+    "bytes": 5869540,
+    "sha256": "71ee3f4c380901075ec07c748eeae1a18a68bd1c10519cfcc6e8b3bf01eeaddb"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/eyes.json",
+    "bytes": 1128,
+    "sha256": "47a58d989e22237679873c60b03209df72b688e59a8b9e18fac572fe9af0d784"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/fringe.glb",
+    "bytes": 1490168,
+    "sha256": "9cddedc63b714f19d78c2ec0409013ea80a49d8c1e82fb05f37874a2d55b1af8"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/fringe.json",
+    "bytes": 3508,
+    "sha256": "b229fb473e3b241d6a054b92ebf1b54cec196c90b4066e6b13a6d5c2b2be17a1"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/neck.glb",
+    "bytes": 28520,
+    "sha256": "e3ae7b07f7c41e3570ffee52c3ceb17193a589efbca6e06a79f6b7eb24a5ebfe"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/neck.json",
+    "bytes": 598,
+    "sha256": "d3a9f4515bc7dd52045dbe14a76cf0011c584f049a30e0d723a26f99ffdbd730"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/plush.glb",
+    "bytes": 4681524,
+    "sha256": "a259fa749f3b38f55b372ef7ab1f6a1ee199877c3b222de3e9171f29f1830317"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/plush.json",
+    "bytes": 8041,
+    "sha256": "bb5a0daa1fee29e08ba0203d4fd2789b01ae0fc78bb01711c12bec67607417be"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/tower.glb",
+    "bytes": 18881620,
+    "sha256": "9d5df64c47cd089687d84824b0e573213696cba64341485cb2badb845a1ef507"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/tower.json",
+    "bytes": 252256,
+    "sha256": "57b8106a9e8dda388a5ba236321e8e7e7432a5d5174dfac5de8a0a73cef21537"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/pigment/Card0.png",
+    "bytes": 61892,
+    "sha256": "6d06834c1f265793d8b3ff29df2752d4193e6aab5b9f1fb82b6ffeeb11244d6c"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/pigment/Card1.png",
+    "bytes": 58349,
+    "sha256": "f0833d8ee7e6619d4cad365481380151343403714b1ad4ea4e96efedc313f4e8"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/pigment/Card2.png",
+    "bytes": 57937,
+    "sha256": "e58f212580b7036be7583e0cd68b2b728aa1f0e5f28636749e2e2fa20f04b91e"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/pigment/Card5.png",
+    "bytes": 33728,
+    "sha256": "90ca1ede9df7263fa22b8603317c6b24af3caf8d703d897b34457245b61da72d"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/pigment/Key.png",
+    "bytes": 18739,
+    "sha256": "5f57dedb5b7f6358c4a68cb78ab108f3bc3f4d34c2eb10e8a31f1b50669eb3e9"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/pigment/Screen4.png",
+    "bytes": 94537,
+    "sha256": "08bbb7912710f25610f490516e2c466550c1769a4e9ec143456b4a15fdbed8fa"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/pigment/Whale3.png",
+    "bytes": 1120412,
+    "sha256": "5da772739d2dc512741ad93d0dc92f1ac2c2dd87623b67cede6eac3f9ecdcea6"
+  }
+]

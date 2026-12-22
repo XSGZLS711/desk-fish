@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>代码动画试验台</title>
+<!-- 开发用：单独看一个姿势的代码动画。?rig=bed&seed=1&pad=60&poke=帧号；window.renderFrame(i) 按固定步长出第 i 帧（录预览用）。 -->
+<style>
+  body { margin: 0; background: #111; }
+  #wrap { position: relative; }
+  #bg { position: absolute; left: 0; top: 0; }
+  #pup { position: absolute; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="bg"></canvas><canvas id="pup"></canvas></div>
+<script type="module">
+import { createPuppet, loadRig } from './lib/puppet.mjs'
+import { createMotion, seeded } from './lib/motion.mjs'
+const q = new URLSearchParams(location.search)
+const name = q.get('rig') ?? 'bed'
+const base = '../assets/room2/'
+const { rig, images } = await loadRig(base, name)
+const margin = 48
+const [x, y, w, h] = rig.rect
+const pad = Number(q.get('pad') ?? 60)
+const shell = new Image(); shell.src = base + 'shell.png'; await shell.decode()
+const bg = document.getElementById('bg')
+bg.width = w + 2 * pad; bg.height = h + 2 * pad
+bg.getContext('2d').drawImage(shell, x - pad, y - pad, bg.width, bg.height, 0, 0, bg.width, bg.height)
+const pup = document.getElementById('pup')
+pup.style.left = (pad - margin) + 'px'; pup.style.top = (pad - margin) + 'px'
+const puppet = createPuppet(pup, rig, images, { margin })
+const motion = createMotion(rig.motion ?? {}, { random: seeded(Number(q.get('seed') ?? 1)) })
+const fps = Number(q.get('fps') ?? 30)
+let frame = 0
+const pokeAt = q.has('poke') ? Number(q.get('poke')) : -1
+window.renderFrame = (i) => { while (frame < i) { if (frame === pokeAt) motion.play('poke'); puppet.lastFrame = motion.step(1 / fps); frame++ } puppet.draw(puppet.lastFrame ?? motion.step(0)); return frame }
+window.play = (name) => motion.play(name)
+window.size = [bg.width, bg.height]
+if (!q.has('still')) {
+  let last = performance.now()
+  const tick = (now) => { puppet.draw(motion.step(Math.min(0.05, (now - last) / 1000))); last = now; requestAnimationFrame(tick) }
+  requestAnimationFrame(tick)
+} else window.renderFrame(0)
+window.ready = true
+</script>
+</body>
+</html>

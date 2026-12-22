@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>啾啾 3D 试验</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1020; overflow: hidden; font: 14px/1.4 -apple-system, "PingFang SC", sans-serif; color: #dfe6ff; }
+  #stage { position: absolute; left: 0; top: 0; width: 1536px; height: 1024px; transform-origin: 0 0; }
+  #stage > * { position: absolute; left: 0; top: 0; width: 1536px; height: 1024px; }
+  #dark { background: #0a1238; mix-blend-mode: multiply; opacity: 0; transition: opacity .8s; pointer-events: none; }
+  #bar { position: fixed; left: 12px; top: 12px; display: flex; gap: 8px; flex-wrap: wrap; z-index: 5; }
+  button { background: #24305f; color: #fff; border: 1px solid #5468b8; border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #33448a; }
+  #tip { position: fixed; left: 12px; bottom: 10px; opacity: .75; z-index: 5; }
+</style>
+</head>
+<body>
+<!-- 试验页：手绘房间当底图，3D 的啾啾画在上面。不是正式功能。 -->
+<div id="stage">
+  <img id="shell" src="../assets/room2/shell.png" alt="">
+  <canvas id="gl" width="1536" height="1024"></canvas>
+  <canvas id="front" width="1536" height="1024" style="pointer-events:none"></canvas>
+  <div id="dark"></div>
+</div>
+<div id="bar">
+  <button data-go="desk">去书桌坐下</button>
+  <button data-go="bed">去床沿坐下</button>
+  <button data-go="rug">站到地毯上</button>
+  <button data-go="lamp">关灯 / 开灯</button>
+  <button data-go="turn">原地转一圈</button>
+</div>
+<div id="tip">点地板任意位置，她会走过去。</div>
+<div id="warn" style="display:none;position:fixed;inset:0;z-index:9;background:#0b1020ee;padding:15vh 10vw;font-size:18px;line-height:1.8"></div>
+
+<script type="module">
+import * as THREE from './vendor/three.module.js';
+import { GLTFLoader } from './vendor/GLTFLoader.js';
+
+const W = 1536, H = 1024;
+const warn = msg => { const w = document.getElementById('warn'); w.style.display = 'block'; w.textContent = msg; };
+if (location.protocol === 'file:') warn('这个页面不能直接双击打开（那样加载不了 3D 模型）。请在浏览器里打开：http://localhost:8765/spike3d/index.html');
+const PITCH = 38 * Math.PI / 180;      // 由地毯（正圆）在画里被压扁的比例估出来的俯角
+const SEEN_H = Math.cos(PITCH);        // 竖直的 1 个单位在画面上占多高
+const q = new URLSearchParams(location.search);
+
+// ---------- 舞台缩放 ----------
+const stage = document.getElementById('stage');
+function fit() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  stage.style.transform = `translate(${(innerWidth - W * s) / 2}px, ${(innerHeight - H * s) / 2}px) scale(${s})`;
+}
+addEventListener('resize', fit); fit();
+
+// ---------- three ----------
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), alpha: true, antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+// 正交相机，世界单位 = 底图像素。地面是 y=0。
+const cam = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, -6000, 6000);
+cam.position.set(0, Math.sin(PITCH) * 2000, Math.cos(PITCH) * 2000);
+cam.lookAt(0, 0, 0);
+cam.updateMatrixWorld();
+// 灯光：天光 + 一盏从左前上方打来的主光，让她有体积感
+const hemi = new THREE.HemisphereLight(0xffffff, 0xaab4e0, 3.4); scene.add(hemi);
+const key = new THREE.DirectionalLight(0xfff4e6, 2.4); key.position.set(-600, 1400, 1200); scene.add(key);
+
+// 底图像素 → 地面上的点
+function floorAt(sx, sy) {
+  // 屏幕 x 就是世界 x；屏幕往下 = 世界 z 往前，被俯角压扁
+  return new THREE.Vector3(sx - W / 2, 0, (sy - H / 2) / Math.sin(PITCH));
+}
+// 越靠后越小（沿用 scene2.json 的 depth：y 480→0.7，y 1000→1.0）
+const depthScale = sy => 0.7 + 0.3 * Math.min(1, Math.max(0, (sy - 480) / 520));
+const BASE_H = Number(q.get('h') || 400);   // 她在最前面时的画面高度（像素）
+
+// ---------- 椅子遮挡 ----------
+const front = document.getElementById('front').getContext('2d');
+const shellImg = document.getElementById('shell');
+const CHAIR_BACK = [[481, 432], [484, 396], [500, 377], [612, 366], [619, 398], [613, 478], [600, 492], [500, 500], [487, 482]];
+const CHAIR_ALL = [[474, 440], [484, 396], [500, 377], [612, 366], [619, 398], [614, 578], [596, 594], [470, 545]];
+let masks = null;
+function buildMasks() {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(shellImg, 0, 0);
+  const make = (poly, keep) => {
+    const m = document.createElement('canvas'); m.width = W; m.height = H;
+    const mg = m.getContext('2d');
+    mg.save(); mg.beginPath(); poly.forEach(([x, y], i) => i ? mg.lineTo(x, y) : mg.moveTo(x, y)); mg.closePath(); mg.clip();
+    mg.drawImage(shellImg, 0, 0); mg.restore();
+    const d = mg.getImageData(450, 350, 190, 260), p = d.data;
+    for (let i = 0; i < p.length; i += 4) if (p[i + 3] && !keep(p[i], p[i + 1], p[i + 2])) p[i + 3] = 0;
+    mg.putImageData(d, 450, 350);
+    return m;
+  };
+  const wood = (r, g2, b) => r > b + 8 || (r + g2 + b) < 150;     // 木头，或描边的深色线
+  const cushion = (r, g2, b) => b > r + 25 && b > 105;
+  masks = { back: make(CHAIR_BACK, wood), all: make(CHAIR_ALL, (r, g2, b) => wood(r, g2, b) || cushion(r, g2, b)) };
+}
+shellImg.complete ? buildMasks() : shellImg.addEventListener('load', buildMasks);
+
+// ---------- 角色 ----------
+const who = { root: new THREE.Group(), bones: {}, ready: false };
+scene.add(who.root);
+const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.MeshBasicMaterial({ color: 0x050818, transparent: true, opacity: 0.32, depthWrite: false }));
+shadow.rotation.x = -Math.PI / 2; scene.add(shadow);
+
+// 模型先归一成高 1（y 从 -0.5 到 0.5，脚底在 -0.5）。下面的数字都是归一后的坐标。
+const RIG = { hip: -0.245, knee: -0.375, legX: 0.045, neck: -0.055, shY: -0.095, shX: 0.075 };
+function texSampler(tex) {
+  const img = tex.image, c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0, 512, 512);
+  const d = g.getImageData(0, 0, 512, 512).data;
+  return (u, v) => {
+    const x = Math.min(511, Math.max(0, Math.floor((u - Math.floor(u)) * 512)));
+    const y = Math.min(511, Math.max(0, Math.floor((v - Math.floor(v)) * 512)));
+    const i = (y * 512 + x) * 4; return [d[i] / 255, d[i + 1] / 255, d[i + 2] / 255];
+  };
+}
+function buildRig(mesh) {
+  const geo = mesh.geometry;
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox, hh = bb.max.y - bb.min.y;
+  geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y - hh / 2, -(bb.min.z + bb.max.z) / 2);
+  geo.scale(1 / hh, 1 / hh, 1 / hh);
+  const pos = geo.attributes.position, uv = geo.attributes.uv, n = pos.count;
+  const sample = texSampler(mesh.material.map);
+  const B = {};
+  const mk = (name, x, y, z, parent) => { const b = new THREE.Bone(); b.name = name; b.userData.rest = new THREE.Vector3(x, y, z); B[name] = b; if (parent) { B[parent].add(b); b.position.copy(b.userData.rest).sub(B[parent].userData.rest); } else b.position.set(x, y, z); return b; };
+  mk('root', 0, -0.5, 0);
+  mk('hips', 0, RIG.hip, 0, 'root');
+  mk('chest', 0, -0.17, 0, 'hips');
+  mk('head', 0, RIG.neck, 0, 'chest');
+  mk('hairL', 0.2, -0.08, -0.03, 'chest');
+  mk('hairR', -0.2, -0.08, -0.03, 'chest');
+  mk('armL', RIG.shX, RIG.shY, 0.01, 'chest');
+  mk('armR', -RIG.shX, RIG.shY, 0.01, 'chest');
+  mk('thighL', RIG.legX, RIG.hip, 0.01, 'hips');
+  mk('shinL', RIG.legX, RIG.knee, 0.01, 'thighL');
+  mk('thighR', -RIG.legX, RIG.hip, 0.01, 'hips');
+  mk('shinR', -RIG.legX, RIG.knee, 0.01, 'thighR');
+  const order = Object.keys(B), idx = Object.fromEntries(order.map((k, i) => [k, i]));
+  const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), dbg = new Float32Array(n * 3);
+  const sm = (a, b, v) => Math.min(1, Math.max(0, (v - a) / (b - a)));
+  const DBG = { hips: [1, 1, 0], chest: [0.2, 0.8, 0.2], head: [0.9, 0.9, 0.9], hairL: [0.6, 0.2, 0.9], hairR: [0.9, 0.2, 0.6], armL: [1, 0.4, 0], armR: [1, 0, 0], thighL: [0, 0.6, 1], shinL: [0, 0.2, 1], thighR: [0, 1, 1], shinR: [0, 0.5, 0.6] };
+  for (let i = 0; i < n; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const [r, g, b] = sample(uv.getX(i), uv.getY(i));
+    const skin = r > 0.72 && g > 0.55 && r - b > 0.07 && r - b < 0.45;
+    const blueish = b > r + 0.12;
+    const w = {};
+    const ax = Math.abs(x);
+    const isLeg = ax < 0.1 && y < RIG.hip - 0.02 && z > -0.09;
+    // 手臂：肩膀以下、脖子以外、在身体前半边，颜色是肤色（手和前臂）或紧挨着肩膀的袖子
+    const armBox = y < RIG.neck - 0.01 && y > -0.33 && ax > 0.06 && ax < 0.3 && z > -0.06;
+    const isArm = armBox && (skin || (ax < 0.135 && y > RIG.shY - 0.055 && z > -0.03));
+    const isHair = !isArm && y < RIG.neck && blueish && (ax > 0.14 || z < -0.09);
+    if (isLeg) {
+      const s = x >= 0 ? 'L' : 'R';
+      const up = sm(RIG.hip - 0.06, RIG.hip - 0.02, y);
+      const low = 1 - sm(RIG.knee - 0.02, RIG.knee + 0.02, y);
+      w.hips = up; w['thigh' + s] = (1 - up) * (1 - low); w['shin' + s] = (1 - up) * low;
+    } else if (y > RIG.neck) {
+      const t = sm(RIG.neck, RIG.neck + 0.04, y); w.head = t; w.chest = 1 - t;
+    } else if (isArm) {
+      const t = skin ? 1 : sm(RIG.shX - 0.01, RIG.shX + 0.05, ax);   // 袖子靠肩的一截跟着胸
+      w[x >= 0 ? 'armL' : 'armR'] = t; w.chest = 1 - t;
+    } else if (isHair) {
+      const t = sm(RIG.neck, -0.42, y) * 0.9;
+      w[x >= 0 ? 'hairL' : 'hairR'] = t; w.chest = 1 - t;
+    } else {
+      const t = sm(RIG.hip - 0.03, -0.17, y); w.chest = t; w.hips = 1 - t;
+    }
+    const e = Object.entries(w).filter(([, v]) => v > 0.001).sort((a, b2) => b2[1] - a[1]).slice(0, 4);
+    const sum = e.reduce((a, [, v]) => a + v, 0);
+    let cr = 0, cg = 0, cb = 0;
+    e.forEach(([k, v], j) => { si[i * 4 + j] = idx[k]; sw[i * 4 + j] = v / sum; cr += DBG[k][0] * v / sum; cg += DBG[k][1] * v / sum; cb += DBG[k][2] * v / sum; });
+    dbg[i * 3] = cr; dbg[i * 3 + 1] = cg; dbg[i * 3 + 2] = cb;
+  }
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  geo.setAttribute('color', new THREE.BufferAttribute(dbg, 3));
+  const mat = q.get('debug') ? new THREE.MeshBasicMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ map: mesh.material.map, normalMap: mesh.material.normalMap, roughness: 1, metalness: 0 });
+  const skinned = new THREE.SkinnedMesh(geo, mat);
+  skinned.frustumCulled = false;
+  skinned.add(B.root);
+  skinned.bind(new THREE.Skeleton(order.map(k => B[k])));
+  return { skinned, B, mat };
+}
+
+new GLTFLoader().load(q.get('model') || './whale-hi-soft.glb', gltf => {
+  let mesh = null; gltf.scene.traverse(o => { if (o.isMesh && !mesh) mesh = o; });
+  const { skinned, B, mat } = buildRig(mesh);
+  who.mesh = skinned; who.bones = B; who.mat = mat;
+  const holder = new THREE.Group();           // 把脚底挪到原点
+  skinned.position.y = 0.5; holder.add(skinned);
+  if (q.get('flip')) skinned.rotation.y = Math.PI;
+  who.holder = holder; who.root.add(holder);
+  who.ready = true;
+}, undefined, e => warn('3D 模型没加载出来：' + (e?.message || e) + '。请确认是从 http://localhost:8765/spike3d/index.html 打开的。'));
+
+// ---------- 状态 ----------
+const S = {
+  sx: Number(q.get('x') || 760), sy: Number(q.get('y') || 800),          // 脚下的地面点（底图像素）
+  lift: 0,                   // 坐着时离地多高（画面像素）
+  face: 0, faceTo: 0,        // 朝向（弧度，0 = 脸朝镜头）
+  sit: 0, sitTo: 0,          // 0 站 1 坐
+  path: [], onArrive: null, moving: false, phase: 0,
+  chair: null,               // 'back' 坐在椅子上；null 时按位置自动判断
+  dark: false, spin: 0,
+};
+const SPEED = 190;           // 画面像素 / 秒（最前面时）
+
+function walkTo(points, done) { S.sitTo = 0; S.lift = 0; S.chair = null; S.path = points.slice(); S.onArrive = done || null; }
+const SPOT = {
+  desk: { via: [[455, 640], [470, 585]], seat: [536, 548], lift: 78, face: Math.PI, chair: 'back' },
+  bed: { via: [[985, 790]], seat: [1062, 790], lift: 74, face: -0.95 },
+  rug: { via: [[740, 780]] },
+};
+function go(name) {
+  if (name === 'lamp') { S.dark = !S.dark; document.getElementById('dark').style.opacity = S.dark ? 0.55 : 0; return; }
+  if (name === 'turn') { S.spin = Math.PI * 2; return; }
+  const p = SPOT[name];
+  const leave = S.sit > 0.5 ? [[S.sx - (S.chair ? 70 : 45), S.sy + 30]] : [];
+  walkTo([...leave, ...p.via], () => {
+    if (!p.seat) { S.faceTo = 0; return; }
+    S.sx = p.seat[0]; S.sy = p.seat[1]; S.lift = p.lift; S.faceTo = p.face; S.sitTo = 1; S.chair = p.chair || null;
+  });
+}
+document.getElementById('bar').addEventListener('click', e => { const g = e.target.dataset?.go; if (g) go(g); });
+
+// 能走的地板范围（粗略）
+const FLOOR = [[350, 640], [450, 600], [640, 560], [840, 530], [935, 560], [990, 700], [1085, 870], [1010, 990], [300, 990], [320, 760]];
+function inside(x, y, poly) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+stage.addEventListener('pointerdown', e => {
+  const r = stage.getBoundingClientRect(), s = r.width / W;
+  const x = (e.clientX - r.left) / s, y = (e.clientY - r.top) / s;
+  if (!inside(x, y, FLOOR)) return;
+  const leave = S.sit > 0.5 ? [[S.sx - (S.chair ? 70 : 45), S.sy + 30]] : [];
+  walkTo([...leave, [x, y]], () => { S.faceTo = 0; });
+});
+
+const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  // 走路
+  S.moving = false;
+  if (S.path.length) {
+    const [tx, ty] = S.path[0];
+    const a = floorAt(S.sx, S.sy), b = floorAt(tx, ty);
+    const d = b.clone().sub(a), len = d.length();
+    const step = SPEED * depthScale(S.sy) * dt;
+    if (len <= step) { S.sx = tx; S.sy = ty; S.path.shift(); if (!S.path.length && S.onArrive) { const f = S.onArrive; S.onArrive = null; f(); } }
+    else {
+      d.multiplyScalar(step / len); a.add(d);
+      S.sx = a.x + W / 2; S.sy = a.z * Math.sin(PITCH) + H / 2;
+      S.faceTo = Math.atan2(d.x, d.z); S.moving = true;
+    }
+  }
+  S.face += angDiff(S.face, S.faceTo) * Math.min(1, dt * 10);
+  S.sit += (S.sitTo - S.sit) * Math.min(1, dt * 7);
+  if (S.spin > 0) { const k = Math.min(S.spin, dt * 2.2); S.spin -= k; S.face += k; S.faceTo = S.face; }
+
+  if (who.ready) {
+    const k = depthScale(S.sy), hWorld = BASE_H * k / SEEN_H;
+    const p = floorAt(S.sx, S.sy);
+    who.root.position.set(p.x, S.lift * S.sit / SEEN_H, p.z);
+    who.root.rotation.y = S.face;
+    who.holder.scale.setScalar(hWorld);
+    shadow.position.set(p.x, 0.5, p.z); shadow.scale.set(hWorld * 0.2, hWorld * 0.2, 1);
+    shadow.material.opacity = 0.32 * (1 - 0.6 * S.sit);
+
+    const B = who.bones, t = now / 1000;
+    if (S.moving) S.phase += dt * 9.5;
+    const walk = S.moving ? 1 : 0, sw = Math.sin(S.phase), sit = S.sit;
+    const stand = 1 - sit;
+    B.thighL.rotation.x = -Math.PI / 2 * sit + sw * 0.75 * walk * stand;
+    B.thighR.rotation.x = -Math.PI / 2 * sit - sw * 0.75 * walk * stand;
+    B.shinL.rotation.x = Math.PI / 2 * sit + Math.max(0, -Math.cos(S.phase)) * 0.9 * walk * stand + Math.sin(t * 1.7) * 0.18 * sit;
+    B.shinR.rotation.x = Math.PI / 2 * sit + Math.max(0, Math.cos(S.phase)) * 0.9 * walk * stand - Math.sin(t * 1.7) * 0.18 * sit;
+    B.root.position.y = -0.5 + Math.abs(Math.cos(S.phase)) * 0.018 * walk - (RIG.hip + 0.5 - 0.11) * sit * 0;
+    B.hips.rotation.z = sw * 0.05 * walk;
+    B.chest.rotation.z = -sw * 0.04 * walk + Math.sin(t * 0.9) * 0.012;
+    B.chest.rotation.x = 0.06 * walk;
+    B.chest.scale.setScalar(1 + Math.sin(t * 1.8) * 0.006);
+    B.head.rotation.z = Math.sin(t * 0.7) * 0.035 + sw * 0.03 * walk;
+    B.head.rotation.x = Math.sin(t * 0.5 + 1) * 0.025;
+    const atDesk = S.chair === 'back' ? sit : 0;
+    B.armL.rotation.x = -sw * 0.7 * walk * stand - 1.15 * atDesk + Math.sin(t * 6.1) * 0.05 * atDesk - 0.25 * sit * (1 - atDesk);
+    B.armR.rotation.x = sw * 0.7 * walk * stand - 1.15 * atDesk + Math.sin(t * 5.3 + 1) * 0.05 * atDesk - 0.25 * sit * (1 - atDesk);
+    B.armL.rotation.z = -0.25 * atDesk; B.armR.rotation.z = 0.25 * atDesk;
+    const sway = Math.sin(S.phase - 0.9) * 0.16 * walk + Math.sin(t * 1.1) * 0.03;
+    B.hairL.rotation.z = sway; B.hairR.rotation.z = sway;
+    B.hairL.rotation.x = B.hairR.rotation.x = -0.12 * walk + Math.sin(t * 0.8) * 0.015;
+
+    // 颜色：夜里偏蓝；靠近台灯偏暖；关灯更暗
+    const lamp = S.dark ? 0 : Math.max(0, 1 - Math.hypot(S.sx - 400, (S.sy - S.lift - 420) * 1.3) / 330);
+    const base = S.dark ? [0.42, 0.47, 0.74] : [0.84, 0.86, 1.0];
+    if (!q.get('debug')) who.mat.color.setRGB(base[0] + 0.2 * lamp, base[1] + 0.12 * lamp, base[2] - 0.08 * lamp);
+  }
+  renderer.render(scene, cam);
+
+  // 椅子盖在她前面
+  front.clearRect(0, 0, W, H);
+  if (masks) {
+    const behind = S.chair === 'back' && S.sit > 0.3 ? 'back'
+      : (S.sy < 575 && S.sx > 430 && S.sx < 640 ? 'all' : null);
+    if (behind) front.drawImage(masks[behind], 0, 0);
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+window.__spike = { S, go, who, walkTo };
+</script>
+</body>
+</html>

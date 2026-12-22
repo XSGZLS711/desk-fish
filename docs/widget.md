@@ -1,11 +1,13 @@
 # 桌面挂件（apps/widget）
 
-挂件分两块：**挂件 = 紧凑版的她**（250×310 透明置顶小窗，只有人物、状态、气泡、说话），**房间 = 独立的分层动画场景**（点她打开一个普通窗口，她在夜景房间里走动、坐下、躺着看手机，见下文「房间场景」）。两边共用主进程推的状态。
+2026-12-16 更新。正式挂件默认使用三维啾啾。[查看实机结果和 68 秒回放](jiujiu-live-widget.md)。轻点头部回应，点身体打开小屋。右键或菜单栏选「桌面形象 → 经典原画」可切回原版。选择保存在 `widget.json` 的 `appearance` 字段中，只有经典原画会写入 `classic`。启用系统「减少动态效果」或三维加载失败时保留原画。
+
+挂件分两块：**挂件 = 紧凑版的她**（250×310 透明置顶小窗，只有人物、状态、气泡、说话），**房间 = 独立的分层动画场景**（点身体打开一个普通窗口，她在夜景房间里走动、坐下、躺着看手机，见下文「房间场景」）。两边共用主进程推的状态。
 
 挂件只有紧凑模式。挂件窗口的位置、房间窗口的大小位置、庆祝过的等级和称号、房间音效开关、还没报给桥的互动保存在 `~/.desk-fish/widget.json`（`{ x, y, room: { x, y, width, height }, growth: { level, titles }, sound: { enabled }, interact?: { poke: 3, … } }`，`growth` 见下文「养成状态条」，`sound` / `interact` 见「鼠标互动」）。
 旧版本还在里面写过 `mode` 字段（紧凑、SVG 小屋、壁纸三种模式的名字）：2026-11-06 删掉小屋模式、壁纸模式和房间 v1 之后，读到任何 `mode` 都当紧凑模式，下次保存时不再写这个字段；只有 `{ x, y }` 的更老的文件照样能读。
 
-人物是 AI 生成的 8 张 PNG sprite（`apps/widget/assets/sprites-v2/`，透明底，约 330×410），按状态换图；气泡、zzz、角标、断线插头这些叠加层是 Inline SVG（内联矢量图）和 CSS animation（样式动画），没有远程图片或新增依赖。
+经典原画使用 8 张 PNG sprite（透明角色图）（`apps/widget/assets/sprites-v2/`，透明底，约 330×410），按状态换图；气泡、zzz、角标、断线插头这些叠加层是 Inline SVG（内联矢量图）和 CSS animation（样式动画），没有远程图片或新增依赖。
 
 ![紧凑挂件各状态（Electron 截图）](img/widget-states.png)
 
@@ -36,7 +38,7 @@ npx electron . --room-demo                           # 启动直接开房间窗�
 
 桥插件默认地址为 `http://127.0.0.1:57544/`。测试时可用 `DESK_FISH_DSH_URL` 指向本机测试桥。钥匙从 `~/.desk-fish/bridge.key` 读取，不进入渲染层或日志。状态请求在钥匙存在时携带 `X-Desk-Fish-Key`；发送留言必须有钥匙。
 
-## 形象（sprite）
+## 经典原画与后备显示
 
 人物是 `index.html` 里唯一的一张 `<img id="sprite">`，`renderer.js` 在状态、递文件、看手机、刚收到消息这几个量变化时调 `refreshSprite()`，
 按 `lib/sprites.mjs` 的纯函数 `spriteFor({ state, handoff, surprised, reading })` 换 `src`（路径相对 `index.html`）。启动时预加载全部 8 张，切换不闪白。
@@ -247,7 +249,7 @@ ffmpeg -loop 1 -t 2.5 -i bed.png -loop 1 -t 2.5 -i desk.png \
 - 状态里的 `sleep`（桥插件的意思是"不在醒来窗口里"）和 `wait`（角标）**不覆盖** life：有 life 时睡不睡看作息。作息说她醒着在发呆（`FREE`）时，行为状态机按 `idle` 走（`behaviorState`），她才会出门逛。
 - 随机出门被 life 盖过；"坐够了"和"该换地方了"由 `lifeWakeAt` 定时，不用等下一次推送。
 - 墙上时间按 `life.at` + 收到以后经过的时间算，每次推送校准（Mac 睡醒后主进程马上重拉）。
-- `life.live`：主进程把 status 里还算数的 `fish.live`（见「状态表」下面那节）并进 life 一起推，`at` 换成那次 status 的 `at`；live 换了活、过期了才重推（每 5 秒看一次）。
+- `life.live`：主进程把 status 里还算数的 `fish.live`（见「状态表」下面那节）并进 life 一起推，`at` 换成那次 status 的 `at`；live 换了活、过期了才重推（空闲时约 5 秒一次，思考、浏览、回复和发帖时约 1 秒一次）。
   thinking / working / waiting / error 不在这里定目的地（thinking、working 已经是挂件状态 `watch` → 书桌）。live 过期的时刻由 `lifeWakeAt` 定时，不用等推送。
   没有 life（旧桥插件、拉不到）时不单独推 live，房间只跟挂件状态走。
 - 灯和窗外（`lifeAmbience`）：她要去床上睡才熄灯；`weather.kind` 是 `rain` 才有雨丝，`clear` / `cloudy` 关雨，`unknown` 照旧下雨；晴天早上/白天窗外提亮（`#sky`：壳子图按 `scene2.json` 的 `ambient.sky` 窗玻璃多边形裁出来、`brightness(1.75)`），晴天晚上亮一点点，睡着不提亮。壳子底图本身画了雨，关掉的只是动画雨丝。
@@ -337,11 +339,11 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 
 发送路径：`renderer.js` → `window.fish.say(text)` → `ipcMain.handle('fish:say')` → `POST /desk-fish/say`，请求体为 `{ text }`。主进程验证文本类型、空白和 2000 字符上限，携带钥匙；HTTP 错误、`ok: false`、无效响应、超时或网络错误都返回错误提示。
 
-收到 `{ ok: true, sessionId }` 后，主进程立即发 `fish:chat-incoming`。挂件里她先惊讶一秒、再低头看手机，房间里她走去趴在床上玩手机，直到回复到达或满 60 秒。成功发送后的下一次状态轮询不会重复启动同一阅读动作。
+收到 `{ ok: true, sessionId }` 后，主进程立即发 `fish:chat-incoming`。经典原画先惊讶一秒、再低头看手机。三维啾啾沿用同一次状态读取，读信后查资料可暂时收起手机，写回信后才笑，房间里她走去趴在床上玩手机，直到回复到达或满 60 秒。成功发送后的下一次状态轮询不会重复启动同一阅读动作。
 
 桥插件带 `fish.live` 时，她**开始回话**（`phase: 'replying'`：读挂件来信 `inbox/<id>.json`、写 `聊天原文.md`）也会接上这段看手机：没在演看手机就发一次 `fish:chat-incoming`，同一次回话（同一个 `since`）只接一次；正在演（刚发出去、或 B 站私信刚到）就不重复。她的回复照旧从下面的 `chat.latest` 来。
 
-主进程每 5 秒读取 `GET /desk-fish/status`，继续用 `lib/state.mjs` 的 `mapStatus` 映射既有状态，并消费可选的 `chat` 字段：
+主进程空闲时每 5 秒读取 `GET /desk-fish/status`。在思考、浏览、回复或发帖时改为每秒一次，挂件留言发送成功后也会主动刷新。继续用 `lib/state.mjs` 的 `mapStatus` 映射既有状态，并消费可选的 `chat` 字段：
 
 ```json
 {
@@ -368,7 +370,7 @@ Electron 里 `npx electron . --room-demo` 等价（主进程不轮询、页面�
 
 ## 原有交互与翻译
 
-- 点角色（位移小于 4px）打开房间窗口；拖角色或窗口里的空白处移动窗口。
+- 轻点三维啾啾的头部让她回应，点身体或经典原画打开房间。移动超过 4 像素算拖动，也可拖动窗口里的空白处。
 - 右键或托盘打开菜单：显示/隐藏、跟她说话、打开房间、打开 DSH、翻译 PDF、立即刷新状态、调试和退出。
 - 房间窗口显示着的时候挂件自动藏起来（她在房间里，桌上就不再站一个），关掉房间（其实是藏起来）再回来；自己点过「隐藏啾啾」藏掉的不碰，房间开着时点「显示啾啾」也能提前叫回来（2026-11-10）。
 - 将 PDF 放到角色身上，或通过菜单选 PDF，调用 `packages/pdf-translate`。一次只翻一份。
@@ -458,6 +460,14 @@ npm run dist -- --arch=x64      # 或 --arch=arm64
 open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼托盘图标、桌面出现啾啾，Dock 里没有图标
 ```
 
+打出哪种包由三维素材决定。素材在私有仓，还原办法见 [ASSETS.md](ASSETS.md)。
+
+| 四个运行模型（`docs/blender/tripo/` 三个、`room3d/scene/room.glb`） | 结果 |
+|---|---|
+| 都在 | 三维版。打完逐个核对，包里少一个就报错 |
+| 都没有（公开检出） | 开头和结尾各警告一次，打只用经典原画的版本：没有三维啾啾和立体小屋入口，其余功能照常 |
+| 只有一部分 | 报错退出并列出缺的文件，不打降级的包 |
+
 `scripts/dist.mjs` 做两件事：
 
 1. 把 `packages/pdf-translate/`（`index.mjs`、`translate.mjs`、`babeldoc_events.py`）复制到 `apps/widget/vendor/pdf-translate/`（已 `.gitignore`）。
@@ -485,6 +495,8 @@ launchctl list | grep desk-fish       # 应看到 com.lucian.desk-fish.widget.ap
 tail -f ~/.desk-fish/logs/widget.log
 ```
 
+**已经装着三维版时**，别在没有素材的检出里直接跑安装脚本：它会打出经典原画版并替换掉现有的 .app。先还原素材。选过的形象存在 `~/.desk-fish/widget.json`，换回三维版后照旧生效。
+
 脚本做的事（可重复运行，每次整个替换）：
 
 | 步骤 | 结果 |
@@ -493,7 +505,7 @@ tail -f ~/.desk-fish/logs/widget.log
 | 停掉旧的仓库模式服务 `com.lucian.desk-fish.widget`（在跑的话） | 它的 plist 改名为 `~/Library/LaunchAgents/com.lucian.desk-fish.widget.plist.disabled`，不再开机启动 |
 | 停掉在跑的 `com.lucian.desk-fish.widget.app` 和手动打开的啾啾 | 替换 .app 前先退出 |
 | `ditto` 复制 .app | `~/Applications/啾啾.app` |
-| 复制 `mac/launchd/com.lucian.desk-fish.widget.app.plist`（`/Users/lucian` 换成当前 `$HOME`） | `~/Library/LaunchAgents/com.lucian.desk-fish.widget.app.plist`：RunAtLoad、KeepAlive（SuccessfulExit=false，自己点"退出"不会被拉起来；崩了会），日志 `~/.desk-fish/logs/widget.log` |
+| 复制 `mac/launchd/com.lucian.desk-fish.widget.app.plist`（把模板中的用户目录换成当前 `$HOME`） | `~/Library/LaunchAgents/com.lucian.desk-fish.widget.app.plist`：RunAtLoad、KeepAlive（SuccessfulExit=false，自己点"退出"不会被拉起来；崩了会），日志 `~/.desk-fish/logs/widget.log` |
 | `launchctl bootstrap gui/$UID …` | 立刻启动，以后登录自动启动 |
 
 卸载：

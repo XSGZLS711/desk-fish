@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><title>模型对比</title>
+<style>html,body{margin:0;height:100%;background:#2a2d36}canvas{width:100%;height:100%;display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+// 对比用：左边对方仓库的模型，右边咱们 Tripo 生成的啾啾。同一套灯光。
+import * as THREE from './vendor/three.module.js';
+import { GLTFLoader } from './vendor/GLTFLoader.js';
+const q = new URLSearchParams(location.search);
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
+r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x2a2d36);
+const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a8, 1.6));
+const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(2, 4, 5); scene.add(d);
+const yaw = Number(q.get('yaw') || 0);
+const files = (q.get('m') || 'ref-feiyu.glb,whale-soft.glb,whale-tripo.glb').split(',');
+files.forEach((f, i) => new GLTFLoader().load('./' + f, g => {
+  const o = g.scene, b = new THREE.Box3().setFromObject(o), h = b.max.y - b.min.y, c = b.getCenter(new THREE.Vector3());
+  const hold = new THREE.Group(); o.position.set(-c.x, -b.min.y, -c.z); hold.add(o); hold.scale.setScalar(1 / h);
+  hold.position.x = (i - (files.length - 1) / 2) * 0.9; hold.rotation.y = yaw; scene.add(hold);
+}));
+function tick() {
+  const w = innerWidth, h = innerHeight; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+  cam.position.set(0, 0.62, 3.6); cam.lookAt(0, 0.5, 0); r.render(scene, cam); requestAnimationFrame(tick);
+}
+tick();
+</script>

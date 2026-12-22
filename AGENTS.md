@@ -2,11 +2,16 @@
 
 desk-fish 把 Windows 上的 DSH 鱼（啾啾）接到 Mac 桌面。整体分工见 [README.md](README.md) 和 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。回复和注释用中文。
 
+新会话先读[项目记忆](docs/PROJECT_MEMORY.md)，核对目标版本、已定方向与授权边界。交接时按文末约定更新，提案和历史验收不能当作新指令。
+
+先按[素材说明](docs/ASSETS.md)区分公开代码、私有资源和本地原件。只在新检出副本还原，不覆盖旧工作区，不强制添加被忽略的文件。缺素材时报告完整测试受阻的范围，公开子集单列，不弱化现有断言。
+
 ## 怎么跑
 
-- 测试：`npm test`（node:test，Node 22 以上，零依赖，不需要 `npm install`）
+- 公开检出的测试：`npm run test:public`（CI 跑的就是它）
+- 完整测试：`npm test`，要先还原私有素材（node:test，Node 22 以上，零依赖，不需要 `npm install`）
 - 语法检查：`npm run check`
-- CI 跑的就是这两样，加上 `python3 -m py_compile`。交活前两样都要过。
+- CI 跑公开测试、语法检查、素材清单核对，加上 `python3 -m py_compile`。交活前语法检查和完整测试都要过；没有素材就跑公开测试，并说明完整测试没跑。
 
 ## 测试放哪
 

@@ -1,0 +1,38 @@
+// 仅装配 Blender 实物、调整亮度与桌面的软接触阴影。灯罩、笔、笔座保留原始枢轴。
+import {upholstery} from '../motion/upholstery.mjs'
+import * as T from 'three'
+import {staticSet,part} from '../art/studio/index.mjs'
+import {tableContact} from '../art/workbench/contact.mjs'
+import {shade} from '../art/kit.mjs'
+export function attachDesk({parts,scene,layout,register,m}){
+  const root=parts.desk,find=key=>part(root,'desk_'+key)
+  const bench=find('Bench'),stool=find('Stool'),lamp=find('Projector'),hot=find('Hot')
+  const upper=root.getObjectByName('desk_Gallery')
+  const touched=new Set()
+  root.traverse(o=>{
+    if(!o.isMesh)return
+    o.castShadow=o.receiveShadow=true
+    if(touched.has(o.material))return
+    const mat=o.material
+    touched.add(mat)
+    if(mat.metalness>.48)mat.envMapIntensity=1.13
+    else if(mat.roughness>.82)mat.envMapIntensity=.63
+    else mat.envMapIntensity=.76
+  })
+  hot.material=new T.MeshBasicMaterial({color:0xffba76,name:'desk_Hot'})
+  hot.castShadow=hot.receiveShadow=false
+  hot.userData.keep=true
+  const press=upholstery('desk',[['desk',find('Cushion')]])
+  staticSet(lamp);staticSet(bench);staticSet(stool)
+  if(upper)register(staticSet(upper),'wall',{azimuth:-Math.PI/2})
+  const contact=new T.Group()
+  bench.add(contact)
+  // 复用同尺寸桌面遮蔽纹理，独立于笔尖与正在生成的墨迹。
+  contact.scale.z=-1
+  tableContact(contact,layout.desk.y)
+  shade(stool,m.shadow,0,.002,0,.592,.592)
+  for(const x of [-.765,.765])shade(bench,m.shadow,x,.0012,.12,.747,.675)
+  register(bench,'desk')
+  register(stool,'stool')
+  return {update:({pose})=>press(pose)}
+}

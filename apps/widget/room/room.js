@@ -17,6 +17,12 @@ import {
   lampTintValues, clipTintAt,
 } from './lib/interact.mjs'
 import { createSoundPlayer, soundGain } from './lib/sound.mjs'
+import { createPuppet, loadRig, mixTint, NO_TINT } from './lib/puppet.mjs'
+import { createMotion, restFrame } from './lib/motion.mjs'
+import { bindRoomPreview } from '../room3d/controller.mjs'
+import { roomActivity } from '../room3d/activity.mjs'
+import { explainWalkStyle } from '../room3d/walk-style.mjs'
+import { createRoomLife } from '../room3d/life.mjs'
 /*
  * 独立房间场景的页面逻辑。纯网页：Electron 的房间窗口（有 window.fish，preload.cjs）和浏览器（没有 window.fish，?state=sleep&demo=1 驱动）都能开。
  *
@@ -87,6 +93,9 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   const random = () => Math.random() // 不缓存引用，测试可以换
 
   let scene = null
+  let packaged = false
+  let has3d = true
+  let preview = null, previewing = false
   const sprites = {} // 图名 → 真正加载到的路径
   const natural = {} // 组件图名 → { width, height }（算气泡位置用）
   const things = {} // v2：组件名 → { el, layers: [img, img], active, image }
@@ -176,6 +185,8 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     if (typeof api?.sceneConfig !== 'function') return
     try {
       const data = await api.sceneConfig()
+      packaged = data?.packaged === true
+      has3d = data?.has3d !== false
       for (const [name, rel] of Object.entries(data?.sprites ?? {})) if (typeof rel === 'string') sprites[name] = `../${rel}`
     } catch { /* 没有就逐目录试 */ }
   }
@@ -189,6 +200,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     behavior = createBehavior(now(), random, roamTargets(scene))
     buildThings()
     buildAmbient()
+    loadRigs()
     return scene
   }
   /** 预加载一张图：按候选目录顺序试，第一张能解码的记进 sprites。 */
@@ -281,6 +293,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
       if (things[name]) things[name].el.dataset.lampPose = view.dark ? 'off' : 'on'
     }
     markHer()
+    syncLive()
   }
   /** 她坐进哪件家具，那件就是“她”：悬停 / 点它出状态条（.thing.her 的当前那张图开 pointer-events）。 */
   function markHer() {
@@ -367,6 +380,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     stage.classList.toggle('reduced', reduced)
     // 灯：作息定的（睡觉 / 离线熄灯）+ 用户点的；作息一切换用户设的就失效（lampRoutine）
     lamp = lampRoutine(lamp, mood.asleep || state === 'offline')
+    preview?.setEnvironment({ asleep: life || state === 'sleep' ? mood.asleep : null, offline: state === 'offline' })
     applyLamp()
     updateWeather(mood)
     updateSound(mood)
@@ -377,6 +391,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     lampEl.classList.toggle('off', off)
     stage.classList.toggle('lamp-off', off) // v2：台灯熄了，书桌组件压暗一点
     stage.dataset.lamp = off ? 'off' : 'on'
+    preview?.setLamp(!off)
     if (changed) {
       // 姿势图有灯灭版的地方（书桌），原地播着的片子（循环 / 被戳）是按开始时的灯挑的那一份：灯变了就收掉、回到姿势图，
       // 不然片子播完才换样子，她身上会跳一下。按灯的片自己带着亮灭的变化，不收；没登记灯灭版的场景照旧不打断（片子跟着滤镜暗下来）
@@ -441,6 +456,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   /** v2：人物显示/隐藏（坐进合成图时隐藏；#actor 的 opacity 过渡和组件的交叉淡入淡出同时进行）。 */
   function setAway(away) {
     seated = away
+    syncLive()
     actor.classList.toggle('away', away)
     markHer()
     if (away) placeBubble()
@@ -577,7 +593,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     if (p) scene = withSpot(scene, p)
   }
   function applyDestination() {
-    if (!scene) return
+    if (!scene || previewing) return
     assignSpot()
     const target = behavior.destination in scene.anchors ? behavior.destination : HOME
     if (walk) {
@@ -655,6 +671,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
       if (place.anchor !== target) placeAt(target)
       refreshPose()
       scheduleLoop()
+      syncLive()
       checkErrand()
       return
     }
@@ -671,11 +688,114 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     } finally { instant = false }
   }
 
+  // ───────── 代码动的她（scene2.json 的 rigs，2026-11-14） ─────────
+  /*
+   * 登记了骨骼的锚点：她坐定（合成图显示着、没在走 / 过渡 / 播片）时，在那件姿势图组件里叠一块 canvas，由 puppet.mjs 一直画着：
+   * 呼吸、东张西望、头发慢半拍、眨眼……画面就是姿势图本身（canvas 里先画挖掉她的姿势图，再画变形的她），所以切进切出看不出接缝。
+   * 要播片（走开、按灯、动作片）时：片子还在加载那一会儿先把她缓回静止姿势（REST_MS），片子淡入时再撤掉 canvas——片子首帧就是静止的姿势图。
+   * 灯灭的色调在这里按帧渐变（原来书桌那块是 SVG 滤镜，一下子变）。WebGL 用不了、骨骼载不进来：照旧用姿势图 + 循环片。
+   */
+  const LIVE_MARGIN = 48
+  const REST_MS = 220
+  const LAMP_TINT = [0.5, 0, 0, 0, 0, 0, 0.58, 0, 0, 0, 0, 0, 0.82, 0, 0, 0, 0, 0, 1, 0] // 和 index.html 的 #lamp-off-tint 一样
+  const rigs = {} // 锚点 → { rig, images } | false（载不进来）
+  let live = null // { anchor, thing, canvas, puppet, motion, raf, last, resting, restFrom, tintK }
+  /** 载各处的骨骼；载不进来隔 2、4 秒再试，三次都不行就这一处照旧用片子。 */
+  function loadRigs() {
+    for (const [anchor, name] of Object.entries(scene?.rigs ?? {})) {
+      if (anchor in rigs) continue
+      rigs[anchor] = null
+      const attempt = (n) => loadRig('../assets/room2/', name).then((r) => { rigs[anchor] = r; syncLive() }).catch((err) => {
+        if (n < 2) { setTimeout(() => attempt(n + 1), 2000 * (n + 1)); return }
+        rigs[anchor] = false
+        console.warn(`[room] 骨骼 ${name} 载不进来：${err?.message || err}`)
+      })
+      attempt(0)
+    }
+  }
+  /** 这一处现在该不该由代码画她。片子加载中（还没盖上来）也算：那会儿她在缓回静止。 */
+  function liveWanted() {
+    if (previewing || !scene || reduced || !seated || walk || transition || hideHer) return false
+    if (playing && !(playing.phase === 'loading' && playing.transition.from === place.anchor)) return false
+    return Boolean(rigs[place.anchor]) && Boolean(things[`pose-${place.anchor}`])
+  }
+  function rigFor(anchor) { return rigs[anchor] || null }
+  function startLive() {
+    const r = rigFor(place.anchor)
+    const thing = things[`pose-${place.anchor}`]
+    if (!r || !thing) return
+    const canvas = document.createElement('canvas')
+    canvas.className = 'live'
+    let puppet
+    try { puppet = createPuppet(canvas, r.rig, r.images, { margin: LIVE_MARGIN }) } catch (err) {
+      rigs[place.anchor] = false
+      console.warn(`[room] 代码动画起不来（${err?.message || err}），照旧用片子`)
+      return
+    }
+    const [x, y, w, h] = r.rig.rect
+    // .thing 的原点是姿势图底边中点
+    canvas.style.left = `${-w / 2 - LIVE_MARGIN}px`
+    canvas.style.top = `${-h - LIVE_MARGIN}px`
+    canvas.style.width = `${w + LIVE_MARGIN * 2}px`
+    canvas.style.height = `${h + LIVE_MARGIN * 2}px`
+    void x; void y
+    thing.el.appendChild(canvas)
+    live = { anchor: place.anchor, thing, canvas, puppet, motion: createMotion(r.rig.motion ?? {}), raf: 0, last: now(), resting: false, restFrom: 0, tintK: liveTintTarget(place.anchor), offK: liveOffTarget(r.rig) }
+    puppet.draw({ tint: liveTint(live.tintK), offK: live.offK })
+    thing.el.classList.add('live')
+    const tick = () => {
+      if (!live) return
+      const t = now()
+      const dt = Math.min(0.05, (t - live.last) / 1000)
+      live.last = t
+      let frame = live.motion.step(dt)
+      if (live.resting) frame = restFrame(frame, Math.max(0, 1 - (t - live.restFrom) / REST_MS))
+      const goal = liveTintTarget(live.anchor)
+      live.tintK += Math.sign(goal - live.tintK) * Math.min(Math.abs(goal - live.tintK), dt / 0.3)
+      frame.tint = liveTint(live.tintK)
+      // 有灯灭版姿势图的（书桌）：开关灯时桌面椅子 0.3 秒渐变过去，不再一下子换图
+      const offGoal = liveOffTarget(rigFor(live.anchor)?.rig)
+      live.offK += Math.sign(offGoal - live.offK) * Math.min(Math.abs(offGoal - live.offK), dt / 0.3)
+      frame.offK = live.offK
+      live.puppet.draw(frame)
+      live.raf = requestAnimationFrame(tick)
+    }
+    live.raf = requestAnimationFrame(tick)
+  }
+  function stopLive() {
+    if (!live) return
+    cancelAnimationFrame(live.raf)
+    live.thing.el.classList.remove('live')
+    live.canvas.remove()
+    live = null
+  }
+  /** 灯灭时压暗她的那几处（和 CSS 的 --lamp-off-her 一致：只有书桌前、而且姿势图没有自带灯灭版的时候）。 */
+  function liveTintTarget(anchor) {
+    if (!lampOff()) return 0
+    const lampAnchor = scene?.lamp?.anchor ?? 'desk'
+    return anchor === lampAnchor && !scene?.poses?.[anchor]?.off ? 1 : 0
+  }
+  function liveOffTarget(rig) { return rig?.off && lampOff() ? 1 : 0 }
+  function liveTint(k) { return k ? mixTint(NO_TINT, LAMP_TINT, k) : NO_TINT }
+  /** 按现在的情形开 / 关代码画的她；要播片了先缓回静止。 */
+  function syncLive() {
+    const want = liveWanted()
+    if (live && (!want || live.anchor !== place.anchor)) stopLive()
+    else if (live && want && playing && !live.resting) { live.resting = true; live.restFrom = now() }
+    else if (live && want && !playing && live.resting) live.resting = false
+    if (!live && want && !playing) startLive()
+  }
+  /** 被戳：骨骼登记了 poke 动作就用它（不播片）。 */
+  function livePoke() {
+    if (!live || live.resting) return false
+    return live.motion.play('poke')
+  }
+
   // ───────── 过渡片（v2） ─────────
   /** 熄灯时（sleep/offline/作息睡觉）书桌组件被 CSS 压暗，片子是亮着灯画的。 */
   function lampOff() { return stage.classList.contains('lamp-off') }
   /** 能不能播过渡片：有 <video>、不是减少动态效果、不是 settle()/进场的一步到位。熄灯时哪些片不能播见 blockedClips。 */
-  function clipsEnabled() { return Boolean(clipEl) && scene?.version === 2 && !reduced && !instant }
+  function clipsEnabled() { return !previewing && Boolean(clipEl) && scene?.version === 2 && !reduced && !instant }
   /** 书桌组件在舞台上的框 [x, y, 宽, 高]（熄灯时被压暗的那一块）。 */
   function deskRect() {
     const c = scene?.components?.find((o) => o.name === 'desk')
@@ -716,6 +836,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
       lastAction[place.anchor] = a.name
       return a
     }
+    if (rigFor(place.anchor)) return null // 代码在动她，不用循环片
     const l = scene.loops?.[place.anchor]
     return l && !blocked.has(l.clip) ? l : null
   }
@@ -789,7 +910,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
    * 返回是否开始了（没 <video>、片子失败过就 false，调用方走原流程）。
    */
   function startClip(t, target, { stand = false } = {}) {
-    if (!t || !clipEl) return false
+    if (previewing || !t || !clipEl) return false
     // 灯灭着、这段登记了灯灭版（off）就播灯灭版：片子里她身边的桌面、椅子已经是灯灭的样子，不上滤镜（ownLight）。灯灭版坏过就退回灯亮版 + 滤镜
     const dark = lampOff() && t.off && !failedClips.has(t.off)
     const file = dark ? t.off : t.clip
@@ -799,6 +920,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     cut(true)
     renderThings(false) // 所有家具显示 from 的画面（本来就是；保险起见不淡入淡出地对齐一次）
     playing = { transition: t, file, ownLight, target, stand, phase: 'loading', switched: false, timer: null, extraTimers: [], onDone: t.onDone ?? null }
+    syncLive() // 代码画的她先缓回静止姿势，片子淡入时再撤
     stage.dataset.clip = file
     stage.dataset.clipKind = t.reaction ? 'reaction' : t.loop ? 'loop' : 'transition'
     // 坐在书桌前原地播的片（循环、被戳、按灯）带着她身边那圈亮桌面：灯灭时跟姿势图一样压暗（CSS 的 --lamp-off-her）；走动的片子只有她，不压
@@ -827,6 +949,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     clearClipTimer()
     playing.phase = 'playing'
     const current = playing
+    syncLive()
     clipEl.classList.add('fade', 'show') // 150ms 淡入（首帧和底下一致，看不出来）
     let started
     try { started = clipEl.play() } catch (err) { started = Promise.reject(err) }
@@ -931,6 +1054,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     try { clipEl.pause?.() } catch { /* 无所谓 */ }
     cut(false)
     if (!resumeLampPress()) applyDestination()
+    syncLive()
   }
   /** 播完（或 settle()）：底下换成 target，视频淡出，再按最新目的地继续。instant 时一步到位。 */
   function finishClip() {
@@ -951,6 +1075,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
       cut(false)
       if (typeof current.onDone === 'function') current.onDone()
       if (!resumeLampPress()) applyDestination()
+      syncLive()
     }
     if (instant) { clipEl.classList.remove('fade', 'show'); done(); return }
     whenDecoded(() => {
@@ -1123,7 +1248,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   // ───────── 鼠标互动（lib/interact.mjs） ─────────
   /** 事件的坐标 → 舞台坐标（舞台用 transform: scale 缩放，按它在页面上的框换算）；拿不到框（替身）→ null。 */
   function stagePoint(event) {
-    if (!scene || typeof stage.getBoundingClientRect !== 'function') return null
+    if (previewing || !scene || typeof stage.getBoundingClientRect !== 'function') return null
     const box = stage.getBoundingClientRect()
     if (!box?.width || !box?.height || !Number.isFinite(event?.clientX)) return null
     return { x: ((event.clientX - box.left) / box.width) * scene.width, y: ((event.clientY - box.top) / box.height) * scene.height }
@@ -1218,8 +1343,213 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
   }
   /** 互动报给主进程（它去抖后上报桥插件：成长 + 当日汇总记忆）。 */
   function report(kind) {
+    if (previewing) return
     try { api?.interact?.(kind) } catch { /* 无所谓 */ }
   }
+
+  // 试演只替换画面。作息、气泡和书桌仍由原页面接收，不另开轮询或补演已结束的活动。
+  function showPreview(on) {
+    if (previewing === on) return
+    previewing = on
+    if (on) {
+      setHover(null)
+      cancelLoop()
+      stopLive()
+      // 先撤下等待开灯、起身和按到一半的原画剧情，再停掉它们的过渡。
+      // 否则关掉过渡的计时器后，差事会留在「已经到桌前」而永远等不到按灯回调。
+      cancelErrand()
+      lampPending = null
+      lamp = lampStoryDone(lamp)
+      if (playing?.onDone === advanceErrand) playing.onDone = null
+      step({ type: 'tick' }) // 按真实作息重算目的地，保留灯光选择并清除旧的候灯计时器
+      settle()
+      if (clipEl?.getAttribute?.('src')) {
+        clipEl.pause()
+        clipEl.removeAttribute('src')
+        clipEl.load()
+      }
+    } else {
+      settle()
+      scheduleLoop()
+      syncLive()
+    }
+  }
+
+  function setupPreview() {
+    if (!$('room3d-toggle') || DEMO || !has3d) return
+    const caption = $('room3d-caption')
+    const labels = {
+      idle: '跟随啾啾', sleep: '休息中', receive: '接过原稿', translate: '在写译稿', deliver: '递回译稿',
+      message: '在看留言', write: '在写回复', waitReply: '等候回复', reply: '已写下回复',
+      browse: '在挑视频', view: '在看视频', subtitles: '在读字幕', comments: '在翻评论',
+      draft: '在写草稿', comment: '在写评论', share: '给你看分享',
+    }
+    let demo = !api?.onRoomActivity, current = 'idle', lifeLabel
+    // 试走时跟随动画会停在 idle。单独接收最新活动，不读取聊天内容。
+    let signals = {}
+    function rememberSignals(state) {
+      if (state.paused || state.jobId) return {}
+      if (state.blocked) return { activity: state.activity === 'sleep' ? 'sleep' : 'idle' }
+      if (document.visibilityState === 'hidden') return { activity: state.activity }
+      // 主进程通常会主动清空。万一断流，仍按原来的时限失效，重复推送相同序号不续期。
+      const read = state.chat?.stage === 'read' ? state.chat.id : null
+      const share = state.shareId
+      return {
+        activity: state.activity, read, share,
+        readUntil: read && read === signals.read ? signals.readUntil : now() + READING_MS,
+        shareUntil: share && share === signals.share ? signals.shareUntil : now() + 30_000,
+      }
+    }
+    function describe() {
+      caption.textContent = lifeLabel || (demo ? '画画试演' : labels[current])
+    }
+    const follow = api?.onRoomActivity && roomActivity(command => {
+      current = command.activity
+      describe()
+      preview.setActivity(command)
+    })
+    function sync() {
+      // 只丢弃临时的读信和分享标记。持续活动由主进程按变化推送，重新可见时未必重发。
+      if (document.visibilityState === 'hidden') signals = { activity: signals.activity }
+      follow?.setVisible(previewing && !demo && document.visibilityState !== 'hidden')
+      describe()
+    }
+    preview = bindRoomPreview({
+      packaged, lampOn: lampIsOn(lamp), onLaptop: clickLaptop,
+      startLife: !!follow || (!api && query.get('v') === '3d' && !query.has('at')),
+      createLife: walkStyle => createRoomLife({ walkStyle, random, preview: !follow }),
+      onLife(text) { lifeLabel = text && !follow ? '试演 · ' + text : text; describe() },
+      walkStyle(target) {
+        const { asleep } = lifeAmbience(life, lifeState(), lifeOptions())
+        const state = view.state === 'sleep' && !asleep ? 'idle' : view.state
+        const { read, readUntil, share, shareUntil } = signals
+        // 桥的 sleep 也可能是白天发呆。已有作息时和原画一样，以 lifeAmbience 为准。
+        const activity = life && signals.activity === 'sleep' ? 'idle' : signals.activity
+        return explainWalkStyle({
+          state, asleep, hour: new Date().getHours(), target, activity,
+          chatStage: read && now() < readUntil ? 'read' : null,
+          shared: !!share && now() < shareUntil,
+        })
+      },
+      onMode(on) { showPreview(on); sync() },
+      onDemo(on) { demo = on; sync() },
+      onActivity: follow?.onActivity,
+      onLamp: () => {
+        // 记住手动开关，试演里的啾啾不触发原画的起床和按灯剧情。
+        lamp = lampPress(lamp)
+        applyLamp()
+        sound.play('click')
+      },
+    })
+    if (follow) {
+      sync()
+      api.onRoomActivity(state => {
+        signals = rememberSignals(state)
+        preview.setEnvironment({ suspended: !!state.paused })
+        if (demo && previewing && state.jobId && !state.paused) preview.follow()
+        follow.update(state)
+      })
+      document.addEventListener('visibilitychange', sync)
+    }
+    if (!api) {
+      window.roomDemo.three = preview
+      if (query.get('v') === '3d') preview.open(query.get('shot') ?? (query.has('at') ? 'wide' : 'side'), query.get('at'))
+    }
+  }
+
+  // 抽屉上的标签只翻看记录，不触发家具互动。读到新记录、合上面板时，旧请求和旧按钮一同失效。
+  function setupShares() {
+    const entry = $('desk-shares')
+    if (!entry || !api?.roomShares || DEMO) return
+    const panel = $('share-panel'), list = $('share-list')
+    const refresh = $('share-refresh'), status = $('share-status')
+    let revision = 0, opening = false
+
+    function line(name, text) {
+      const span = document.createElement('span')
+      span.className = name
+      span.textContent = text
+      return span
+    }
+    function card(item, request) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.dataset.bv = item.bv
+      const date = new Date(item.at).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+      button.appendChild(line('share-meta', item.channel + ' · 记录于 ' + date))
+      button.appendChild(line('share-quote', item.fish))
+      button.appendChild(line('share-bv', item.bv))
+      const action = button.appendChild(line('share-action', '在 B 站打开 ↗'))
+      button.addEventListener('keydown', event => { if (event.repeat && event.key === 'Enter') event.preventDefault() })
+      button.addEventListener('click', async event => {
+        if (!event.isTrusted || event.detail > 1 || opening || !panel.open || request !== revision) return
+        opening = true
+        let ok = false
+        try { ok = await api.openShare(item.id) } catch { /* 保持在书桌，允许重试 */ }
+        opening = false
+        if (!panel.open || request !== revision) return
+        if (ok) action.textContent = '再次打开 ↗'
+        status.textContent = ok ? '' : '暂时打不开这条视频，请刷新后再试。'
+      })
+      return button
+    }
+
+    async function load({ offline = false } = {}) {
+      if (!panel.open) return
+      const request = ++revision
+      refresh.disabled = !offline
+      if (offline) {
+        list.replaceChildren()
+        status.textContent = '暂时连不上啾啾，恢复连接后会再找一次。'
+        return
+      }
+      // 旧卡的请求序号已经失效。移出 Tab 顺序，但不强制移走当前焦点。
+      for (const button of list.children) {
+        button.tabIndex = -1
+        button.setAttribute('aria-disabled', 'true')
+      }
+      status.textContent = '正在翻找分享…'
+      let result
+      try { result = await api.roomShares() } catch { /* 下方显示读取失败 */ }
+      if (!panel.open || request !== revision) return
+      refresh.disabled = false
+      if (!result?.ok) {
+        list.replaceChildren()
+        status.textContent = '暂时读不到聊天记录，请稍后刷新。'
+        return
+      }
+      const cards = result.items.map(item => card(item, request))
+      // 等到替换列表前再看焦点。等待中改选了「收起」时，回车不能又打开原视频。
+      const focused = Array.from(list.children).find(button => button === document.activeElement)?.dataset.bv
+      const scroll = list.scrollTop
+      list.replaceChildren(...cards)
+      status.textContent = cards.length ? '' : '最近读到的记录里还没有标明分享的视频。'
+      list.scrollTop = scroll
+      if (focused) (cards.find(button => button.dataset.bv === focused) ?? refresh).focus()
+    }
+
+    entry.hidden = false
+    entry.addEventListener('click', () => {
+      if (panel.open) return
+      list.replaceChildren()
+      panel.showModal()
+      load()
+    })
+    refresh.addEventListener('click', () => load())
+    api.onSharesChanged(load)
+    $('share-close').addEventListener('click', () => panel.close())
+    document.addEventListener('visibilitychange', () => {
+      if (panel.open && document.visibilityState === 'hidden') panel.close()
+    })
+    panel.addEventListener('close', () => {
+      if (panel.open) return
+      revision++
+      api.closeShares()
+      list.replaceChildren()
+      status.textContent = ''
+    })
+  }
+
   function sleeping() { return place.anchor === 'sleep' && seated && !walk }
   /**
    * 播这一处的反应：登记了反应片（reactions）就按 reactionPlan 播（倒放回来、变速、只播一半），没有就播原地循环顶着。
@@ -1227,6 +1557,7 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
    */
   function playReactionHere() {
     if (!idleHere()) return false
+    if (livePoke()) return true
     const r = scene.reactions?.[place.anchor]
     if (r && !blockedClips().has(r.clip)) {
       const plan = reactionPlan(r, random)
@@ -1559,6 +1890,8 @@ import { createSoundPlayer, soundGain } from './lib/sound.mjs'
     if (query.get('bubble')) showBubble(query.get('bubble'), 60_000)
     if (!api || DEMO) demoGrowth() // 浏览器直接打开 / 演示：假的成长数据
     if (DEMO && scene) runDemo()
+    if (scene) setupShares()
+    if (scene) setupPreview()
     api?.roomReady?.({ hasScene: Boolean(scene), hasSprites: Object.keys(sprites).length > 0, demo: DEMO, scene: scene ? `v${scene.version}` : null })
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready)

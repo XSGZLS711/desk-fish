@@ -11,6 +11,9 @@ function on(channel, cb) {
 }
 
 contextBridge.exposeInMainWorld('fish', {
+  onDesk: (cb) => on('fish:desk', cb),
+  onRoomActivity: (cb) => on('room:activity', cb),
+  deskReady: (ok) => ipcRenderer.send('fish:desk-ready', ok === true),
   /** 主进程推状态：{ state, badge } */
   onState: (cb) => on('fish:state', cb),
   /** 翻译进度：{ stage, percent, message }；null 表示结束 */
@@ -29,6 +32,12 @@ contextBridge.exposeInMainWorld('fish', {
   onGrowth: (cb) => on('fish:growth', cb),
   /** 老大最近一条消息（status 的 chat.latest，变了才推）：{ at, owner, fish } 或 null。房间里点床头柜手机亮屏用 */
   onChatLatest: (cb) => on('fish:chat-latest', cb),
+  /** 书桌回看只读已有记录。只在用户点选时允许把本次记录序号交给主进程。 */
+  roomShares: () => ipcRenderer.invoke('room:shares'),
+  onSharesChanged: (cb) => on('room:shares-changed', cb),
+  closeShares: () => ipcRenderer.send('room:close-shares'),
+  openShare: (id) => document.visibilityState === 'visible' && navigator.userActivation.isActive
+    ? ipcRenderer.invoke('room:open-share', id) : Promise.resolve(false),
   /** 托盘「房间音效」开关：{ enabled } */
   onRoomSound: (cb) => on('fish:room-sound', cb),
   /** 托盘「调试」里的「房间：去窗边 / 去看书……」：{ target }，target 是锚点名，null = 她自己定 */

@@ -2,9 +2,17 @@
 
 把 DeepSeek Harness 里那条鱼（啾啾，dsh-bili-whale）接到桌面上来：一张脸、两只手。
 
+**接手啾啾项目**请先看[项目记忆](docs/PROJECT_MEMORY.md)，了解桌面陪伴的方向、灯塔样屋各版差异、待验证项和协作约定。参阅[路线图](docs/ROADMAP.md)、[美术方向](docs/ART_DIRECTION.md)、[动作验收](docs/ANIMATION.md)和[已定事项](docs/DECISIONS.md)。
+
 鱼只在 Windows 上跑，Mac 是桌子。整体怎么分工、为什么 Mac 必须经回环转发访问、各部件谁调谁，见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；阶段目标和验收标准见 [PLAN.md](PLAN.md)，进度见 [STATUS.md](STATUS.md)。
 
 ![desk-fish 架构图：Mac 桌子经回环转发和 Tailscale 连到 Windows 鱼缸里的 DSH](docs/img/architecture-dark.png)
+
+## 三维版与素材
+
+- [桌边预览](apps/widget/desktop3d/README.md)、[小屋](docs/jiujiu-room3d.md)和[灯塔样屋](prototypes/lighthouse/README.md)分别说明运行方式和验证范围。样屋是独立原型，网页在本地构建。
+- 角色原型「溟月」出自 @上善无形，女仆鲸鱼娘设计出自 @ZipZipPipe。基于 [dsh-pet](https://github.com/PC2005-cloud/dsh-pet#许可) 的角色衍生美术，包括啾啾的三维模型及其渲染，沿用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 署名、非商业性使用和相同方式共享的约定。详见[站姿模型与调整记录](docs/blender/tripo/standing/README.md#素材与署名)、[道具来源](docs/blender/tripo/props/README.md)和 [Three.js 的 MIT 许可](apps/widget/spike3d/vendor/LICENSE-three.txt)。
+- 公开仓保留代码和资源清单，三维运行素材另存于私有仓 `desk-fish-assets`。原始下载和在制新鲸仅保留在本地。请先看[素材还原与公开验证](docs/ASSETS.md)。
 
 ## 现状（2026-11-04）
 
@@ -46,15 +54,18 @@ Windows 上要一个登录令牌（`claude setup-token` → `~/.desk-fish/claude
 
 ## 测试
 
-零依赖，不用 `npm install`，Node 22 以上：
+使用 Node.js 22 以上和 Git。公开检出可运行以下检查，分工见[素材说明](docs/ASSETS.md)。
 
-```bash
-npm test
+```sh
+node tools/assets.mjs check
+npm run check
+npm run test:public
 ```
 
-等价于 `node --test "tests/**/*.test.mjs"`（Node 22 的 `--test` 只收 glob，不收目录）。
+在新检出副本中恢复私有素材后运行 `npm test`，覆盖根目录和挂件测试。缺少模型时全套测试会失败，公开子集不能替代整体验收。
+
 用例用 `CLAUDE_BIN` 指向 `tests/fixtures/fake-claude.mjs`（假的 claude，不联网不花钱），`DESK_FISH_HOME` / `CLAUDE_SKILLS_DIR` 指到临时目录，真 clone 的用例靠 git 的 `url.insteadOf` 改写到本地 bare 仓库，离线也能跑。
-CI（`.github/workflows/ci.yml`）在每个 PR 和 main 的 push 上跑：`node --check` 所有 JS、`py_compile` Mac 脚本、再跑这套测试。
+CI（`.github/workflows/ci.yml`）在每个 PR 和 main 的 push 上跑：`node --check` 所有 JS、`py_compile` Mac 脚本、核对素材清单、再跑 `npm run test:public`。
 
 ## 文档
 

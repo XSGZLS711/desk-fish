@@ -1,0 +1,206 @@
+// 臂链的 +Y 都是骨轴。先按腕的空间姿态反推前臂滚转，再把转动分到上臂，
+// 只改相邻两骨的局部坐标，腕点、手掌、指端在世界空间的位置和朝向不变。
+import {Matrix4,Quaternion,Vector3} from 'three'
+import {rotate} from '@desk/room3d/actor/rig.mjs'
+import {layout} from '../../layout.mjs'
+import {phase} from '@desk/room3d/actor/steps.mjs'
+const V=(...a)=>new Vector3(...a)
+const Q=()=>new Quaternion()
+const joint=(rig,name)=>rig.bones[name]
+const spin=q=>2*Math.atan2(q.y,q.w)
+const twist=(a,b,angle,w)=>{
+ const diff=spin(b.quaternion)-angle
+ const k=Math.atan2(Math.sin(diff),Math.cos(diff))
+ const roll=rotate(0,k*w,0)
+ a.quaternion.multiply(roll)
+ b.quaternion.premultiply(roll.invert())
+}
+export function alignPalm(rig,side,w,wrist=.29,elbow=.67){
+ if(!w)return
+ const n=side==='L'?1:-1
+ const a=joint(rig,'UpperArm'+side),b=joint(rig,'Forearm'+side),c=joint(rig,'Hand'+side)
+ twist(b,c,n*wrist,w)
+ twist(a,b,n*elbow,w)
+}
+// 接力时把腕点沿弧线送到目标，掌面直接在角色空间插值，不在互相运动的三个关节上各取最短路。
+export function guideArm(rig,side,goal,palm,amount,support=.3,elbow=-.026,arc=.02,flare=0){
+ if(!amount)return
+ const hand=joint(rig,'Hand'+side),shoulder=joint(rig,'UpperArm'+side).getWorldPosition(V())
+ const sign=side==='L'?1:-1
+ const mix=Math.sin(Math.PI*amount)
+ const v=hand.getWorldPosition(V()).lerp(goal,amount)
+ v.addScaledVector(V(sign*.42,1,.75).applyQuaternion(rig.root.quaternion),arc*mix)
+ const d=v.distanceTo(shoulder)
+ if(d>.237){
+   const length=.237+.014*(1-Math.exp((.237-d)/.014))
+   v.lerp(shoulder,1-length/d)
+ }
+ const q=hand.getWorldQuaternion(Q()).premultiply(rig.root.quaternion.clone().invert()).slerp(palm,amount)
+ const wrist=rig.root.worldToLocal(v)
+ const upper=joint(rig,'UpperArm'+side),fore=joint(rig,'Forearm'+side)
+ const old=fore.getWorldPosition(V())
+ const roll=b=>{const a=spin(b.quaternion);return sign*Math.atan2(Math.sin(a),Math.cos(a))}
+ const wristStart=roll(hand),foreStart=roll(fore)
+ rig.poseHand(side,wrist,q,1,0,{weight:support,y:wrist.y+elbow/.2})
+ // 肘尖沿肩腕轴的圆周滑到新的弯曲平面，保留两节原长。
+ const start=upper.getWorldPosition(V()),end=hand.getWorldPosition(V())
+ const axis=end.sub(start).normalize()
+ const radial=p=>{p.sub(start);return p.addScaledVector(axis,-axis.dot(p)).normalize()}
+ const a=radial(fore.getWorldPosition(V()))
+ const outside=V(sign*( .5+.31*support+flare),-.44+elbow*3,-.79).applyQuaternion(rig.root.quaternion)
+ // 用身体后下方作为弯肘平面，在肩腕轴与默认指向重合前就定好肘尖朝向。
+ const pole=outside.addScaledVector(axis,-axis.dot(outside)).normalize()
+ const b=radial(old).lerp(pole,amount).normalize()
+ const delta=Math.atan2(axis.dot(a.clone().cross(b)),a.dot(b))
+ const q0=hand.getWorldQuaternion(Q())
+ const world=upper.getWorldQuaternion(Q()).premultiply(Q().setFromAxisAngle(axis,delta))
+ upper.quaternion.copy(upper.parent.getWorldQuaternion(Q()).invert().multiply(world))
+ hand.quaternion.copy(fore.getWorldQuaternion(Q()).invert().multiply(q0))
+ alignPalm(rig,side,1,wristStart*(1-amount)+.36*amount,foreStart*(1-amount)+.93*amount)
+}
+export function easeBend(rig,side,limit,weight){
+ if(!weight)return
+ const hand=joint(rig,'Hand'+side)
+ const middle=joint(rig,'Middle01'+side)
+ const fingers=middle.position.clone().normalize().applyQuaternion(hand.quaternion)
+ const forward=V(0,1,0)
+ const theta=fingers.angleTo(forward)
+ if(theta<limit)return
+ const swing=Q().setFromUnitVectors(fingers,forward)
+ hand.quaternion.premultiply(Q().slerp(swing,weight*(1-limit/theta)))
+}
+// 抬肘时上臂只负责把肘送到脸的轮廓外，手掌的左右弧线由弯起的前臂带出。
+// 掌心始终朝向客人，指根晚于肘部展开，小指最后松开。
+export function greet(rig,a){
+ const {wave:w,hello:s,flick:f}=a
+ if(!w)return
+ const {UpperArmR:u,ForearmR:v,HandR:h}=rig.bones
+ const q=rig.root.quaternion
+ const model=b=>b.getWorldQuaternion(Q()).premultiply(q.clone().invert())
+ const rotateTo=(b,target)=>b.quaternion.copy(b.parent.getWorldQuaternion(Q()).invert().multiply(q).multiply(target))
+ const Y=V(0,1,0)
+ const upper=model(u),fore=model(v),hand=model(h)
+ const sign=b=>{const a=spin(b.quaternion);return -Math.atan2(Math.sin(a),Math.cos(a))}
+ const oldH=sign(h),oldV=sign(v)
+ const aim=(from,to,k)=>{
+   const axis=Y.clone().applyQuaternion(from)
+   const delta=Q().setFromUnitVectors(axis,to.normalize())
+   return from.premultiply(Q().slerp(delta,k))
+ }
+ const raised=V(-.87,-.105+.041*s,.474)
+ const outward=.338*s-.424
+ const sweep=V(outward,.94-.062*s*s,.216+.104*f)
+ const lag=Math.sin(Math.PI*w)
+ rotateTo(u,aim(upper,raised,w+.079*lag))
+ rotateTo(v,aim(fore,sweep,w-.061*lag))
+ const palm=rotate(.146+.041*f,1.55,.021+.089*f).premultiply(rotate(0,0,.431-.41*s-.23*f))
+ // 维持指根顺着前臂的方向，只留下腕口柔和的滞后和侧摆。
+ const posed=model(v)
+ const dir=Y.clone().applyQuaternion(posed)
+ const halfway=hand.slerp(palm,w)
+ const direction=Y.clone().applyQuaternion(halfway)
+ halfway.premultiply(Q().slerp(Q().setFromUnitVectors(direction,dir),.8*lag))
+ rotateTo(h,halfway)
+ alignPalm(rig,'R',1,oldH*(1-w)+.19*w,oldV*(1-w)+.69*w)
+ const left=[]
+ for(const [name,b] of Object.entries(rig.bones))if(/0[12]L$/.test(name))left.push([b,b.quaternion.clone()])
+ rig.poseFingers(0,0,0,1-.90*a.relax)
+ for(const [b,original] of left)b.quaternion.copy(original)
+}
+export function restHands(rig,p,a){
+ const {idle,inspect,curl}=a
+ if(a.loose){
+   const world=v=>v.applyQuaternion(rig.root.quaternion).add(p.p)
+   const breathe=Math.sin(p.lifeTime*1.11-.5),settle=Math.sin(p.lifeTime*.71+.23)
+   const touch=a.foldHands
+   const palms=n=>{
+     const y=V(-n*.923,-.36,.179).normalize()
+     const x=V(-.42,n*.13,-n*.801)
+     x.addScaledVector(y,-x.dot(y)).normalize()
+     return Q().setFromRotationMatrix(new Matrix4().makeBasis(x,y,x.clone().cross(y)))
+   }
+   const loose=V(-.245+.004*breathe,.025+.005*settle,.147+.013*settle)
+   loose.x+=.039*a.drawHem
+   loose.z+=.057*a.drawHem
+   loose.y+=.042*a.drawHem
+   const right=loose.lerp(V(-.101,.096+.006*settle,.194),touch)
+   const q=rotate(.083,-.21,Math.PI+.19).slerp(palms(-1),touch)
+   guideArm(rig,'R',world(right),q,a.hold,.24,-.025,.019)
+   easeBend(rig,'R',.713+.267*touch,a.hold)
+   const v=V(.1081,.1334+.006*settle,.209)
+   guideArm(rig,'L',world(v),palms(1),touch,.26,-.047,.019,.46)
+   easeBend(rig,'L',.98,touch)
+ }
+ if(inspect){
+   const wrist=V(.219-.023*curl,.154+.031*curl,.188+.012*Math.sin(p.lifeTime*3.1))
+     .applyQuaternion(rig.root.quaternion).add(p.p)
+   guideArm(rig,'L',wrist,rotate(-.49,-.51,1.09+.29*curl).multiply(rotate(1.05,0,0)),inspect,.58,-.067,.014)
+   easeBend(rig,'L',.56,inspect)
+ }
+ for(const side of ['R','L']){
+   const n=side==='L'?1:-1
+   let i=0
+   for(const name of ['Index','Middle','Ring','Little']){
+     const flex=.087*idle*(1-(a.foldHands??0))*Math.sin(2.29*p.lifeTime-.28*i+.95*n)+(n>0?(.22+.035*i)*curl-.19*inspect:0)
+     for(const part of ['01','02']){
+       const b=rig.bones[name+part+side]
+       b.quaternion.multiply(rotate(0,0,-n*flex*(part==='01'?.65:1)))
+     }
+     i++
+   }
+ }
+}
+// 持笔或摸鲸时保留原来的腕位、指节和接触求解，只让肘与腕按自由垂臂时的局部分量逐步接力。
+export function supportArms(rig){
+ const start=[]
+ for(const side of ['R','L']){
+   const sign=side==='L'?1:-1
+   const roll=name=>{const a=spin(rig.bones[name+side].quaternion);return sign*Math.atan2(Math.sin(a),Math.cos(a))}
+   start.push({side,h:roll('Hand'),e:roll('Forearm')})
+ }
+ return (left,right)=>{
+   for(const {side,h,e}of start){
+     const w=side==='L'?left:right
+     if(w)alignPalm(rig,side,1,h*(1-w)+.34*w,e*(1-w)+.995*w)
+   }
+ }
+}
+// 长臂摆动时，肘在肩后收，腕向前递；上臂、前臂和指尖依次晚半拍。
+// 小跑屈肘收在胸腰之间，后摆时肘绕出腰结和发梢，指节松握。
+export function swingArms(rig,p){
+ if(!p.active)return
+ const r=p.run??0,w=p.active*(1-.78*(p.turning??0))
+ const yaw=rig.root.quaternion
+ const [x,,z]=layout.contact.plush.top,dx=x-p.p.x,dz=z-p.p.z
+ const near=1-phase(Math.hypot(dx,dz),.46,.715)
+ const sideways=dx*Math.cos(p.yaw)-dz*Math.sin(p.yaw)
+ for(const side of ['L','R']){
+   const n=side==='L'?1:-1
+   const wave=lag=>n*Math.cos(p.cycle-lag)*(1-.32*p.mood.sleepy)
+   const drive=wave(.08),swing=wave(.33),flick=wave(.53)
+   const arm=joint(rig,'UpperArm'+side),elbow=joint(rig,'Forearm'+side),palm=joint(rig,'Hand'+side)
+   const current=b=>b.getWorldQuaternion(Q()).premultiply(yaw.clone().invert())
+   const up=current(arm),fore=current(elbow),hand=current(palm)
+   const model=(b,q)=>b.quaternion.copy(b.parent.getWorldQuaternion(Q()).invert().multiply(yaw).multiply(q))
+   const aim=(b,q,angle,x)=>{
+     const d=V(x*n,-Math.cos(angle),Math.sin(angle)).normalize()
+     const from=V(0,1,0).applyQuaternion(q)
+     model(b,q.premultiply(Q().slerp(Q().setFromUnitVectors(from,d),w)))
+   }
+   // 只收靠近布偶的那一侧。跑动中本身已收肘。
+   // 困倦时手臂低垂，赶路急停时转弯的手肘仍向外摆，给这两段多留一点空间。
+   const margin=.17+.23*p.mood.sleepy+.39*p.mood.hurry*(p.turning??0)
+   const close=near*phase(n*sideways,.194,.396)*(1-r)*margin
+   const pumping=.24*p.mood.hurry+.12*p.mood.happy
+   aim(arm,up,-.092+.51*drive+r*(-.122+.194*drive)+.021*pumping,1.16-.67*close-.33*drive-r*(.379-.11*drive))
+   aim(elbow,fore,.341+.587*swing+pumping+r*(1.27+.011*swing),.61-close-.131*swing-r*(.68+.133*swing))
+   const trail=.25+.51*flick+pumping+r*(1.24+.02*flick)
+   const goal=rotate(-trail,n*(.09-.22*r),Math.PI+n*(.261-.067*flick-.354*r))
+   model(palm,hand.slerp(goal,w))
+   alignPalm(rig,side,w,.234+.125*r,.72+.19*r)
+   for(const [i,name] of ['Index','Middle','Ring','Little'].entries()){
+     const curl=(.28+.052*i+.056*flick)*r
+     for(const part of ['01','02'])joint(rig,name+part+side).quaternion.multiply(rotate(0,0,-n*curl*(part==='01'?.7:1)))
+   }
+ }
+}

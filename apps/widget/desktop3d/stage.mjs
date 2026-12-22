@@ -1,0 +1,168 @@
+import * as T from '../spike3d/vendor/three.module.js'
+import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
+import { lightDesk } from './lighting.mjs'
+import { paintPortrait } from './portrait.mjs'
+import { seated } from './pose.mjs'
+import { player } from './player.mjs'
+
+// 描边和原模型共用几何体和骨架。只销毁一次，连同贴图、骨骼纹理和光源投影一起回收。
+function disposeScene(scene) {
+  const resources = new Set()
+  scene.traverse(node => {
+    if (node.isLight) resources.add(node)
+    if (node.geometry) resources.add(node.geometry)
+    if (node.skeleton) resources.add(node.skeleton)
+    if (!node.material) return
+    for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+      if (resources.has(material)) continue
+      resources.add(material)
+      for (const value of Object.values(material)) if (value?.isTexture) resources.add(value)
+    }
+  })
+  for (const resource of resources) {
+    resource.dispose()
+    if (resource.isTexture) resource.image?.close?.()
+  }
+}
+
+// 预览和正式挂件共用骨骼、道具、时间线和绘制。窗口只负责输入和状态。
+export async function createStage(canvas, {
+  initial, packaged = false, deferred = false, onPaint, onPlaying, onFailure,
+}) {
+  const models = packaged ? new URL('./models/', import.meta.url) : new URL('../../../docs/blender/tripo/', import.meta.url)
+  const modelFile = new URL('standing/jiujiu-h35.glb', models)
+  const props = new URL('props/', models)
+  let show = player(initial)
+  let paused = deferred, disposed = false, needsSize = true
+  const three = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
+  three.localClippingEnabled = true
+  three.setClearColor(0x000000, 0)
+  const scene = new T.Scene()
+  const camera = new T.OrthographicCamera(-3, 3, 3.6, -3.6, .1, 50)
+  const center = new T.Vector3(0, -.014, 0)
+  camera.position.set(6.9, 2.2, 19)
+  camera.lookAt(center)
+  function size() {
+    const width = canvas.clientWidth, height = canvas.clientHeight
+    three.setPixelRatio(Math.min(devicePixelRatio, 2))
+    three.setSize(width, height, false)
+    camera.right = camera.top * width / height
+    camera.left = -camera.right
+    camera.updateProjectionMatrix()
+    needsSize = false
+  }
+  let pose, tint, lighting
+  let last = 0, lastMask = -1, next = 0, elapsed = 0, due = 0, timer
+  let frames = 0, started = 0
+  function paint() {
+    if (needsSize) size()
+    const state = show.frame()
+    tint(state)
+    pose(show.clock, state)
+    lighting(camera)
+    three.render(scene, camera)
+    if (onPaint && (elapsed - lastMask > (show.moving ? .06 : .24) || lastMask < 0)) {
+      onPaint()
+      lastMask = elapsed
+    }
+  }
+  // 睡着时一帧约 167 毫秒。用实际间隔推进整条时间线，卡顿或切到后台时不追赶积压帧。
+  function advance(ms) {
+    if (ms <= last) return
+    const step = Math.min((ms - last) / 1000, .25)
+    elapsed += step
+    show.advance(step)
+    last = ms
+  }
+  function schedule() {
+    const wait = due - performance.now()
+    // 安静时等到临近下一帧才请求屏幕刷新，避免在高刷屏上每秒空跑上百次回调。
+    if (wait > 34) timer = setTimeout(() => { next = requestAnimationFrame(frame) }, wait - 18)
+    else next = requestAnimationFrame(frame)
+  }
+  function frame(ms) {
+    if (paused || document.hidden || disposed) return
+    if (ms < due - 1) { schedule(); return }
+    try {
+      advance(ms)
+      paint()
+    } catch (error) { fail(error); return }
+    if (!started) started = ms
+    if (++frames === 60) onPlaying?.(Math.round(59000 / (ms - started)))
+    const interval = 1000 / show.fps
+    due = (ms - due >= interval ? ms : due) + interval
+    schedule()
+  }
+  function cancel() {
+    clearTimeout(timer)
+    cancelAnimationFrame(next)
+  }
+  function resume() {
+    cancel()
+    if (paused || document.hidden || disposed) return
+    last = due = performance.now()
+    schedule()
+  }
+  function change(data) {
+    if (disposed) return
+    // 新动作从收到指令这一刻开始。不能让上一段低帧率时的等待吞掉摸头的起手。
+    if (!paused && !document.hidden) advance(performance.now())
+    if ('activity' in data) show.request(data)
+    if (data.look && !paused) show.touch()
+    if ('paused' in data) paused = data.paused
+    resume()
+  }
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    cancel()
+    window.removeEventListener('resize', resize)
+    document.removeEventListener('visibilitychange', resume)
+    canvas.removeEventListener('webglcontextlost', fail)
+    lighting?.dispose()
+    disposeScene(scene)
+    three.dispose()
+    if (!three.getContext().isContextLost()) three.forceContextLoss()
+  }
+  function fail(error) {
+    if (disposed) return
+    dispose()
+    onFailure(error)
+  }
+  function resize() {
+    needsSize = true
+    lastMask = -1
+    if (paused || document.hidden) return
+    try { paint() } catch (error) { fail(error) }
+  }
+  function reset(command) {
+    if (disposed) return
+    show = player(command.activity)
+    if (command.chat || command.shareId || command.finish) show.request({ ...command, cue: null })
+    paused = false
+    paint()
+    resume()
+  }
+  try {
+    const loader = new GLTFLoader()
+    const [model, phone, laptop] = await Promise.all([
+      loader.loadAsync(modelFile.href),
+      loader.loadAsync(new URL('phone.glb', props).href),
+      loader.loadAsync(new URL('laptop.glb', props).href),
+    ])
+    if (three.getContext().isContextLost()) throw new Error('加载期间图形上下文丢失')
+    scene.add(model.scene)
+    pose = seated(model, { phone: phone.scene, laptop: laptop.scene })
+    tint = paintPortrait(model.scene)
+    lighting = lightDesk(three, scene, model.scene)
+    canvas.addEventListener('webglcontextlost', fail, { once: true })
+    window.addEventListener('resize', resize)
+    document.addEventListener('visibilitychange', resume)
+    // 正式挂件在加载后以最新动作 reset，已经切走时一次也不用画。
+    if (!deferred) { paint(); resume() }
+  } catch (error) {
+    dispose()
+    throw error
+  }
+  return { change, reset, dispose, get sleeping() { return show.frame().sleep } }
+}

@@ -309,6 +309,11 @@ test('clips prompts: assembled prompts carry the shared rules and both frame des
   assert.match(other.text, /她从 她盘腿坐在地毯上低头看书，/)
   assert.doesNotMatch(other.text, /\{[AB]\}/)
   const loop = animPrompt(animSpec('sleep'))
+  for (const prompt of [p.text, loop.text]) {
+    assert.match(prompt, /唯一的一对耳朵.*鳍耳.*位置和比例沿用原图/, '房间和挂件沿用各自原图的鳍耳位置')
+    assert.doesNotMatch(prompt, /耳根在眉眼之间|眼睛上沿齐平/)
+    assert.match(prompt, /不画人耳/, '脸侧不再生出第二对耳朵')
+  }
   assert.match(loop.text, /首帧图 = 尾帧图：first\.png \/ last\.png（站着打盹/)
   assert.match(loop.text, /【绿幕】/)
   const seg = animPrompt(animSpec('sleep-in'))

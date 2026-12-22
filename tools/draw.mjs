@@ -62,7 +62,9 @@ function keyFromEnvFile(name) {
 }
 
 export const DEFAULT_CHARACTER =
-  '啾啾：Q 版二次元小女孩，大头小身子，深蓝色长卷发，头顶一根呆毛，头两侧各有一片小鱼鳍状头饰，' +
+  '啾啾：Q 版二次元小女孩，大头小身子，深蓝色长卷发，头顶一根呆毛，戴白色荷叶边发箍。' +
+  '她唯一的一对耳朵是头部两侧的灰蓝至深蓝色鳍耳。' +
+  '脸颊两侧紧贴鬓发，不画人耳或第二对耳朵。' +
   '黑色女仆裙配白色围裙，围裙上有一只小鲸鱼图案，圆圆的大眼睛，表情可爱。干净的手绘插画风，背景简单，画面里不要出现任何文字、水印、二维码。'
 
 // ---------- 小工具 ----------
@@ -173,7 +175,8 @@ export function buildPrompt(desc, character, withCharacter = true, withRef = fal
   if (!withCharacter) return d
   if (withRef) {
     const first = withRef > 1 ? '，以第一张为准' : ''
-    return `参考图里的角色就是啾啾（${character}）${first}。保持参考图里的发型、头饰、服装、头身比和画风，画一张新的图。\n画面：${d}`
+    const ears = character === DEFAULT_CHARACTER ? '鳍耳的位置和比例沿用角色参考图，只保留这一对鳍耳。' : ''
+    return `参考图里的角色就是啾啾（${character}）${first}。保持参考图里的发型、头饰、服装、头身比和画风，画一张新的图。${ears}\n画面：${d}`
   }
   return `${character}\n画面：${d}`
 }

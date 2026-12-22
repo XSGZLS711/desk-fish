@@ -2,10 +2,11 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self'; connect-src 'self' blob:">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>啾啾的房间</title>
   <link rel="stylesheet" href="room.css">
+  <link rel="stylesheet" href="../room3d/controls.css">
   <script src="room.js" type="module"></script>
 </head>
 <body>
@@ -55,5 +56,70 @@
     <!-- 养成状态条：右键她时出来（等级、称号、进度、几项计数、最近一条回忆），内容由 room.js 按 fish:growth 填 -->
     <div id="growth" role="status" aria-label="啾啾的成长" hidden></div>
   </div>
+  <!-- 标签跟着抽屉定位，独立于舞台命中和人物走位。面板用窗口尺寸，缩小房间也能读。 -->
+  <button type="button" id="desk-shares" aria-haspopup="dialog" aria-controls="share-panel" title="书桌上的视频分享" hidden>
+    <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+      <rect x="1" y="3" width="18" height="14" rx="4" fill="currentColor"/>
+      <path d="M8 6.5 14 10l-6 3.5z" fill="#fff3cf"/>
+    </svg>分享
+  </button>
+  <!-- 立体预览单独接住镜头和几何点选，书桌仍使用下面同一个对话框。 -->
+  <div id="room3d-view"></div>
+  <button id="room3d-toggle" type="button" aria-controls="room3d-view room3d-controls" aria-expanded="false" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg>
+    <span>立体预览</span>
+  </button>
+  <div id="room3d-controls" hidden>
+    <div id="room3d-caption" class="room3d-caption">画画试演</div>
+    <div class="room3d-walk-tools">
+      <button type="button" id="room3d-life" aria-pressed="false">自主生活</button>
+      <button type="button" id="room3d-walk" aria-pressed="false" title="自由走动">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="14" cy="4" r="2"/><path d="m5 13 2-4 5-2 4 5 4 1m-8-6-2 8-5 6m6-9 4 4 1 5"/>
+        </svg>
+        <span>自由走动</span>
+      </button>
+      <button type="button" id="room3d-auto" aria-pressed="false" hidden>自动<span id="room3d-auto-style"></span></button>
+      <span id="room3d-hint" role="status"></span>
+    </div>
+    <div id="room3d-styles" class="room3d-tools" role="group" aria-label="走姿" hidden>
+      <span aria-hidden="true">走姿</span>
+      <button type="button" id="room3d-style-daily" aria-pressed="true">日常</button>
+      <button type="button" id="room3d-style-hurry" aria-pressed="false" title="只切换走姿，不会收发消息">赶去收信</button>
+      <button type="button" id="room3d-style-happy" aria-pressed="false">开心</button>
+      <button type="button" id="room3d-style-sleepy" aria-pressed="false">困倦</button>
+      <button type="button" id="room3d-style-curious" aria-pressed="false">好奇</button>
+    </div>
+    <div class="room3d-tools" role="group" aria-label="镜头与动作">
+      <button type="button" data-shot="wide" aria-pressed="true" title="全景（1）">全景</button>
+      <button type="button" data-shot="side" aria-pressed="false" title="侧面（2）">侧面</button>
+      <button type="button" data-shot="close" aria-pressed="false" title="近景（3）">近景</button>
+      <button type="button" id="room3d-play" aria-label="暂停动作" title="暂停动作">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="play" d="m7 4 12 8-12 8z"/><path class="pause" d="M8 5v14m8-14v14"/></svg>
+      </button>
+      <button type="button" id="room3d-replay" aria-label="从床边重新播放" title="从床边重新播放">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8.5 8.5 0 1 1 1.8 8M4 4v6h6"/></svg>
+        <span>重播</span>
+      </button>
+      <button type="button" id="room3d-loop" aria-pressed="false" title="在出发点和目标之间往返" hidden>往返</button>
+      <button type="button" id="room3d-lamp" aria-pressed="true" aria-label="台灯" title="台灯">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10l3.5 10h-17zM12 14v6m-5 0h10M17 14v3"/></svg>
+      </button>
+      <button type="button" id="room3d-laptop" aria-label="查看笔记本" title="查看笔记本">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16V5h16v11M2 16h20l-2 3H4z"/></svg>
+      </button>
+    </div>
+  </div>
+  <div id="room3d-notice" role="status"></div>
+  <dialog id="share-panel" aria-labelledby="share-heading" aria-describedby="share-scope">
+    <header>
+      <h2 id="share-heading">啾啾的分享</h2>
+      <button type="button" id="share-refresh">刷新</button>
+      <button type="button" id="share-close" autofocus>收起</button>
+    </header>
+    <p id="share-scope">只查最近能读到的聊天记录，最多 50 条。</p>
+    <p id="share-status" role="status"></p>
+    <div id="share-list"></div>
+  </dialog>
 </body>
 </html>
