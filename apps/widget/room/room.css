@@ -1,21 +1,48 @@
 /*
- * 啾啾的小屋：气泡、笔记本、成长条和分享列表的样式。画面与工具栏在 ../room3d/controls.css。
- * #stage 是盖在画面上的一层提示，自己不接指针，只有气泡和成长条能点。
+ * 啾啾的小屋：气泡、笔记本、成长条和分享列表的样式。画布上的按钮样式跟着灯塔画室走（prototypes/lighthouse/controls.css），
+ * 边距 --inset 也由它定，读到之前先用后备值。#stage 是盖在画面上的一层提示，自己不接指针，只有气泡和成长条能点。
  */
 html, body { margin: 0; height: 100%; overflow: hidden; background: #172746; }
 body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
 
-#room3d-replay { display: flex; align-items: center; gap: .4em; }
-@media (max-width: 440px) {
-  #room3d-replay span { display: none; }
+#room3d-view { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
+#room3d-view canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+#room3d-notice {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  color: #fff5e0;
+  font-size: 15px;
+  text-align: center;
+  pointer-events: none;
 }
+#room3d-retry {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 28px);
+  z-index: 1;
+  transform: translateX(-50%);
+  padding: .5em 1.4em;
+  border: 0;
+  border-radius: 20px;
+  background: #ffe0aa;
+  color: #4c2d2c;
+  font: 600 14px/1.4 -apple-system, "PingFang SC", sans-serif;
+  cursor: pointer;
+}
+#room3d-retry[hidden] { display: none; }
 
 #stage { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
 #stage > * { position: absolute; }
 
+/* 尾巴指着她的头顶。--x、--y 是头顶在窗口里的位置，--w、--h 是这句话占的大小，都由 room.js 写进来。
+   话再长、她站得再偏也不出窗口，没有位置时停在正上方。 */
 #bubble {
-  left: 50%;
-  top: max(60px, 11%);
+  --mid: clamp(var(--w, 0px) / 2 + 12px, var(--x, 50vw), 100vw - var(--w, 0px) / 2 - 12px);
+  left: var(--mid);
+  top: max(62px, var(--y, 13vh + var(--h, 0px) + 16px) - var(--h, 0px) - 16px);
   z-index: 2;
   max-width: min(360px, 74vw);
   padding: 10px 16px;
@@ -34,7 +61,7 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 #bubble::after {
   content: "";
   position: absolute;
-  left: 50%;
+  left: clamp(22px, 50% + var(--x, 50vw) - var(--mid), 100% - 22px);
   bottom: -10px;
   width: 20px;
   height: 20px;
@@ -72,8 +99,8 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 #desk-shares {
   position: absolute;
   z-index: 4;
-  left: clamp(8px, 2.1vmin, 22px);
-  top: clamp(8px, 2.1vmin, 22px);
+  left: var(--inset, 16px);
+  top: calc(var(--inset, 16px) + 50px);
   display: flex;
   align-items: center;
   gap: .36em;
@@ -91,6 +118,21 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 #desk-shares svg { width: 1.15em; height: 1.15em; }
 #desk-shares:hover { filter: brightness(1.1); }
 #desk-shares:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+
+#room3d-caption {
+  position: absolute;
+  z-index: 4;
+  left: calc(var(--inset, 16px) + 84px);
+  top: calc(var(--inset, 16px) + 50px);
+  padding: .5em .95em;
+  border-radius: 14px;
+  background: #151932b8;
+  color: #ffe7bd;
+  font: 500 clamp(12px, 2.5vmin, 14px)/1.35 -apple-system, "PingFang SC", sans-serif;
+  pointer-events: none;
+}
+#room3d-caption[hidden] { display: none; }
+#desk-shares[hidden] + #room3d-caption { left: var(--inset, 16px); }
 
 /* 用独立的原生对话框接住指针和键盘。仅列表滚动，收起、刷新始终能点。 */
 #share-panel {
@@ -150,7 +192,7 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 /* 养成状态条：右键她时出来。.celebrate 是刚升级或拿到称号，金边、轻轻弹两下。 */
 #growth {
   left: 50%;
-  bottom: calc(clamp(8px, 2.1vmin, 22px) + 4em);
+  bottom: calc(var(--inset, 16px) + 52px);
   z-index: 3;
   box-sizing: border-box;
   width: min(460px, 88vw);
@@ -179,6 +221,9 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 #growth .g-memory[hidden] { display: none; }
 #growth.celebrate { box-shadow: 0 0 0 3px rgba(255, 217, 138, 0.9), 0 10px 30px rgba(0, 0, 0, 0.4); animation: growth-pop 900ms ease 2; }
 @keyframes growth-pop { 50% { transform: translate(-50%, -6px) scale(1.02); } }
+
+/* 窄窗口里黄铜灯的按钮会挪到左下那排上面，成长条再让高一层。 */
+@media (max-width: 760px) { #growth { bottom: calc(var(--inset, 16px) + 94px); } }
 
 @media (prefers-reduced-motion: reduce) {
   #growth, #bubble, #laptop-screen { animation: none !important; transition: none; }

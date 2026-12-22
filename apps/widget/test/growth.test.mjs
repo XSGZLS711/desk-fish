@@ -11,7 +11,7 @@ import {
   normalizeGrowth, growthCountsText, growthNextText, normalizeGrowthRecord, growthNews, celebrationText, sampleGrowth,
   GROWTH_POLL_MS, GROWTH_COUNT_LABELS,
 } from '../lib/room.mjs'
-import { renderer, main, roomRenderer, read } from './harness.mjs'
+import { renderer, main, lighthouse, roomRenderer, read } from './harness.mjs'
 
 const NOW = Date.parse('2026-11-07T06:00:00.000Z')
 const plain = (v) => JSON.parse(JSON.stringify(v))
@@ -200,16 +200,13 @@ test('main：旧桥插件 404 → 推 null、说清楚要重启 DSH（同一个�
 
 // ───────── 房间页 ─────────
 
-/** 画面一载入就好，点哪儿都是她。 */
+/** 画室一载入就好。右键和左键点中她时，画室分别调用 growth 和 poke。 */
 async function room(options = {}) {
-  const stage = { setLamp() {}, dispose() {}, pick: () => target.hit, render: () => ({ fps: 6 }) }
-  const target = { hit: 'her' }
-  const ui = roomRenderer({ createStage: async () => stage, ...options })
+  const house = lighthouse()
+  const ui = roomRenderer({ createStage: house.create, ...options })
   await ui.settled()
-  await ui.settled()
-  const view = ui.els['room3d-view'].listeners
-  const at = { clientX: 20, clientY: 30, preventDefault() {} }
-  return Object.assign(ui, { target, rightClick: () => view.contextmenu(at), poke: () => view.click(at) })
+  const { host } = house.at
+  return Object.assign(ui, { rightClick: host.growth, poke: () => host.poke({ asleep: false, activity: null }) })
 }
 const bar = { closest: (sel) => (sel === '#growth' ? {} : null) }
 const elsewhere = { closest: () => null }
@@ -217,7 +214,7 @@ const shown = (ui) => ui.growth.classList.contains('show')
 
 test('房间页：收到 growth 填状态条（等级、称号、还差多少、进度、计数、最近一条回忆），只用 textContent；null 就收起', async () => {
   const ui = await room()
-  ui.rightClick()
+  assert.equal(ui.rightClick(), false)
   assert.equal(shown(ui), false, '没数据：右键她也不出')
   ui.send('Growth', normalizeGrowth(body()))
   assert.equal(ui.growth.hidden, false)
@@ -236,16 +233,12 @@ test('房间页：收到 growth 填状态条（等级、称号、还差多少、
   assert.doesNotMatch(read('room/room.js'), /innerHTML/)
 })
 
-test('房间页：右键她出状态条 8 秒（左键不出）；指针停在状态条上不收，离开 1.2 秒后收起；点状态条收起；右键别处不出', async () => {
+test('房间页：右键她出状态条 8 秒（左键不出）；指针停在状态条上不收，离开 1.2 秒后收起；点状态条收起', async () => {
   const ui = await room()
   ui.send('Growth', normalizeGrowth(body()))
-  ui.target.hit = null
-  ui.rightClick()
-  assert.equal(shown(ui), false, '右键别处不出')
-  ui.target.hit = 'her'
   ui.poke()
   assert.equal(shown(ui), false, '左键是戳她，不出状态条')
-  ui.rightClick()
+  assert.equal(ui.rightClick(), true)
   assert.equal(shown(ui), true, '右键她：状态条')
   ui.time.advance(7900)
   assert.equal(shown(ui), true)

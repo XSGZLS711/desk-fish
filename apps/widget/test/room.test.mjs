@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 import { truncateBubble, shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey } from '../lib/room.mjs'
 
 const at = (second) => `2026-11-05T04:00:${String(second).padStart(2, '0')}.000Z`
@@ -30,4 +32,17 @@ test('reply bubbles trim and truncate Unicode characters without breaking emoji'
   assert.equal(truncateBubble('  收到啦  '), '收到啦')
   assert.equal(truncateBubble('鱼'.repeat(60)), '鱼'.repeat(60))
   assert.equal(truncateBubble('🐳'.repeat(61)), '🐳'.repeat(60) + '…')
+})
+
+test('房间页的导入表和安全策略里的摘要对得上，指到的文件都在，没有放开别的内联脚本', () => {
+  const page = new URL('../room/index.html', import.meta.url)
+  const html = readFileSync(page, 'utf8')
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
+  const inline = scripts.filter(([, attributes]) => !/ src=/.test(attributes))
+  assert.deepEqual(inline.map(([, attributes]) => attributes.trim()), ['type="importmap"'])
+  const map = inline[0][2]
+  const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1]
+  const hash = createHash('sha256').update(map).digest('base64')
+  assert.ok(policy.split('; ').includes(`script-src 'self' 'sha256-${hash}'`), `导入表改过，摘要要换成 sha256-${hash}`)
+  for (const [name, target] of Object.entries(JSON.parse(map).imports)) assert.ok(existsSync(new URL(target, page)), name)
 })

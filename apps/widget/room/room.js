@@ -1,17 +1,14 @@
 import { normalizeGrowth, growthCountsText, growthNextText, sampleGrowth, READING_MS, REPLY_MS } from '../lib/room.mjs'
 import { normalizeLife, isAsleep } from '../lib/life.mjs'
-import {
-  WAKE_LINE, WAKE_PHONE_LINE, LAPTOP_SCREEN_MS, dayKey, createPokes, pokeStep,
-  createLamp, lampIsOn, lampRoutine, lampPress, laptopText,
-} from './lib/interact.mjs'
+import { WAKE_LINE, WAKE_PHONE_LINE, LAPTOP_SCREEN_MS, dayKey, createPokes, pokeStep, laptopText } from './lib/interact.mjs'
 import { createSoundPlayer, soundGain } from './lib/sound.mjs'
 import { bindRoom } from '../room3d/controller.mjs'
 import { roomActivity } from '../room3d/activity.mjs'
-import { explainWalkStyle } from '../room3d/walk-style.mjs'
-import { createRoomLife } from '../room3d/life.mjs'
+import { chooseWalkStyle } from '../room3d/walk-style.mjs'
 /*
- * 啾啾的小屋（房间窗口）。画面、走动和镜头在 ../room3d/，这里接主进程推来的状态、作息、成长和活动，
- * 管气泡、台灯、笔记本、成长条、音效和分享列表。没有 window.fish 时（浏览器或独立预览）用本地试演。
+ * 啾啾的小屋（房间窗口），也就是灯塔画室。画面、走动、镜头和点选在 prototypes/lighthouse，由 ../room3d/controller.mjs 打开。
+ * 这里接主进程推来的状态、作息、成长和活动，管气泡、笔记本、成长条、音效和分享列表，再把灯和天色跟上作息。
+ * 没有 window.fish 时（独立预览）她自己过日子，控制台里可以用 roomDemo.setActivity 试活动。
  * 三维画面打不开时留下提示和「重试」，不影响挂件。
  */
 ;(() => {
@@ -32,26 +29,25 @@ import { createRoomLife } from '../room3d/life.mjs'
   let lifeSync = null // { at, perf }：墙上时间 = life.at + 收到以后经过的时间
   let growth = null, growthParts = null, growthHover = false, growthShowUntil = 0, growthTimer = null, lastCelebrated = null
   let pokes = createPokes()
-  let lamp = createLamp()
+  let dark = null // 作息上一次说该不该熄灯
   let soundEnabled = true // 托盘「房间音效」
   let focused = true // 不在前台不出声
 
-  // ───────── 状态、作息、台灯 ─────────
+  // ───────── 状态、作息、灯和天色 ─────────
   function wallNow() { return lifeSync ? lifeSync.at + (now() - lifeSync.perf) : Date.now() }
   function asleep() { return isAsleep(life, now() < readingUntil ? 'chat' : view.state, wallNow()) }
   function refresh() {
     const sleeping = asleep(), offline = view.state === 'offline'
     stage.dataset.state = view.state === 'sleep' && !sleeping ? 'idle' : view.state
-    // 灯先跟作息（睡觉、离线熄灯），你点过的保留到下一次作息切换
-    lamp = lampRoutine(lamp, sleeping || offline)
     cottage?.setEnvironment({ asleep: life || view.state === 'sleep' ? sleeping : null, offline })
-    applyLamp()
+    // 灯跟作息，睡觉、离线时熄。只在切换时动灯，你点过的留到下一次切换。
+    if (dark !== (sleeping || offline)) {
+      dark = sleeping || offline
+      cottage?.setLamp(!dark)
+    }
+    cottage?.setSky(life?.clock?.phase === 'sleep' ? 'night' : life?.weather.kind === 'rain' ? 'rain' : 'sunset')
+    describe()
     updateSound()
-  }
-  function applyLamp() {
-    const on = lampIsOn(lamp)
-    stage.dataset.lamp = on ? 'on' : 'off'
-    cottage?.setLamp(on)
   }
   function updateSound() { sound.setGain(soundGain({ enabled: soundEnabled, asleep: asleep(), focused })) }
   function applyState(next) {
@@ -84,10 +80,23 @@ import { createRoomLife } from '../room3d/life.mjs'
   }
 
   // ───────── 气泡 ─────────
+  // 挂在她头顶上，跟着她走。她不在画面里时停在正上方（位置怎么算见 room.css）。
+  let crown = null
+  function placeBubble() {
+    bubbleEl.style.setProperty('--x', crown ? crown.x.toFixed(1) + 'px' : '')
+    bubbleEl.style.setProperty('--y', crown ? crown.y.toFixed(1) + 'px' : '')
+  }
+  function followHer(spot) {
+    crown = spot
+    if (bubbleEl.classList.contains('show')) placeBubble()
+  }
   function showBubble(text, ms = 4000) {
     const str = String(text ?? '').trim()
     if (!str) return
     bubbleText.textContent = str
+    bubbleEl.style.setProperty('--w', bubbleEl.offsetWidth + 'px')
+    bubbleEl.style.setProperty('--h', bubbleEl.offsetHeight + 'px')
+    placeBubble()
     bubbleEl.classList.add('show')
     clearTimeout(bubbleTimer)
     bubbleTimer = setTimeout(hideBubble, Math.max(800, Number(ms) || 4000))
@@ -178,8 +187,6 @@ import { createRoomLife } from '../room3d/life.mjs'
 
   // ───────── 点选 ─────────
   function clickLamp() {
-    lamp = lampPress(lamp)
-    applyLamp()
     sound.play('click')
     report('lamp')
   }
@@ -209,18 +216,23 @@ import { createRoomLife } from '../room3d/life.mjs'
   }
 
   // ───────── 小屋画面 ─────────
+  const caption = $('room3d-caption')
+  const labels = {
+    receive: '接过原稿', translate: '在写译稿', deliver: '递回译稿',
+    message: '在看留言', write: '在写回复', waitReply: '等候回复', reply: '已写下回复',
+    browse: '在挑视频', view: '在看视频', subtitles: '在读字幕', comments: '在翻评论',
+    draft: '在写草稿', comment: '在写评论', share: '给你看分享',
+  }
+  let doing = 'idle', suspended = false
+  // 左上角说她真的在忙什么。闲着、睡着和自己找事做时不写，底下的按钮看得出来。
+  function describe() {
+    const text = labels[doing] ?? (suspended || view.state === 'offline' ? '等候同步' : '')
+    caption.textContent = text
+    caption.hidden = !text
+  }
   function setupCottage(packaged) {
-    const caption = $('room3d-caption')
     let ready = false
-    const labels = {
-      idle: '跟随啾啾', sleep: '休息中', receive: '接过原稿', translate: '在写译稿', deliver: '递回译稿',
-      message: '在看留言', write: '在写回复', waitReply: '等候回复', reply: '已写下回复',
-      browse: '在挑视频', view: '在看视频', subtitles: '在读字幕', comments: '在翻评论',
-      draft: '在写草稿', comment: '在写评论', share: '给你看分享',
-    }
-    let demo = !api?.onRoomActivity, current = 'idle', lifeLabel
-    // 试走时跟随动画会停在 idle。单独接收最新活动，不读取聊天内容。
-    let signals = {}
+    let signals = {} // 最近的活动，挑走姿用。不读取聊天内容。
     function rememberSignals(state) {
       if (state.paused || state.jobId) return {}
       if (state.blocked) return { activity: state.activity === 'sleep' ? 'sleep' : 'idle' }
@@ -234,58 +246,55 @@ import { createRoomLife } from '../room3d/life.mjs'
         shareUntil: share && share === signals.share ? signals.shareUntil : now() + 30_000,
       }
     }
-    function describe() {
-      caption.textContent = lifeLabel || (demo ? '画画试演' : labels[current])
-    }
     const follow = api?.onRoomActivity && roomActivity(command => {
-      current = command.activity
+      doing = command.activity
       describe()
       cottage.setActivity(command)
     })
     function sync() {
       // 只丢弃临时的读信和分享标记。持续活动由主进程按变化推送，重新可见时未必重发。
       if (document.visibilityState === 'hidden') signals = { activity: signals.activity }
-      follow?.setVisible(ready && !demo && document.visibilityState !== 'hidden')
-      describe()
+      follow?.setVisible(ready && document.visibilityState !== 'hidden')
     }
     cottage = bindRoom({
-      packaged, lampOn: lampIsOn(lamp), onLaptop: clickLaptop, onLamp: clickLamp, onPoke: pokeHer,
-      startLife: !!api || !query.has('at'),
-      createLife: walkStyle => createRoomLife({ walkStyle, random, preview: !follow }),
-      onLife(text) { lifeLabel = text && !follow ? '试演 · ' + text : text; describe() },
-      walkStyle(target) {
-        const sleeping = asleep()
-        const state = view.state === 'sleep' && !sleeping ? 'idle' : view.state
-        const { read, readUntil, share, shareUntil } = signals
-        // 桥的 sleep 也可能是白天发呆。已有作息时以作息为准。
-        const activity = life && signals.activity === 'sleep' ? 'idle' : signals.activity
-        return explainWalkStyle({
-          state, asleep: sleeping, hour: new Date().getHours(), target, activity,
-          chatStage: read && now() < readUntil ? 'read' : null,
-          shared: !!share && now() < shareUntil,
-        })
-      },
+      packaged, onAbove: followHer, onLaptop: clickLaptop, onLamp: clickLamp, onPoke: pokeHer,
       onReady(on) { ready = on; sync() },
-      onDemo(on) { demo = on; sync() },
       onActivity: follow?.onActivity,
       onGrowth() {
         if (growth) showGrowthFor(GROWTH_CLICK_MS)
         return !!growth
       },
+      // 平常散步交给她手上的事决定，去摸小鲸好奇，上床前困倦。
+      mood() {
+        const sleeping = asleep()
+        const { read, readUntil, share, shareUntil } = signals
+        const style = chooseWalkStyle({
+          state: view.state === 'sleep' && !sleeping ? 'idle' : view.state, asleep: sleeping, hour: new Date().getHours(),
+          // 桥的 sleep 也可能是白天发呆。已有作息时以作息为准。
+          activity: life && signals.activity === 'sleep' ? 'idle' : signals.activity,
+          chatStage: read && now() < readUntil ? 'read' : null,
+          shared: !!share && now() < shareUntil,
+        })
+        return style === 'daily' ? null : style
+      },
+      guide: api && '翻译、回消息、看视频和睡觉时，她跟着真的在做的事走，忙完才听你的。戳戳她会应你，睡着时连戳三下叫醒，右键她看成长。点桌上的笔记本看她在忙什么，点「分享」翻看她发来的视频。',
     })
-    if (!api) window.roomDemo = cottage // 独立预览时在控制台调镜头和活动
+    if (!api) window.roomDemo = cottage
     if (follow) {
       sync()
       api.onRoomActivity(state => {
         signals = rememberSignals(state)
-        cottage.setEnvironment({ suspended: !!state.paused })
-        if (demo && ready && state.jobId && !state.paused) cottage.follow()
+        suspended = !!state.paused
+        cottage.setEnvironment({ suspended })
         follow.update(state)
+        describe()
       })
       document.addEventListener('visibilitychange', sync)
     }
+    dark = null
     refresh()
-    cottage.open(query.get('shot') ?? (api || query.has('at') ? 'wide' : 'side'), query.get('at'))
+    if (query.has('activity')) cottage.setActivity({ activity: query.get('activity'), id: 1 })
+    cottage.open()
   }
 
   // 抽屉上的标签只翻看记录，不触发家具互动。读到新记录、合上面板时，旧请求和旧按钮一同失效。

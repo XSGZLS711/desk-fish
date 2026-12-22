@@ -1,5 +1,6 @@
-// 沿用桌边的读信、按键和划屏动作。房间里的人会转身，握点要先从世界坐标
+// 沿用桌边的读信、按键和划屏动作，站着捧手机和平板。房间里的人会转身，握点要先从世界坐标
 // 转回站姿模型的局部空间，再由同一副骨骼求出两肘的位置。
+// 什么时候拿起、换着用、放下由灯塔画室的 motion/device.mjs 决定，这里只给某一刻的姿势。
 import { BackSide, DoubleSide, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { motion, smooth } from '../desktop3d/motion.mjs'
 import { devices } from '../desktop3d/devices.mjs'
@@ -11,6 +12,8 @@ import { rotate } from './actor/rig.mjs'
 const phoneActions = new Set(['message', 'write', 'waitReply', 'reply'])
 const offer = invitation()
 const replyAt = 2.27
+// 手机原件是桌边啾啾用的，站在屋里按床头那只手机的大小拿。
+const handset = .655
 const point = (x, y, z) => new Vector3(x, y, z)
 const rotation = node => node.getWorldQuaternion(new Quaternion())
 
@@ -60,13 +63,10 @@ function reveal(device) {
   }
 }
 
-export function createSocial({ scene, rig }) {
+export function createSocial({ rig, phone }) {
   const { root, bones, desk } = rig
   const tablet = root.getObjectByName('Tablet')
   const pad = viewing(tablet, desk.grip)
-  const bedside = scene.getObjectByName('PhoneSet')
-  const original = bedside.getObjectByName('Phone')
-  const phone = original.clone()
   const holdPhone = devices(root, { phone })
   const showPad = reveal(tablet), showPhone = reveal(phone)
   const fingers = Object.keys(bones).filter(name => /0[12][LR]$/.test(name))
@@ -78,14 +78,13 @@ export function createSocial({ scene, rig }) {
   })
 
   function usePhone(p, amount, lift) {
-    // 机身和床头的手机共用几何。宽度以床头原物为准，双腕各向内收半边的差值。
-    const scale = original.scale.x / root.scale.x
-    phone.scale.setScalar(scale)
+    // 机身比桌边的窄，双腕各向内收半边的差值。
+    phone.scale.setScalar(handset)
     holdPhone(p, desk.world, (side, wrist, pole, palm) => {
       const grip = side === 'L' ? 1 : smooth(p.compose / .78)
       if (!grip) return
       const inset = point(side === 'L' ? -.308 : .308, 0, side === 'L' ? -.046 : -.061)
-      wrist.add(inset.multiplyScalar(1 - scale).applyQuaternion(phone.quaternion))
+      wrist.add(inset.multiplyScalar(1 - handset).applyQuaternion(phone.quaternion))
       wrist.y -= lift
       rig.hold(side, wrist, palm, amount * grip)
     })
@@ -120,13 +119,13 @@ export function createSocial({ scene, rig }) {
     swipeFingers(p, bones, desk.world)
   }
 
-  function update(action, full, react = {}) {
-    const usingPhone = phoneActions.has(action?.activity)
-    const opacity = action ? smooth((full - .45) / .36) : 0
+  // full 是拿稳了几成。手先抬起来，掌心拢到边框时东西才显出来。
+  function hands(action, full) {
+    const usingPhone = phoneActions.has(action.activity)
+    const opacity = smooth((full - .45) / .36)
     showPhone(usingPhone ? opacity : 0)
     showPad(usingPhone ? 0 : opacity)
-    bedside.visible = !usingPhone || !opacity
-    if (!action || !full) return
+    if (!full) return
     const p = pose(action)
     const amount = smooth(full / .55)
     const lift = .132 * (1 - full)
@@ -142,19 +141,26 @@ export function createSocial({ scene, rig }) {
       const free = usingPhone && key.endsWith('R') ? smooth(p.compose / .78) : 1
       bones[key].quaternion.slerp(old[i], 1 - amount * free)
     })
-    // 先低头看屏幕，再跟着读到的位置转头。等回复真正写入记录才抬眼笑。
-    const before = bones.Head.quaternion.clone()
-    const down = .225 * p.down + .027 * p.reach + .008 * p.breath
-    rig.orient('Head', rotate(down + p.tiltX + (react.pitch ?? 0),
-      p.tiltY + .24 * p.look + .007 * p.gaze, p.tiltZ + (react.roll ?? 0)))
-    bones.Head.quaternion.slerp(before, 1 - full)
-    rig.expression({ ...p, close: Math.max(p.close ?? 0, react.close ?? 0),
-      smile: Math.min(1, (p.smile ?? 0) + (react.smile ?? 0)), sit: 0, sweep: 0, down: p.down * full, gaze: p.gaze * full })
+  }
+  // 先低头看屏幕，再跟着读到的位置转头。等回复真正写入记录才抬眼笑。
+  // 眼珠的总偏移由头的转角和 eyes 相加，这里先扣掉头转过的那一份。
+  function face(a, action, full) {
+    const p = pose(action)
+    const yaw = p.tiltY + .24 * p.look + .007 * p.gaze
+    const next = { ...p, yaw, pitch: .225 * p.down + .027 * p.reach + .008 * p.breath + p.tiltX, roll: p.tiltZ, eyes: p.gaze - 7 * yaw }
+    for (const key of ['pitch', 'yaw', 'roll', 'eyes', 'down', 'smile', 'notice', 'close', 'intent', 'round', 'parted', 'laugh', 'delight']) {
+      a[key] = (a[key] ?? 0) + ((next[key] ?? 0) - (a[key] ?? 0)) * full
+    }
+  }
+  function rest() {
+    showPhone(0)
+    showPad(0)
   }
   function duration(activity) {
     if (activity === 'message') return 3.55
     if (activity === 'reply') return replyAt + 2.26
     return activity === 'share' ? offer.end : Infinity
   }
-  return { update, duration, pose }
+  rest()
+  return { face, hands, rest, duration, pose }
 }

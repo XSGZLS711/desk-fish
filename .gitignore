@@ -18,7 +18,7 @@ apps/widget/dist/
 apps/widget/vendor/
 
 # 仅本地原件和从 desk-fish-assets 恢复的私有资源，见 docs/ASSETS.md
-# 旧 2D 房间的私有骨骼图，房间已删除，旧检出里可能还有
+# 旧 2D 房间的骨骼图和旧立体小屋的场景，两间房都已删除，旧检出里可能还有
 /apps/widget/assets/room2/rigs/
 /apps/widget/room3d/scene/*.glb
 /apps/widget/spike3d/*.glb

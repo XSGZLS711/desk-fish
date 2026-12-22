@@ -8,7 +8,7 @@
  * - `--smoke`：渲染层报 ready（人物 sprite 解码完）就打印 smoke ok 退出 0；10 秒没报打印 smoke timeout 退出 1。
  * - 其它开关：`--skip-translation`（或 DESK_FISH_SKIP_TRANSLATION=1）离线翻译；`--state=<状态>` 启动即锁定某个状态；
  *   `--translate=<pdf>` 启动后直接翻这个文件（等同拖进来）；`--capture=<目录>` 把每个状态截成 PNG 后退出。
- * - 啾啾的小屋：点她 openRoom() 开一个普通的、可缩放的窗口加载 room/index.html（立体小屋，模型在 room3d/scene/room.glb），
+ * - 啾啾的小屋：点她 openRoom() 开一个普通的、可缩放的窗口加载 room/index.html（灯塔画室，代码和模型在 prototypes/lighthouse），
  *   大小位置记在 widget.json 的 room 字段，关闭只是隐藏。
  *   send() 把状态/气泡/消息同时推给两个窗口。
  *   `--capture` 多截 room 和 room-growth 两张；`--smoke` 还要房间页报 room:ready（只查页面，不载入模型）。
@@ -51,7 +51,7 @@ const STATUS_URL = `${DSH_URL}desk-fish/status`
 const DESK_FISH_HOME = path.join(os.homedir(), '.desk-fish')
 const KEY_FILE = path.join(DESK_FISH_HOME, 'bridge.key')
 const POSITION_FILE = path.join(DESK_FISH_HOME, 'widget.json')
-const ROOM_MODEL = path.join(HERE, 'room3d', 'scene', 'room.glb')
+
 const PDF_TRANSLATE_URL = resolveTranslatorUrl(import.meta.url) // 打包后用 vendor/pdf-translate，仓库里回退到 packages/pdf-translate
 const FETCH_TIMEOUT_MS = 5_000
 const SMOKE_TIMEOUT_MS = 10_000
@@ -93,7 +93,8 @@ const desk = widgetDesk()
 const roomSignal = roomSignals()
 let translationSerial = 0, roomJobId = null
 // 没有私有素材时打出来的包只有经典原画。用户选过的形象照旧保留，换回三维版就恢复。
-const has3d = !app.isPackaged || !missingModels(HERE, 'packaged').length
+const missing3d = app.isPackaged ? missingModels(HERE, 'packaged') : missingModels(path.resolve(HERE, '..', '..'), 'source')
+const has3d = !app.isPackaged || !missing3d.length
 let useDesk = true, deskHidden = false, deskFailed = false
 let pollDelay = 0
 let pollTimer = null
@@ -1384,7 +1385,7 @@ if (SMOKE) {
     }
     const { fake } = await loadTranslator()
     clearTimeout(timer)
-    console.log(`smoke: 托盘=${tray ? '有' : '无'}，房间模型=${fs.existsSync(ROOM_MODEL) ? '有' : '无'}，翻译模块=${fake ? '假实现（packages/pdf-translate 还没接上）' : '已接上'}`)
+    console.log(`smoke: 托盘=${tray ? '有' : '无'}，三维素材=${missing3d.length ? '不全' : '有'}，翻译模块=${fake ? '假实现（packages/pdf-translate 还没接上）' : '已接上'}`)
     console.log('smoke ok')
     app.exit(0)
   })

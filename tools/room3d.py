@@ -1,4 +1,4 @@
-"""啾啾小屋。Blender 5.2 离线重建可编辑工程和挂件模型。
+"""啾啾的旧立体小屋。Blender 5.2 离线重建可编辑工程和模型，挂件已改用灯塔画室，不再使用它。
 
 blender --background --factory-startup --offline-mode --python-exit-code 1 --python tools/room3d.py
 尺寸一律为米，参数按挂件的坐标顺序（横向、离地高度、向前），在建模边界换轴。
