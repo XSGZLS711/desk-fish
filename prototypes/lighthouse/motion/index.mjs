@@ -156,7 +156,7 @@ function poseArms(rig,pose,a) {
     const gentle=(a.idle??0)*Math.sin(pose.lifeTime*1.71-.78*sign)
     wrist.z+=.056*gentle
     wrist.x+=.043*sign*gentle
-    if(a.loose)wrist.x+=sign*a.loose*.055
+    if(a.loose)wrist.x-=sign*a.loose*.05
     if(side==='L')wrist.z+=.25*a.bow
     rig.poseHand(side,wrist,flatHand(side),0,0,{weight:0,free:1,back:Math.max(0,-swing)**2,
       bend:.31+.06*gentle+(.035+.025*sign)*soft-.29*open+.042*active-.152*sign*pose.beat+lift+.053*a.breath*(1-active)+.21*a.stretch,

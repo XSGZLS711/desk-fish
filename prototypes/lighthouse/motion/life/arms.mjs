@@ -32,9 +32,10 @@ export function guideArm(rig,side,goal,palm,amount,support=.3,elbow=-.026,arc=.0
  const v=hand.getWorldPosition(V()).lerp(goal,amount)
  v.addScaledVector(V(sign*.42,1,.75).applyQuaternion(rig.root.quaternion),arc*mix)
  const d=v.distanceTo(shoulder)
+ // 不让胳膊绷到最直。刚接手时原来的手臂可能正绷着，要慢慢收，一帧收完肘会跳一厘米。
  if(d>.237){
    const length=.237+.014*(1-Math.exp((.237-d)/.014))
-   v.lerp(shoulder,1-length/d)
+   v.lerp(shoulder,(1-length/d)*phase(amount,0,.3))
  }
  const q=hand.getWorldQuaternion(Q()).premultiply(rig.root.quaternion.clone().invert()).slerp(palm,amount)
  const wrist=rig.root.worldToLocal(v)
@@ -111,28 +112,27 @@ export function greet(rig,a){
 export function restHands(rig,p,a){
  const {idle,inspect,curl}=a
  if(a.loose){
-   const world=v=>v.applyQuaternion(rig.root.quaternion).add(p.p)
    const breathe=Math.sin(p.lifeTime*1.11-.5),settle=Math.sin(p.lifeTime*.71+.23)
    const touch=a.foldHands
-   const palms=n=>{
+   // 手挨着裙边，换重心扭胯时跟着裙摆一起转，不然一侧会蹭进去，另一侧又空出一截。
+   const hips=rotate(a.hipTilt??0,p.twist,0).premultiply(rig.root.quaternion)
+   for(const side of ['R','L']){
+     const n=side==='L'?1:-1,tug=n<0?a.drawHem:0
+     const wrist=V(n*(.238-.003*breathe-.039*tug),.004+.003*settle+.042*tug,(n>0?.062:.070)-n*.009*settle+.057*tug)
+     wrist.lerp(n>0?V(.1081,.1334+.006*settle,.209):V(-.101,.096+.006*settle,.194),touch)
+     // 从裙侧收到身前要绕过撑开的裙摆，走直线会擦过围裙。
+     wrist.addScaledVector(V(n*.35,.55,.80),.055*Math.sin(Math.PI*touch))
+     // 手掌顺着裙子的坡度略往外斜，指尖不会先戳到裙子。
      const y=V(-n*.923,-.36,.179).normalize()
      const x=V(-.42,n*.13,-n*.801)
      x.addScaledVector(y,-x.dot(y)).normalize()
-     return Q().setFromRotationMatrix(new Matrix4().makeBasis(x,y,x.clone().cross(y)))
+     const folded=Q().setFromRotationMatrix(new Matrix4().makeBasis(x,y,x.clone().cross(y)))
+     const palm=rotate(-.27,-n*.22,Math.PI+n*.38).slerp(folded,touch)
+     // 叠手时左手盖在上面，肘比右边抬高一点。
+     const over=n>0?touch:0
+     guideArm(rig,side,wrist.applyQuaternion(hips).add(p.p),palm,a.hold,.24+.02*over,-.025-.022*over,.019,.46*over)
+     easeBend(rig,side,.713+.267*touch,a.hold)
    }
-   const loose=V(-.262+.003*breathe,.004+.003*settle,.068+.009*settle)
-   loose.x+=.039*a.drawHem
-   loose.z+=.057*a.drawHem
-   loose.y+=.042*a.drawHem
-   const right=loose.lerp(V(-.101,.096+.006*settle,.194),touch)
-   // 从裙侧收到身前要绕过撑开的裙摆，走直线会擦过围裙。
-   right.addScaledVector(V(-.35,.55,.80),.055*Math.sin(Math.PI*touch))
-   const q=rotate(-.27,.22,Math.PI-.24).slerp(palms(-1),touch)
-   guideArm(rig,'R',world(right),q,a.hold,.24,-.025,.019)
-   easeBend(rig,'R',.713+.267*touch,a.hold)
-   const v=V(.1081,.1334+.006*settle,.209)
-   guideArm(rig,'L',world(v),palms(1),touch,.26,-.047,.019,.46)
-   easeBend(rig,'L',.98,touch)
  }
  if(inspect){
    const wrist=V(.219-.023*curl,.154+.031*curl,.188+.012*Math.sin(p.lifeTime*3.1))

@@ -80,7 +80,7 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 
 - **写译稿**的节奏、每行长短、抬笔和举稿时间在 [draft.mjs](../prototypes/lighthouse/motion/seat/draft.mjs)，手机和平板的拿放在 [device.mjs](../prototypes/lighthouse/motion/device.mjs)，戳她的反应在 [poke.mjs](../prototypes/lighthouse/motion/life/poke.mjs)。
 - **走路和小跑**分四处。落脚点、步长和身子起伏在 [walk.mjs](../prototypes/lighthouse/motion/walk.mjs)，脚跟先着地再滚到前掌在 [stride.mjs](../prototypes/lighthouse/motion/stride.mjs)，手臂在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)。手臂摆动的节奏在 [gait.mjs](../prototypes/lighthouse/motion/gait.mjs)，取自 Quaternius 的 [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)（CC0），她的短臂和大裙摆另定了平均位置。
-- **垂在两侧的手**也在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)，`loosen` 管手指的弯度，`restHands` 管站着时的小动作。胳膊垂下或往后摆时，腰后的飘带和裙侧会让开，在 [ribbon.mjs](../prototypes/lighthouse/motion/life/ribbon.mjs)。
+- **垂在两侧的手**也在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)，`loosen` 管手指的弯度，`restHands` 管站着时两手放在哪和那几个小动作。站着时手挨着裙边，跟着胯一起转。胳膊垂下或往后摆时，腰后的飘带和裙侧会让开，在 [ribbon.mjs](../prototypes/lighthouse/motion/life/ribbon.mjs)。
 - 改完姿势跑两组测试。[stride.test.mjs](../prototypes/lighthouse/evidence/gait/stride.test.mjs) 查脚跟先着地、身子不顿、改道时手不猛甩，[arms.test.mjs](../prototypes/lighthouse/evidence/arms.test.mjs) 查两手离身子多远、有没有穿裙子。数字只能防倒退，自然不自然要连着看画面。
 - **镜头**在 [camera.mjs](../prototypes/lighthouse/camera.mjs) 的 `presets`，`device` 是看手机和平板时的近景。
 - **陈设和鲸鱼**用 Blender 分区重建，见[样屋说明](../prototypes/lighthouse/README.md#blender-建模)。软墩上的鲸鱼是[蓝鲸版](../prototypes/lighthouse/blue-whale/README.md)。

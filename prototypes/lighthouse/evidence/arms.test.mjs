@@ -72,7 +72,32 @@ test('站着时两手垂在身侧，不往前端，也不蹭裙子',()=>{
   const front=Math.max(...seen.map(p=>p.z)),wide=Math.max(...seen.map(p=>Math.abs(p.x))),high=Math.max(...seen.map(p=>p.y))
   console.log('站着 手最靠前 mm',front.toFixed(0),'离身子中线 mm',wide.toFixed(0),'手腕比髋高 mm',high.toFixed(0),'穿裙帧',touched)
   assert.ok(front<100,'两手端在身前')
-  assert.ok(wide<285,'两手岔开')
+  assert.ok(wide<255,'两手岔开')
   assert.ok(high<45,'手没有垂下来')
   assert.equal(touched,0)
+})
+test('停下、站着、招手和再起步时手肘不猛跳',()=>{
+  // 手换到新位置时肘的弯度也要慢慢过去。一帧跳一厘米，看着像抽了一下。
+  let before,last,worst={acceleration:0}
+  const watch=(name,frames,options)=>{
+    for(let i=0;i<frames;i++) {
+      actor.update({time:clock+=1/60,...options})
+      actor.root.updateMatrixWorld(true)
+      const now=['ForearmL','ForearmR'].map(id=>bone(id).getWorldPosition(V()))
+      if(before)for(const [k,p] of now.entries()) {
+        const acceleration=p.clone().sub(last[k]).sub(last[k].clone().sub(before[k])).length()*3600
+        if(acceleration>worst.acceleration)worst={acceleration,name,at:i/60}
+      }
+      before=last;last=now
+    }
+  }
+  for(const style of ['daily','happy','sleepy']) {
+    const target=ends[++leg%2]
+    watch(style+' 走过去停下',420,{style,target})
+    watch(style+' 站着',180,{style,target})
+  }
+  watch('招手',300,{style:'daily',target:ends[leg%2],gesture:{name:'wave',at:clock}})
+  watch('招手后',120,{style:'daily',target:ends[leg%2]})
+  console.log('手肘最大加速度 m/s²',worst.acceleration.toFixed(1),worst.name,worst.at.toFixed(2)+' 秒')
+  assert.ok(worst.acceleration<18)
 })
