@@ -4,18 +4,16 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
 import { Vector3 } from '../spike3d/vendor/three.module.js'
 import { motion } from '../desktop3d/motion.mjs'
 import { seated } from '../desktop3d/pose.mjs'
 import { paperArt } from '../desktop3d/pages.mjs'
 import { passage } from '../desktop3d/passage.mjs'
 import { player } from '../desktop3d/player.mjs'
-import { tips } from './arms.mjs'
+import { tips, wrist } from './arms.mjs'
+import { open } from './models.mjs'
 
-const bytes = readFileSync(new URL('../../../docs/blender/tripo/standing/jiujiu-h35.glb', import.meta.url))
-const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
+const model = await open()
 const pose = seated(model)
 const part = name => model.scene.getObjectByName(name)
 const desk = part('翻译'), book = part('本子'), sheet = part('译稿'), original = part('原稿'), pen = part('铅笔')
@@ -125,6 +123,23 @@ test('临时离桌时，半展开的原稿落回纸堆或桌面，笔与本子�
     assert.ok(book.rotation.x < .001 && pen.position.x < -1.1)
     assert.ok(original.position.y < .04 || original.position.x > 1.4 && original.position.y > .46)
     assert.ok(Math.abs(original.rotation.x) < .001)
+  }
+})
+
+test('接过原稿自己读、举起画给人看时，手腕顺着小臂。抬手和放下的路上也不折成直角', () => {
+  const wrists = (activity, t) => {
+    at(activity, t)
+    return ['L', 'R'].map(side => ({ ...wrist(part, side), where: `${activity} ${t} ${side}` }))
+  }
+  for (const [activity, times] of [['receive', [1.85, 2.2, 2.6]], ['draw', [9.8, 10.4, 11]]]) {
+    for (const t of times) for (const { bend, lean, where } of wrists(activity, t)) {
+      assert.ok(Math.abs(bend) < 30 && lean > -30 && lean < 15, `${where} 弯 ${bend} 歪 ${lean}`)
+    }
+  }
+  for (const [activity, end] of [['receive', 4.4], ['draw', 12.6]]) {
+    for (let i = 0; i <= end * 10; i++) for (const { bend, lean, where } of wrists(activity, i / 10)) {
+      assert.ok(Math.abs(bend) < 65 && Math.abs(lean) < 62, `${where} 弯 ${bend} 歪 ${lean}`)
+    }
   }
 })
 

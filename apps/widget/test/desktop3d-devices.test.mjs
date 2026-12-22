@@ -4,19 +4,15 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
 import { Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { motion } from '../desktop3d/motion.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { seated } from '../desktop3d/pose.mjs'
+import { outline, touch } from '../hands/touch.mjs'
+import { open } from './models.mjs'
 
-async function load(name) {
-  const data = readFileSync(new URL('../../../docs/blender/tripo/' + name + '.glb', import.meta.url))
-  return new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.length), '')
-}
 const [model, { scene: phone }, { scene: laptop }] = await Promise.all(
-  ['standing/jiujiu-h35', 'props/phone', 'props/laptop'].map(load))
+  ['standing/jiujiu-h35', 'props/phone', 'props/laptop'].map(open))
 const pose = seated(model, { phone, laptop })
 const part = name => model.scene.getObjectByName(name)
 const point = name => part(name).getWorldPosition(new Vector3())
@@ -97,6 +93,22 @@ test('来信先动鳍耳，举到眼前再读。回信两个拇指分别点到�
     })
     assert.ok(distances[0] - distances[1] > .024, '拇指要抬起 ' + side)
     assert.ok(distances[1] >= .045 && distances[1] < .055, '拇指贴近屏幕 ' + side)
+  }
+})
+
+test('看手机时拇指整根搭在机身侧边外面，不会被手机挡掉一截', () => {
+  const [[left]] = hands, thumb = outline(part(left), /^Thumb0[23]/)
+  for (const t of [1.2, 1.88, 2.5, 3.2]) {
+    pose(1, motion(t, -Infinity, 'message'))
+    const inverse = phone.matrixWorld.clone().invert()
+    let covered = 0, away = Infinity
+    touch(part(left), thumb, v => {
+      const { x, y } = v.applyMatrix4(inverse)
+      if (Math.abs(y) < .54 && Math.abs(x) < .3) covered++
+      away = Math.min(away, Math.abs(x) - .304)
+    })
+    assert.equal(covered, 0, '拇指有一截在机身前后 ' + t)
+    assert.ok(away < .02, '拇指要挨着侧边 ' + t)
   }
 })
 

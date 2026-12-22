@@ -276,7 +276,7 @@ export function study(root) {
       }
       // 接稿翻掌时沿纸边向外绕，给中指留余量，手肘不用跟着高抬。
       const laying = side === 'L' ? s.laying ?? 0 : 0
-      clampEdge(side, edge, angle, approach, side === 'L' ? .238 - .085 * reach : .127)
+      clampEdge(side, edge, angle, approach, side === 'L' ? .238 - .085 * reach : .18)
       if (laying) reading.x += .102 * laying * Math.sin(Math.PI * approach)
       if (side === 'L') left.premultiply(new Quaternion().setFromAxisAngle(v(1, 0, 0),
         -.52 * reach * Math.sin(Math.PI * approach)))
@@ -307,14 +307,14 @@ export function study(root) {
       wing: display * meet,
       support(side, arms) {
         const normal = v(0, 1, 0).applyQuaternion(level)
-        let height = side === 'R' ? .165 + .048 * smooth((writing.x + .77) / .29) + .036 * art + .02 * (1 - custom) : .188 + .04 * offer
+        let height = side === 'R' ? .17 + .048 * smooth((writing.x + .77) / .29) + .036 * art + .02 * (1 - custom) : .188 + .04 * offer
         if (side === 'L' && s.laying) height += s.laying * (original.position.y - .012)
         const free = side === 'R' ? Math.max(park * (1 - rest), think, raised * .6 * (1 - rest), change, s.clipR ?? 0, meet) : Math.max(take, reach, change, palmLift, meet, s.clipL ?? 0)
         if (side === 'L' && reach) {
           return { normal, height: normal.dot(home) + height + (.419 - height) * reach, weight: (1 - arms) * Math.max(reach, 1 - free) }
         }
         if (side === 'R' && s.clipR) {
-          height += .18 * s.clipR * (1 - (s.bundle ?? 0))
+          height += .2 * s.clipR
           return { normal, height: normal.dot(home) + height, weight: (1 - arms) * Math.max(s.clipR, 1 - free) }
         }
         return { normal, height: normal.dot(home) + height, weight: (1 - arms) * (1 - free) }

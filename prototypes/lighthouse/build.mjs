@@ -55,7 +55,7 @@ const file = (p, hash) => {
   return gzipSync(data,{level:6}).toString('base64')
 }
 const data = {
-  actor: file(process.env.DESK_ACTOR || 'docs/blender/tripo/standing/jiujiu-h35.glb','756d08757c4db44d8895ed08722ba493a971035d7b75cb6732627dfd9993693f'),
+  actor: file(process.env.DESK_ACTOR || 'docs/blender/tripo/standing/jiujiu-h35.glb','0c833d15482c1ad6b151e455246a5a0635a86b40ff179473871251e9283152aa'),
 }
 const zones=['desk','bay','plush','neck','bed','tower','coast','eyes','fringe']
 const missing=[]

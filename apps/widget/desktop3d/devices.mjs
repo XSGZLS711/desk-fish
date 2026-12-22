@@ -18,7 +18,7 @@ export function deviceMotion(activity, t, p, notified = false) {
   const replying = activity === 'reply'
   const state = {
     ...p, phone: Number(!laptop), laptop: Number(laptop), write: 0, focus: 0, swipe: 0, reach: 0, kick: 0,
-    doubleTap: 0, read: 0, compose: 0, tapL: 0, tapR: 0, lift: 0, tiltX: 0, tiltY: 0, tiltZ: 0,
+    doubleTap: 0, read: 0, compose: 0, thumbs: 0, tapL: 0, tapR: 0, lift: 0, tiltX: 0, tiltY: 0, tiltZ: 0,
   }
   if (laptop) {
     // 敲一组关键词，滑动触控板。逐行对照两个结果，歪头想一想才换下一组。
@@ -55,6 +55,8 @@ export function deviceMotion(activity, t, p, notified = false) {
   state.lift = raised * (1 - .55 * p.look)
   state.read = read * busy
   state.compose = Number(replying)
+  // 不打字时拇指搭在机身侧边。要打字了先伸到屏幕上方，停下来再收回去。
+  state.thumbs = replying ? (beat(s, .12, .55, 2.05, 2.52) + beat(s, 4.38, 4.83, 6.72, 7.2)) * busy : 0
   state.tapR = typing * (.5 + .5 * sin(17.9 * s + .5 * cos(s * 4)))
   state.tapL = typing * (.5 - .5 * sin(18.4 * s))
   state.gaze += busy * (3.95 + read * (6.3 * ramp(s, 1.76, 2.5) - 4.2) - 3.79 * typing)
@@ -111,12 +113,17 @@ export function devices(root, models, grasp = 'phone') {
       }
       for (const side of ['L', 'R']) {
         const sign = side === 'L' ? 1 : -1
-        const { at: wrist, turn: facing } = place(side, grips[grasp])
+        const { at: wrist, turn: facing } = place(side, grips[grasp]), typing = place(side, grips[grasp + 'Type'])
+        const over = (p.thumbs ?? 0) * (1 - ramp(arms, 0, .24))
+        wrist.lerp(typing.at, over)
+        facing.slerp(typing.turn, over)
         // 两手一高一低，指尖在机背错开。取放时先往两侧让出机身。
-        wrist.add(point(sign * .29 * ramp(arms, 0, .46), -.036 * sign, .095 * ramp(arms, 0, .24)))
+        wrist.add(point(sign * .29 * ramp(arms, 0, .46), -.036 * sign, .095 * ramp(arms, 0, .14) * (1 - .5 * over)))
           .applyQuaternion(axis).add(origin)
         const palm = axis.clone().multiply(facing)
-        hands[side].set(grasp).toward(grasp + 'Tap', p['tap' + side], { only: ['Thumb'] })
+        // 拇指从侧边到屏幕上方要绕过机身的棱，半路先往外张开一点。
+        hands[side].set(grasp).toward(grasp + 'Type', over).toward(grasp + 'Tap', p['tap' + side] * (1 - ramp(arms, 0, .06)), { only: ['Thumb'] })
+          .add({ Thumb: [-25, 0, 0, 0] }, sin(PI * over))
         if (side === 'R') {
           // 读完把空出的手从膝边绕到手机另一侧。落手时指腹贴着边框，不掠过背盖。
           const idle = point(-.71, -.727 + .007 * p.breath, 1.235)

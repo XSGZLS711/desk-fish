@@ -4,14 +4,13 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
 import { motion } from '../desktop3d/motion.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { passage } from '../desktop3d/passage.mjs'
 import { seated } from '../desktop3d/pose.mjs'
 import { previewArg, previews, routine, sceneOf } from '../desktop3d/routine.mjs'
 import { crossing } from '../desktop3d/surf.mjs'
+import { open } from './models.mjs'
 
 const list = 'idle drowse sleep wake receive translate deliver browse subtitles share respond message reply research diary draw confirm celebrate'.split(' ')
 function advance(show, seconds) {
@@ -78,8 +77,7 @@ test('每一对可选动作都能换完，同一桌上换纸、读信转回信�
 })
 
 test('所有道具在水面中点用同一副骨骼接力，换场不会把手臂留在原来的姿势', async () => {
-  const bytes = readFileSync(new URL('../../../docs/blender/tripo/standing/jiujiu-h35.glb', import.meta.url))
-  const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
+  const model = await open()
   const pose = seated(model)
   for (const [a, b] of [['sleep', 'message'], ['message', 'research'], ['research', 'diary'],
     ['deliver', 'browse'], ['share', 'idle'], ['celebrate', 'drowse'], ['confirm', 'reply']]) {

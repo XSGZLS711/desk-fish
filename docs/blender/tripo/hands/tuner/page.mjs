@@ -20,12 +20,13 @@ const groups = {
     lap: '搭在膝上', press: '指尖点着桌面',
   },
   拿着东西: {
-    tablet: '握平板', swipe: '划屏幕', phone: '握手机', phoneTap: '拇指点手机', keys: '搭在键盘上', keyTap: '按键', trackpad: '摸触控板',
-    hug: '抱鲸鱼', pen: '握笔', letGo: '松开笔', paper: '夹着纸读', paperShow: '举起稿子', paperTurn: '翻过纸面',
+    tablet: '握平板', swipe: '划屏幕', phone: '握手机', phoneType: '握着手机打字', phoneTap: '拇指点手机', keys: '搭在键盘上',
+    keyTap: '按键', trackpad: '摸触控板', hug: '抱鲸鱼', pen: '握笔', letGo: '松开笔', paper: '夹着纸读', paperShow: '举起画给人看',
+    paperTurn: '翻过纸面',
   },
   灯塔画室: {
-    handset: '握手机', handsetTap: '拇指点手机', pet: '摸鲸鱼', quilt: '捏被边', scoop: '托起绘本', cradle: '绘本放在膝上',
-    page: '搭在书页上', leaf: '翻书页',
+    handset: '握手机', handsetType: '握着手机打字', handsetTap: '拇指点手机', letter: '举起稿纸给人看', pet: '摸鲸鱼', quilt: '捏被边',
+    drape: '搭在被子上', scoop: '托起绘本', cradle: '绘本放在膝上', page: '搭在书页上', leaf: '翻书页',
   },
 }
 const names = Object.assign({}, ...Object.values(groups))

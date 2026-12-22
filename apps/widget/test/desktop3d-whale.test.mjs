@@ -4,15 +4,13 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { Raycaster, Vector3 } from '../spike3d/vendor/three.module.js'
-import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
 import { motion } from '../desktop3d/motion.mjs'
 import { passage } from '../desktop3d/passage.mjs'
 import { seated } from '../desktop3d/pose.mjs'
+import { open } from './models.mjs'
 
-const bytes = readFileSync(new URL('../../../docs/blender/tripo/standing/jiujiu-h35.glb', import.meta.url))
-const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
+const model = await open()
 const draw = seated(model), part = name => model.scene.getObjectByName(name)
 const tail = part('鲸尾'), body = part('鲸鱼布面')
 const trip = passage('sleep')

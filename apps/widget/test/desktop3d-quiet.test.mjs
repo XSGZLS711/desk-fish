@@ -4,8 +4,6 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
 import { Box3, OrthographicCamera, Quaternion, Triangle, Vector3 } from '../spike3d/vendor/three.module.js'
 import { player } from '../desktop3d/player.mjs'
 import { idleMotion, seconds } from '../desktop3d/idle.mjs'
@@ -15,9 +13,9 @@ import { seated } from '../desktop3d/pose.mjs'
 import { sceneOf, smallActions } from '../desktop3d/routine.mjs'
 import { crossing } from '../desktop3d/surf.mjs'
 import { owners, tips } from './arms.mjs'
+import { open } from './models.mjs'
 
-const bytes = readFileSync(new URL('../../../docs/blender/tripo/standing/jiujiu-h35.glb', import.meta.url))
-const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
+const model = await open()
 const pose = seated(model)
 const part = name => model.scene.getObjectByName(name)
 const point = name => part(name).getWorldPosition(new Vector3())

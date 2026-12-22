@@ -2,7 +2,7 @@
 
 > 本页部分素材存放在私有仓库。请先按[资源说明](../../../ASSETS.md)在本地还原，再打开关联文件。
 
-2026-12-22 重做。旧手的手腕和手掌一样粗，中指、无名指是单独拼上去的，每根手指只有两节骨头，张开和握拳都在「拿平板」那一帧上加减，小臂也不会跟着翻掌转，所以怎么改都别扭。现在每条手臂从袖口到指尖是一整块网格，骨头重新绑过，手势全部集中到两张表里，桌面版和灯塔画室共用。
+2026-12-22 重做。手还是原来雕的那只，指节、横纹、指甲、掌肉都从[站姿原件](../standing/README.md#h35-四视图站姿)上搬过来，换的是里面的骨头。旧手的中指、无名指是单独拼上去的，每根手指只有两节骨头，张开和握拳都在「拿平板」那一帧上加减，小臂也不会跟着翻掌转，所以怎么改都别扭。现在每条手臂从袖口到指尖是一整块网格，每根手指三节，手势全部集中到两张表里，桌面版和灯塔画室共用。
 
 ## 改手势
 
@@ -20,6 +20,13 @@
 ```sh
 node --test apps/widget/test/hands.test.mjs apps/widget/test/desktop3d-{contact,devices,pages,passage}.test.mjs
 ```
+
+测试只管有没有碰到、有没有穿过去，好不好看要放大了看。改完把手放大，从正面、侧面各看一眼：
+
+- 数一遍手指。拇指有没有被挡掉一截，虎口有没有撑出像手指的角。
+- 手腕顺不顺。往拇指那边歪超过 20 度、往小指那边超过 30 度就别扭，先挪手的位置，再动手指。
+- 东西捏在指腹上，手指不要一起绷直，也不要都弯成一样。
+- 和旧手并排比一比，不能有一处不如它。
 
 ## 在代码里用
 
@@ -57,24 +64,37 @@ hands.apply()
 
 ## 重做模型
 
-改手的胖瘦长短，改 [build/arm.py](build/arm.py) 开头的 `FINGERS` 和 `ARM` 两张表，再重新装一次。需要 Python 3 和 `numpy`、`scipy`、`trimesh`，不用 Blender。
+用 Python 3.13，不用 Blender。
 
 ```sh
-python3 -m venv "$HOME/hand-tools" && "$HOME/hand-tools/bin/pip" install numpy scipy trimesh
+python3 -m venv "$HOME/hand-tools"
+"$HOME/hand-tools/bin/pip" install numpy scipy pillow pymeshlab xatlas embreex
 "$HOME/hand-tools/bin/python" docs/blender/tripo/hands/build/graft.py \
-  旧手的模型.glb HairSample_Female.vrm 新模型.glb
+  旧手的模型.glb jiujiu-h35-original.glb 新模型.glb
 ```
 
-| 输入 | 从哪里取 | SHA-256 开头 |
+| 文件 | 从哪里取 | SHA-256 开头 |
 | --- | --- | --- |
 | 旧手的模型 | 私有仓 `0ac6496` 里的 `docs/blender/tripo/standing/jiujiu-h35.glb` | `36e6a640` |
-| `HairSample_Female.vrm` | [madjin/vrm-samples](https://github.com/madjin/vrm-samples/blob/master/vroid/beta/HairSample_Female.vrm) | `adfd2423` |
-| 装好的新模型 | 上面命令的输出，放进私有仓同一路径 | `756d0875` |
+| 站姿原件 | 只在用户的 Mac 上，`docs/blender/tripo/standing/jiujiu-h35-original.glb`，约 111.5 MiB，不进任何仓库 | `d4bf3518` |
+| 装好的新模型 | 上面命令的输出，放进私有仓同一路径 | `0c833d15` |
+
+约半分钟跑完。在 Linux 上用 numpy 2.5.5、scipy 1.18.1、pillow 13.0.0、pymeshlab 2025.7.post1、xatlas 0.0.11、embreex 4.4.0.post1 重做，得到的文件逐字节相同。换了版本或系统，哈希可能不同，要一起更新[清单](../../../ASSETS.md)。
+
+| 想改什么 | 改哪里 |
+| --- | --- |
+| 关节的位置、手指朝哪 | [limb.py](build/limb.py) 开头的 `FINGERS` |
+| 哪块皮肤跟哪根骨头 | [rig.py](build/rig.py) 的 `weights` |
+| 拇指张开时的虎口 | [web.py](build/web.py) 开头的圆弧 |
+| 肤色、掌纹和横纹的深浅、指甲 | [paint.py](build/paint.py) |
+| 三角面的疏密，皮肤那张图的大小 | [graft.py](build/graft.py) 的 `FINE`、`COARSE`，[skin.py](build/skin.py) 的 `SIZE` |
 
 脚本只换两条手臂和手，头发、衣服、脸和自带的两段动作原样保留。以后改了头发或衣服，只要那份模型的手臂还是旧的，用同样的命令再装一次就好。骨头的位置变了以后，挨着东西的手势要重新调。
 
+手臂单独用一种材质「暖瓷 · 手臂」，带一张 1024 × 1024 的图，画着指节的红、横纹、指甲和凹处的影子。掌纹只比旁边深一点，雕刻本身的凹凸已经有影子，画重了就像刻上去的。
+
 ## 来源和许可
 
-- 手掌和指缝的底子取自 VRoid Studio 的官方样例 HairSample_Female，[以 CC0 发布](https://vroid.pixiv.help/hc/en-us/articles/4402614652569-Do-VRoid-Studio-s-sample-models-come-with-conditions-of-use-)，可以自由使用和改动。按她的比例变形，手指、手腕、手臂重新接过。
+- 手是她自己原来的手，来自站姿原件。角色和换好手的模型沿用[站姿母版的署名和许可](../standing/README.md#素材与署名)，CC BY-NC-SA 4.0。
 - 末节跟着中节弯多少，比例参考 [handy-work](https://www.npmjs.com/package/handy-work) 录下的真人手（MIT，Ada Rose Cannon，2022）。没有复制它的代码。
-- 角色和换好手的模型沿用[站姿母版的署名和许可](../standing/README.md#素材与署名)，CC BY-NC-SA 4.0。
+- 重铺三角面用 [PyMeshLab](https://github.com/cnr-isti-vclab/PyMeshLab)（GPL-3.0），展开皮肤用 [xatlas](https://github.com/mworchel/xatlas-python)（MIT），算凹处的影子用 [embreex](https://github.com/trimesh/embreex)（BSD-2-Clause）。只在重做模型时用，不随挂件分发。

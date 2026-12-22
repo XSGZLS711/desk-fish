@@ -131,7 +131,7 @@ const point = (x, y, z) => new Vector3(x, y, z)
 export const home = { L: grips.foldOver, R: grips.foldUnder }
 
 // 捏东西时拇指和食指的指尖碰在一起的地方，用左手手掌的坐标，右手镜像。
-const fingertips = [.255, .375, .077]
+const fingertips = [.234, .389, .079]
 
 // chest、waist 和 skirt 把站直时的一点换到此刻跟着上身、跟着胯、跟着裙子走到的位置。
 export function quietArms(p, { head, chin, torso, chest, hips, waist, skirt }, hands, hold) {
@@ -149,8 +149,9 @@ export function quietArms(p, { head, chin, torso, chest, hips, waist, skirt }, h
     const free = smooth(Math.hypot(...away) / .25), busy = left ? Math.max(cheek, settle, p.bed?.hand ?? 0) : offer
     const pole = point(sign, -.1, -.9).lerp(point(sign, -.5 + .19 * lift, -.1 + .75 * lift), Math.max(free, busy, gather, lift))
     const palm = aim(side, at.fingers, at.palm)
-    // 手一离开身前就松开，之后再看要握住还是张开。
+    // 手一离开身前就松开，往下落时手指拖在后面、仍是舒展的，之后再看要握住还是张开。
     hand.set(left ? 'foldOver' : 'foldUnder').toward('relaxed', free)
+      .toward('offer', .85 * trail)
       .toward('fist', p['fist' + side], { roll: .4 })
       .toward('spread', p['open' + side], { roll: .4, lead: -1 })
     // 伸懒腰时掌心朝前举起，放下时手腕先走，指尖拖在后面。
@@ -197,11 +198,11 @@ export function quietArms(p, { head, chin, torso, chest, hips, waist, skirt }, h
     if (left) {
       if (p.bed) rubbing(hand, wrist, palm, p.bed, head, chin)
       pole.y -= (p.bed?.hand ?? 0) * (1 - .75 * (p.bed?.cover ?? 0))
-      // 托腮：手肘朝下，小臂竖着，歪着的脸靠在松松蜷着的手指上。
-      wrist.lerp(point(.41, -.2, .69).applyQuaternion(head).add(chin), cheek)
+      // 托腮：手肘朝下，手掌兜着下巴边，食指尖轻轻点着脸颊，其余三指松松地拢着。
+      wrist.lerp(point(.78, -.26, .835).applyQuaternion(head).add(chin), cheek)
       wrist.x += .28 * sin(PI * cheek)
       wrist.z += .17 * sin(PI * cheek)
-      palm.slerp(head.clone().multiply(aim('L', [.35, .93, .05], [-.45, .2, -.87])), cheek)
+      palm.slerp(head.clone().multiply(aim('L', [-.7, .71, .05], [-.33, -.36, -.87])), cheek)
       pole.lerp(point(.35, -1, .1), cheek)
       hand.toward('cheek', cheek)
       if (p.visor) {

@@ -148,13 +148,14 @@ export function restHands(rig,p,a){
      const wrist=V(n*(.238-.003*breathe-.039*tug),.004+.003*settle+.042*tug,(n>0?.062:.070)-n*.009*settle+.057*tug)
      // 叠手的位置和桌面版同一份，那边从模型原点量，这里从胯量。
      const folded=place(side,grips[n>0?'foldOver':'foldUnder'])
-     wrist.lerp(folded.at.sub(rig.hip).multiplyScalar(rig.root.scale.x).add(V(0,.006*settle,0)),touch)
+     // 房间里站着时胯会慢慢扭，比桌面多离开围裙 3 毫米，小臂才不会蹭进去。
+     wrist.lerp(folded.at.sub(rig.hip).multiplyScalar(rig.root.scale.x).add(V(0,.006*settle,.003)),touch)
      // 从裙侧收到身前要绕过撑开的裙摆，走直线会擦过围裙。左手绕得更远，合上、分开时不从右手里穿过去。
      wrist.addScaledVector(V(n*.35,.55,.80),(n>0?.075:.045)*Math.sin(Math.PI*touch))
      // 手掌顺着裙子的坡度略往外斜，指尖不会先戳到裙子。叠着时两只手掌也跟着胯转，不会互相错开。
      const palm=rotate(-.27,-n*.22,Math.PI+n*.38).slerp(folded.turn.premultiply(turn),touch)
      // 叠手时两肘往外、往上让开围裙。
-     guideArm(rig,side,wrist.applyQuaternion(hips).add(p.p),palm,a.hold,.24,-.025+.1*touch,.019,.72*touch)
+     guideArm(rig,side,wrist.applyQuaternion(hips).add(p.p),palm,a.hold,.24,-.025+.14*touch,.019,.9*touch)
      easeBend(rig,side,.713+.267*touch,a.hold)
    }
  }

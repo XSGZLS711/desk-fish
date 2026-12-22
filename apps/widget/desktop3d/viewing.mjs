@@ -58,7 +58,7 @@ export function viewing(tablet) {
     const slip = smooth(flip / .87)
     const angle = 2.63 * flip
     const palm = q.clone().multiply(tilt).multiply(turn(angle - Math.PI * slip, 0, 0))
-    const loosen = (.038 * smooth((slip - .04) / .34) + .158 * smooth((slip - .315) / .325)) *
+    const loosen = (.038 * smooth((slip - .04) / .34) + .154 * smooth((slip - .268) / .325)) *
       (1 - smooth((flip - .837) / .163))
     tablet.quaternion.multiply(tilt).multiply(turn(angle, 0, 0))
     return {

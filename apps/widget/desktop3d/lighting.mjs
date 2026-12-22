@@ -108,6 +108,19 @@ const skin = /* glsl */ `
   outgoingLight = mix(color, vec3(.73,.824,1.), bounce * .105);
 `
 
+// 手心手背本来就红，暗面跟着自己的底色再深一层，亮面里也留一点浓淡，掌肉和指节才有厚薄。
+const limb = /* glsl */ `
+  float wash = .34 * tone + .66 * smoothstep(-.19,.40,key);
+  vec3 warm = diffuseColor.rgb * vec3(1.08,1.15,1.145);
+  vec3 rose = min(vec3(.91,.482,.414), diffuseColor.rgb * vec3(.925,.76,.80));
+  vec3 color = mix(rose, warm, wash);
+  color *= mix(vec3(1.,.955,.95), vec3(1.,1.045,1.055), smoothstep(.26,.97,key));
+  color *= mix(vec3(.975,.81,.825),vec3(1.),smoothstep(.03,.52,abs(normal.z)));
+  color *= 1. - shadow * vec3(.105,.23,.218);
+  float bounce = exp(-3.9 * dot(padOffset, padOffset));
+  outgoingLight = mix(color, vec3(.73,.824,1.), bounce * .105);
+`
+
 // 鳍耳和鞋口沿用模型的绘图标尺，纵坐标从头顶向下，每个模型单位对应 200 个绘图单位。
 const fins = /* glsl */ `
   // 两侧鳍耳的渐变和小光点来自立绘，覆盖模型上被拉长的旧白斑。
@@ -164,7 +177,7 @@ const metal = /* glsl */ `
   outgoingLight += vec3(.016,.016,.022) * sky * sky;
   outgoingLight *= 1. - shadow * vec3(.385,.385,.33);
 `
-const pigments = { hair, fabric, plush, navy, skin, metal, fins, shoes, base, desktop }
+const pigments = { hair, fabric, plush, navy, limb, skin, metal, fins, shoes, base, desktop }
 function category(material) {
   const name = material.name
   if (name === '桌边小物') return 'desktop'
@@ -172,6 +185,7 @@ function category(material) {
   if (name.startsWith('夜蓝')) return 'hair'
   if (name.startsWith('蕾丝')) return 'fabric'
   if (name.startsWith('缎面')) return 'navy'
+  if (name === '暖瓷 · 手臂') return 'limb'
   if (name.startsWith('暖瓷')) return 'skin'
   if (name.startsWith('鳍耳')) return 'fins'
   if (name.startsWith('漆皮')) return 'shoes'
@@ -237,7 +251,7 @@ function shadeMaterial(material, pad, key, depth) {
       float shadow = blocked * smoothstep(-.48,.47,key);
       float occlusion = overlap(normal);
       ${pigments[key]}
-      outgoingLight *= 1. - occlusion * ${key === 'skin' ? 'vec3(.39,.77,.69)' : 'vec3(.61,.66,.51)'};
+      outgoingLight *= 1. - occlusion * ${key === 'skin' || key === 'limb' ? 'vec3(.39,.77,.69)' : 'vec3(.61,.66,.51)'};
       float peak = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);
       if (peak > .80) outgoingLight *= (1.0 - .04 / (peak - .60)) / peak;
       #include <opaque_fragment>
