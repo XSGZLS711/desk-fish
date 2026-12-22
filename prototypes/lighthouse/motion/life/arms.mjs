@@ -165,7 +165,8 @@ export function supportArms(rig){
    }
  }
 }
-// 长臂摆动时，肘在肩后收，腕向前递；上臂、前臂和指尖依次晚半拍。
+// 走路时手臂贴着身侧，上臂、前臂和指尖依次晚半拍。背后两侧有腰结，肘和手不往那里收，
+// 摆幅让给身前，后摆到头略张开一点就能让过去，不必一路架着胳膊。
 // 小跑屈肘收在胸腰之间，后摆时肘绕出腰结和发梢，指节松握。
 export function swingArms(rig,p){
  if(!p.active)return
@@ -192,9 +193,10 @@ export function swingArms(rig,p){
    const margin=.17+.23*p.mood.sleepy+.39*p.mood.hurry*(p.turning??0)
    const close=near*phase(n*sideways,.194,.396)*(1-r)*margin
    const pumping=.24*p.mood.hurry+.12*p.mood.happy
-   aim(arm,up,-.092+.51*drive+r*(-.122+.194*drive)+.021*pumping,1.16-.67*close-.33*drive-r*(.379-.11*drive))
-   aim(elbow,fore,.341+.587*swing+pumping+r*(1.27+.011*swing),.61-close-.131*swing-r*(.68+.133*swing))
-   const trail=.25+.51*flick+pumping+r*(1.24+.02*flick)
+   const mix=(walk,run)=>walk*(1-r)+run*r
+   aim(arm,up,mix(.21+.07*p.mood.happy+.24*drive,-.214+.704*drive)+.021*pumping,mix(.74-.20*drive,.781-.22*drive)-.67*close)
+   aim(elbow,fore,mix(.54+.38*swing,1.611+.598*swing)+pumping,mix(.46-.18*swing,-.07-.264*swing)-close)
+   const trail=mix(.36+.40*flick,1.49+.53*flick)+pumping
    const goal=rotate(-trail,n*(.09-.22*r),Math.PI+n*(.261-.067*flick-.354*r))
    model(palm,hand.slerp(goal,w))
    alignPalm(rig,side,w,.234+.125*r,.72+.19*r)

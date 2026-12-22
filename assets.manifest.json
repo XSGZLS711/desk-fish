@@ -1,10 +1,5 @@
 [
   {
-    "path": "apps/widget/room3d/scene/room.glb",
-    "bytes": 4566572,
-    "sha256": "d435562b14ba010bbc4db53a7f01b6dfe4956cb96074e8998d75b4705f1e0d9f"
-  },
-  {
     "path": "docs/blender/existing-models.png",
     "bytes": 1483861,
     "sha256": "7d67fb25d666d737f004ae833f3ef2e0a1262a291d838eeb81c2bd7260cacf23"
@@ -746,13 +741,13 @@
   },
   {
     "path": "prototypes/lighthouse/studio/models/plush.glb",
-    "bytes": 4681524,
-    "sha256": "a259fa749f3b38f55b372ef7ab1f6a1ee199877c3b222de3e9171f29f1830317"
+    "bytes": 6505124,
+    "sha256": "90dfaf4d86243cb04ac8648409d71afece21dfaeb0d15da9f5fb463643b84916"
   },
   {
     "path": "prototypes/lighthouse/studio/models/plush.json",
-    "bytes": 8041,
-    "sha256": "bb5a0daa1fee29e08ba0203d4fd2789b01ae0fc78bb01711c12bec67607417be"
+    "bytes": 5283,
+    "sha256": "822ec9e5b5729d553a8263b85029d29a3fb166a9840f6f178fd1b5ef6585131f"
   },
   {
     "path": "prototypes/lighthouse/studio/models/tower.glb",

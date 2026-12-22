@@ -1,33 +1,40 @@
 // 按原版型压陷绒面，背部与手指复用完全相同的核。坐墩向中心沉，边缘保留形状。
 import * as T from 'three'
 import {velvet,softCore} from '../../art/plush.mjs'
-function form(mesh,field){
+function form(mesh,field,flukes=false){
  const {geometry:g}=mesh,p=g.attributes.position,normal=g.attributes.normal
  const flat=p.array.slice(),norms=normal.array.slice()
  const offsets=[]
  for(let i=0;i<p.count;i++){
    const d=field(p.getX(i),p.getZ(i),p.getY(i))
-   if(d)offsets.push([i,d])
+   const x=p.getX(i),z=p.getZ(i)
+   const lever=flukes?T.MathUtils.smoothstep(-.94275467*x-.33348709*z,.137,.237):0
+   if(d||lever)offsets.push([i,d,lever])
  }
  mesh.userData.keep=true
- let last=0
- return w=>{
-   if(w===last)return
+ let last=0,previous=0
+ return (w,flex=0)=>{
+   if(w===last&&flex===previous)return
+   previous=flex
    last=w
-   for(const [i,d] of offsets)p.setY(i,flat[3*i+1]+w*d)
+   for(const [i,d,lever] of offsets){
+     const rise=lever*flex
+     p.setXYZ(i,flat[3*i]+rise*.0031,flat[3*i+1]+w*d+rise*.0135,flat[3*i+2]+rise*.0058)
+   }
    p.needsUpdate=true
-   if(w)g.computeVertexNormals()
+   if(w||flex)g.computeVertexNormals()
    else {normal.array.set(norms);normal.needsUpdate=true}
    g.computeBoundingSphere()
  }
 }
 export function compress(surfaces,cushion){
- const fluff=surfaces.map(m=>form(m,velvet))
+ const fluff=surfaces.map(m=>form(m,velvet,true))
  const pad=form(cushion,(x,z,y)=>{
-   const r=((x+.054)/.184)**2+((z+.016)/.141)**2
-   return T.MathUtils.smoothstep(y,.007,.033)*(-.0034*(1-T.MathUtils.smoothstep(r,.35,1.34))+.0009*Math.exp(-(((r-1.28)/.32)**2)))
+   // 按原件腹部与双鳍投影拓宽承重区，边缘与未受力部分连续过渡。
+   const r=((x+.054)/.184)**2+((z+.016)/.178)**2
+   return T.MathUtils.smoothstep(y,.001,.021)*(-.0034*(1-T.MathUtils.smoothstep(r,.74,1.33))+.0009*Math.exp(-(((r-1.28)/.32)**2)))
  })
- return w=>{fluff.forEach(fn=>fn(w/softCore(w)));pad(w)}
+ return (w,flex)=>{fluff.forEach(fn=>fn(w/softCore(w),flex));pad(w)}
 }
 
 // 短绒的柔和天光散射和顺毛色差。以材质局部位置取样，压掌阴影使用每帧实际指腹的世界坐标。
