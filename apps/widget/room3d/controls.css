@@ -153,7 +153,7 @@ body[data-room3d="ready"] #stage {
   background: transparent;
   pointer-events: none;
 }
-body[data-room3d="ready"] #stage > :not(#bubble, #laptop-screen) { display: none; }
+body[data-room3d="ready"] #stage > :not(#bubble, #laptop-screen, #growth) { display: none; }
 body[data-room3d="ready"] #desk-shares {
   z-index: 4;
   left: clamp(8px, 2.1vmin, 22px);
@@ -166,13 +166,24 @@ body[data-room3d="ready"] #desk-shares {
 }
 body[data-room3d="ready"] #stage #bubble {
   left: 50%;
-  top: 24%;
+  top: max(60px, 11%);
   max-width: min(360px, 74vw);
   padding: 10px 16px;
   border-radius: 16px;
   font-size: clamp(13px, 2.5vmin, 16px);
   transform: translateX(-50%);
 }
+body[data-room3d="ready"] #growth {
+  bottom: calc(clamp(8px, 2.1vmin, 22px) + 4em);
+  width: min(460px, 88vw);
+  padding: .8em 1.2em;
+  border-radius: 16px;
+  font-size: clamp(12px, 2.5vmin, 15px);
+}
+body[data-room3d="ready"] #growth .g-level { font-size: 1.3em; }
+body[data-room3d="ready"] #growth .g-title { font-size: 1.1em; }
+body[data-room3d="ready"] #growth :is(.g-next, .g-counts, .g-memory) { font-size: .92em; }
+body[data-room3d="ready"] #growth .g-bar { height: 6px; margin: .5em 0; }
 body[data-room3d="ready"] #laptop-screen {
   left: 50%;
   top: 50%;

@@ -10,7 +10,7 @@ import {
   WAKE, WAKE_LOOP_GAP_MS, wakeDestination, sceneClipEntries, restingAt,
 } from './lib/scene.mjs'
 import {
-  WAKE_PHONE_LINE, PHONE_LINES, PHONE_SCREEN_MS, LAPTOP_SCREEN_MS, LAMP_LINES, LAMP_DESK_LINE, LAMP_GRUMBLE_LINE, LAMP_PRESS_FALLBACK_MS,
+  WAKE_LINE, WAKE_PHONE_LINE, PHONE_LINES, PHONE_SCREEN_MS, LAPTOP_SCREEN_MS, LAMP_LINES, LAMP_DESK_LINE, LAMP_GRUMBLE_LINE, LAMP_PRESS_FALLBACK_MS,
   hotspotAt, polygonBox, inRect, maskHit, alphaMask, pickLine, createPokes, pokeStep, reactionPlan, pickAction, dayKey,
   createLamp, lampIsOn, lampRoutine, lampUserToggle, lampPress, lampTick, lampStoryDone, lampNextAt,
   wakeErrand, lampErrand, errandStep, errandArrive, errandAdvance, phoneScreen, laptopText,
@@ -1432,6 +1432,23 @@ import { createRoomLife } from '../room3d/life.mjs'
       onMode(on) { showPreview(on); sync() },
       onDemo(on) { demo = on; sync() },
       onActivity: follow?.onActivity,
+      onPoke({ asleep, activity }) {
+        sound.play('poke')
+        // 立体小屋里戳她也计入成长。家具点选仍不计。
+        try { api?.interact?.('poke') } catch { /* 无所谓 */ }
+        if (['message', 'write', 'waitReply'].includes(activity)) {
+          showBubble(WAKE_PHONE_LINE, 3000)
+          return false
+        }
+        const { pokes: next, line, wake } = pokeStep(pokes, { now: now(), day: dayKey(Date.now()), asleep })
+        pokes = next
+        showBubble(wake ? WAKE_LINE : line, wake ? 4000 : 2500)
+        return wake
+      },
+      onGrowth() {
+        if (growth) showGrowthFor(GROWTH_CLICK_MS)
+        return !!growth
+      },
       onLamp: () => {
         // 记住手动开关，试演里的啾啾不触发原画的起床和按灯剧情。
         lamp = lampPress(lamp)

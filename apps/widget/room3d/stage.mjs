@@ -89,16 +89,17 @@ export async function createRoomStage(canvas, { packaged, onFailure }) {
     renderer.render(scene, camera)
     return state
   }
-  // 先找投影到的家具，再按当前姿势检查挡在它前面的啾啾。只需命中一片可见网格。
-  function behindActor(distance) {
-    let blocked = false
+  // 按当前姿势找离镜头最近的那片啾啾。没点到她时为无穷远。
+  function actorDistance() {
+    let nearest = Infinity
     model.scene.traverseVisible(node => {
-      if (blocked || !node.isMesh) return
+      if (!node.isMesh) return
       // 骨骼弯曲后，上一次点选时的包围球可能已经对不上手、头发和鳍耳。
       if (node.isSkinnedMesh) node.computeBoundingSphere()
-      blocked = ray.intersectObject(node, false).some(hit => hit.distance < distance && visibleHit(hit))
+      const hit = ray.intersectObject(node, false).find(visibleHit)
+      if (hit) nearest = Math.min(nearest, hit.distance)
     })
-    return blocked
+    return nearest
   }
   function pick(clientX, clientY, walking = false) {
     if (disposed) return null
@@ -111,11 +112,13 @@ export async function createRoomStage(canvas, { packaged, onFailure }) {
     ray.near = camera.near / cosine
     ray.far = camera.far / cosine
     const hit = ray.intersectObject(room.root, true).find(visibleHit)
+    // 她挡在前面就是点到她，不穿过去开家具或选落点。
+    const her = actorDistance()
+    if (her < (hit?.distance ?? Infinity)) return 'her'
     for (let node = hit?.object; node; node = node.parent) {
-      if (node.userData.action) return behindActor(hit.distance) ? null : node.userData.action
+      if (node.userData.action) return node.userData.action
       if (walking && (node.name === 'Floor' || node.name === 'Rug')) {
-        if (!canStand(hit.point) || behindActor(hit.distance)) return null
-        return { x: hit.point.x, z: hit.point.z }
+        return canStand(hit.point) ? { x: hit.point.x, z: hit.point.z } : null
       }
     }
     return null

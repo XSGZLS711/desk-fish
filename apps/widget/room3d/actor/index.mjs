@@ -6,8 +6,8 @@ import { createHair } from './hair.mjs'
 import { journal } from './journal.mjs'
 import { walkFrame } from './walk.mjs'
 import { placeCompanion } from './companion.mjs'
-import { lifeRelease } from './life.mjs'
-import { lifeHands, lifePose } from './life-pose.mjs'
+import { lifeRelease, pokeDuration } from './life.mjs'
+import { lifeHands, lifePose, pokePose } from './life-pose.mjs'
 import { performanceFrame } from './timeline.mjs'
 import { createSocial } from '../social.mjs'
 import { flatHand } from '../../desktop3d/desk-hands.mjs'
@@ -125,18 +125,21 @@ export function createActor({ scene, model, anchors }) {
     const releasing = now >= until && now < until + lifeRelease
     const free = walk && walkFrame(releasing ? { ...walk, target: null } : walk, now, anchors)
     const life = free && lifePose(free, playback.gesture, now)
+    const poked = now - playback?.poke?.at
+    const reacting = poked >= 0 && poked < pokeDuration
     const live = !free && playback && performanceFrame(playback, now, social)
     // 自由走动时，取试演尚未靠近书桌的双臂与道具状态。行走姿势由实际脚步驱动。
     const t = free ? 1 : live?.route ?? now
     const pose = free?.pose ?? route(t), stylus = book.update(t, live)
     anchors.chair.position.z = pose.back
     rig.frame(pose.p, pose.yaw)
-    upperBody(rig, t, pose, stylus, now, live, hair, live && playback.motion, life)
+    upperBody(rig, t, pose, stylus, now, live, hair, live && playback.motion,
+      pokePose(playback?.poke, now, life))
     rig.poseLeg('L', pose.L)
     rig.poseLeg('R', pose.R)
     arms(rig, t, pose, stylus, book.desk, anchors, life)
     lifeHands(rig, pose, life)
-    social.update(live?.social ? live.action : null, live?.weight ?? 0)
+    social.update(live?.social ? live.action : null, live?.weight ?? 0, pokePose(playback?.poke, now))
     rig.root.updateMatrixWorld(true)
     actor.hip.copy(pose.p)
     actor.face.copy(rig.eyes())
@@ -147,10 +150,10 @@ export function createActor({ scene, model, anchors }) {
     actor.walk = free?.walk
     if (free) {
       actor.state = free.walk.moving ? 'walk' : life?.name ?? 'stand'
-      return { fps: free.fps, walk: free.walk }
+      return { fps: reacting ? 60 : free.fps, walk: free.walk }
     }
     actor.state = live?.weight ? live.action.activity : cue.find(([end]) => t < end)[1]
-    return { fps: live?.fps ?? (now < 11 || (now - 9) % 13 > 10.4 ? 60 : 30), event: live?.event }
+    return { fps: reacting ? 60 : live?.fps ?? (now < 11 || (now - 9) % 13 > 10.4 ? 60 : 30), event: live?.event }
   }
   // 所有图形资源均挂在场景树，由房间统一释放。没有计时器或后台加载。
   update(0)

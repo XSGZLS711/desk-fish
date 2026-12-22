@@ -191,7 +191,7 @@ test('自由走动只拾取可见的空地，地毯与地板均可点，人物�
     assert.ok(hit && Math.hypot(hit.x - pos.x, hit.z - pos.z) < .002)
   }
   const hip = point('Hips')
-  assert.equal(pick(hip), null)
+  assert.equal(pick(hip), 'her', '点到她本人，不选中身后的地面')
   assert.equal(pick(point('Shade')), 'lamp')
   assert.equal(pick(new Vector3(-1.56, 0, 1.48)), null)
   walk.target = pick(floor)
@@ -466,6 +466,35 @@ test('自主路线按地面可达空间行走，分别在窗边、布偶和床�
     const error = frame.walk.yaw - target.yaw
     assert.ok(Math.abs(Math.atan2(Math.sin(error), Math.cos(error))) < .01, name + ' 应面对目标收脚')
   }
+})
+
+test('戳她时双脚和站位不动，头会歪一下再复原，睡着时不睁眼', async t => {
+  const { stage, scene, point } = await studio(t).start()
+  const lids = []
+  scene.traverse(node => {
+    const lid = node.morphTargetDictionary?.['闭眼']
+    if (lid != null) lids.push(() => node.morphTargetInfluences[lid])
+  })
+  const shape = () => ['Head', 'FootL', 'FootR', 'Hips'].map(name =>
+    scene.getObjectByName(name).matrixWorld.toArray())
+  const far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])))
+  const look = (at, state) => { const { fps } = stage.render(at, 'wide', state); return { fps, bones: shape() } }
+  const walk = { start: lifeTargets.window, style: 'daily' }
+  for (const state of [{ walk, autonomous: true }, { command: { activity: 'view', id: 1 }, motion: undefined }]) {
+    for (let at = 0; at < 4; at += .1) look(at, state)
+    const before = look(4, state)
+    const during = look(4, { ...state, poke: { at: 3.4 } })
+    assert.equal(during.fps, 60, '回应时要流畅')
+    assert.ok(far(during.bones[0], before.bones[0]) > .01, '头应歪一下')
+    for (const i of [1, 2, 3]) assert.ok(far(during.bones[i], before.bones[i]) < 1e-6, '双脚和髋部不动')
+    assert.ok(far(look(4, { ...state, poke: { at: 2.5 } }).bones[0], before.bones[0]) < 1e-6, '一秒半后完全复原')
+  }
+  const nap = { walk: { start: lifeTargets.bed, style: 'daily' }, gesture: { name: 'bed', at: 0 }, autonomous: true }
+  for (let t = 0; t < 1.5; t += .1) {
+    stage.render(20 + t, 'wide', { ...nap, poke: { at: 20, asleep: true } })
+    assert.ok(lids.every(read => read() > .8), '嘟囔时仍闭着眼')
+  }
+  assert.ok(point('Head'))
 })
 
 test('床边打盹后眼皮闭合并降频，醒来退出动作恢复睁眼', async t => {
@@ -1248,7 +1277,7 @@ test('全景点头部不会穿过她打开书桌，可见的台灯、抽屉和�
     stage.render(at, 'wide')
     return pick(point('Head'))
   })
-  assert.deepEqual(hits, [null, null, null, null, null, null])
+  assert.deepEqual(hits, Array(6).fill('her'))
   stage.render(0, 'wide')
   // 从整件家具的位置取点，灯罩、电脑屏幕和抽屉拉手可以替换模型。
   for (const [group, action, location] of [

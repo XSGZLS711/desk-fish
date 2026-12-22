@@ -1,6 +1,6 @@
 // 默认只绑定入口。主动试演时才载入三维库、人物、房间和图形上下文。
 const shots = ['wide', 'side', 'close']
-const labels = { desk: '查看书桌分享', lamp: '开关台灯', laptop: '查看笔记本' }
+const labels = { desk: '查看书桌分享', lamp: '开关台灯', laptop: '查看笔记本', her: '戳戳她，右键看成长' }
 const translating = activity => ['receive', 'translate', 'deliver'].includes(activity)
 const quiet = activity => !activity || activity === 'idle' || activity === 'sleep'
 const activities = new Set(['idle', 'sleep', 'receive', 'translate', 'deliver', 'message', 'write',
@@ -8,7 +8,7 @@ const activities = new Set(['idle', 'sleep', 'receive', 'translate', 'deliver', 
 const build = async (...args) => (await import('./stage.mjs')).createRoomStage(...args)
 
 export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, onActivity, onDemo,
-  walkStyle, startLife, createLife, onLife }, createStage = build) {
+  onPoke, onGrowth, walkStyle, startLife, createLife, onLife }, createStage = build) {
   const $ = id => document.getElementById(id)
   const toggle = $('room3d-toggle'), label = toggle.querySelector('span')
   const viewport = $('room3d-view'), tools = $('room3d-controls')
@@ -30,6 +30,7 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
   let playback, demo = false, painting = false, fps = 60
   let enabled = !!startLife && !reduced.matches, routine, living = false, lifeLabel, lifeTime = 0, settling = false
   const environment = {}
+  let poke, rousedUntil = 0 // 被戳的回应跟当前画面共用时钟；跟随休息时叫醒的期限
   // 首帧 onMode(true) 可能同步收到正在运行的本机译稿。断线只冻结空闲活动。
   const frozen = () => living && quiet(playback?.command.activity) && (environment.offline || environment.suspended)
   let outing, guideTimer, drag, dragged = false
@@ -123,6 +124,8 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
     routine = null
     lifeTime = 0
     settling = false
+    poke = null
+    rousedUntil = 0
     living = false
     lifeLabel = null
     onLife?.(null)
@@ -151,6 +154,7 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
       stopDrag()
       clearHover()
       living = next
+      poke = null // 自主生活和跟随各有时钟
       if (live?.motion) live.motion.at = seconds
       controls()
     }
@@ -162,7 +166,12 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
     }
     const text = !living ? null : frozen() ? '等候同步' : routine.caption
     if (text !== lifeLabel) { lifeLabel = text; onLife?.(text) }
-    return outing?.mode ?? (living ? routine.mode : live || undefined)
+    const mode = outing?.mode ?? (living ? routine.mode : live || undefined)
+    const rested = mode === live && live?.motion && live.command.activity === 'sleep' && seconds < rousedUntil
+    // 画画试演没有生活或跟随的动作状态，只说话。
+    if (!mode || (!poke && !rested)) return mode
+    // 动作时钟仍记在原来的 motion 上，这里只临时换掉这一帧的样子。
+    return { ...mode, ...(poke && { poke }), ...(rested && { command: { activity: 'idle', id: live.command.id } }) }
   }
   function paint() {
     if (!stage || blocked() || painting) return
@@ -292,6 +301,18 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
     onDemo?.(false)
     if (!painting) resume()
   }
+  // 戳她只叠加一小段回应，不改目的地，也不打断翻译和回信。睡着时连戳三下才醒。
+  function pokeHer() {
+    const activity = !demo && !outing && !living ? playback?.command.activity : null
+    const asleep = !outing && (living ? routine.napping : activity === 'sleep' && seconds >= rousedUntil)
+    const wake = onPoke?.({ asleep, activity })
+    if (paused || frozen() || reduced.matches) return
+    const now = living ? lifeTime : seconds
+    if (wake && living) routine.rouse(now)
+    else if (wake) rousedUntil = now + 30
+    poke = { at: now, asleep: asleep && !wake }
+    resume()
+  }
   // 试走只占用一个独立时钟。正式房间沿用试演的显隐通知，过滤离开跟随期间的旧消息。
   function guide(on) {
     clearTimeout(guideTimer)
@@ -306,6 +327,7 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
     if (translating(playback?.command.activity)) return message('啾啾正在翻译，交稿后再一起走走吧。')
     clearHover()
     message('')
+    poke = null
     outing = { before: { seconds, shot, paused, demo, living },
       mode: living ? routine.take(lifeTime) : { walk: { target: null }, orbit: 0 }, loop: false, auto: true }
     chooseStyle()
@@ -327,6 +349,7 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
   function leaveWalk(forced = false) {
     stopDrag()
     clearHover()
+    poke = null
     const before = outing.before
     guide(false)
     if (before.living) {
@@ -512,7 +535,8 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
   viewport.addEventListener('click', event => {
     if (dragged) { dragged = false; return }
     const target = pick(event)
-    if (target === 'desk') {
+    if (target === 'her') pokeHer()
+    else if (target === 'desk') {
       if (shares.hidden) message('独立预览不读取聊天，回到挂件的小屋可以查看分享。')
       else shares.click()
     } else if (target === 'lamp') onLamp()
@@ -523,6 +547,10 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
       message(shot === 'wide' ? '这里站不下，试试虚线里的空地。' : '切到全景，点地板或地毯选落点。')
       paint()
     }
+  })
+  viewport.addEventListener('contextmenu', event => {
+    event.preventDefault()
+    if (pick(event) === 'her' && !onGrowth?.()) message('还没有读到她的成长记录。')
   })
   document.addEventListener('keydown', event => {
     if (!wanted || blocked() || event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return

@@ -120,7 +120,7 @@ export function createSocial({ scene, rig }) {
     swipeFingers(p, bones, desk.world)
   }
 
-  function update(action, full) {
+  function update(action, full, react = {}) {
     const usingPhone = phoneActions.has(action?.activity)
     const opacity = action ? smooth((full - .45) / .36) : 0
     showPhone(usingPhone ? opacity : 0)
@@ -145,9 +145,11 @@ export function createSocial({ scene, rig }) {
     // 先低头看屏幕，再跟着读到的位置转头。等回复真正写入记录才抬眼笑。
     const before = bones.Head.quaternion.clone()
     const down = .225 * p.down + .027 * p.reach + .008 * p.breath
-    rig.orient('Head', rotate(down + p.tiltX, p.tiltY + .24 * p.look + .007 * p.gaze, p.tiltZ))
+    rig.orient('Head', rotate(down + p.tiltX + (react.pitch ?? 0),
+      p.tiltY + .24 * p.look + .007 * p.gaze, p.tiltZ + (react.roll ?? 0)))
     bones.Head.quaternion.slerp(before, 1 - full)
-    rig.expression({ ...p, sit: 0, sweep: 0, down: p.down * full, gaze: p.gaze * full })
+    rig.expression({ ...p, close: Math.max(p.close ?? 0, react.close ?? 0),
+      smile: Math.min(1, (p.smile ?? 0) + (react.smile ?? 0)), sit: 0, sweep: 0, down: p.down * full, gaze: p.gaze * full })
   }
   function duration(activity) {
     if (activity === 'message') return 3.55
