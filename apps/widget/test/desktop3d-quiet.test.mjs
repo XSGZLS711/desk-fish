@@ -1,5 +1,5 @@
 /**
- * 用本地站姿模型和手动推进的时钟检查 01、17、18。直接量手掌、指尖与鬓角，
+ * 用本地站姿模型和手动推进的时钟检查 01、17、18。直接量鞋底、手掌、指尖与鬓角，
  * 点按、切换都由播放器接收，不开桌面窗口，不连接桥或读取实际作息。
  */
 import test from 'node:test'
@@ -35,6 +35,21 @@ function vertices(name, visit) {
   }
 }
 
+// 鞋不变形，跟着脚踝走。先在站定时找出鞋底的前掌和后跟，之后只看这两点离站定时多高、挪了多远。
+pose(0, idleMotion(0))
+const soles = Object.fromEntries([['L', '29__左皮鞋'], ['R', '28__右皮鞋']].map(([side, name]) => {
+  const all = []
+  vertices(name, v => all.push(v.clone()))
+  const floor = Math.min(...all.map(v => v.y)), flat = all.filter(v => v.y < floor + .02)
+  const ends = [flat.reduce((a, b) => a.z > b.z ? a : b), flat.reduce((a, b) => a.z < b.z ? a : b)]
+  return [side, { floor, ends: ends.map(v => ({ y: v.y, at: part('Foot' + side).worldToLocal(v.clone()) })) }]
+}))
+function sole(side) {
+  const [toe, heel] = soles[side].ends.map(({ at }) => part('Foot' + side).localToWorld(at.clone()))
+  const [front, back] = [toe.y - soles[side].ends[0].y, heel.y - soles[side].ends[1].y]
+  return { toe, low: Math.min(front, back), flat: Math.abs(front) < .003 && Math.abs(back) < .003 }
+}
+
 // 小动作做到第 t 秒。
 function small(name, t) {
   const state = idleMotion(20 + t, -Infinity, { act: { name, t }, since: t, seed: 3 })
@@ -62,18 +77,37 @@ function follow(label) {
   }
 }
 
-test('01 双手朝下搭在裙边，发呆时手脚不挪动，停住的几秒整副骨架一动不动', () => {
+test('01 站着，两脚踩在同一块地面上，腿不交叠，双手叠在围裙前', () => {
+  assert.ok(Math.abs(soles.L.floor - soles.R.floor) < .002)
+  for (let t = 2; t < 60; t += 1.7) {
+    pose(t, idleMotion(t, -Infinity, { seed: 7 }))
+    for (const [side, sign] of [['L', 1], ['R', -1]]) {
+      const hip = point('Thigh' + side), knee = point('Shin' + side), ankle = point('Foot' + side)
+      assert.ok(sole(side).flat)
+      // 坐着时大腿往前伸，膝盖弯成直角。站着时从胯到脚踝差不多是一条竖线。
+      assert.ok(knee.clone().sub(hip).angleTo(ankle.clone().sub(knee)) < .6, '膝盖弯了')
+      assert.ok(ankle.clone().sub(hip).angleTo(new Vector3(0, -1, 0)) < .12, '腿没有站直')
+      assert.ok(sign * knee.x > .2 && sign * ankle.x > .2, '两腿叠在一起')
+    }
+    const left = point('Middle02L'), right = point('Middle02R'), chest = point('Spine')
+    assert.ok(point('HandL').x > 0 && point('HandR').x < 0 && left.x < right.x, '双手没有交叠')
+    assert.ok(point('HandL').y < chest.y && point('HandL').z > chest.z + .5 && rightPalm().z < -.6)
+  }
+})
+
+test('01 发呆时脚不挪动，手跟着身体，隔一阵换一次重心，停住的几秒整副骨架一动不动', () => {
   const at = (t, clock = t) => pose(clock, idleMotion(t, -Infinity, { seed: 7 }))
   const bones = []
   model.scene.traverse(o => { if (o.isBone) bones.push(o) })
   at(2)
-  assert.ok(rightPalm().y < -.6 && point('HandL').y < -.5)
-  const hands = ['HandL', 'HandR'].map(point), feet = ['FootL', 'FootR'].map(point)
+  const held = () => ['HandL', 'HandR'].map(name => part('Spine').worldToLocal(point(name)))
+  const hands = held(), feet = ['FootL', 'FootR'].map(point), weight = []
   let paused = 0
   for (let t = 2; t < 90; t += .5) {
     at(t)
-    assert.ok(point('HandL').distanceTo(hands[0]) < .04 && point('HandR').distanceTo(hands[1]) < .04)
-    assert.ok(point('FootL').distanceTo(feet[0]) < .01 && point('FootR').distanceTo(feet[1]) < .01)
+    held().forEach((v, i) => assert.ok(v.distanceTo(hands[i]) < .02))
+    assert.ok(point('FootL').distanceTo(feet[0]) < .001 && point('FootR').distanceTo(feet[1]) < .001)
+    weight.push(point('Hips').x)
     if (JSON.stringify(idleMotion(t, -Infinity, { seed: 7 })) !== JSON.stringify(idleMotion(t + 1, -Infinity, { seed: 7 }))) continue
     const before = bones.map(b => b.matrixWorld.clone())
     at(t + 1)
@@ -81,6 +115,84 @@ test('01 双手朝下搭在裙边，发呆时手脚不挪动，停住的几秒�
     paused++
   }
   assert.ok(paused > 0)
+  const sway = Math.max(...weight) - Math.min(...weight), fastest = Math.max(...weight.slice(1).map((x, i) => Math.abs(x - weight[i])))
+  assert.ok(sway > .05 && sway < .2 && fastest < .06, `重心移了 ${sway}，半秒最多 ${fastest}`)
+})
+
+test('做小动作、等你确认和庆祝时，踩着的脚不打滑，也不陷进地面。庆祝时两脚真的离了地', () => {
+  const acts = [...smallActions.map(name => [name, seconds(name), t => small(name, t)]),
+    ['confirm', 9.6, t => draw('confirm', t)], ['celebrate', 3.4, t => draw('celebrate', t)]]
+  for (const [name, end, act] of acts) {
+    let last, highest = 0
+    for (let t = 0; t < end; t += 1 / 30) {
+      act(t)
+      const now = { L: sole('L'), R: sole('R') }
+      for (const side of ['L', 'R']) {
+        const at = name + ' ' + t.toFixed(2) + ' ' + side
+        assert.ok(now[side].low > -.01, at + ' 陷进地面 ' + now[side].low)
+        if (!last || now[side].low > .008 || last[side].low > .008) continue
+        const { x, z } = now[side].toe, far = Math.hypot(x - last[side].toe.x, z - last[side].toe.z)
+        assert.ok(far < .02, at + ' 打滑 ' + far)
+      }
+      highest = Math.max(highest, Math.min(now.L.low, now.R.low))
+      last = now
+    }
+    assert.ok(name === 'celebrate' ? highest > .1 : highest < .02, name + ' 两脚离地 ' + highest)
+  }
+})
+
+test('屈膝礼先把重心移到左脚，右脚才往后划。庆祝时左脚往后翘，身体压在右脚上', () => {
+  small('curtsy', 0)
+  const start = point('Hips').x, behind = sole('R').toe.z
+  small('curtsy', 1.3)
+  assert.ok(point('Hips').x > start + .03 && Math.abs(sole('R').toe.z - behind) < .01)
+  small('curtsy', 3)
+  assert.ok(point('Hips').x > start + .08 && sole('R').toe.z < behind - .45)
+  // 真的屈膝：胯往下沉，两个膝盖都弯。
+  assert.ok(point('Hips').y < soles.L.floor + 2.15, '胯没有往下沉 ' + (point('Hips').y - soles.L.floor))
+  draw('celebrate', 2.15)
+  assert.ok(sole('L').low > .3 && sole('R').low < .02 && point('Hips').x < -.12)
+})
+
+test('换到坐着的任务：先踩着地屈膝，被浪托起来才离地。回来时脚先着地再站直，膝盖不突然弹直', () => {
+  for (const activity of ['browse', 'message', 'sleep', 'translate', 'research']) {
+    const show = player('idle', { random: () => .5 })
+    show.advance(4)
+    pose(show.clock, show.frame())
+    const stood = ['L', 'R'].map(side => point('Foot' + side)), height = point('Hips').y
+    const watch = leaving => {
+      const last = {}
+      let dipped = 0, planted = 0
+      while (show.moving) {
+        const p = show.frame(), b = p.travel?.bodies ?? 0
+        pose(show.clock, p)
+        if (p.quiet && b < .15) {
+          planted++
+          for (const [i, side] of ['L', 'R'].entries()) assert.ok(point('Foot' + side).distanceTo(stood[i]) < .002, `${activity} 还没离地脚就动了`)
+          dipped = Math.max(dipped, height - point('Hips').y)
+        }
+        if (p.quiet) for (const name of ['ShinL', 'ShinR']) {
+          const v = point(name), h = last[name], far = h ? v.distanceTo(h.v) : 0
+          if (h?.far !== undefined) assert.ok(Math.abs(far - h.far) < .012, `${activity} ${name} 一下弹开 ${h.far} ${far}`)
+          last[name] = { v, far: h ? far : undefined }
+        }
+        show.advance(1 / 60)
+      }
+      assert.ok(planted > 12 && dipped > .04, `${activity} 踩着 ${planted} 帧，屈膝 ${dipped}`)
+      if (!leaving) for (const [i, side] of ['L', 'R'].entries()) {
+        pose(show.clock, show.frame())
+        assert.ok(point('Foot' + side).distanceTo(stood[i]) < .002)
+      }
+    }
+    show.request({ activity, manual: true })
+    watch(true)
+    // 坐着的任务还是坐着：大腿往前伸，膝盖高过脚踝一大截。
+    show.advance(6)
+    pose(show.clock, show.frame())
+    assert.ok(point('ShinL').z > point('ThighL').z + .4 || show.frame().sleep, activity + ' 应当坐着')
+    show.request({ activity: 'idle', manual: true })
+    watch(false)
+  }
 })
 
 test('七个小动作里双手连贯，不翻腕，也没有任何任务道具', () => {
@@ -158,6 +270,22 @@ test('小动作做到一半被点到或换任务，双手顺势放下，连着�
   }
 })
 
+test('庆祝跳到半空时来了别的事，照常落地，不会在空中停住', () => {
+  for (const to of ['confirm', 'idle']) {
+    const show = player('celebrate')
+    show.advance(.92)
+    pose(show.clock, show.frame())
+    assert.ok(sole('L').low > .1 && sole('R').low > .1)
+    show.request({ activity: to, manual: true })
+    for (let i = 0; i < 30; i++) {
+      show.advance(1 / 30)
+      pose(show.clock, show.frame())
+      if (i > 6 && i < 18) assert.ok(sole('L').low < .02 && sole('R').low < .02, `第 ${i} 帧还在空中`)
+    }
+    assert.ok(sole('L').low < .003 && sole('R').low < .003)
+  }
+})
+
 test('小动作做到一半就换场，水面中点两边的骨架一致', () => {
   const beat = crossing('quiet', sceneOf('research'))
   const into = passage('research')
@@ -177,7 +305,7 @@ test('小动作做到一半就换场，水面中点两边的骨架一致', () =>
 
 test('17 食指贴近面颊，右掌稍后朝上邀请，收手后还会再次等待', () => {
   draw('confirm', 1.5)
-  assert.ok(rightPalm().y < -.6)
+  assert.ok(rightPalm().z < -.6)
   const chin = point('Head')
   const cheek = []
   vertices('09__脸和颈部', v => {
@@ -195,7 +323,7 @@ test('17 食指贴近面颊，右掌稍后朝上邀请，收手后还会再次�
     draw('confirm', t + .8)
     assert.ok(point('HandR').y > palm.y + .07)
     draw('confirm', t + 3.5)
-    assert.ok(rightPalm().y < -.6 && point('HandL').y > point('HandR').y + .4)
+    assert.ok(rightPalm().z < -.6 && point('HandL').y > point('HandR').y + .4)
   }
 })
 
@@ -215,7 +343,8 @@ test('18 先蓄力再挥双手，收在胸前微笑，停留不重复欢呼，�
   for (const t of [2, 6, 21]) {
     advance(t)
     assert.ok(point('HandR').y < -.5 && point('HandL').y > -.38)
-    assert.ok(show.frame().smile > .65 && show.frame().hop === 0)
+    assert.ok(show.frame().smile > .65)
+    assert.ok(sole('L').flat && sole('R').flat)
   }
   show.request({ activity: 'celebrate', manual: true })
   advance(1.5)

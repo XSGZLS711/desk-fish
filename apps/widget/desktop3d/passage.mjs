@@ -4,7 +4,7 @@ import { sceneOf } from './routine.mjs'
 import { surf } from './surf.mjs'
 import { blendPages, putDown } from './pages.mjs'
 
-const seconds = { sleep: 2.28, translate: 2.21, tablet: 1.54, quiet: 1.08, phone: 1.48, laptop: 2.16 }
+const seconds = { sleep: 2.28, translate: 2.21, tablet: 1.54, quiet: 1.26, phone: 1.48, laptop: 2.16 }
 const mix = (a, b, k) => a + (b - a) * k
 const step = (t, a, b) => smooth((t - a) / (b - a))
 const { min } = Math
@@ -26,6 +26,11 @@ export function between(a, b, k, paper = k) {
     if (!b.bed?.hand) p.bed.cover = a.bed?.cover ?? 0
   }
   if (a.foam && !b.foam) p.foam = popped(a.foam, min(1, 3 * k))
+  // 站着的脚要换地方时，先抬起来再落下，不贴着地面滑过去。
+  if (p.quiet) for (const foot of ['stepL', 'stepR']) {
+    const far = Math.hypot((a[foot + 'X'] ?? 0) - b[foot + 'X'], (a[foot + 'Z'] ?? 0) - b[foot + 'Z'])
+    p[foot + 'Y'] += .32 * far * Math.sin(Math.PI * k)
+  }
   return p
 }
 
@@ -73,6 +78,8 @@ export function passage(activity, start = motion(0, -Infinity, activity)) {
     if (p.bed && !sleep) {
       p.bed = { ...p.bed, hand: p.bed.hand * (1 - arms), yawn: p.bed.yawn * (1 - attention) }
     }
+    // 站着的时候先微微屈膝，再借着浪坐上去。回来时脚先着地，膝盖接住身子再站直。
+    if (kind === 'quiet') p.squat += .085 * cue(0, .34) * (1 - cue(.36, .8))
     if (p.tear) p.tear *= 1 - attention
     if (p.foam) p.foam = popped(p.foam, attention)
     p.breath *= 1 - bodies

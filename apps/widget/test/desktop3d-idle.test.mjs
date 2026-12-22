@@ -29,17 +29,19 @@ test('待机只用计划里的小动作，编了号的大动作一个都不在�
   for (const [name, title] of Object.entries(previews)) if (/^\d/.test(title)) assert.equal(isSmall(name), false, title)
 })
 
-test('平时只有呼吸、眨眼和偶尔换个视线，身体不晃，间隔不固定，中间会完全停住几秒', () => {
+test('平时只有呼吸、眨眼、偶尔换个视线和重心，身体不晃，间隔不固定，中间会完全停住几秒', () => {
   const poses = Array.from({ length: 240 * 30 }, (_, i) => idleMotion(2 + i / 30, -Infinity, { seed: 7 }))
-  const subtle = ['breath', 'close', 'gaze', 'down', 'tiltX', 'tiltY', 'tiltZ']
+  const subtle = ['breath', 'close', 'gaze', 'down', 'tiltX', 'tiltY', 'tiltZ', 'shift']
   const rest = JSON.stringify(poses[0], (key, value) => subtle.includes(key) ? undefined : value)
   const blinks = []
   let still = 0, longest = 0
   poses.forEach((p, i) => {
     assert.equal(JSON.stringify(p, (key, value) => subtle.includes(key) ? undefined : value), rest)
     for (const key of ['tiltX', 'tiltY', 'tiltZ']) assert.ok(Math.abs(p[key] - poses[0][key]) < .055)
+    assert.ok(Math.abs(p.shift) < .12, '重心挪得太远')
     const last = poses[i - 1]
     if (!last) return
+    assert.ok(Math.abs(p.shift - last.shift) < .0045, '重心挪得太快')
     if (p.close > .5 && last.close <= .5) blinks.push(i / 30)
     still = subtle.every(key => p[key] === last[key]) ? still + 1 : 0
     longest = Math.max(longest, still)
@@ -67,7 +69,7 @@ test('闲上一到三分钟来一个小动作，七个都会轮到，不会连�
   assert.deepEqual([...new Set(seen)].sort(), [...smallActions].sort())
 })
 
-test('闲着两小时，她一直空手坐着，不画画、不睡觉，也不拿出任何任务道具', () => {
+test('闲着两小时，她一直空手站着，不画画、不睡觉，也不拿出任何任务道具', () => {
   const show = player('idle', { random: dice(23) })
   for (let i = 0; i < 2 * 3600 * 4; i++) {
     show.advance(.25)

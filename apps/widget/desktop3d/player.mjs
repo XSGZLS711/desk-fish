@@ -26,7 +26,7 @@ function sample(name) {
 }
 
 export function player(initial, { random } = {}) {
-  // 闲着时隔一到三分钟来一个小动作。solo 是右键菜单点名要看的那一个，坐稳后马上开始。
+  // 闲着时隔一到三分钟来一个小动作。solo 是右键菜单点名要看的那一个，站稳后马上开始。
   const small = idler(random)
   let solo = isSmall(initial) ? initial : null
   if (solo) initial = 'idle'
@@ -39,7 +39,7 @@ export function player(initial, { random } = {}) {
   let route, target, elapsed, arriving, replayOnReturn, beat, tap = Infinity, notified = false
   function state() {
     if (route) return route.frame(elapsed, arriving, beat)
-    if (activity === 'idle') return idling()(0)
+    if (sceneOf(activity) === 'quiet') return onward()(0)
     const p = motion(time, touched, activity, stopped, phase, notified)
     if (showing && activity === 'share') showing.pose(p, time)
     if (exchange && p.phone) phoneReaction(p, time, activity === 'reply', time - exchange.finish, exchange.rest)
@@ -51,19 +51,21 @@ export function player(initial, { random } = {}) {
   }
   // 上一个姿势可能还在慢慢停下，那时存的是函数，按接手后的秒数取。
   function poseOf(last, seconds) { return typeof last === 'function' ? last(seconds) : last }
-  // 发呆或小动作从此刻起 k 秒后的姿势。先记下各个时间，随后时钟归零也能接着算。
-  function idling() {
-    const at = time, tapped = touched, now = small.now, last = previous, since = time - changed, span = blend
+  // 空手的几段从此刻起 k 秒后的姿势。先记下各个时间，随后时钟归零也能接着算。
+  function onward() {
+    const at = time, tapped = touched, now = small.now, name = activity, from = phase
+    const last = previous, since = time - changed, span = blend
     return k => {
-      const p = idleMotion(at, tapped, now, k)
+      const p = name === 'idle' ? idleMotion(at, tapped, now, k) : motion(at + k, tapped, name, 0, from)
       return last ? between(poseOf(last, since + k), p, smooth((since + k) / span)) : p
     }
   }
-  // 离开当前动作时从哪里接。待机时手可能正在动，顺着原来的方向再滑一小段才停，不在半空定住。
+  // 离开当前动作时从哪里接。空手时手可能正在动，顺着原来的方向再滑一小段才停，不在半空定住。
+  // 庆祝时可能正跳起来，照常落地，手势随着换场淡出去。
   function leaving() {
-    if (activity !== 'idle') return state()
-    const pose = idling()
-    return seconds => pose(.18 * (1 - Math.exp(-seconds / .18)))
+    if (sceneOf(activity) !== 'quiet') return state()
+    const pose = onward()
+    return activity === 'celebrate' ? pose : seconds => pose(.18 * (1 - Math.exp(-seconds / .18)))
   }
   function frame() {
     const p = state()
@@ -121,7 +123,7 @@ export function player(initial, { random } = {}) {
   function advance(dt) {
     tap += dt
     if (route) {
-      // 小动作做到一半被叫走，马上又没事了，也先走完这一趟再回来坐好。倒着退会把放下的手又举起来接着做。
+      // 小动作做到一半被叫走，马上又没事了，也先走完这一趟再回来站好。倒着退会把放下的手又举起来接着做。
       const back = sceneOf(target) === route.kind && !small.act
       elapsed += back ? -dt : dt
       if (back && elapsed <= 0) {
