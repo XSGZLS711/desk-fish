@@ -121,10 +121,12 @@ export function player(initial, { random } = {}) {
   function advance(dt) {
     tap += dt
     if (route) {
-      const back = sceneOf(target) === route.kind
+      // 小动作做到一半被叫走，马上又没事了，也先走完这一趟再回来坐好。倒着退会把放下的手又举起来接着做。
+      const back = sceneOf(target) === route.kind && !small.act
       elapsed += back ? -dt : dt
       if (back && elapsed <= 0) {
         route = null
+        small.stop()
         change(target, replayOnReturn)
         // 入场中途从回复改成读信，仍算同一次提示。按最后一次选择判断。
         if (arriving) notified = (beat === 'ring' || beat === 'chime') && target === 'message'

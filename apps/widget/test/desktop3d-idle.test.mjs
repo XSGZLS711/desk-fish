@@ -113,6 +113,32 @@ test('有任务时不计时，做完回来重新等，暂停期间也不会攒�
   assert.ok(wait < 130)
 })
 
+test('做到一半被叫走，马上又没事了，手放下就不再抬起来补做，也重新等一到三分钟', () => {
+  const lifted = p => Math.max(p.riseL, p.riseR, p.visor, p.pinchL, p.pinchR, p.bed?.hand ?? 0) * (1 - (p.travel?.arms ?? 0))
+  for (const name of smallActions) for (const activity of ['browse', 'message', 'translate']) for (const gone of [.1, .5, .9]) {
+    const show = doing(name, seconds(name) * .4)
+    show.request({ activity })
+    advance(show, gone)
+    show.request({ activity: 'idle' })
+    let last = lifted(show.frame())
+    for (let i = 0; i < 60 * 30; i++) {
+      show.advance(1 / 30)
+      const now = lifted(show.frame())
+      assert.ok(now < last + 1e-6, `${name} ${activity} ${gone} 又抬手 ${last} ${now}`)
+      assert.equal(show.small, null)
+      assert.equal(show.activity, 'idle')
+      last = now
+    }
+    assert.equal(show.moving, false)
+  }
+  const waiting = player('idle', { random: () => 0 })
+  advance(waiting, 59)
+  waiting.request({ activity: 'browse' })
+  advance(waiting, .3)
+  waiting.request({ activity: 'idle' })
+  for (let i = 0; i < 59 * 30; i++) { waiting.advance(1 / 30); assert.equal(waiting.small, null) }
+})
+
 test('打断时从手上那一刻接起，前后两帧几乎没有差别，再顺势放下', () => {
   for (const name of smallActions) for (const part of [.15, .4, .65, .9]) for (const next of ['tap', 'confirm', 'browse']) {
     const show = doing(name, seconds(name) * part)

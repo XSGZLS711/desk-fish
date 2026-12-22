@@ -136,7 +136,7 @@ test('小动作的手、呆毛、发梢和泡泡都在画面里', () => {
 })
 
 test('小动作做到一半被点到或换任务，双手顺势放下，连着打断两次也不停在半空', () => {
-  for (const name of smallActions) for (const share of [.3, .55]) for (const plan of [['tap'], ['confirm'], ['browse'], ['tap', 'browse']]) {
+  for (const name of smallActions) for (const share of [.3, .55]) for (const plan of [['tap'], ['confirm'], ['browse'], ['tap', 'browse'], ['browse', 'idle']]) {
     const show = player(name, { random: () => .5 })
     let i = 0
     const step = follow(() => `${name} ${share} ${plan.join('、')} 第 ${i} 帧`)
@@ -150,11 +150,11 @@ test('小动作做到一半被点到或换任务，双手顺势放下，连着�
     while (!show.small) show.advance(1 / 30)
     show.advance(seconds(name) * share)
     advance(3)
-    for (const next of plan) {
+    plan.forEach((next, k) => {
       if (next === 'tap') show.touch()
       else show.request({ activity: next, manual: true })
-      advance(plan.length > 1 && next === 'tap' ? 11 : 40)
-    }
+      advance(k < plan.length - 1 ? 11 : next === 'idle' ? 80 : 40)
+    })
   }
 })
 
