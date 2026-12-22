@@ -134,14 +134,15 @@ function poseBody(rig,hair,pose,time,a) {
   const flick=Math.sin(8.4*time-.39)*(.025+.047*active)+.12*pose.look+a.twitch
   hair(1+5.4*pose.sit+1.2*pose.sit**2,{head,headYaw:yaw,breath,flick,seconds:time,strands:pose.strands})
   if(pose.visit) turnHair(rig,pose)
-  // 裙摆随转胯甩开，比胯慢半拍。大腿抬到身前时把这一侧往前顶，膝盖不会从裙边里钻出来。
+  // 裙摆随转胯甩开，比胯慢半拍。走路和招手点步时，大腿抬到身前就把这一侧往前顶，膝盖不会从裙边里钻出来。
   const stroll=active*(1-run),swish=.13*Math.cos(cycle-.55)*stroll,lean=.06*Math.sin(cycle-.35)*stroll
   const place=name=>rig.root.worldToLocal(rig.bones[name].getWorldPosition(vec()))
   for (const side of ['L','R']) {
     const sign=side==='L'?1:-1
     rig.orient('Fin'+side,rotate(0,0,sign*flick).multiply(head))
     rig.poseLeg(side,pose[side])
-    const thigh=place('Shin'+side).sub(place('Thigh'+side)),push=-.36*(Math.atan2(thigh.z,-thigh.y)-.33)*stroll
+    const thigh=place('Shin'+side).sub(place('Thigh'+side)),raise=Math.atan2(thigh.z,-thigh.y)-.33
+    const push=-.36*(raise*stroll+Math.max(0,raise)*(a.pointing??0))
     rig.orient('Skirt'+side,rotate(push-.105*sign*beat*run,swish,lean-.042*sway*run))
   }
   rig.expression({...a,bed:a,gaze:clamp(7*yaw+a.eyes,-11,11),sit:pose.sit})
