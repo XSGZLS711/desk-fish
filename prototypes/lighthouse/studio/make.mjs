@@ -9,7 +9,7 @@ import {layout} from '../layout.mjs'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const source=resolve(process.env.DESK_SOURCE||join(root,'../..'))
 const actor=resolve(process.env.DESK_ACTOR||join(source,'docs/blender/tripo/standing/jiujiu-h35.glb'))
-if(createHash('sha256').update(readFileSync(actor)).digest('hex')!=='0c833d15482c1ad6b151e455246a5a0635a86b40ff179473871251e9283152aa')throw Error('原精简角色输入不符')
+if(createHash('sha256').update(readFileSync(actor)).digest('hex')!=='7f7b2278e1e0b01caa5685d85566bf8687048f835b1b28dbb37ef347e7d02f55')throw Error('原精简角色输入不符')
 const dir=process.env.STUDIO_TMP||mkdtempSync(join(tmpdir(),'atelier-'))
 const home=join(dir,'blender-home'),tmp=join(dir,'blender-tmp')
 for(const p of [home,tmp])mkdirSync(p,{recursive:true})

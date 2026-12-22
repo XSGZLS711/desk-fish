@@ -113,6 +113,14 @@ def replace_arms(doc, binary, names, material, shape):
     return {index[OLD[side][1]] for side in 'LR'}
 
 
+def carrier(source, points, count):
+    """把 source 各点上的数值搬到 points 上：取最近的几个点，越近越算数。"""
+    far, near = cKDTree(source).query(points, k=count)
+    share = 1 / (far + 1e-5)
+    share /= share.sum(1, keepdims=True)
+    return lambda values: (values[near] * share.reshape(share.shape + (1,) * (values.ndim - 1))).sum(1)
+
+
 def turn_clips(doc, binary, old, bind):
     """模型自带的两段动作换到新骨头的轴向，手指的样子和原来一样，末节补上自然的弯。"""
     nodes = doc['nodes']
@@ -144,8 +152,8 @@ def turn_clips(doc, binary, old, bind):
                                  'target': {'node': index[name.replace('.02.', '.03.')], 'path': 'rotation'}})
 
 
-def polish(limb, points, faces, normals, hollows):
-    """虎口修圆，再把手臂的皮肤画好。hollows 是大片的和细的凹凸。返回换进模型的一套数据和皮肤的图。"""
+def polish(limb, points, faces, normals, base, hollows):
+    """虎口修圆，再把手臂的皮肤画好。base 是旧手的底色，hollows 是大片的和细的凹凸。返回换进模型的一套数据和皮肤的图。"""
     turn = limb.hand[:3, :3]
     hand = limb.to_palm(points)
     moved = points + (web.round_off(hand, faces) - hand) @ turn.T
@@ -160,7 +168,7 @@ def polish(limb, points, faces, normals, hollows):
     bones, shares = rig.weights(limb, points, faces)
     hand, facing = limb.to_palm(points), normals @ turn
     at, triangles, place = skin.unwrap(hand, faces)
-    picture = skin.bake(place, triangles, [field[at] for field in (hand, facing, dent, groove, hidden)], paint.paint)
+    picture = skin.bake(place, triangles, [field[at] for field in (hand, facing, base, dent, groove, hidden)], paint.paint)
     return (points[at], triangles, normals[at], place, bones[at], shares[at]), picture
 
 
@@ -173,15 +181,15 @@ def graft(source, original, target):
     limb = Limb(bind)
     full, full_faces, full_normals = sculpt.original(original)
     points, faces = sculpt.relay(full, full_faces, FINE, COARSE, lambda p: limb.to_palm(p)[:, 1] > -.10)
-    # 法线和凹凸从没减过面的原件上取。
-    far, near = cKDTree(full).query(points, k=4)
-    share = 1 / (far + 1e-5)
-    share /= share.sum(1, keepdims=True)
-    carry = lambda values: (values[near] * share.reshape(share.shape + (1,) * (values.ndim - 1))).sum(1)
+    # 法线和凹凸从没减过面的原件上取，底色从旧手上取。
+    carry = carrier(full, points, 4)
     normals = carry(full_normals)
     normals /= np.linalg.norm(normals, axis=1, keepdims=True)
     hollows = [carry(paint.hollows(full, full_faces, full_normals, rounds)) for rounds in (90, 30)]
-    shape, picture = polish(limb, points, faces, normals, hollows)
+    worn = [part['attributes'] for mesh in doc['meshes'] if mesh['name'] in OLD['L'] for part in mesh['primitives']]
+    place, color = (np.concatenate([glb.array(doc, binary, part[key]) for part in worn]) for key in ('POSITION', 'COLOR_0'))
+    base = carrier(place, points, 8)(color[:, 1])
+    shape, picture = polish(limb, points, faces, normals, base, hollows)
     names = add_bones(doc, binary, limb, bind)
     gone = replace_arms(doc, binary, names, dress(doc, binary, picture), shape)
     turn_clips(doc, binary, old, bind)

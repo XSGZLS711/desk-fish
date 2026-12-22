@@ -39,7 +39,7 @@ npm test
 
 **软墩上的鲸鱼**：2026-12-22 起清单里的 `prototypes/lighthouse/studio/models/plush.glb` 和 `plush.json` 是蓝鲸版，哈希以 `90dfaf4d`、`822ec9e5` 开头。如果私有仓里还是手工鲸，`verify` 和 `restore` 会报这两个文件对不上。把蓝鲸版的两个文件按同样的路径放进私有仓就好，不要改清单去迁就旧文件。
 
-**啾啾的手**：2026-12-22 起清单里的 `docs/blender/tripo/standing/jiujiu-h35.glb` 换了两条手臂和手，哈希以 `0c833d15` 开头，旧手的是 `36e6a640`。新模型由[装手臂的脚本](blender/tripo/hands/README.md#重做模型)从旧模型和只在本机的站姿原件生成。代码和模型要一起换，新代码配旧模型时三维版打不开。
+**啾啾的手**：2026-12-22 起清单里的 `docs/blender/tripo/standing/jiujiu-h35.glb` 换了两条手臂和手，哈希以 `7f7b2278` 开头，旧手的是 `36e6a640`。新模型由[装手臂的脚本](blender/tripo/hands/README.md#重做模型)从旧模型和只在本机的站姿原件生成。代码和模型要一起换，新代码配旧模型时三维版打不开。
 
 工具离线运行。先检查清单所列的所有源文件和本地冲突，再逐个创建缺失文件。相同文件保留，遇到不同内容、链接、非法路径或 Git 未忽略的目标会拒绝还原。写入中断可能留下已创建的文件，先核查再重试，必要时换新副本。恢复后按[样屋说明](../prototypes/lighthouse/README.md)构建。Electron 桌面预览还需要挂件自己的依赖。
 

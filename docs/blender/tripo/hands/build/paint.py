@@ -100,21 +100,23 @@ def around(hand, finger):
     return x, up, side, 1 - smooth((np.hypot(up, side) - .046) / .040)
 
 
-def paint(hand, normal, dent, groove, hidden):
-    """dent 大片的凹凸，-1 到 1，凹为正。groove 细沟，hidden 被旁边挡住多少，都是 0 到 1。"""
+def paint(hand, normal, base, dent, groove, hidden):
+    """base 旧手底色的绿色分量。dent 大片的凹凸，-1 到 1，凹为正。groove 细沟，hidden 被旁边挡住多少，都是 0 到 1。"""
     y, normal = hand[:, 1], normal / np.linalg.norm(normal, axis=1, keepdims=True)
-    # 色阶：0 手臂，1 鼓起，2 底色，3 凹处，4 横纹的影子，5 横纹。
-    tone = 2 * smooth((y + .36) / .46)
+    # 色阶：0 手臂，1 鼓起，2 底色，3 凹处，4 横纹的影子，5 横纹。旧手的底色落在 0 到 2.3 之间。
+    tone = np.interp(base, TONES[3::-1, 1], [3, 2, 1, 0])
     on = smooth((y + .05) / .10)
-    # 手背上的凹处画得明显些，骨节才看得出来。掌心摊开时正对着人，要淡一半。
+    # 手背上的凹凸画得明显些，骨节才看得出来。掌心摊开时正对着人，要淡得多。
     front = smooth((normal[:, 0] + .05) / .35)
-    shade = .55 - .27 * front
-    tone += on * np.where(dent > 0, shade * dent, .62 * dent) + shade * on * hidden
+    shade, bump = .55 - .36 * front, .62 - .26 * front
+    tone += on * np.where(dent > 0, shade * dent, bump * dent) + shade * on * hidden
     soft, crisp = lines(hand, normal)
     for finger in FINGERS:
         x, up, side, near = around(hand, finger)
         joints = np.cumsum(FINGERS[finger]['seg'])
-        tone += near * .75 * smooth((x - (joints[2] - .085)) / .070)
+        # 手指处处是鼓的，上面那一步把它们冲淡了，这里补回旧手的深浅，指尖再红一点。
+        root = joints[0] - .05 if finger == 'Thumb' else .01
+        tone += near * (.30 * smooth((x - root) / .05) + .30 * smooth((x - (joints[2] - .085)) / .070))
         # 手背：指根的骨节和中间的骨节泛红，正中鼓起来的一点稍亮，中间的骨节上有两道浅弯。
         back = smooth(-up / .03) * near
         if finger != 'Thumb':
