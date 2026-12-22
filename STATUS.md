@@ -2,19 +2,19 @@
 
 更新时间：2026-12-22
 
-## 2026-12-22：房间改用立体小屋，删除 2D 房间（等 #46 合并后开 PR）
-分支 `claude/project-thread-g6rhfk`，基于 `codex/desk-fish-snapshot`。用户选定「先给立体小屋补上戳她、叫醒和成长条，再删 2D 房间」。
+## 2026-12-22：房间改用立体小屋，删除 2D 房间
+分支 `claude/project-thread-g6rhfk`。用户选定「先给立体小屋补上戳她、叫醒和成长条，再删 2D 房间」。
 
 - 点她直接进立体小屋，没有「立体预览」和「回原画」。打不开时显示提示和「重试」（[jiujiu-room3d.md](docs/jiujiu-room3d.md)）。
 - 删掉 2D 房间的代码、贴图、过渡片、制作工具、测试和文档。挂件的经典原画保留。下面更早的条目提到的 `scene2.json`、`tools/clips/room.mjs`、`roomDemo`、`--room-demo` 等都已不在，要看就查 git 历史。
 - 没有搬过来：点床头柜手机、窗外天气和雨声、调试菜单「房间：去…」。
 - 公开检出没有房间模型，打开房间只有一句说明。私有仓 `desk-fish-assets` 里还有旧房间的 `rigs/`，下次生成清单前先删（[ASSETS.md](docs/ASSETS.md)）。
 
-## 2026-12-22：三维挂件、立体小屋和灯塔样屋汇总在 PR #46（草稿，没合并）
+## 2026-12-22：三维挂件、立体小屋和灯塔样屋汇总在 PR #46（已合并）
 分支 `codex/desk-fish-snapshot`，从 main 的 `9e5a36e` 起。方向、版本和协作约定见[项目记忆](docs/PROJECT_MEMORY.md)。
 
 **现在的样子**
-- 桌面挂件默认用三维啾啾，可切回经典原画（[widget.md](docs/widget.md)）。房间里有立体预览入口（[jiujiu-room3d.md](docs/jiujiu-room3d.md)）。灯塔样屋还是独立原型，没接进挂件。
+- 桌面挂件默认用三维啾啾，可切回经典原画（[widget.md](docs/widget.md)）。房间用立体小屋（[jiujiu-room3d.md](docs/jiujiu-room3d.md)）。灯塔样屋还是独立原型，没接进挂件。
 - 三维模型在私有仓 `desk-fish-assets`，公开仓只有清单和还原工具（[ASSETS.md](docs/ASSETS.md)）。
 - 没有私有素材也能打包：`npm run dist` 给出警告，打只用经典原画的版本。素材齐全时打三维版并逐个核对，只还原了一部分会报错。
 - CI 跑 `npm run test:public`，跳过的用例逐条列在 `tests/private-assets.json`。完整的 `npm test` 合并前在有素材的电脑上跑，结果写进 PR。
