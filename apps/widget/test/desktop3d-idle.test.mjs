@@ -1,0 +1,186 @@
+/**
+ * 三维待机的规矩：平时几乎不动，闲上一到三分钟才来一个小动作，有事随时放下。
+ * 时钟手动推进，随机数用固定的数列。不需要三维素材，不开窗口，不连接桥。
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { idleMotion, seconds } from '../desktop3d/idle.mjs'
+import { player } from '../desktop3d/player.mjs'
+import { isSmall, previewArg, previews, sceneOf, smallActions } from '../desktop3d/routine.mjs'
+import { IDLE_ACTIONS } from '../lib/sprites.mjs'
+
+const dice = seed => () => (seed = seed * 16807 % 2147483647) / 2147483647
+const advance = (show, time) => { for (let i = 0; i < Math.round(time * 30); i++) show.advance(1 / 30) }
+const doing = (name, time, seed = 5) => {
+  const show = player(name, { random: dice(seed) })
+  while (!show.small) show.advance(1 / 30)
+  advance(show, time)
+  assert.equal(show.small, name)
+  return show
+}
+
+test('待机只用计划里的小动作，编了号的大动作一个都不在里面', () => {
+  assert.deepEqual(smallActions, ['glance', 'ear', ...IDLE_ACTIONS])
+  for (const name of smallActions) {
+    assert.doesNotMatch(previews[name], /^\d/)
+    assert.equal(sceneOf(name), 'quiet')
+    assert.equal(previewArg(['--preview=' + name]), name)
+  }
+  for (const [name, title] of Object.entries(previews)) if (/^\d/.test(title)) assert.equal(isSmall(name), false, title)
+})
+
+test('平时只有呼吸、眨眼和偶尔换个视线，身体不晃，间隔不固定，中间会完全停住几秒', () => {
+  const poses = Array.from({ length: 240 * 30 }, (_, i) => idleMotion(2 + i / 30, -Infinity, { seed: 7 }))
+  const subtle = ['breath', 'close', 'gaze', 'down', 'tiltX', 'tiltY', 'tiltZ']
+  const rest = JSON.stringify(poses[0], (key, value) => subtle.includes(key) ? undefined : value)
+  const blinks = []
+  let still = 0, longest = 0
+  poses.forEach((p, i) => {
+    assert.equal(JSON.stringify(p, (key, value) => subtle.includes(key) ? undefined : value), rest)
+    for (const key of ['tiltX', 'tiltY', 'tiltZ']) assert.ok(Math.abs(p[key] - poses[0][key]) < .055)
+    const last = poses[i - 1]
+    if (!last) return
+    if (p.close > .5 && last.close <= .5) blinks.push(i / 30)
+    still = subtle.every(key => p[key] === last[key]) ? still + 1 : 0
+    longest = Math.max(longest, still)
+  })
+  assert.ok(longest > 3 * 30, '最长只停了 ' + longest / 30 + ' 秒')
+  const gaps = blinks.slice(1).map((at, i) => at - blinks[i])
+  assert.ok(gaps.length > 40 && Math.max(...gaps) - Math.min(...gaps) > 4)
+})
+
+test('闲上一到三分钟来一个小动作，七个都会轮到，不会连着来两次同样的', () => {
+  const show = player('idle', { random: dice(11) })
+  const seen = []
+  let quiet = 0, last = null
+  for (let i = 0; i < 60 * 60 * 10; i++) {
+    show.advance(.1)
+    if (show.small && !last) {
+      assert.ok(quiet > 59.9 && quiet < 180.2, '隔了 ' + quiet)
+      assert.notEqual(show.small, seen.at(-1))
+      seen.push(show.small)
+    }
+    quiet = show.small ? 0 : quiet + .1
+    last = show.small
+  }
+  assert.ok(seen.length > 20)
+  assert.deepEqual([...new Set(seen)].sort(), [...smallActions].sort())
+})
+
+test('闲着两小时，她一直空手坐着，不画画、不睡觉，也不拿出任何任务道具', () => {
+  const show = player('idle', { random: dice(23) })
+  for (let i = 0; i < 2 * 3600 * 4; i++) {
+    show.advance(.25)
+    const p = show.frame()
+    assert.equal(show.activity, 'idle')
+    assert.equal(show.moving, false)
+    assert.equal(p.quiet, 1)
+    assert.ok(!p.script && !p.phone && !p.laptop)
+    assert.ok(Object.keys(p.bed ?? {}).every(key => ['hand', 'cover', 'scrub', 'yawn'].includes(key)))
+  }
+})
+
+test('小动作做到一半，点按、留言和任务都马上接过去，剩下的不再接着做', () => {
+  for (const name of smallActions) for (const part of [.2, .5, .8]) {
+    const show = doing(name, seconds(name) * part)
+    show.touch()
+    assert.equal(show.small, null)
+    advance(show, .6)
+    assert.ok(show.frame().look > .9, name)
+    for (let i = 0; i < 55 * 30; i++) { show.advance(1 / 30); assert.equal(show.small, null, name) }
+    for (const activity of ['message', 'browse', 'translate', 'sleep', 'confirm']) {
+      const next = doing(name, seconds(name) * part)
+      next.request({ activity, manual: true })
+      next.advance(1 / 30)
+      assert.equal(next.small, null)
+      assert.equal(next.moving, activity !== 'confirm')
+      advance(next, 8)
+      assert.equal(next.activity, activity)
+      assert.equal(next.frame().foam, undefined)
+    }
+  }
+})
+
+test('有任务时不计时，做完回来重新等，暂停期间也不会攒着一起补', () => {
+  const show = player('idle', { random: dice(41) })
+  advance(show, 55)
+  show.request({ activity: 'browse', manual: true })
+  for (let i = 0; i < 600 * 10; i++) { show.advance(.1); assert.equal(show.small, null) }
+  show.request({ activity: 'idle', manual: true })
+  for (let i = 0; i < 58 * 10; i++) { show.advance(.1); assert.equal(show.small, null) }
+  let wait = 0
+  while (!show.small) { show.advance(.1); wait += .1 }
+  assert.ok(wait < 130)
+})
+
+test('打断时从手上那一刻接起，前后两帧几乎没有差别，再顺势放下', () => {
+  for (const name of smallActions) for (const part of [.15, .4, .65, .9]) for (const next of ['tap', 'confirm', 'browse']) {
+    const show = doing(name, seconds(name) * part)
+    show.advance(1 / 30)
+    const before = show.frame()
+    if (next === 'tap') show.touch()
+    else show.request({ activity: next, manual: true })
+    const after = show.frame()
+    for (const key in before) if (typeof before[key] === 'number') {
+      assert.ok(Math.abs((after[key] ?? 0) - before[key]) < 1e-6, `${name} ${part} ${next} ${key}`)
+    }
+  }
+})
+
+test('试播把七个小动作依次做一遍再回到发呆，单看只做点名的那一个', () => {
+  const show = player(previewArg(['--preview=idling']), { random: dice(3) })
+  const seen = []
+  for (let i = 0; i < 75 * 30; i++) {
+    show.advance(1 / 30)
+    if (show.small && show.small !== seen.at(-1)) seen.push(show.small)
+    assert.equal(show.activity, 'idle')
+  }
+  assert.deepEqual(seen, smallActions)
+  assert.equal(show.small, null)
+  const one = doing('curtsy', 2)
+  one.request({ activity: 'curtsy' })
+  advance(one, seconds('curtsy') - 2.2)
+  assert.equal(one.small, 'curtsy')
+  advance(one, 30)
+  assert.equal(one.small, null)
+  one.request({ activity: 'yawn', manual: true })
+  advance(one, 2)
+  assert.equal(one.small, 'yawn')
+})
+
+test('每个小动作从发呆的样子开始，也回到发呆的样子，表情和手的量都在范围里', () => {
+  const span = ['close', 'smile', 'delight', 'notice', 'yawn', 'round', 'parted', 'laugh', 'visor', 'tear', 'pinchL', 'pinchR', 'riseL', 'riseR']
+  for (const name of smallActions) {
+    const at = t => idleMotion(20 + t, -Infinity, { act: { name, t }, since: t, seed: 3 })
+    const rest = t => idleMotion(20 + t, -Infinity, { since: 20 + t, seed: 3 })
+    for (const t of [0, seconds(name)]) for (const [key, value] of Object.entries(at(t))) {
+      if (typeof value === 'number' && key !== 'close') assert.ok(Math.abs(value - (rest(t)[key] ?? 0)) < .006, `${name} ${t} ${key}`)
+    }
+    for (let t = 0; t < seconds(name); t += 1 / 30) {
+      const p = at(t)
+      for (const key of span) if (p[key] !== undefined) assert.ok(p[key] >= -1e-9 && p[key] <= 1, `${name} ${t.toFixed(2)} ${key} ${p[key]}`)
+      for (const value of Object.values(p.bed ?? {})) assert.ok(Math.abs(value) <= 1)
+    }
+  }
+})
+
+test('泡泡一个个从嘴边吹大再飘走，破掉以后不留在画面上。被打断时立刻破掉', () => {
+  const at = t => idleMotion(20 + t, -Infinity, { act: { name: 'bubbles', t }, since: t }).foam
+  let most = 0
+  for (let t = 0; t < seconds('bubbles'); t += 1 / 30) {
+    most = Math.max(most, at(t).length)
+    for (const b of at(t)) {
+      assert.ok([b.r, b.hold, b.burst, b.x, b.y, b.z].every(Number.isFinite))
+      assert.ok(b.hold > 0 || b.y > .2)
+    }
+  }
+  assert.ok(most > 1 && most <= 4)
+  assert.equal(at(0).length + at(8).length, 0)
+  const show = doing('bubbles', 4)
+  assert.ok(show.frame().foam.some(b => !b.burst))
+  show.touch()
+  advance(show, .3)
+  assert.ok((show.frame().foam ?? []).every(b => b.burst === 1))
+  advance(show, .6)
+  assert.equal(show.frame().foam, undefined)
+})

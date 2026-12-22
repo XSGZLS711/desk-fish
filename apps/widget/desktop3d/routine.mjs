@@ -1,9 +1,17 @@
+import { IDLE_ACTIONS } from '../lib/sprites.mjs'
+
+// 待机小动作：计划里的五个，加上看向你再回头和抬起一侧鳍耳。
+// 01–18 那些大动作表示她正在做的事，闲着时不播。见 docs/DECISIONS.md。
+export const smallActions = Object.freeze(['glance', 'ear', ...IDLE_ACTIONS])
+export const isSmall = activity => smallActions.includes(activity)
+
 // 手动预览只换动作。恢复跟随后立即使用最近一次读取的状态。
 export const previews = {
   auto: '跟随啾啾',
   activities: '试播 · 从评论区到书桌',
   sharing: '试播 · 想给你看个视频',
   conversation: '试播 · 刷视频时收到留言',
+  idling: '试播 · 待机小动作',
   showcase: '连看 01–18',
   idle: '01　日常发呆',
   drowse: '02　犯困入睡',
@@ -23,6 +31,14 @@ export const previews = {
   draw: '16　画画',
   confirm: '17　等你确认',
   celebrate: '18　开心庆祝',
+  // 待机小动作平时自己随机来。菜单里可以点名单看一个，做完接着发呆。
+  glance: '看向你再回头',
+  ear: '抬起一侧鳍耳',
+  stretch: '伸懒腰',
+  yawn: '打哈欠',
+  curtsy: '屈膝礼',
+  bubbles: '吐泡泡',
+  look: '东张西望',
 }
 const labels = {
   browse: '挑视频', view: '看视频', subtitles: '读字幕',
@@ -32,7 +48,7 @@ const tasks = {
   research: '查资料', diary: '写日记', sketch: '画画', confirm: '等你回应',
 }
 
-export const isDemo = mode => ['activities', 'conversation', 'sharing'].includes(mode)
+export const isDemo = mode => ['activities', 'conversation', 'sharing', 'idling'].includes(mode)
 
 // 只认桥明确标出的当前动作。查工具、读旧日记、部署和查看过往方案都不代表正在创作。
 export function deskActivity(live) {
@@ -70,7 +86,7 @@ export function routine(mode, { state, tablet, task, error }, translating) {
 export function sceneOf(activity) {
   if (['drowse', 'sleep', 'wake'].includes(activity)) return 'sleep'
   if (['receive', 'translate', 'deliver', 'diary', 'draw', 'sketch'].includes(activity)) return 'translate'
-  if (['idle', 'confirm', 'celebrate'].includes(activity)) return 'quiet'
+  if (['idle', 'confirm', 'celebrate'].includes(activity) || isSmall(activity)) return 'quiet'
   if (['message', 'reply'].includes(activity)) return 'phone'
   return activity === 'research' ? 'laptop' : 'tablet'
 }

@@ -153,10 +153,25 @@ export function bedding(root) {
 const point = (x, y, z) => new Vector3(x, y, z)
 const rotate = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ'))
 
-// 从原来的拥抱姿势起手。揉眼和捋头发用头部坐标，转脸时手也跟着眼角走。
+// 左手抬到脸上揉眼、掩嘴。腕部位置用头部坐标，转脸时手也跟着眼角走。睡前、醒来和待机打哈欠共用。
+export function rubbing(wrist, palm, { hand = 0, scrub = 0, cover = 0, yawn = 0 }, head, chin) {
+  if (hand <= 0) return
+  // 指腹顺着下眼睑向外轻扫。离开眼角先让出鼻尖，再把手拢到嘴前。
+  const local = point(.923 + .074 * scrub, .142 + .022 * scrub, .883 - .025 * scrub)
+  local.lerp(point(.45, -.045 + .043 * yawn, 1.111), cover)
+  local.z += .151 * Math.sin(Math.PI * cover)
+  wrist.lerp(local.applyQuaternion(head).add(chin), hand)
+  wrist.x += .306 * Math.sin(Math.PI * hand)
+  wrist.z += .143 * Math.sin(Math.PI * hand)
+  const eye = rotate(.05, .04, .725 - .035 * scrub).multiply(rotate(0, 1.79, 0))
+  const mouth = rotate(-.14, .18, 1.19).multiply(rotate(0, 1.57, 0))
+  palm.slerp(head.clone().multiply(eye.slerp(mouth, cover)), hand)
+}
+
+// 从原来的拥抱姿势起手，捋头发也用头部坐标。
 export function bedside(p, head, chin, base, hold) {
   const { snuggle, breath, bed } = p
-  const { rise = 0, hand = 0, scrub = 0, cover = 0, yawn = 0, brush = 0, stretch = 0, reachR = 0 } = bed ?? {}
+  const { rise = 0, hand = 0, brush = 0, stretch = 0, reachR = 0 } = bed ?? {}
   const left = point(.844 - .02 * snuggle, -.615 + .03 * breath, 1.57)
   const right = point(-.872 + .019 * snuggle, -.643 + .03 * breath, 1.775)
   const palmL = rotate(-.21, .18, -.21).multiply(base.HandL)
@@ -164,18 +179,7 @@ export function bedside(p, head, chin, base, hold) {
   left.addScaledVector(point(.048, -.033, .026), rise)
   // 坐起时鲸鱼转正，右腕也要让开鼓起来的额头。
   right.addScaledVector(point(-.047, -.004, -.05), rise)
-  if (hand > 0) {
-    // 指腹顺着下眼睑向外轻扫。离开眼角先让出鼻尖，再把手拢到嘴前。
-    const local = point(.923 + .074 * scrub, .142 + .022 * scrub, .883 - .025 * scrub)
-    local.lerp(point(.45, -.045 + .043 * yawn, 1.111), cover)
-    local.z += .151 * Math.sin(Math.PI * cover)
-    left.lerp(local.applyQuaternion(head).add(chin), hand)
-    left.x += .306 * Math.sin(Math.PI * hand)
-    left.z += .143 * Math.sin(Math.PI * hand)
-    const eye = rotate(.05, .04, .725 - .035 * scrub).multiply(rotate(0, 1.79, 0))
-    const mouth = rotate(-.14, .18, 1.19).multiply(rotate(0, 1.57, 0))
-    palmL.slerp(head.clone().multiply(eye.slerp(mouth, cover)), hand)
-  }
+  if (bed) rubbing(left, palmL, bed, head, chin)
   if (brush > 0) {
     const lock = point(1.055, .34, .761).applyQuaternion(head).add(chin)
     left.lerp(lock, brush)

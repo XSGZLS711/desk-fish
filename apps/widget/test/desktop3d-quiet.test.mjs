@@ -8,8 +8,12 @@ import { readFileSync } from 'node:fs'
 import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
 import { OrthographicCamera, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { player } from '../desktop3d/player.mjs'
+import { idleMotion, seconds } from '../desktop3d/idle.mjs'
 import { motion } from '../desktop3d/motion.mjs'
+import { passage } from '../desktop3d/passage.mjs'
 import { seated } from '../desktop3d/pose.mjs'
+import { sceneOf, smallActions } from '../desktop3d/routine.mjs'
+import { crossing } from '../desktop3d/surf.mjs'
 
 const bytes = readFileSync(new URL('../../../docs/blender/tripo/standing/jiujiu-h35.glb', import.meta.url))
 const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
@@ -31,19 +35,144 @@ function vertices(name, visit) {
   }
 }
 
-test('01 双手朝下放在膝边，先移眼再转头，落下的左手轻点两下', () => {
-  const start = draw('idle', 0)
-  const wrist = point('HandL')
-  assert.ok(rightPalm().y < -.6 && wrist.y < -.5)
-  const glance = draw('idle', 1.13)
-  assert.ok(glance.gaze < -3 && Math.abs(glance.tiltY - start.tiltY) < .01)
-  assert.ok(draw('idle', 3).tiltY < start.tiltY - .2)
-  draw('idle', 9.37)
-  const first = point('HandL').y
-  draw('idle', 9.65)
-  assert.ok(first - point('HandL').y > .1)
-  draw('idle', 9.91)
-  assert.ok(point('HandL').y > wrist.y + .06 && point('HandL').y < first)
+// 小动作做到第 t 秒。
+function small(name, t) {
+  const state = idleMotion(20 + t, -Infinity, { act: { name, t }, since: t, seed: 3 })
+  pose(20 + t, state)
+  return state
+}
+const camera = new OrthographicCamera(-3.237, 3.237, 3.6, -3.6, .1, 50)
+camera.position.set(6.9, 2.2, 19)
+camera.lookAt(new Vector3(0, -.014, 0))
+camera.updateMatrixWorld(true)
+// 逐帧跟住两只手。手掌转得太快、指尖一下挪太远，或者正动着突然停住，都算不自然。
+function follow(label) {
+  let last
+  return () => {
+    const now = ['L', 'R'].map((side, i) => {
+      const q = angle('Hand' + side), v = point('Middle02' + side), h = last?.[i]
+      if (!h) return { q, v }
+      const turn = h.q.angleTo(q), far = h.v.distanceTo(v)
+      assert.ok(turn < Math.PI / 7, label() + ' 翻腕 ' + turn)
+      assert.ok(far < .28, label() + ' 跳手 ' + far)
+      assert.ok(Math.abs(far - (h.far ?? far)) < .06, label() + ' 忽快忽慢 ' + h.far + ' ' + far)
+      return { q, v, far }
+    })
+    last = now
+  }
+}
+
+test('01 双手朝下搭在裙边，发呆时手脚不挪动，停住的几秒整副骨架一动不动', () => {
+  const at = (t, clock = t) => pose(clock, idleMotion(t, -Infinity, { seed: 7 }))
+  const bones = []
+  model.scene.traverse(o => { if (o.isBone) bones.push(o) })
+  at(2)
+  assert.ok(rightPalm().y < -.6 && point('HandL').y < -.5)
+  const hands = ['HandL', 'HandR'].map(point), feet = ['FootL', 'FootR'].map(point)
+  let paused = 0
+  for (let t = 2; t < 90; t += .5) {
+    at(t)
+    assert.ok(point('HandL').distanceTo(hands[0]) < .04 && point('HandR').distanceTo(hands[1]) < .04)
+    assert.ok(point('FootL').distanceTo(feet[0]) < .01 && point('FootR').distanceTo(feet[1]) < .01)
+    if (JSON.stringify(idleMotion(t, -Infinity, { seed: 7 })) !== JSON.stringify(idleMotion(t + 1, -Infinity, { seed: 7 }))) continue
+    const before = bones.map(b => b.matrixWorld.clone())
+    at(t + 1)
+    bones.forEach((b, i) => assert.ok(b.matrixWorld.equals(before[i]), b.name))
+    paused++
+  }
+  assert.ok(paused > 0)
+})
+
+test('七个小动作里双手连贯，不翻腕，也没有任何任务道具', () => {
+  for (const name of smallActions) {
+    let t = 0
+    const step = follow(() => name + ' ' + t.toFixed(2))
+    for (; t <= seconds(name); t += 1 / 30) {
+      small(name, t)
+      step()
+      for (const prop of ['Tablet', '翻译', '睡觉']) assert.equal(part(prop).visible, false, name)
+    }
+  }
+})
+
+test('小动作各有各的样子：伸懒腰举过头，哈欠掩住嘴，屈膝礼低头提裙，张望时手搭额前', () => {
+  const start = small('stretch', 0)
+  const head = point('Head'), lap = point('HandL')
+  small('stretch', 2.85)
+  assert.ok(point('HandL').y > head.y + .3 && point('HandR').y > head.y + .3)
+  const yawn = small('yawn', 3.2)
+  const mouth = part('Head').localToWorld(new Vector3(0, .12, .8))
+  assert.ok(yawn.bed.yawn > .9 && point('Middle02L').distanceTo(mouth) < .45)
+  const bow = small('curtsy', 3.3)
+  assert.ok(bow.tiltX > start.tiltX + .2 && point('Head').y < head.y - .05)
+  assert.ok(bow.tugL > .9 && bow.tugR > .9 && point('HandL').x > lap.x + .2 && point('HandL').y < lap.y + .4)
+  small('look', 2.1)
+  assert.ok(point('Middle02R').y > part('Head').localToWorld(new Vector3(0, .3, 0)).y)
+  // 眼睛先到，头再跟上。
+  const glance = small('glance', .2)
+  assert.ok(glance.gaze > 5 && Math.abs(glance.tiltY - start.tiltY) < .03)
+  assert.ok(small('glance', 1.1).tiltY > start.tiltY + .3)
+  const ear = small('ear', .4)
+  assert.ok(ear.finL > .4 && Math.abs(ear.finR) < .1)
+})
+
+test('小动作的手、呆毛、发梢和泡泡都在画面里', () => {
+  const outer = []
+  model.scene.traverse(m => { if (m.isSkinnedMesh && /^(04|11|14|15|27|30|31|35|38)__/.test(m.name)) outer.push(m.name) })
+  assert.ok(outer.length > 6)
+  for (const [name, ...times] of [['stretch', 2.4, 2.9, 4.6], ['yawn', 3.2, 6.6], ['curtsy', 3.4], ['look', 2.1, 6.1], ['bubbles', 3.3, 5, 6.65]]) {
+    for (const t of times) {
+      small(name, t)
+      for (const id of outer) vertices(id, v => {
+        v.project(camera)
+        assert.ok(Math.abs(v.x) < 1 && Math.abs(v.y) < 1, `${name} ${t} ${id} 出画`)
+      })
+      for (const bubble of part('泡泡').children) if (part('泡泡').visible && bubble.visible) {
+        const v = bubble.getWorldPosition(new Vector3()).project(camera)
+        assert.ok(Math.abs(v.x) < .94 && Math.abs(v.y) < .94, `${name} ${t} 泡泡出画`)
+      }
+    }
+  }
+})
+
+test('小动作做到一半被点到或换任务，双手顺势放下，连着打断两次也不停在半空', () => {
+  for (const name of smallActions) for (const share of [.3, .55]) for (const plan of [['tap'], ['confirm'], ['browse'], ['tap', 'browse']]) {
+    const show = player(name, { random: () => .5 })
+    let i = 0
+    const step = follow(() => `${name} ${share} ${plan.join('、')} 第 ${i} 帧`)
+    const advance = frames => {
+      for (let k = 0; k < frames; k++, i++) {
+        show.advance(1 / 30)
+        pose(show.clock, show.frame())
+        step()
+      }
+    }
+    while (!show.small) show.advance(1 / 30)
+    show.advance(seconds(name) * share)
+    advance(3)
+    for (const next of plan) {
+      if (next === 'tap') show.touch()
+      else show.request({ activity: next, manual: true })
+      advance(plan.length > 1 && next === 'tap' ? 11 : 40)
+    }
+  }
+})
+
+test('小动作做到一半就换场，水面中点两边的骨架一致', () => {
+  const beat = crossing('quiet', sceneOf('research'))
+  const into = passage('research')
+  const bones = []
+  model.scene.traverse(o => { if (o.isBone) bones.push(o) })
+  pose(8, into.frame(into.duration, true, beat))
+  const arrived = bones.map(b => b.matrixWorld.clone())
+  for (const name of smallActions) {
+    const out = passage('idle', small(name, seconds(name) * .4))
+    pose(3, out.frame(out.duration, false, beat))
+    bones.forEach((b, i) => {
+      const delta = arrived[i].elements.map((x, k) => Math.abs(x - b.matrixWorld.elements[k]))
+      assert.ok(Math.max(...delta) < .0001, name + ' ' + b.name)
+    })
+  }
 })
 
 test('17 食指贴近面颊，右掌稍后朝上邀请，收手后还会再次等待', () => {
