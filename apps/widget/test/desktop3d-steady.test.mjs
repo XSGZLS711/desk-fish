@@ -297,3 +297,26 @@ test('原画锁定开心，递稿期间收到相同状态时仍在 2.6 秒后恢
   assert.equal(events(win, 'fish:state').length, count)
   assert.equal(ui.sprite.dataset.sprite, 'happy')
 })
+
+test('她自己找的事到点就开始、到点就收，托盘写明是自己待着，点醒后马上换动作', async t => {
+  const { app, win, menus, time, poll, setLife } = mount(t)
+  const desk = () => events(win, 'fish:desk').at(-1)
+  const line = () => menus.at(-1).find(item => /^自己待着/.test(item.label))?.label
+  // 离睡觉还有半小时，会先打个盹。
+  setLife({ ok: true, at: report().at, clock: { phase: 'evening', bedAt: new Date(Date.now() + 1_800_000).toISOString() } })
+  await app.run('pollLife()')
+  await poll(report())
+  assert.equal(line(), undefined)
+  // 最多一百秒就会开始。中间不再读桥，只靠自己的定时。
+  for (let i = 0; i < 101 && desk().command.activity === 'idle'; i++) { time.advance(1000); if (i % 50 === 49) await poll(report()) }
+  assert.deepEqual([desk().command.activity, desk().command.cue], ['sleep', 'drowse'])
+  assert.equal(line(), '自己待着：打个盹')
+  app.handlers['fish:desk-touch']({ sender: {} })
+  assert.equal(line(), '自己待着：打个盹', '别的窗口不能替你点她')
+  app.handlers['fish:desk-touch']({ sender: win.webContents })
+  assert.equal(desk().command.activity, 'wake')
+  assert.equal(line(), '自己待着：抱着小鲸鱼坐一会儿')
+  await poll(report('busy', 'bili.mjs feed'))
+  assert.equal(desk().command.activity, 'browse')
+  assert.equal(line(), undefined)
+})

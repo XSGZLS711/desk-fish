@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('fish', {
   onDesk: (cb) => on('fish:desk', cb),
   onRoomActivity: (cb) => on('room:activity', cb),
   deskReady: (ok) => ipcRenderer.send('fish:desk-ready', ok === true),
+  /** 点了她的头。打盹时要醒过来，其余时候画面自己回应 */
+  deskTouch: () => ipcRenderer.send('fish:desk-touch'),
   /** 主进程推状态：{ state, badge } */
   onState: (cb) => on('fish:state', cb),
   /** 翻译进度：{ stage, percent, message }；null 表示结束 */

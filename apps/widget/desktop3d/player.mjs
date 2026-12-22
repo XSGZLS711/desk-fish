@@ -6,6 +6,7 @@ import { between, passage } from './passage.mjs'
 import { crossing } from './surf.mjs'
 import { conversationDemo, phoneReaction } from './conversation.mjs'
 import { invitation, sharingDemo } from './sharing.mjs'
+import { leisureDemo } from './leisure.mjs'
 
 // 右键连播和样片用同一条时间线。每段都给收放道具留出时间，最后回到空手发呆。
 const reel = [
@@ -20,6 +21,7 @@ function sample(name) {
   if (name === 'activities') return activitiesDemo()
   if (name === 'conversation') return conversationDemo()
   if (name === 'sharing') return sharingDemo()
+  if (name === 'leisure') return leisureDemo()
   return null
 }
 
@@ -288,7 +290,7 @@ export function player(initial) {
     get fps() {
       if (route || previous || tap < .64 || time - touched < 2.33 || demo || cue >= 0) return 30
       if (activity === 'sleep' || (activity === 'drowse' && time >= ASLEEP_AT)) return 6
-      if (activity === 'idle' || (activity === 'celebrate' && time > 3.42)) return 12
+      if (activity === 'idle' || (activity === 'celebrate' && time > 3.42) || (activity === 'wake' && time > AWAKE_AT)) return 12
       if (['browse', 'view', 'subtitles', 'comments', 'confirm'].includes(activity)) return 15
       return 30
     },

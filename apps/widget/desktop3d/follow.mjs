@@ -153,7 +153,8 @@ export function follower() {
     if (json !== undefined) {
       const { state, tablet } = mapStatus(json, null, { now })
       live = statusLive(json, now)
-      report = { state, tablet, task: deskActivity(live), error: live?.phase === 'error' }
+      report = { state, tablet, task: deskActivity(live), error: live?.phase === 'error',
+        resting: state === 'idle' && !live }
     }
     const result = schedule(mode, report, translating, manual ? null : previous)
     previous = result
@@ -177,7 +178,9 @@ export function follower() {
       held = null
       if (visibleChat) result.status = '聊天同步 · ' + labels[chat.stage]
     }
-    return { ...result, chat: visibleChat, share, cancelShare: blocked, interrupt: !enabled || report.error }
+    // 在线、醒着、手上没有任何真实的事，才轮到她自己安排。
+    const resting = enabled && !!report.resting && !result.activity && !visibleChat && !share
+    return { ...result, resting, chat: visibleChat, share, cancelShare: blocked, interrupt: !enabled || report.error }
   }
 }
 

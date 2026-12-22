@@ -20,6 +20,8 @@
 
 右键选「**试播 · 刷视频时收到留言**」，或运行 `npm --prefix apps/widget run preview3d -- --preview=conversation`。这段离线试播用虚构的来信和回复，启动时不读取桥接钥匙。约 24 秒可以看完一次互动，随后继续刷平板。重选可再播一次。也可以直接打开[看片页](../../../docs/img/jiujiu-desktop/chat/index.html)、[样片](../../../docs/img/jiujiu-desktop/chat/conversation.mp4)或[桌面中号截图](../../../docs/img/jiujiu-desktop/chat/window.png)。
 
+右键选「**试播 · 自己待一会儿**」，或运行 `npm --prefix apps/widget run preview3d -- --preview=leisure`。约 75 秒看完闲着时的几件事：画小鲸鱼举给你看、打盹、醒来抱着小鲸鱼。正式挂件里它们隔几分钟才来一件，[缘由和间隔见挂件说明](../../../docs/widget.md#闲着时她自己找的事)。
+
 右键选「**连看 01–18**」，或直接运行 `npm --prefix apps/widget run preview3d -- --preview=showcase`。啾啾会用约 2 分 42 秒演完[第三版完整样片](../../../docs/img/jiujiu-desktop/v3/day.mp4)里的动作和交接，最后回到发呆。中途可暂停、轻触或改选任一编号。选「跟随啾啾」恢复自动。
 
 [第三版看片页](../../../docs/img/jiujiu-desktop/v3/index.html)默认打开 01:21 收信对照，左边第二版，右边第三版。点「连看 18 段」看全片。支持桌面中号、放大、半速和用方向键逐帧看。开口、合唇、抬眉和笑眼跟着事件变化，全片无声。[第三版记录](../../../docs/jiujiu-motion-v3.md)按编号保留参考、反馈和复核结果。正在运行旧窗口时，先右键退出预览，再双击启动文件才能看到新版。

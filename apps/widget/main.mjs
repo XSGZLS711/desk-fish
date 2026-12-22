@@ -90,6 +90,7 @@ let quitting = false
 let tray = null
 let rendererReady = false
 const desk = widgetDesk()
+let deskTimer = null
 const roomSignal = roomSignals()
 let translationSerial = 0, roomJobId = null
 // 没有私有素材时打出来的包只有经典原画。用户选过的形象照旧保留，换回三维版就恢复。
@@ -224,9 +225,13 @@ function pushDesk(json, force = false) {
     json, force, hidden: deskHidden || suspended,
     enabled: has3d && useDesk && !deskFailed && !CHAT_DEMO && !CAPTURE_DIR,
     packaged: Boolean(app.isPackaged), debug: fish.debugState, activity: fish.activity,
-    delivering: fish.activity === 'happy' && !celebrating,
+    delivering: fish.activity === 'happy' && !celebrating, clock: life?.clock,
   })
   if (update) win.webContents.send('fish:desk', update)
+  // 她自己找的事按时开始、按时收，不等下一次读取。画完一张再放笔。
+  clearTimeout(deskTimer)
+  const wait = desk.dueAt - Date.now()
+  if (Number.isFinite(wait)) deskTimer = setTimeout(() => { pushDesk(); refreshTray() }, Math.max(0, wait))
 }
 
 function pushRoomActivity(json, force = false, completedId = null) {
@@ -1124,6 +1129,7 @@ function menuLines(video) {
   if (deskFailed && useDesk) lines.push({ label: '三维加载失败，已用原画', enabled: false })
   if (state === 'sleep' && fish.night?.nextWakeText) lines.push({ label: `下次醒来：${fish.night.nextWakeText}`, enabled: false })
   if (fish.live) lines.push({ label: `现在：${fish.live.detail ?? LIVE_LABELS[fish.live.phase] ?? fish.live.phase}`, enabled: false })
+  if (desk.pastime) lines.push({ label: `自己待着：${desk.pastime}`, enabled: false })
   for (const label of [lifeText(), growthText()]) if (label) lines.push({ label, enabled: false })
   return lines
 }
@@ -1227,6 +1233,11 @@ ipcMain.on('fish:desk-ready', (event, ok) => {
   deskFailed = ok !== true
   if (deskFailed) pushDesk()
   console.log(deskFailed ? '[桌边] 加载失败，已保留原画' : '[桌边] 三维首帧就绪')
+  refreshTray()
+})
+ipcMain.on('fish:desk-touch', event => {
+  if (event.sender !== win?.webContents || !desk.touch()) return
+  pushDesk()
   refreshTray()
 })
 ipcMain.handle('fish:say', (_event, text) => say(text))

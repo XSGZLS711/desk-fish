@@ -4,6 +4,7 @@ export const previews = {
   activities: '试播 · 从评论区到书桌',
   sharing: '试播 · 想给你看个视频',
   conversation: '试播 · 刷视频时收到留言',
+  leisure: '试播 · 自己待一会儿',
   showcase: '连看 01–18',
   idle: '01　日常发呆',
   drowse: '02　犯困入睡',
@@ -32,7 +33,7 @@ const tasks = {
   research: '查资料', diary: '写日记', sketch: '画画', confirm: '等你回应',
 }
 
-export const isDemo = mode => ['activities', 'conversation', 'sharing'].includes(mode)
+export const isDemo = mode => ['activities', 'conversation', 'sharing', 'leisure'].includes(mode)
 
 // 只认桥明确标出的当前动作。查工具、读旧日记、部署和查看过往方案都不代表正在创作。
 export function deskActivity(live) {

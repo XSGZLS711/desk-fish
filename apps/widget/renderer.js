@@ -406,6 +406,7 @@ import { SURPRISED_MS, ANIM_LOAD_TIMEOUT_MS, ANIM_STALL_MS, spriteFor, spriteSrc
     if (Math.hypot(e.screenX - p.x, e.screenY - p.y) >= CLICK_SLOP_PX) return
     if (p.head) {
       desk.touch()
+      api.deskTouch?.()
     } else if (p.tablet) {
       const label = tablet.poke(e.clientX)
       // 只做本地回应，不覆盖她刚发来的话，也不触发留言、发帖等操作。
