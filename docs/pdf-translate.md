@@ -29,16 +29,18 @@ node packages/pdf-translate/translate.mjs <pdf> [--skip-translation] [--output <
 `uv run --quiet babeldoc --quiet --config babeldoc.toml --files <pdf> --output <dir> --qps 4 --max-pages-per-part 15 --no-auto-extract-glossary --no-mono`。
 服务商和密钥都在 BabelDOC 的 `babeldoc.toml` 里（gitignored），这里不碰。
 
-唯一的差别：`babeldoc` 换成同目录的 `babeldoc_events.py`。它把 `babeldoc.main.create_progress_handler` 换成打印
-`@@fish {json}` 行的版本，其余都走 BabelDOC 自己的 CLI 代码（参数、配置文件、最后的 `✅ Translation complete` 和 `📄 路径`）。
-原因：BabelDOC 的进度条是 rich 画的，不在终端里不刷新，没法解析。
+唯一的差别：多加一个 `--progress-json`。BabelDOC 不画进度条，改成每个事件打印一行带 `"babeldoc_progress": 1` 的 JSON，
+`finish` 事件里有输出文件的路径，格式写在它 README 的 Output Control 一节。
+这是两个项目之间唯一的约定，这边不碰 BabelDOC 的内部代码。
+
+BabelDOC 要用带 `--progress-json` 的版本（我们 `custom` 分支的最新版）。版本太旧时会直接提示去更新。
 
 环境变量：`BABELDOC_DIR`（默认 `~/Projects/Large_Projects/BabelDOC`）、`UV_BIN`（默认 `uv`）。
 
 ## 输出文件
 
 BabelDOC 在 `--no-mono` 下产出 `<名字>.zh.dual.pdf` 和/或 `<名字>.no_watermark.zh.dual.pdf`；
-`pickOutput` 优先无水印的 dual。
+`pickOutput` 从 `finish` 事件里优先挑无水印的 dual。
 
 ## 测试
 
@@ -46,5 +48,5 @@ BabelDOC 在 `--no-mono` 下产出 `<名字>.zh.dual.pdf` 和/或 `<名字>.no_w
 node --test "tests/**/*.test.mjs"
 ```
 
-纯函数用例任何机器都跑；真跑 BabelDOC 的用例需要 `uv` 和 BabelDOC 目录，没有就自动跳过。
+纯函数用例，以及用假 uv 核对命令行约定的用例，任何机器都跑；真跑 BabelDOC 的用例需要 `uv` 和 BabelDOC 目录，没有就自动跳过。
 真跑用 `--skip-translation`，三页的 `tests/fixtures/sample-en.pdf` 约 16 秒，输出到临时目录。

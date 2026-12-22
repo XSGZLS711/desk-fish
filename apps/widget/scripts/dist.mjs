@@ -65,14 +65,14 @@ function parseArch(argv) {
   return raw
 }
 
-/** 只复制翻译模块需要的文件：.mjs 和 .py，跳过 __pycache__、测试之类 */
+/** 只复制翻译模块需要的 .mjs，跳过测试 */
 function copyTranslator() {
   if (!fs.existsSync(path.join(TRANSLATE_SRC, 'index.mjs'))) fail(`找不到翻译模块：${TRANSLATE_SRC}（请在 desk-fish 仓库里跑）`)
   fs.rmSync(TRANSLATE_DST, { recursive: true, force: true })
   fs.mkdirSync(TRANSLATE_DST, { recursive: true })
   const copied = []
   for (const entry of fs.readdirSync(TRANSLATE_SRC, { withFileTypes: true })) {
-    if (!entry.isFile() || !/\.(mjs|py)$/.test(entry.name) || /\.test\.mjs$/.test(entry.name)) continue
+    if (!entry.isFile() || !/\.mjs$/.test(entry.name) || /\.test\.mjs$/.test(entry.name)) continue
     fs.copyFileSync(path.join(TRANSLATE_SRC, entry.name), path.join(TRANSLATE_DST, entry.name))
     copied.push(entry.name)
   }
@@ -141,7 +141,7 @@ async function main() {
     arch,
     icon,
     overwrite: true,
-    asar: false, // 翻译模块要 spawn 包里的 babeldoc_events.py，文件得真实存在于磁盘上
+    asar: false, // 包里的文件保持原样放在磁盘上，下面打完要逐个核对
     prune: true,
     junk: true,
     // 正则匹配的是相对 apps/widget 的路径（以 / 开头）

@@ -4,7 +4,8 @@
  * 参数照用户日常用的 ~/.opencode/bin/tpdf：在 BabelDOC 仓库目录里
  *   uv run --quiet babeldoc --quiet --config babeldoc.toml --files <pdf> --output ~/Desktop
  *       --qps 4 --max-pages-per-part 15 --no-auto-extract-glossary --no-mono
- * 只是把 `babeldoc` 换成同目录的 babeldoc_events.py（见该文件说明），进度就成了可解析的行。
+ * 只是多加一个 `--progress-json`：BabelDOC 不画进度条，改成每个事件打印一行 JSON，
+ * 格式见它 README 的 Output Control 一节。
  *
  * 环境变量：BABELDOC_DIR（默认 ~/Projects/Large_Projects/BabelDOC）、UV_BIN（默认 uv）。
  */
@@ -12,12 +13,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
 export const BABELDOC_DIR = process.env.BABELDOC_DIR || path.join(os.homedir(), 'Projects', 'Large_Projects', 'BabelDOC')
 const UV = process.env.UV_BIN || 'uv'
-const WRAPPER = path.join(HERE, 'babeldoc_events.py')
 
 /** tpdf 里的固定参数 */
 export const DEFAULT_ARGS = ['--qps', '4', '--max-pages-per-part', '15', '--no-auto-extract-glossary', '--no-mono']
@@ -45,26 +43,19 @@ export function stageLabel(stage) {
   return STAGE_ZH[stage] || stage
 }
 
-/** 解析一行 stdout；返回 { kind: 'progress'|'path'|'done'|null, ... } */
+/** 解析一行 stdout：是 BabelDOC 的事件就返回事件对象，日志之类的其它行返回 null */
 export function parseLine(line) {
   const s = String(line).trim()
-  if (s.startsWith('@@fish ')) {
-    try {
-      const ev = JSON.parse(s.slice(7))
-      return { kind: 'progress', ev }
-    } catch { return { kind: null } }
-  }
-  if (s.startsWith('📄 ')) return { kind: 'path', path: s.slice(2).trim() }
-  if (s.startsWith('✅ Translation complete')) return { kind: 'done' }
-  return { kind: null }
+  if (!s.startsWith('{')) return null
+  try {
+    const ev = JSON.parse(s)
+    return ev.babeldoc_progress === 1 ? ev : null
+  } catch { return null }
 }
 
-/** 从打印出来的输出路径里挑最终结果：优先 dual 且 no_watermark，其次任意 dual，最后第一个 */
-export function pickOutput(paths) {
-  if (!paths.length) return null
-  const dual = paths.filter(p => /dual/i.test(path.basename(p)))
-  const clean = dual.find(p => /no_watermark/i.test(path.basename(p)))
-  return clean || dual[0] || paths[0]
+/** 从 finish 事件的 outputs 里挑最终结果：优先无水印的双语版，其次双语版，最后单语版 */
+export function pickOutput(outputs = {}) {
+  return outputs.no_watermark_dual || outputs.dual || outputs.no_watermark_mono || outputs.mono || null
 }
 
 function checkPreconditions(filePath) {
@@ -97,8 +88,8 @@ export function translatePdf(filePath, opts = {}) {
     fs.mkdirSync(outputDir, { recursive: true })
 
     const args = [
-      'run', '--quiet', 'python', WRAPPER,
-      '--quiet', '--config', cfg,
+      'run', '--quiet', 'babeldoc',
+      '--quiet', '--progress-json', '--config', cfg,
       '--files', path.resolve(filePath),
       '--output', outputDir,
       ...DEFAULT_ARGS,
@@ -106,8 +97,7 @@ export function translatePdf(filePath, opts = {}) {
       ...extraArgs,
     ]
     const lines = []
-    const paths = []
-    let done = false
+    let outputs = null
     let lastPercent = null
     const child = spawn(UV, args, { cwd: BABELDOC_DIR, env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' }, stdio: ['ignore', 'pipe', 'pipe'] })
 
@@ -121,17 +111,13 @@ export function translatePdf(filePath, opts = {}) {
       let i
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1)
-        const r = parseLine(line)
-        if (r.kind === 'progress') {
-          const ev = r.ev
-          if (ev.type === 'error') { push('babeldoc error: ' + ev.error); continue }
-          const percent = typeof ev.overall === 'number' ? Math.max(0, Math.min(100, Math.round(ev.overall * 10) / 10)) : (ev.type === 'finish' ? 100 : lastPercent)
-          lastPercent = percent
-          const part = ev.part && ev.parts ? `（${ev.part}/${ev.parts}）` : ''
-          try { onProgress({ stage: ev.stage || (ev.type === 'finish' ? 'Complete' : 'Preparing'), percent, message: `${stageLabel(ev.stage || (ev.type === 'finish' ? 'Complete' : ''))}${part}` }) } catch {}
-        } else if (r.kind === 'path') paths.push(r.path)
-        else if (r.kind === 'done') done = true
-        else if (line.trim()) push(line)
+        const ev = parseLine(line)
+        if (!ev) { if (line.trim()) push(line); continue }
+        if (ev.type === 'error') { push('babeldoc error: ' + ev.error); continue }
+        if (ev.type === 'finish') { outputs = ev.outputs ?? {}; continue }
+        if (typeof ev.overall_progress === 'number') lastPercent = Math.max(0, Math.min(100, Math.round(ev.overall_progress * 10) / 10))
+        const part = ev.part_index && ev.total_parts ? `（${ev.part_index}/${ev.total_parts}）` : ''
+        try { onProgress({ stage: ev.stage || 'Preparing', percent: lastPercent, message: `${stageLabel(ev.stage)}${part}` }) } catch {}
       }
     })
     child.stderr.on('data', (chunk) => { for (const l of chunk.toString('utf8').split('\n')) if (l.trim()) push(l) })
@@ -141,13 +127,16 @@ export function translatePdf(filePath, opts = {}) {
       signal?.removeEventListener('abort', onAbort)
       const log = lines.join('\n')
       if (signal?.aborted) return reject(Object.assign(new Error('已取消'), { log }))
-      const outputPath = pickOutput(paths)
-      if (code === 0 && done && outputPath && fs.existsSync(outputPath)) {
+      if (/unrecognized arguments:.*--progress-json/.test(log)) {
+        return reject(Object.assign(new Error(`BabelDOC 版本太旧，不支持 --progress-json，请更新：${BABELDOC_DIR}`), { log, code }))
+      }
+      const outputPath = pickOutput(outputs ?? {})
+      if (code === 0 && outputPath && fs.existsSync(outputPath)) {
         try { onProgress({ stage: 'Complete', percent: 100, message: '完成' }) } catch {}
         return resolve({ outputPath, log })
       }
       const tail = lines.slice(-20).join('\n')
-      const why = code !== 0 ? `BabelDOC 退出码 ${code ?? sig}` : (!done ? 'BabelDOC 没有报告完成' : '没找到输出文件')
+      const why = code !== 0 ? `BabelDOC 退出码 ${code ?? sig}` : (!outputs ? 'BabelDOC 没有报告完成' : '没找到输出文件')
       reject(Object.assign(new Error(`翻译失败：${why}\n${tail}`), { log, code }))
     })
   })
