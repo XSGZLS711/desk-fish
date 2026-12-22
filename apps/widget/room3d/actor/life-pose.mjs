@@ -3,7 +3,7 @@ import { Vector3 } from '../../spike3d/vendor/three.module.js'
 import { flatHand } from '../../desktop3d/desk-hands.mjs'
 import { rotate } from './rig.mjs'
 import { phase, limitHeight } from './steps.mjs'
-import { lifeDurations, lifeRelease, lifeTargets } from './life.mjs'
+import { lifeDurations, lifeRelease, lifeTargets, pokeDuration } from './life.mjs'
 
 export function lifePose(frame, gesture, now) {
   if (!gesture || frame.walk.moving || !frame.walk.reachable) return
@@ -66,6 +66,22 @@ export function lifePose(frame, gesture, now) {
     pose.p.y -= .013 * drowsy
   }
   return action
+}
+
+// 被戳时缩一下肩、歪头笑。睡着时只嘟囔着晃晃头，不睁眼。结果与生活动作的同名分量相加，
+// 双手、双脚和手里的东西仍由原来的动作决定。
+export function pokePose(poke, now, base) {
+  const t = now - poke?.at
+  if (!(t >= 0 && t < pokeDuration)) return base
+  const pulse = (a, b, c, d) => phase(t, a, b) * (1 - phase(t, c, d))
+  const flinch = pulse(0, .13, .17, .52), tilt = pulse(.12, .46, .82, pokeDuration)
+  const react = poke.asleep
+    ? { roll: .10 * tilt, pitch: .05 * flinch, shoulders: .03 * tilt }
+    : { tilt: .05 * flinch, pitch: .09 * flinch - .06 * tilt, roll: .15 * tilt, shoulders: .06 * tilt,
+      close: .85 * pulse(.02, .10, .14, .34), smile: .55 * tilt, notice: .5 * tilt }
+  const pose = { ...base }
+  for (const [key, value] of Object.entries(react)) pose[key] = (pose[key] ?? 0) + value
+  return pose
 }
 
 // 手腕落点以肩下方的髋心为原点，以米为单位。沿用原指节、袖口与双臂的逆向运动学。

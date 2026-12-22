@@ -1,10 +1,10 @@
 /**
  * 测试替身：可控时钟、假 DOM 元素、在 vm 里跑真实的 renderer.js / room/room.js / main.mjs（Electron 和翻译模块换成替身）。
- * animation.test.mjs、scene.test.mjs 共用；本文件不是测试（没有 .test. 后缀）。
+ * 各个 *.test.mjs 共用；本文件不是测试（没有 .test. 后缀）。
  */
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
@@ -19,16 +19,12 @@ import { statusInterval } from '../desktop3d/follow.mjs'
 import { roomSignals, roomActivity } from '../room3d/activity.mjs'
 import { createRoomLife } from '../room3d/life.mjs'
 import { explainWalkStyle } from '../room3d/walk-style.mjs'
-import * as scene from '../room/lib/scene.mjs'
+import * as life from '../lib/life.mjs'
 import * as interact from '../room/lib/interact.mjs'
 import * as sound from '../room/lib/sound.mjs'
-import * as puppet from '../room/lib/puppet.mjs'
-import * as motion from '../room/lib/motion.mjs'
 
 export const here = fileURLToPath(new URL('..', import.meta.url))
 export const read = (name) => readFileSync(path.join(here, name), 'utf8')
-/** 旧的整套场景（自由走动、合成图、sprite 走路，2026-11-08 首尾帧片子换上之前的 scene2.json）：房间页的走路 / 坐下 / 作息这些机制都还在（熄灯时、没登记片子时照样用），测试拿它测。 */
-export const CLASSIC_SCENE = 'test/fixtures/scene2-classic.json'
 
 export function clock() {
   let now = 0
@@ -77,7 +73,7 @@ export function element() {
 }
 
 /**
- * HTMLVideoElement 的最小替身（房间页的过渡片 #clip）：play() 返回 resolved promise（playRejects 时 rejected），
+ * HTMLVideoElement 的最小替身（挂件的动画 #anim）：play() 返回 resolved promise（playRejects 时 rejected），
  * fire('canplay' | 'ended' | 'error') 手动触发事件；记下 src 变化、play/load/pause 次数。
  */
 export function video() {
@@ -228,10 +224,10 @@ export function main(ui, argv = ['electron', '.'], { packaged = null } = {}) {
   const windows = browserWindowDouble(ui.send)
   const pdf = translationFiles()
   const context = vm.createContext({
-    ...room, ...scene, Date, AbortSignal, JSON, Buffer, ...ui.time, console: { log: (...s) => logs.push(s.join(' ')), warn: (...s) => logs.push(s.join(' ')), error: (...s) => logs.push(s.join(' ')) },
+    ...room, ...life, Date, AbortSignal, JSON, Buffer, ...ui.time, console: { log: (...s) => logs.push(s.join(' ')), warn: (...s) => logs.push(s.join(' ')), error: (...s) => logs.push(s.join(' ')) },
     BrowserWindow: windows.BrowserWindow,
     URL, path, fileURLToPath, AbortController, ...shares, resolveTranslatorUrl, os: { homedir: () => '/tmp' },
-    fs: { ...pdf.fs, readFileSync, readdirSync }, writePdf: pdf.writePdf,
+    fs: { ...pdf.fs, readFileSync }, writePdf: pdf.writePdf,
     missingModels: packaged ? () => packaged.models ? [] : ['desktop3d/models/standing/jiujiu-h35.glb'] : missingModels,
     signalTranslation: () => () => {}, widgetDesk, statusInterval, roomSignals,
     process: { argv, env: {}, platform: 'darwin' },
@@ -260,7 +256,7 @@ export function main(ui, argv = ['electron', '.'], { packaged = null } = {}) {
 }
 
 // 用同一个窗口的主框架转发 preload 消息。只传给对应的页面，不把小屋事件串给挂件。
-export function preloadRoom(app, win, sceneJson = JSON.parse(read('assets/room2/scene2.json'))) {
+export function preloadRoom(app, win, options = {}) {
   const sender = win.webContents
   sender.mainFrame = { url: new URL('../room/index.html', import.meta.url).href }
   const event = { sender, senderFrame: sender.mainFrame }
@@ -283,26 +279,32 @@ export function preloadRoom(app, win, sceneJson = JSON.parse(read('assets/room2/
     navigator: { userActivation: activation },
     get document() { return room?.run('document') },
   })
-  room = roomRenderer({ fish: api, random: () => .5, sceneJson })
+  room = roomRenderer({ fish: api, random: () => .5, ...options })
   return { room, api, sent, event, activation }
 }
 
 /**
- * 在 vm 里跑 room/room.js（独立房间场景页）。
- * @param {{ sceneJson?: object|null, fetchOk?: boolean, search?: string, fish?: object|null, screen?: { width: number, height: number }, reduced?: boolean, withClip?: boolean }} options
- *   sceneJson：fetch 返回的 scene2.json 内容（null = fetch 失败）；fish：window.fish 替身（null = 浏览器直接打开）；search：location.search；
- *   withClip：页面上有没有过渡片 <video id="clip">（video() 替身，ui.clip）。
+ * 在 vm 里跑 room/room.js（小屋页面）和真实的 room3d/controller.mjs，元素按 room/index.html 里的 id 建。
+ * @param {{ search?: string, fish?: object|null, reduced?: boolean, random?: Function|null, createStage?: Function }} options
+ *   fish：window.fish 替身（null = 浏览器直接打开）；search：location.search；random：固定随机数；
+ *   createStage：三维画面替身，不给就一直停在载入中。页面要等一轮 settled() 才接好小屋。
  */
-export function roomRenderer({ search = '', sceneJson = JSON.parse(read(CLASSIC_SCENE)), fetchOk = true, fish = {}, screen = { width: 960, height: 640 }, reduced = false, imagesLoad = true, withClip = true, random = null } = {}) {
+export function roomRenderer({ search = '', fish = {}, reduced = false, random = null, createStage = () => new Promise(() => {}) } = {}) {
   const time = clock()
-  const ids = ['stage', 'bg', 'things', 'actor', 'pose-a', 'pose-b', 'rain', 'lamp', 'lampoff', 'lamp-tint-clip', 'steam', 'bubble', 'growth', 'phone-screen', 'laptop-screen',
-    'desk-shares', 'share-panel', 'share-list', 'share-status', 'share-refresh', 'share-close']
+  const html = read('room/index.html')
   let activeElement = null
-  function focus() { activeElement = this }
-  const els = Object.fromEntries(ids.map((id) => [id, Object.assign(element(), { focus })]))
-  for (const el of Object.values(els)) el.hidden = false
+  function focus() { activeElement = this; this.focused = true }
+  /** 同一个元素上房间页和控制器都会挂监听，按顺序都触发。 */
+  function part(props) {
+    const el = Object.assign(element(), { hidden: false, focus }, props)
+    el.addEventListener = (name, listener) => {
+      const previous = el.listeners[name]
+      el.listeners[name] = (event) => { previous?.(event); listener(event) }
+    }
+    return el
+  }
+  const els = Object.fromEntries(Array.from(html.matchAll(/<\w+[^>]*? id="([^"]+)"[^>]*>/g), ([tag, id]) => [id, part({ hidden: / hidden[ >]/.test(tag) })]))
   // 模拟原生对话框自动聚焦「收起」。关掉时立即改变 open，close 事件排到下一轮。
-  els['desk-shares'].hidden = true
   Object.assign(els['share-panel'], {
     open: false,
     showModal() { this.open = true; els['share-close'].focus() },
@@ -313,67 +315,66 @@ export function roomRenderer({ search = '', sceneJson = JSON.parse(read(CLASSIC_
       time.setTimeout(() => this.listeners.close?.(), 0)
     },
   })
+  els['desk-shares'].click = () => els['desk-shares'].listeners.click()
   els['share-list'].replaceChildren = function (...children) {
     if (this.children.includes(activeElement)) activeElement = null
     this.children = children
   }
-  if (withClip) els.clip = video()
-  els['pose-a'].classList.add('active')
-  const text = element()
+  const view = els['room3d-view']
+  view.replaceChildren = (...children) => {
+    view.children = children
+    for (const child of children) child.remove = () => { view.children = view.children.filter((el) => el !== child) }
+  }
+  const cameras = Array.from(html.matchAll(/data-shot="(\w+)"/g), ([, shot]) => part({ dataset: { shot } }))
+  els['room3d-controls'].querySelectorAll = () => cameras
+  for (const id of ['room3d-walk', 'room3d-replay']) { const label = element(); els[id].querySelector = () => label }
+  const text = element(), task = element()
   els.bubble.querySelector = () => text
-  // 亮屏卡片里的几个小元素（时间、消息、任务）
-  const screenParts = { time: element(), msg: element(), task: element() }
-  els['phone-screen'].querySelector = (sel) => screenParts[sel.replace('.', '')] ?? null
-  els['laptop-screen'].querySelector = (sel) => screenParts[sel.replace('.', '')] ?? null
+  els['laptop-screen'].querySelector = () => task
   const callbacks = {}
-  const readyInfo = []
   const interactions = [] // window.fish.interact(kind) 报上来的互动
+  let ready = 0
   const api = fish === null ? null : {
-    ...Object.fromEntries(['State', 'Bubble', 'ChatIncoming', 'ChatReply', 'TranslateDone', 'Growth', 'Life', 'ChatLatest', 'RoomSound', 'RoomGo'].map((name) => [`on${name}`, (cb) => { callbacks[name] = cb }])),
-    roomReady: (info) => readyInfo.push({ ...info }),
-    sceneConfig: async () => ({ scene: sceneJson, error: sceneJson ? null : '没有' }),
+    ...Object.fromEntries(['State', 'Bubble', 'ChatIncoming', 'ChatReply', 'TranslateDone', 'Growth', 'Life', 'RoomSound'].map((name) => [`on${name}`, (cb) => { callbacks[name] = cb }])),
+    roomReady: () => { ready++ },
+    roomConfig: async () => ({ packaged: true, has3d: true }),
     interact: (kind) => interactions.push(kind),
     ...fish,
   }
-  const created = []
-  const documentElement = element()
-  const windowListeners = {}
-  const docListeners = {}
-  const fetched = []
+  const media = Object.assign(element(), { matches: reduced })
+  const windowListeners = {}, docListeners = {}
   const context = vm.createContext({
-    ...scene, ...room, ...interact, ...sound, ...puppet, ...motion, roomActivity, createRoomLife, explainWalkStyle, Date, Math: random ? Object.create(Math, { random: { value: random } }) : Math, JSON, URLSearchParams, console, Uint8Array, Number, Boolean, String, Object, Array, // random：固定随机数（走路弯度、循环间隔……）
+    ...room, ...life, ...interact, ...sound, roomActivity, createRoomLife, explainWalkStyle, Date, JSON, URLSearchParams,
+    console: { ...console, warn() {} },
+    Math: random ? Object.create(Math, { random: { value: random } }) : Math,
     setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, requestAnimationFrame: (fn) => time.requestAnimationFrame(fn), cancelAnimationFrame: (id) => time.cancelAnimationFrame(id),
     performance: { now: time.now },
     location: { search },
-    fetch: async (url) => { fetched.push(url); if (!fetchOk) throw new Error('fetch 不可用'); return { ok: true, json: async () => sceneJson } },
-    window: { fish: api, innerWidth: screen.width, innerHeight: screen.height, addEventListener(name, fn) { windowListeners[name] = fn }, matchMedia: () => ({ matches: reduced, addEventListener() {} }) },
+    createStage,
+    window: { fish: api, addEventListener(name, fn) { const before = windowListeners[name]; windowListeners[name] = (event) => { before?.(event); fn(event) } }, matchMedia: () => media },
     document: {
-      readyState: 'complete', visibilityState: 'visible', documentElement,
+      readyState: 'complete', visibilityState: 'visible', body: part(),
       get activeElement() { return activeElement },
-      getElementById: (id) => els[id],
-      createElement: (tag) => { const el = element(); el.tag = tag; el.hidden = false; el.focus = focus; if (tag === 'img') { el.complete = imagesLoad; el.naturalWidth = imagesLoad ? 300 : 0; el.naturalHeight = imagesLoad ? 400 : 0 } created.push(el); return el },
+      getElementById: (id) => els[id] ?? null,
+      createElement: (tag) => part({ tag }),
       addEventListener(name, fn) { (docListeners[name] ??= []).push(fn) },
     },
   })
+  const controller = read('room3d/controller.mjs').replace(/^import .*$/gm, '').replace(/^export /gm, '')
+  vm.runInContext(`var bindRoom = (() => {\n${controller}\nreturn options => bindRoom(options, createStage)\n})()`, context)
   vm.runInContext(read('room/room.js').replace(/^import \{[\s\S]*?\} from '[^']+'\n/gm, ''), context)
-  const roomDemo = () => vm.runInContext('window.roomDemo', context)
   return {
-    time, els, text, api, callbacks, readyInfo, created, documentElement, windowListeners, fetched, interactions, screenParts,
-    clip: els.clip ?? null, stage: els.stage, actor: els.actor, poses: [els['pose-a'], els['pose-b']], bubble: els.bubble, rain: els.rain, lamp: els.lamp, lampOff: els.lampoff, tintClip: els['lamp-tint-clip'], steam: els.steam, growth: els.growth,
+    time, els, text, task, api, media, cameras, callbacks, windowListeners, interactions,
+    stage: els.stage, bubble: els.bubble, growth: els.growth,
+    ready: () => ready,
+    demo: () => context.window.roomDemo,
+    mode: () => context.document.body.dataset.room3d,
     send: (name, payload) => callbacks[name]?.(payload),
+    key: (key) => { for (const fn of docListeners.keydown ?? []) fn({ key, target: context.document.body, preventDefault() {} }) },
     visible(shown) {
       context.document.visibilityState = shown ? 'visible' : 'hidden'
       for (const fn of docListeners.visibilitychange ?? []) fn()
     },
-    demo: roomDemo,
-    /** 当前显示的那张图的 src */
-    shown: () => { const active = els['pose-a'].classList.contains('active') ? els['pose-a'] : els['pose-b']; return active.src },
-    place: () => ({ x: parseFloat(els.actor.properties['--x']), y: parseFloat(els.actor.properties['--y']), height: parseFloat(els.actor.properties['--h']), facing: Number(els.actor.properties['--facing']) }),
-    /** 组件名 → { el, shown（当前显示那张 <img> 的 src）, scale, z } */
-    things: () => Object.fromEntries(els.things.children.map((el) => {
-      const active = el.children.find((img) => img.classList.contains('active'))
-      return [el.dataset.name, { el, shown: active?.src, scale: Number(active?.properties['--s']), z: Number(el.properties['--z']) }]
-    })),
     settled: () => new Promise((resolve) => setImmediate(resolve)),
     run: (code) => vm.runInContext(code, context),
   }

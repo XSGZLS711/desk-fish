@@ -2,13 +2,16 @@
 import { lifeDurations, lifeRelease, lifeTargets } from './actor/life.mjs'
 
 const heading = { bed: '困了，回床边', window: '去窗边看看', plush: '去找小鲸鱼', rug: '在地毯上散步' }
-const doing = { bed: '打个盹', stretch: '睡醒伸个懒腰', window: '看看窗外', plush: '摸摸小鲸鱼' }
+const doing = { bed: '打个盹', roused: '被你叫醒了', stretch: '睡醒伸个懒腰', window: '看看窗外', plush: '摸摸小鲸鱼' }
 const near = (p, target) => p && Math.hypot(p.x - target.x, p.z - target.z) < .001
+
+// 被叫醒后留在床边这么久，作息还在休息就接着睡。
+const rouseTime = 30
 
 export function createRoomLife({ random = Math.random, walkStyle, preview = false }) {
   const mode = { autonomous: true, orbit: 0, walk: { style: 'daily', target: null } }
   let caption, pose, goal, atRest, next = 0, napEnd = 0, first = true
-  let cooldown = {}
+  let cooldown = {}, rousedUntil = 0
   const delay = (min, span) => min + random() * span
   function go(name) {
     goal = name
@@ -50,6 +53,7 @@ export function createRoomLife({ random = Math.random, walkStyle, preview = fals
   }
 
   function step(now, { asleep = false } = {}) {
+    if (now < rousedUntil) asleep = false
     if (!caption) {
       mode.walk.start = asleep ? lifeTargets.bed : { ...lifeTargets.bed, yaw: -.68 }
       if (asleep) act('bed', now - lifeDurations.bed)
@@ -90,6 +94,12 @@ export function createRoomLife({ random = Math.random, walkStyle, preview = fals
     if (now < next) return
     if (gesture) {
       mode.gesture = null
+      if (gesture.name === 'stretch' && now < rousedUntil) {
+        rest('bed', now)
+        caption = doing.roused
+        next = rousedUntil
+        return
+      }
       if (gesture.name === 'stretch') return go('window')
       return rest(gesture.name, now)
     }
@@ -101,6 +111,12 @@ export function createRoomLife({ random = Math.random, walkStyle, preview = fals
   return {
     mode, step, get caption() { return caption },
     observe(position) { pose = position },
+    // 只有真的在床边打盹才叫得醒。正走过去犯困时还醒着。
+    get napping() { return mode.gesture?.name === 'bed' && mode.gesture.until == null },
+    rouse(now) {
+      rousedUntil = now + rouseTime
+      napEnd = Math.min(napEnd, now)
+    },
     // 接管时沿用还在空中的那只脚。交还时从最后落点继续，绝不倒带回接管前的位置。
     take(now) {
       if (mode.gesture) release(now)
@@ -116,6 +132,7 @@ export function createRoomLife({ random = Math.random, walkStyle, preview = fals
       first = false
       // 重走会重设时钟。过往的冷却期限不能妨碍这次散步结束后的选择。
       cooldown = {}
+      rousedUntil = 0
       napEnd = now
       rest('rug', now)
     },

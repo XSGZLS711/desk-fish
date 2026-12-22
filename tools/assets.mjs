@@ -8,7 +8,7 @@ const root = process.cwd()
 const list = 'assets.manifest.json'
 const metadata = new Set(['.git', '.gitattributes', '.gitignore', 'README.md'])
 const allowed = [
-  /^apps\/widget\/(assets\/room2\/rigs\/[^/]+\.(png|json)|room3d\/scene\/room\.glb)$/,
+  /^apps\/widget\/room3d\/scene\/room\.glb$/,
   /^docs\/(blender\/.+\.(glb|blend|png|webp|jpg|mp4)|blender\/.+\/blender_assets\.cats\.txt|img\/jiujiu-.+\.(png|mp4))$/,
   /^prototypes\/lighthouse\/(studio\/models\/[^/]+\.(glb|json)|studio\/pigment\/[^/]+\.png|art\/[^/]+\.jpg|motion\/studio\/greeting\.json|reflection-data\.mjs)$/,
 ]

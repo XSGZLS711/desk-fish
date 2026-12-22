@@ -8,21 +8,20 @@
  * - `--smoke`：渲染层报 ready（人物 sprite 解码完）就打印 smoke ok 退出 0；10 秒没报打印 smoke timeout 退出 1。
  * - 其它开关：`--skip-translation`（或 DESK_FISH_SKIP_TRANSLATION=1）离线翻译；`--state=<状态>` 启动即锁定某个状态；
  *   `--translate=<pdf>` 启动后直接翻这个文件（等同拖进来）；`--capture=<目录>` 把每个状态截成 PNG 后退出。
- * - 独立房间场景：点她 openRoom() 开一个普通的、可缩放的窗口加载 room/index.html（组件化场景，布局在 assets/room2/scene2.json），
+ * - 啾啾的小屋：点她 openRoom() 开一个普通的、可缩放的窗口加载 room/index.html（立体小屋，模型在 room3d/scene/room.glb），
  *   大小位置记在 widget.json 的 room 字段，关闭只是隐藏。
  *   send() 把状态/气泡/消息同时推给两个窗口。
- *   `--room-demo` 启动直接开房间并自动演示（最后一段按一天作息走一遍）；`--capture` 多截 room-* 十张；`--smoke` 还要房间页报 room:ready（hasScene）。
+ *   `--capture` 多截 room 和 room-growth 两张；`--smoke` 还要房间页报 room:ready（只查页面，不载入模型）。
  * - 她的生活：每 60 秒 GET /desk-fish/life（作息、在做什么、天气），normalizeLife 后推给两个窗口 fish:life（房间页用）；
- *   拿不到（旧桥插件没有这条路由、离线）就推 null，房间照旧只跟状态走。托盘第二行显示一句摘要。
+ *   拿不到（旧桥插件没有这条路由、离线）就推 null，小屋只跟状态走。托盘第二行显示一句摘要。
  *   调试菜单锁定了状态时也推 null：房间只跟锁定的状态走（不然作息压过它，房间里看不出切换）。
  * - 房间窗口显示时挂件藏起来，房间关了（藏起来）再放回来；用户自己点「隐藏啾啾」藏掉的不碰。
  * - 她此刻在干什么：status 的 fish.live（桥订阅 DSH 会话事件）新鲜时 mapStatus 优先用它选表情、拿 detail 弹气泡（最近弹过的同一句不再弹）；
  *   刚开始回话（replying）就接上看手机（fish:chat-incoming），她的回复照旧从 chat.latest 来；
- *   live 并进 fish:life 一起推给房间页（life.live，变了才推），房间按它去书桌 / 拿手机。旧桥插件没有 live 时一切照旧。
+ *   live 并进 fish:life 一起推给房间页（life.live，变了才推），小屋按它判断她醒没醒、笔记本上写什么。旧桥插件没有 live 时一切照旧。
  * - 养成：每 5 分钟 GET /desk-fish/growth（等级、称号、进度、计数、最近的回忆），normalizeGrowth 后推给房间页 fish:growth（右键她显示状态条）；
- * - 房间互动（2026-11-09）：房间页 room:interact 报上来的戳她 / 点家具攒着，去抖 3 秒后 POST /desk-fish/interact 给桥插件（成长 + 当日汇总记忆）；
+ * - 房间互动（2026-11-09）：房间页 room:interact 报上来的戳她、点台灯和笔记本攒着，去抖 3 秒后 POST /desk-fish/interact 给桥插件（成长 + 当日汇总记忆）；
  *   桥不在线就留着每分钟重试，退出前写进 widget.json 的 interact。托盘「房间音效」开关记在 widget.json 的 sound，推给房间页 fish:room-sound；
- *   status 里老大最近一条消息（chat.latest）变了就推 fish:chat-latest（房间里点床头柜手机亮屏用）。
  *   新升一级、新得称号时她开心一下（happy + 气泡，两个窗口都看得到），庆祝过的记在 widget.json 的 growth（{ level, titles }），同一个只庆祝一次；
  *   第一次拿到只记下来不庆祝。拿不到（旧桥插件 404、离线）就推 null，房间不显示状态条。
  */
@@ -43,8 +42,7 @@ import { signalTranslation } from './lib/translation-signal.mjs'
 import { widgetDesk } from './desktop3d/widget.mjs'
 import { statusInterval } from './desktop3d/follow.mjs'
 import { roomSignals } from './room3d/activity.mjs'
-import { SCENE_FILE, SCENE_SPRITE_DIRS, parseScene } from './room/lib/scene.mjs'
-import { normalizeLife, sampleLife, IDLE_ROTATE_MS } from './room/lib/scene.mjs'
+import { normalizeLife } from './lib/life.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 // 正常只用回环转发的 57544；DESK_FISH_DSH_URL 只给本机测试桥插件用（例如 http://127.0.0.1:3998/）
@@ -53,6 +51,7 @@ const STATUS_URL = `${DSH_URL}desk-fish/status`
 const DESK_FISH_HOME = path.join(os.homedir(), '.desk-fish')
 const KEY_FILE = path.join(DESK_FISH_HOME, 'bridge.key')
 const POSITION_FILE = path.join(DESK_FISH_HOME, 'widget.json')
+const ROOM_MODEL = path.join(HERE, 'room3d', 'scene', 'room.glb')
 const PDF_TRANSLATE_URL = resolveTranslatorUrl(import.meta.url) // 打包后用 vendor/pdf-translate，仓库里回退到 packages/pdf-translate
 const FETCH_TIMEOUT_MS = 5_000
 const SMOKE_TIMEOUT_MS = 10_000
@@ -65,7 +64,6 @@ const ROOM_H = 640
 const argv = process.argv.slice(1)
 const SMOKE = argv.includes('--smoke')
 const CHAT_DEMO = argv.includes('--chat-demo')
-const ROOM_DEMO = argv.includes('--room-demo')
 const startStateArg = (argv.find((a) => a.startsWith('--state=')) ?? '').slice('--state='.length)
 const CAPTURE_DIR = (argv.find((a) => a.startsWith('--capture=')) ?? '').slice('--capture='.length) || null
 const TRANSLATE_ARG = (argv.find((a) => a.startsWith('--translate=')) ?? '').slice('--translate='.length) || null
@@ -83,7 +81,7 @@ const LABELS = {
 
 /** @type {BrowserWindow|null} */
 let win = null
-/** @type {BrowserWindow|null} 独立房间场景窗口（room/index.html），关了只是隐藏 */
+/** @type {BrowserWindow|null} 啾啾的小屋窗口（room/index.html），关了只是隐藏 */
 let roomWin = null
 let roomReady = false
 let roomBounds = null // widget.json 的 room 字段：{ x, y, width, height }
@@ -113,7 +111,7 @@ let soundEnabled = true // widget.json 的 sound.enabled：托盘「房间音效
 let interactPending = {} // widget.json 的 interact：还没报给桥插件的互动 { poke: 3, … }
 let interactTimer = null
 let interactSending = false
-let chatLatestKey = null // 上次推给房间页的 chat.latest
+let chatLatestKey = null // 老大最近一条消息的去重键，变了就让书桌的分享列表重读
 let chatSeeded = false // 第一次拿到 chat 只记下来，不把启动前的旧消息/旧回复演一遍
 let lastIncomingSeen = null
 let lastReplySeen = null // replyKey(chat.latest)
@@ -200,7 +198,6 @@ const fish = {
   liveKey: null, // 上一次推给房间页的 live（phase|since|detail），变了才推
   liveSeen: [], // 最近弹过的 live 气泡：[{ text, at }]，LIVE_SEEN_MS 内同一句不再弹
   liveReplySince: null, // 已经为哪一次回话（replying 的 since）接过看手机
-  chatLatest: null, // 老大最近一条消息 { at, owner, fish }（推给房间页 fish:chat-latest）
 }
 const LIVE_SEEN_MS = 10 * 60_000
 const LIVE_SEEN_MAX = 8
@@ -233,7 +230,7 @@ function pushDesk(json, force = false) {
 }
 
 function pushRoomActivity(json, force = false, completedId = null) {
-  if (SMOKE || CHAT_DEMO || ROOM_DEMO || CAPTURE_DIR) return
+  if (SMOKE || CHAT_DEMO || CAPTURE_DIR) return
   const ready = roomReady && roomWin && !roomWin.isDestroyed()
   const paused = !ready || !roomWin.isVisible?.() || suspended || !!fish.debugState
   const update = roomSignal({ json, force, paused, jobId: roomJobId, completedId })
@@ -276,19 +273,6 @@ function setDebugState(state) {
   fish.debugState = STATES.includes(state) ? state : null
   pushState()
   pushLife() // 锁定时推 null（房间只跟状态走），恢复自动时把作息推回去
-}
-
-// 调试：房间里直接让她去某个地方（压过作息和「出去逛」），null = 她自己定。只记在内存里，重启就没了。
-const ROOM_GO = [['window', '去窗边'], ['rug', '去地毯上看书'], ['desk', '去书桌'], ['bed', '回床沿']]
-let roomGo = null
-function pushRoomGo() {
-  if (roomWin && !roomWin.isDestroyed() && roomReady) roomWin.webContents.send('room:go', { target: roomGo })
-}
-function setRoomGo(target) {
-  roomGo = ROOM_GO.some(([t]) => t === target) ? target : null
-  if (roomGo) openRoom() // 房间没开就开起来（开好后 room:ready 里再推一次），不然看不到
-  pushRoomGo()
-  refreshTray()
 }
 
 function readBridgeKey() {
@@ -386,7 +370,6 @@ async function poll() {
     pushState(json)
     const replyStarted = !CHAT_DEMO && startLiveReply(live, json?.inbox?.pending)
     const chatChanged = !CHAT_DEMO && view.state !== 'offline' && processChat(json.chat)
-    if (view.state !== 'offline') pushChatLatest(json.chat?.latest ?? null)
     updateShareSource(json?.chat?.latest, view.state === 'offline')
     if ((liveChanged && life) || (resumed && lifeTimer)) pushLife()
     const log = `[poll] state=${view.state}${view.badge ? ' badge' : ''}${live ? ' live=' + live.phase : ''}${fish.lastError ? ' error=' + fish.lastError : ''}`
@@ -412,7 +395,7 @@ function setPollInterval() {
 }
 
 function startPolling() {
-  if (pollTimer || SMOKE || CAPTURE_DIR || ROOM_DEMO) return
+  if (pollTimer || SMOKE || CAPTURE_DIR) return
   setPollInterval()
   poll()
   startLifePolling() // life 和状态一起轮询（60 秒一次）
@@ -444,7 +427,7 @@ function resumePolling() {
 }
 
 // ───────────────────────── 她的生活（/desk-fish/life） ─────────────────────────
-// 每 60 秒拉一次，推给房间页（fish:life）。拉不到（旧桥插件没这条路由、断网）就推 null，房间照旧只跟状态走。
+// 每 60 秒拉一次，推给房间页（fish:life）。拉不到（旧桥插件没这条路由、断网）就推 null，小屋只跟状态走。
 // 桥插件只在 DSH 启动时加载：Windows 上没重启 DSH 之前这里一直是 404，挂件照常用。
 
 const LIFE_URL = `${DSH_URL}desk-fish/life`
@@ -495,7 +478,7 @@ async function pollLife() {
     if (epoch !== pollEpoch || quitting) return
     awaitingLife = false
     life = result.life
-    if (result.error && result.error !== lifeError) console.log(`[life] 拿不到：${result.error}（房间照旧只跟状态走）`)
+    if (result.error && result.error !== lifeError) console.log(`[life] 拿不到：${result.error}（小屋只跟状态走）`)
     lifeError = result.error
     if (life) console.log(`[life] ${life.clock?.phase ?? '?'} · ${life.activity.kind} · ${life.weather.kind}`)
     pushLife()
@@ -507,7 +490,7 @@ async function pollLife() {
 }
 
 function startLifePolling() {
-  if (lifeTimer || SMOKE || CAPTURE_DIR || ROOM_DEMO) return
+  if (lifeTimer || SMOKE || CAPTURE_DIR) return
   pollLife()
   lifeTimer = setInterval(pollLife, LIFE_POLL_MS)
 }
@@ -587,7 +570,7 @@ async function pollGrowth() {
 }
 
 function startGrowthPolling() {
-  if (growthTimer || SMOKE || CAPTURE_DIR || ROOM_DEMO) return
+  if (growthTimer || SMOKE || CAPTURE_DIR) return
   pollGrowth()
   growthTimer = setInterval(pollGrowth, GROWTH_POLL_MS)
 }
@@ -605,7 +588,7 @@ function lifeText() {
   return parts.join(' · ')
 }
 
-// ───────────────────────── 房间互动：音效开关、老大最近一条消息、上报桥插件 ─────────────────────────
+// ───────────────────────── 房间互动：音效开关、上报桥插件 ─────────────────────────
 
 function pushRoomSound() { send('fish:room-sound', { enabled: soundEnabled }) }
 function setRoomSound(enabled) {
@@ -614,23 +597,13 @@ function setRoomSound(enabled) {
   pushRoomSound()
   refreshTray()
 }
-/** 老大最近一条消息（status 的 chat.latest）变了才推给房间页；force 时（房间刚开）照推。 */
-function pushChatLatest(latest, force = false) {
-  const value = latest && typeof latest === 'object' ? { at: latest.at ?? null, owner: typeof latest.owner === 'string' ? latest.owner : '', fish: typeof latest.fish === 'string' ? latest.fish : '' } : null
-  const key = value ? replyKey(value) : null
-  fish.chatLatest = value
-  if (!force && key === chatLatestKey) return
-  chatLatestKey = key
-  send('fish:chat-latest', value)
-}
-
 // 小屋书桌只在展开时读取笔记。复用状态轮询来发现新记录，合起后不留视频列表，也不上报互动。
 const ROOM_PAGE = new URL('./room/index.html', import.meta.url).href
 let sharePanel = null, shareSerial = 0
 let shareSource = [null, null, null]
 function roomRequest(event) {
   if (!roomReady || !roomWin || roomWin.isDestroyed() || !roomWin.isVisible()) return false
-  if (SMOKE || CAPTURE_DIR || ROOM_DEMO || CHAT_DEMO || quitting) return false
+  if (SMOKE || CAPTURE_DIR || CHAT_DEMO || quitting) return false
   return event.sender === roomWin.webContents && event.senderFrame === event.sender.mainFrame &&
     event.senderFrame?.url === ROOM_PAGE
 }
@@ -641,7 +614,8 @@ function resetRoomShares(watching = false) {
 }
 
 function updateShareSource(latest, offline) {
-  // 手机的去重键没有渠道和视频号。同一时刻、同一句话也可能分享两条不同视频。
+  if (!offline) chatLatestKey = latest ? replyKey({ at: latest.at ?? null, owner: latest.owner ?? '', fish: latest.fish ?? '' }) : null
+  // 去重键没有渠道和视频号。同一时刻、同一句话也可能分享两条不同视频。
   const next = offline ? null : [chatLatestKey, latest?.channel ?? null, latest?.bv ?? null]
   if (next === shareSource || (next && shareSource && next.every((value, i) => value === shareSource[i]))) return
   shareSource = next
@@ -964,7 +938,7 @@ function initialPosition() {
 
 /** 把挂件位置、房间大小位置、庆祝过的成长、音效开关、没报出去的互动一起写进 widget.json（演示、截图、smoke 不写）。 */
 function saveWidgetState() {
-  if (SMOKE || CAPTURE_DIR || CHAT_DEMO || ROOM_DEMO) return
+  if (SMOKE || CAPTURE_DIR || CHAT_DEMO) return
   try {
     fs.mkdirSync(DESK_FISH_HOME, { recursive: true })
     const saved = { x: floating.x, y: floating.y }
@@ -980,7 +954,7 @@ function saveWidgetState() {
 }
 
 function savePositionSoon() {
-  if (SMOKE || CAPTURE_DIR || CHAT_DEMO || ROOM_DEMO) return
+  if (SMOKE || CAPTURE_DIR || CHAT_DEMO) return
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
     if (!win || win.isDestroyed()) return
@@ -1077,10 +1051,10 @@ function initialRoomBounds() {
 }
 
 /**
- * 打开独立房间场景：普通窗口（有标题栏、可缩放），加载 room/index.html，同一份 preload。
- * 已经有就直接显示（关闭只是隐藏，再开秒出）。demo 时带 ?demo=1 自动演示。
+ * 打开啾啾的小屋：普通窗口（有标题栏、可缩放），加载 room/index.html，同一份 preload。
+ * 已经有就直接显示（关闭只是隐藏，再开秒出）。
  */
-function openRoom({ show = true, demo = false } = {}) {
+function openRoom({ show = true } = {}) {
   if (roomWin && !roomWin.isDestroyed()) {
     if (show) { roomWin.show(); roomWin.focus() }
     return roomWin
@@ -1124,29 +1098,9 @@ function openRoom({ show = true, demo = false } = {}) {
   roomWin.on('show', onRoomShown)
   roomWin.on('hide', onRoomHidden)
   roomWin.once('ready-to-show', () => { if (show) roomWin.show() })
-  roomWin.loadFile(path.join(HERE, 'room', 'index.html'), demo ? { query: { demo: '1' } } : undefined)
-  console.log(`[room] 房间窗口 ${bounds.width}x${bounds.height} @ ${bounds.x},${bounds.y}${demo ? '（演示）' : ''}`)
+  roomWin.loadFile(path.join(HERE, 'room', 'index.html'))
+  console.log(`[room] 房间窗口 ${bounds.width}x${bounds.height} @ ${bounds.x},${bounds.y}`)
   return roomWin
-}
-
-/**
- * 房间页要的配置：场景文件 assets/room2/scene2.json（校验过；页面自己 fetch 不到时的后路）+ 各 sprite 目录里有哪些图（名字 → 相对 apps/widget 的路径，
- * 页面预加载就不用逐个目录试）。场景文件坏了 scene 为 null，错误写进日志和返回值。
- */
-function sceneConfig() {
-  const listing = {}
-  for (const dir of SCENE_SPRITE_DIRS) {
-    try { listing[dir] = fs.readdirSync(path.join(HERE, dir)).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4)) } catch { listing[dir] = [] }
-  }
-  const sprites = {}
-  for (const dir of SCENE_SPRITE_DIRS) for (const name of listing[dir]) if (!(name in sprites)) sprites[name] = `${dir}/${name}.png`
-  try {
-    return { scene: parseScene(JSON.parse(fs.readFileSync(path.join(HERE, SCENE_FILE), 'utf8'))), sprites, packaged: Boolean(app.isPackaged), has3d, error: null }
-  } catch (err) {
-    const error = `读 ${SCENE_FILE} 失败：${err?.message || err}`
-    console.warn(`[room] ${error}`)
-    return { scene: null, sprites, packaged: Boolean(app.isPackaged), has3d, error }
-  }
 }
 
 // ───────────────────────── 托盘 ─────────────────────────
@@ -1200,20 +1154,12 @@ function buildMenu(lines = menuLines(desk.video())) {
     {
       label: '调试',
       submenu: [
-        { label: '恢复自动（跟随 DSH）', type: 'radio', checked: fish.debugState === null, click: () => { setDebugState(null); setRoomGo(null) } },
+        { label: '恢复自动（跟随 DSH）', type: 'radio', checked: fish.debugState === null, click: () => setDebugState(null) },
         ...STATES.map((s) => ({
           label: `切到 ${s}（${LABELS[s]}）`,
           type: 'radio',
           checked: fish.debugState === s,
           click: () => setDebugState(s),
-        })),
-        { type: 'separator' },
-        { label: '房间：她自己定去哪', type: 'radio', checked: roomGo === null, click: () => setRoomGo(null) },
-        ...ROOM_GO.map(([target, label]) => ({
-          label: `房间：${label}`,
-          type: 'radio',
-          checked: roomGo === target,
-          click: () => setRoomGo(target),
         })),
         { type: 'separator' },
         { label: '发一句测试气泡', click: () => bubble('咕噜咕噜～我是啾啾，这是一句测试气泡！') },
@@ -1241,7 +1187,7 @@ function refreshTray() {
   const lines = menuLines(video)
   // 两条分享的显示文字一样，点击时绑定的记录却不同。把本次分享序号也纳入比较。
   const key = JSON.stringify([lines.map(line => line.label), video?.id, win?.isVisible(),
-    useDesk, soundEnabled, fish.debugState, roomGo, skipTranslation])
+    useDesk, soundEnabled, fish.debugState, skipTranslation])
   if (key === trayKey) return
   tray.setToolTip(lines[0].label)
   tray.setContextMenu(buildMenu(lines))
@@ -1286,33 +1232,29 @@ ipcMain.on('fish:desk-ready', (event, ok) => {
 ipcMain.handle('fish:say', (_event, text) => say(text))
 ipcMain.on('fish:open-dsh', openDsh)
 ipcMain.on('fish:open-room', () => openRoom())
-ipcMain.handle('fish:scene-config', () => sceneConfig())
+ipcMain.handle('fish:room-config', () => ({ packaged: Boolean(app.isPackaged), has3d }))
 ipcMain.handle('room:shares', roomShares)
 ipcMain.handle('room:open-share', openRoomShare)
 ipcMain.on('room:close-shares', event => { if (roomRequest(event)) resetRoomShares() })
 ipcMain.on('room:interact', (_event, kind) => queueInteraction(String(kind ?? '')))
-let roomReadyInfo = null
 const roomReadyWaiters = []
-ipcMain.on('room:ready', (_event, info) => {
+ipcMain.on('room:ready', () => {
   resetRoomShares()
   roomReady = true
   sentState.delete(roomWin)
-  roomReadyInfo = info ?? {}
-  console.log(`[room] 房间页就绪：scene=${info?.hasScene ? `有（${info?.scene ?? 'v2'}）` : '没读到场景文件'}，sprite=${info?.hasSprites ? '有' : '无'}`)
+  console.log('[room] 房间页就绪')
   pushState(undefined, null, true) // 让新开的房间窗口拿到当前状态
   pushRoomSound()
-  pushChatLatest(fish.chatLatest ?? null, true)
   pushGrowth()
   pushLife()
-  if (roomGo) pushRoomGo() // 新开 / 重新加载的房间页本来就是「她自己定」，指定了去处才补推
-  for (const resolve of roomReadyWaiters.splice(0)) resolve(roomReadyInfo)
+  for (const resolve of roomReadyWaiters.splice(0)) resolve()
 })
 /** 等房间页报 room:ready（已经报过就立刻返回）。 */
 function whenRoomReady(timeoutMs = SMOKE_TIMEOUT_MS) {
-  if (roomReady && roomReadyInfo) return Promise.resolve(roomReadyInfo)
+  if (roomReady) return Promise.resolve()
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('房间页没有报 room:ready')), timeoutMs)
-    roomReadyWaiters.push((info) => { clearTimeout(timer); resolve(info) })
+    roomReadyWaiters.push(() => { clearTimeout(timer); resolve() })
   })
 }
 ipcMain.on('fish:drop-pdf', (_event, filePath) => translate(filePath))
@@ -1335,7 +1277,7 @@ ipcMain.on('fish:drag-end', () => {
 
 // ───────────────────────── 截图（--capture=<目录>） ─────────────────────────
 // 不靠系统截屏权限：用 capturePage 把每个状态的真实渲染结果存成 PNG（垫浅色底方便看），存完退出。
-// 先截挂件（紧凑模式）的各状态和说话，再打开房间窗口截 room-* 七张。
+// 先截挂件（紧凑模式）的各状态和说话，再打开小屋截全景和成长条。
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -1375,52 +1317,25 @@ async function captureAllStates(dir) {
   await captureRoom(dir)
 }
 
-/**
- * 独立房间场景的截图：坐床沿待机、坐桌前、睡被窝、趴床看手机、回复气泡、走到一半、坐地毯看书；
- * 再推两份造出来的 life（sampleLife）：早上刚起床坐床沿、晴天窗外亮（room-morning），白天多云在窗边发呆、没有雨（room-rain-off）。
- * 最后推一份假的成长（sampleGrowth）并把状态条亮出来（room-growth）。
- * settle() 跳过走路和过渡直接落位，走路那张不 settle。
- */
-const ROOM_SHOTS = [
-  { name: 'room-bed', state: 'idle' },
-  { name: 'room-desk', state: 'watch' },
-  { name: 'room-sleep', state: 'sleep' },
-  { name: 'room-phone', state: 'idle', incoming: true },
-  { name: 'room-reply', state: 'idle', reply: true },
-  { name: 'room-walking', state: 'watch', walking: true },
-  { name: 'room-rug', state: 'idle', roam: 'rug' },
-  { name: 'room-morning', state: 'idle', life: { phase: 'morning', kind: 'idle', weather: 'clear', wakeAgoMs: 60_000 } },
-  { name: 'room-rain-off', state: 'idle', roam: 'window', life: { phase: 'day', kind: 'idle', weather: 'cloudy', sinceAgoMs: IDLE_ROTATE_MS + 60_000 } }, // 发呆时她自己逛，截图指定站窗边
-  { name: 'room-growth', state: 'idle', growth: true, life: { phase: 'morning', kind: 'idle', weather: 'clear', wakeAgoMs: 60_000 } },
-]
-
+/** 小屋的截图：全景，再推一份假的成长（sampleGrowth，带庆祝）把状态条亮出来。没有房间模型时说明一句，不截。 */
 async function captureRoom(dir) {
   openRoom({ show: true })
-  const info = await whenRoomReady()
-  if (!info?.hasScene) throw new Error('房间页没读到场景文件，截不了房间')
+  await whenRoomReady()
   const page = roomWin.webContents
-  for (const shot of ROOM_SHOTS) {
-    fish.debugState = null
-    fish.activity = null
-    fish.polled = { state: shot.state, badge: false, bubble: null }
-    pushState()
-    if (shot.life) { life = sampleLife(Date.now(), shot.life); pushLife() }
-    if (shot.growth) { growth = sampleGrowth(Date.now()); pushGrowth(); await page.executeJavaScript('window.roomDemo.growthBar(true)') }
-    if (shot.incoming) chatIncoming({ demo: true })
-    if (shot.reply) chatReply({ fish: '收到啦！我就在房间里陪你，今天也一起慢慢来吧。' })
-    if (shot.roam) await page.executeJavaScript(`window.roomDemo.roam(${JSON.stringify(shot.roam)}, 600000)`)
-    if (shot.walking) {
-      await wait(1500) // 从床到书桌约 980 像素、5 秒多，1.5 秒时正走在走廊上
-    } else {
-      await page.executeJavaScript('window.roomDemo.settle()')
-      await wait(700) // 0.4 秒交叉淡入淡出 + 一点余量
-    }
+  const scene = () => page.executeJavaScript('document.body.dataset.room3d')
+  let state = await scene()
+  for (let i = 0; i < 60 && state !== 'ready' && state !== 'failed'; i++) {
+    await wait(500)
+    state = await scene()
+  }
+  if (state !== 'ready') { console.warn('[capture] 小屋没打开（缺房间模型或三维画面起不来），跳过房间截图'); return }
+  for (const name of ['room', 'room-growth']) {
+    if (name === 'room-growth') send('fish:growth', { ...sampleGrowth(Date.now()), celebrate: { text: 'capture' } })
+    await wait(name === 'room-growth' ? 3000 : 1200) // 状态条要淡入，慢机器上多等一会
     const image = await page.capturePage()
-    const file = path.join(dir, `widget-${shot.name}.png`)
+    const file = path.join(dir, `widget-${name}.png`)
     fs.writeFileSync(file, image.toPNG())
     console.log(`[capture] ${file}`)
-    await page.executeJavaScript('window.hideBubble()')
-    if (shot.growth) await page.executeJavaScript('window.roomDemo.growthBar(false)')
   }
 }
 
@@ -1453,13 +1368,11 @@ if (SMOKE) {
       app.exit(1)
       return
     }
-    // 房间窗口也要能加载：藏着开一个，等它报 room:ready 且读到了场景文件（assets/room2/scene2.json）
+    // 房间窗口也要能加载：藏着开一个，等它报 room:ready（藏着时不载入模型）
     openRoom({ show: false })
-    let room
-    try { room = await whenRoomReady() } catch (err) { clearTimeout(timer); console.log(`smoke fail: ${err.message}`); app.exit(1); return }
-    if (!room?.hasScene || (room.scene != null && room.scene !== 'v2')) {
+    try { await whenRoomReady() } catch (err) {
       clearTimeout(timer)
-      console.log(room?.hasScene ? `smoke fail: 房间页默认用了 ${room.scene}，应该是 v2（scene2.json）` : `smoke fail: 房间页没读到场景文件 ${SCENE_FILE}`)
+      console.log(`smoke fail: ${err.message}`)
       app.exit(1)
       return
     }
@@ -1471,13 +1384,13 @@ if (SMOKE) {
     }
     const { fake } = await loadTranslator()
     clearTimeout(timer)
-    console.log(`smoke: 托盘=${tray ? '有' : '无'}，房间=有（${SCENE_FILE} 已读），翻译模块=${fake ? '假实现（packages/pdf-translate 还没接上）' : '已接上'}`)
+    console.log(`smoke: 托盘=${tray ? '有' : '无'}，房间模型=${fs.existsSync(ROOM_MODEL) ? '有' : '无'}，翻译模块=${fake ? '假实现（packages/pdf-translate 还没接上）' : '已接上'}`)
     console.log('smoke ok')
     app.exit(0)
   })
 }
 
-if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !ROOM_DEMO && !app.requestSingleInstanceLock()) {
+if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !app.requestSingleInstanceLock()) {
   console.log('[widget] 已经有一只啾啾在桌上了，这个实例退出')
   app.quit()
 } else {
@@ -1493,7 +1406,6 @@ if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !ROOM_DEMO && !app.requestSingleInst
     app.dock?.hide()
     createWindow()
     createTray()
-    if (ROOM_DEMO) { fish.debugState = 'idle'; openRoom({ demo: true }) }
     powerMonitor.on('suspend', suspendPolling)
     powerMonitor.on('resume', resumePolling)
   })

@@ -3,7 +3,7 @@
  * - lib/room.mjs：normalizeGrowth、状态条文字、growthNews（第一次只记不庆祝、同一个里程碑只庆祝一次、记录只往上合并）、celebrationText
  * - 主进程：pollGrowth 带 key 拉、推给房间页 fish:growth；新升一级 / 新得称号时 happy + 气泡、记进 widget.json 的 growth；
  *   重启后读回记录不再庆祝；翻译时先不庆祝；挪窗口保存时 growth 留着；404 推 null
- * - 房间页：状态条的内容、悬停 / 点她显示、离开后收起、庆祝时亮一下（同一句一次）、她坐进哪件家具哪件就是“她”、演示（?demo=1）里升一级
+ * - 房间页：状态条的内容、右键她显示、离开后收起、庆祝时亮一下（同一句一次）、独立预览用假数据
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -11,7 +11,6 @@ import {
   normalizeGrowth, growthCountsText, growthNextText, normalizeGrowthRecord, growthNews, celebrationText, sampleGrowth,
   GROWTH_POLL_MS, GROWTH_COUNT_LABELS,
 } from '../lib/room.mjs'
-import { HANDOFF_MS } from '../room/lib/scene.mjs'
 import { renderer, main, roomRenderer, read } from './harness.mjs'
 
 const NOW = Date.parse('2026-11-07T06:00:00.000Z')
@@ -104,7 +103,7 @@ function mainForGrowth(stored = { x: 600, y: 200, room: { x: 50, y: 60, width: 1
   `)
   app.reply = (value) => app.run(`replyBody = ${JSON.stringify(value)}; reply = () => ({ ok: true, status: 200, json: async () => replyBody })`)
   app.handlers['fish:open-room']()
-  app.handlers['room:ready']({}, { hasScene: true })
+  app.handlers['room:ready']({})
   return { ui, app, room: app.windows[0] }
 }
 const lastGrowth = (room) => plain(room.sent.filter(([ch]) => ch === 'fish:growth').at(-1)?.[1] ?? null)
@@ -176,7 +175,7 @@ test('main：重启后从 widget.json 读回庆祝过的，不重复庆祝；翻
   assert.deepEqual(Object.keys(saved).sort(), ['growth', 'room', 'sound', 'x', 'y'], '房间窗口开着就带上 room 和音效开关；旧的 mode 不写回去')
 })
 
-test('main：旧桥插件 404 → 推 null、说清楚要重启 DSH（同一个错误只说一次）；5 分钟一次，smoke / capture / 演示不拉；截图多一张 room-growth', async () => {
+test('main：旧桥插件 404 → 推 null、说清楚要重启 DSH（同一个错误只说一次）；5 分钟一次，smoke / capture 不拉', async () => {
   const { app, room } = mainForGrowth()
   app.run("reply = () => ({ ok: false, status: 404, json: async () => ({}) })")
   await app.run('pollGrowth()')
@@ -191,34 +190,35 @@ test('main：旧桥插件 404 → 推 null、说清楚要重启 DSH（同一个�
   await app.run('pollGrowth()')
   assert.ok(app.logs.some((s) => s.includes('响应不是 growth 格式')))
   assert.equal(GROWTH_POLL_MS, 300_000)
-  for (const flag of ['--smoke', '--room-demo', '--capture=/tmp/x']) {
+  for (const flag of ['--smoke', '--capture=/tmp/x']) {
     const { app: other } = mainForGrowth(undefined, ['electron', '.', flag])
     other.run('setInterval = () => 1; growthTimer = null; startGrowthPolling()')
     assert.equal(other.run('growthTimer'), null, flag)
   }
-  const source = read('main.mjs')
-  assert.ok(source.includes("name: 'room-growth'"))
-  assert.match(source, /window\.roomDemo\.growthBar\(true\)/)
   assert.match(read('preload.cjs'), /onGrowth: \(cb\) => on\('fish:growth', cb\)/)
 })
 
 // ───────── 房间页 ─────────
 
+/** 画面一载入就好，点哪儿都是她。 */
 async function room(options = {}) {
-  const ui = roomRenderer(options)
-  await new Promise((resolve) => setTimeout(resolve, 5))
-  return ui
+  const stage = { setLamp() {}, dispose() {}, pick: () => target.hit, render: () => ({ fps: 6 }) }
+  const target = { hit: 'her' }
+  const ui = roomRenderer({ createStage: async () => stage, ...options })
+  await ui.settled()
+  await ui.settled()
+  const view = ui.els['room3d-view'].listeners
+  const at = { clientX: 20, clientY: 30, preventDefault() {} }
+  return Object.assign(ui, { target, rightClick: () => view.contextmenu(at), poke: () => view.click(at) })
 }
-const her = { closest: (sel) => (sel.includes('#actor') ? {} : null) }
 const bar = { closest: (sel) => (sel === '#growth' ? {} : null) }
 const elsewhere = { closest: () => null }
 const shown = (ui) => ui.growth.classList.contains('show')
 
 test('房间页：收到 growth 填状态条（等级、称号、还差多少、进度、计数、最近一条回忆），只用 textContent；null 就收起', async () => {
   const ui = await room()
-  assert.equal(ui.demo().currentGrowth(), null, 'Electron 里没推之前没有')
-  ui.stage.listeners.pointerover({ target: her })
-  assert.equal(shown(ui), false, '没数据：悬停也不出')
+  ui.rightClick()
+  assert.equal(shown(ui), false, '没数据：右键她也不出')
   ui.send('Growth', normalizeGrowth(body()))
   assert.equal(ui.growth.hidden, false)
   const [head, barEl, counts, memory] = ui.growth.children
@@ -236,27 +236,23 @@ test('房间页：收到 growth 填状态条（等级、称号、还差多少、
   assert.doesNotMatch(read('room/room.js'), /innerHTML/)
 })
 
-test('房间页：右键她出状态条 8 秒（悬停、左键都不出）；指针停在状态条上不收，离开 1.2 秒后收起；点状态条收起；右键别处不出', async () => {
+test('房间页：右键她出状态条 8 秒（左键不出）；指针停在状态条上不收，离开 1.2 秒后收起；点状态条收起；右键别处不出', async () => {
   const ui = await room()
   ui.send('Growth', normalizeGrowth(body()))
-  const bed = ui.demo().her()
-  assert.ok(bed, '她坐在床沿，有一块命中区')
-  const [x, y, w, h] = bed.rect
-  const onHer = [x + w / 2, y + h / 2]
-  ui.stage.listeners.pointerover({ target: elsewhere })
-  assert.equal(shown(ui), false)
-  assert.equal(ui.demo().hover(...onHer), 'her', '悬停在她身上：手型 + 描边')
-  assert.ok(ui.stage.classList.contains('hover-her'))
-  assert.equal(shown(ui), false, '悬停不再出状态条')
-  assert.equal(ui.demo().rightClick(x - 5, y - 5), false, '右键别处不出')
-  assert.equal(shown(ui), false)
-  assert.equal(ui.demo().rightClick(...onHer), true)
+  ui.target.hit = null
+  ui.rightClick()
+  assert.equal(shown(ui), false, '右键别处不出')
+  ui.target.hit = 'her'
+  ui.poke()
+  assert.equal(shown(ui), false, '左键是戳她，不出状态条')
+  ui.rightClick()
   assert.equal(shown(ui), true, '右键她：状态条')
   ui.time.advance(7900)
   assert.equal(shown(ui), true)
   ui.time.advance(200)
   assert.equal(shown(ui), false, '8 秒后收起')
-  ui.demo().rightClick(...onHer)
+  ui.rightClick()
+  ui.stage.listeners.pointerover({ target: elsewhere })
   ui.stage.listeners.pointerover({ target: bar })
   ui.time.advance(60_000)
   assert.equal(shown(ui), true, '指针停在状态条上就一直在')
@@ -265,11 +261,11 @@ test('房间页：右键她出状态条 8 秒（悬停、左键都不出）；�
   assert.equal(shown(ui), true)
   ui.time.advance(200)
   assert.equal(shown(ui), false, '离开 1.2 秒后收起')
-  ui.demo().rightClick(...onHer)
+  ui.rightClick()
+  ui.stage.listeners.click({ target: elsewhere })
+  assert.equal(shown(ui), true)
   ui.stage.listeners.click({ target: bar })
   assert.equal(shown(ui), false, '点状态条收起')
-  ui.demo().click(...onHer)
-  assert.equal(shown(ui), false, '左键是戳她，不出状态条')
 })
 
 test('房间页：带 celebrate 的推送 → 状态条亮 6 秒、金边；同一句只亮一次', async () => {
@@ -282,39 +278,11 @@ test('房间页：带 celebrate 的推送 → 状态条亮 6 秒、金边；同�
   assert.ok(!ui.growth.classList.contains('celebrate'))
   ui.send('Growth', { ...normalizeGrowth(body({ level: 5 })), celebrate: { text: '人家升到 Lv.5 啦！' } })
   assert.equal(shown(ui), false, '房间重开时补推的同一句不再亮')
-  // 截图用：一直显示 / 收起
-  assert.equal(ui.demo().growthBar(true), true)
-  ui.time.advance(600_000)
+})
+
+test('浏览器直接打开（没有 window.fish）：成长条用假数据', async () => {
+  const ui = await room({ fish: null })
+  ui.rightClick()
   assert.equal(shown(ui), true)
-  assert.equal(ui.demo().growthBar(false), false)
-})
-
-test('房间页：她坐进哪件家具，那件就是“她”（.her，悬停 / 点它出状态条）；站起来就不是了', async () => {
-  const ui = await room()
-  const demo = ui.demo()
-  const anchor = demo.scene().anchors[demo.place().anchor]
-  assert.ok(demo.seated() && anchor.composite, '进场坐在床上的合成图里')
-  const marked = Object.entries(ui.things()).filter(([, t]) => t.el.classList.contains('her')).map(([name]) => name)
-  assert.deepEqual(marked, [anchor.component])
-  demo.state('happy') // 开心：单独画出来，站在家具旁
-  demo.settle()
-  assert.equal(demo.seated(), false)
-  assert.deepEqual(Object.values(ui.things()).filter((t) => t.el.classList.contains('her')), [])
-})
-
-test('房间页演示（?demo=1）和浏览器直接打开：用假数据；演示里睡醒升一级——开心、气泡、状态条金边，然后回 idle', async () => {
-  assert.equal((await room({ fish: null })).demo().currentGrowth().level, 4, '没有 window.fish：假数据')
-  const ui = await room({ search: '?demo=1' })
-  assert.equal(ui.demo().currentGrowth().level, 4)
-  ui.time.advance(3000)
-  assert.equal(shown(ui), true, '开头亮 5 秒')
-  ui.time.advance(5000)
-  assert.equal(shown(ui), false)
-  ui.time.advance(44_600 - 8000)
-  assert.equal(ui.demo().currentGrowth().level, 5)
-  assert.equal(ui.stage.dataset.state, 'happy')
-  assert.equal(ui.text.textContent, '升到 Lv.5 啦，还拿到「看满 100 条」！')
-  assert.ok(ui.growth.classList.contains('celebrate'))
-  ui.time.advance(HANDOFF_MS + 50)
-  assert.notEqual(ui.stage.dataset.state, 'happy')
+  assert.equal(ui.growth.dataset.level, '4')
 })

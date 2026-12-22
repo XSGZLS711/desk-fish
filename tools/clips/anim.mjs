@@ -20,8 +20,7 @@ import { requireFfmpeg, probe, run, readRaw, writePng, pngSize, compareRaw, edge
 import { chromaKey, chromaKeyFrame, sampleBackground, KEY_DEFAULTS, alphaBox, touchedEdges, overBackground, toGray, searchRect, rectCost, mix, easeWeights, sideBySide, cropPixels, unionBox, frameRanges } from './lib/frames.mjs'
 import { GREEN, CANVAS_IN_GREEN, canvasCrop, correctCrop, pasteRgba, greenArgs, poseRawArgs, animDecodeFilter } from './lib/anim-canvas.mjs'
 import { animPrompt } from './lib/prompts.mjs'
-import { WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
-import { WIDGET_DIR } from './lib/room-still.mjs'
+import { WIDGET_DIR, WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
 
 const say = sayFor('anim')
 export const DEFAULTS = Object.freeze({ minSsim: 0.85, minPsnr: 20, ease: 0.25, maxFps: 30, minGreen: 0.9 })

@@ -9,7 +9,7 @@
  *    BabelDOC 本身不进包，仍然在本机 ~/Projects/Large_Projects/BabelDOC 里由 `uv run` 调用。
  * 2. 调 @electron/packager 打到 dist/啾啾-darwin-<arch>/啾啾.app；Info.plist 加 LSUIElement=true（没有 Dock 图标）。
  *
- * 动画素材跟着 assets/ 整个进包：挂件动画 assets/anim/*.webm、房间过渡片 assets/room2/clips/*.webm（tools/clips/ 做出来的，见 docs/clips.md）。
+ * 动画素材跟着 assets/ 整个进包：挂件动画 assets/anim/*.webm（tools/clips/ 做出来的，见 docs/clips.md）。
  * 误放进 assets/ 的源视频（mp4/mov）和没编完的 *.part.webm 不进包；打完核对包里的 .webm 一个不少。
  *
  * 三维模型在私有仓 desk-fish-assets（docs/ASSETS.md）。四个都在就打三维版，并逐个核对；一个都没有就警告并打只用经典原画的版本；
@@ -32,8 +32,8 @@ const ICON = path.join(WIDGET_DIR, 'assets', 'icon.icns') // 仓库里暂时没�
 const APP_NAME = '啾啾'
 const BUNDLE_ID = 'com.lucian.desk-fish.widget'
 const ARCHS = ['arm64', 'x64']
-/** 进包的动画目录（相对 apps/widget）：挂件动画、房间过渡片。 */
-const MEDIA_DIRS = ['assets/anim', 'assets/room2/clips']
+/** 进包的动画目录（相对 apps/widget）。 */
+const MEDIA_DIRS = ['assets/anim']
 
 /** 打三维版还是经典原画版：{ full, missing }。素材只还原了一部分时抛错。 */
 export function edition(root = REPO_ROOT) {
@@ -123,8 +123,7 @@ async function main() {
   for (const file of ['controller.mjs', 'stage.mjs', 'controls.css', 'actor/index.mjs', 'scene/index.mjs']) {
     if (!room.includes(path.join('room3d', file))) fail(`立体小屋缺少 ${file}`)
   }
-  const count = (dir) => media.filter((f) => f.startsWith(`${dir}/`)).length
-  console.log(`[dist] 动画：挂件 ${count('assets/anim')} 段、房间过渡片 ${count('assets/room2/clips')} 段${media.length ? '' : '（还没有，挂件和房间都用静态图）'}`)
+  console.log(`[dist] 动画：挂件 ${media.length} 段${media.length ? '' : '（还没有，挂件用静态图）'}`)
   const icon = fs.existsSync(ICON) ? ICON : undefined
   console.log(`[dist] 图标：${icon ? path.relative(WIDGET_DIR, icon) : '没有 assets/icon.icns，用 Electron 默认图标'}`)
   console.log(`[dist] 开始打包 ${APP_NAME}.app（darwin/${arch}）…`)

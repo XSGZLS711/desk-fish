@@ -2,11 +2,19 @@
 
 更新时间：2026-12-22
 
-## 2026-12-22：三维挂件、立体小屋和灯塔样屋汇总在 PR #46（草稿，没合并）
+## 2026-12-22：房间改用立体小屋，删除 2D 房间
+分支 `claude/project-thread-g6rhfk`。用户选定「先给立体小屋补上戳她、叫醒和成长条，再删 2D 房间」。
+
+- 点她直接进立体小屋，没有「立体预览」和「回原画」。打不开时显示提示和「重试」（[jiujiu-room3d.md](docs/jiujiu-room3d.md)）。
+- 删掉 2D 房间的代码、贴图、过渡片、制作工具、测试和文档。挂件的经典原画保留。下面更早的条目提到的 `scene2.json`、`tools/clips/room.mjs`、`roomDemo`、`--room-demo` 等都已不在，要看就查 git 历史。
+- 没有搬过来：点床头柜手机、窗外天气和雨声、调试菜单「房间：去…」。
+- 公开检出没有房间模型，打开房间只有一句说明。私有仓 `desk-fish-assets` 里还有旧房间的 `rigs/`，下次生成清单前先删（[ASSETS.md](docs/ASSETS.md)）。
+
+## 2026-12-22：三维挂件、立体小屋和灯塔样屋汇总在 PR #46（已合并）
 分支 `codex/desk-fish-snapshot`，从 main 的 `9e5a36e` 起。方向、版本和协作约定见[项目记忆](docs/PROJECT_MEMORY.md)。
 
 **现在的样子**
-- 桌面挂件默认用三维啾啾，可切回经典原画（[widget.md](docs/widget.md)）。房间里有立体预览入口（[jiujiu-room3d.md](docs/jiujiu-room3d.md)）。灯塔样屋还是独立原型，没接进挂件。
+- 桌面挂件默认用三维啾啾，可切回经典原画（[widget.md](docs/widget.md)）。房间用立体小屋（[jiujiu-room3d.md](docs/jiujiu-room3d.md)）。灯塔样屋还是独立原型，没接进挂件。
 - 三维模型在私有仓 `desk-fish-assets`，公开仓只有清单和还原工具（[ASSETS.md](docs/ASSETS.md)）。
 - 没有私有素材也能打包：`npm run dist` 给出警告，打只用经典原画的版本。素材齐全时打三维版并逐个核对，只还原了一部分会报错。
 - CI 跑 `npm run test:public`，跳过的用例逐条列在 `tests/private-assets.json`。完整的 `npm test` 合并前在有素材的电脑上跑，结果写进 PR。
@@ -171,7 +179,7 @@
 - **还欠**：9 段小动作（预算约 270~405，积分剩 290，要等回积分或再充）；6 号窗边被戳现在是侧身回头（用户想要只转脖子，ChatGPT 那次没出图）；巡检表 → 重做 2~3 段旧片。
 
 ## 2026-11-09 晚：房间鼠标互动 + 动画优化的代码部分（feat/room-interact-code，PR 待用户合）
-- **按 [docs/room-interaction-plan.md](docs/room-interaction-plan.md) 做了 A、B 两条线的全部代码**，片子一段都还没有，所有反应都先退回现有循环 / 姿势图顶着。细节见 [docs/widget.md「鼠标互动」](docs/widget.md#鼠标互动2026-11-09)、[docs/clips.md「登记格式」](docs/clips.md)、[docs/bridge-api.md `POST /desk-fish/interact`](docs/bridge-api.md)。
+- **按 `docs/room-interaction-plan.md` 做了 A、B 两条线的全部代码**，片子一段都还没有，所有反应都先退回现有循环 / 姿势图顶着。细节见 `docs/widget.md`「鼠标互动」、[docs/clips.md「登记格式」](docs/clips.md)、[docs/bridge-api.md `POST /desk-fish/interact`](docs/bridge-api.md)。
 - **房间页**（`room.js` + 新的纯逻辑模块 `room/lib/interact.mjs`、音效 `room/lib/sound.mjs`）：
   - 命中按她当前姿势图的不透明像素（canvas 取透明通道，取不到退回矩形）；悬停 = 手型 + 1 像素柔光描边；左键 = 戳；**右键 = 成长条**（原来悬停 / 左键弹成长条取消了）。
   - 戳她：播 `reactions`（正放到 `peakMs` 停 0.5 秒再一格格倒放、0.8~1.2 变速、三成只播前半），没登记播循环；台词「嘿嘿」→「痒」→「别戳啦」，单日超 30 次换不耐烦的；播放中再点完全忽略；走路 / 过渡片中不理会；`wake` 处重播看手机 +「等下，在回你消息呢」。

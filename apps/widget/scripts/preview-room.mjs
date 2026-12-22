@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 const smoke = process.argv.includes('--smoke')
 const option = name => process.argv.find(arg => arg.startsWith('--' + name + '='))?.slice(name.length + 3)
-const query = { v: '3d' }
+const query = {}
 if (['wide', 'side', 'close'].includes(option('shot'))) query.shot = option('shot')
 if (Number.isFinite(Number(option('at'))) && Number(option('at')) >= 0) query.at = option('at')
 

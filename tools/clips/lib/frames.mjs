@@ -1,6 +1,6 @@
 /**
  * 原始像素上的纯函数（不碰文件、不调 ffmpeg）：灰度、找对齐位置、绿幕抠像、透明区域边界、混合。
- * room.mjs / anim.mjs 用；tests/clips.test.mjs 直接测。
+ * anim.mjs 用；tests/clips.test.mjs 直接测。
  *
  * 绿幕抠像改写自 PC2005-cloud/dsh-pet（MIT）的 scripts/chroma_step02.py：按 HSV 色相判背景——
  * 只认“绿色色相 + 足够饱和/明度”的像素，蓝头发、白围裙不会被误抠（以绿幕为圆心的色度距离会把青蓝色也圈进去）。
@@ -59,53 +59,6 @@ export function searchRect(ref, rw, rh, img, iw, ih, center, { scaleSpan = 0.06,
   best.dx = best.x + best.w / 2 - (base.x + base.w / 2)
   best.dy = best.y + best.h / 2 - (base.y + base.h / 2)
   return best
-}
-
-/**
- * 在原分辨率上把 rect 再抠准一点（亚像素）：ref 是和 rect 差不多大的灰度图；先 ±2 像素步长 0.5，再 ±0.5 步长 0.125。
- * base 是“预期位置”（fitRect），只用来算返回值里的 scale/dx/dy。
- */
-export function refineRect(ref, rw, rh, img, iw, ih, rect, base) {
-  const a = searchRect(ref, rw, rh, img, iw, ih, rect, { scaleSpan: 0.004, scaleStep: 0.001, shiftSpan: 2, shiftStep: 0.5, sampleStep: 3, base })
-  return searchRect(ref, rw, rh, img, iw, ih, a, { scaleSpan: 0.0005, scaleStep: 0.00025, shiftSpan: 0.5, shiftStep: 0.125, sampleStep: 2, base })
-}
-
-/** 宽高比 aspect 的画面按 contain 放进 iw×ih（居中）时的位置。 */
-export function fitRect(iw, ih, aspect) {
-  if (iw / ih > aspect) { const w = ih * aspect; return { x: (iw - w) / 2, y: 0, w, h: ih } }
-  const h = iw / aspect
-  return { x: 0, y: (ih - h) / 2, w: iw, h }
-}
-
-/** 灰度图缩小（区域平均），找对齐时先粗后细用。 */
-export function shrinkGray(img, iw, ih, ow, oh) {
-  const out = new Uint8Array(ow * oh)
-  const sx = iw / ow, sy = ih / oh
-  for (let j = 0; j < oh; j++) {
-    const y0 = Math.floor(j * sy), y1 = Math.max(y0 + 1, Math.floor((j + 1) * sy))
-    for (let i = 0; i < ow; i++) {
-      const x0 = Math.floor(i * sx), x1 = Math.max(x0 + 1, Math.floor((i + 1) * sx))
-      let sum = 0
-      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) sum += img[y * iw + x]
-      out[j * ow + i] = Math.round(sum / ((y1 - y0) * (x1 - x0)))
-    }
-  }
-  return out
-}
-
-/**
- * 先粗后细找 ref 在 img 里的位置：粗搜用缩小一半的 ref、步长大；细搜在最好的结果附近。
- * @param {Uint8Array} ref 灰度 rw×rh（建议 384×256 左右）
- * @param {Uint8Array} img 灰度 iw×ih（视频首帧）
- * @param {{ x, y, w, h }} start 起点（通常是 fitRect）
- */
-export function alignTo(ref, rw, rh, img, iw, ih, start, { scaleSpan = 0.06, shiftFrac = 0.06 } = {}) {
-  const cw = Math.round(rw / 2), ch = Math.round(rh / 2)
-  const coarseRef = shrinkGray(ref, rw, rh, cw, ch)
-  const coarseStep = start.w / cw * 2
-  const coarse = searchRect(coarseRef, cw, ch, img, iw, ih, start, { scaleSpan, scaleStep: 0.01, shiftSpan: Math.ceil(start.w * shiftFrac / coarseStep) * coarseStep, shiftStep: coarseStep, sampleStep: 2 })
-  const fineStep = start.w / rw / 2
-  return searchRect(ref, rw, rh, img, iw, ih, coarse, { scaleSpan: 0.01, scaleStep: 0.0025, shiftSpan: coarseStep, shiftStep: Math.max(fineStep, coarseStep / 8), sampleStep: 2, base: start })
 }
 
 // ───────────────────────── 绿幕抠像 ─────────────────────────

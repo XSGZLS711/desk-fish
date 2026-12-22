@@ -1,21 +1,8 @@
 /*
- * 独立房间场景的样式。舞台 #stage 固定 1536×1024（CSS 变量 --stage-w/--stage-h 由 room.js 按场景文件设），
- * 用 transform: scale(var(--scale)) 整体缩放到窗口里，letterbox 用深色底。
- * 人物位置：--x/--y 是脚底中点（舞台坐标）、--h 是高度、--facing 1/-1；v2 里 --z 是按脚底 y 算的 z-index。
- * 家具组件（v2，#stage.v2）：.thing 的 --x/--y 是底边中点、--z 是 z-index，里面的 .layer 用 --s 缩放。
- * 过渡片（v2）：#clip 铺满舞台，.show 时可见，.fade 时淡入淡出（--clip-fade-ms）；播片期间 #stage.clip-cut 关掉家具和人物的过渡，底下一步换好。
+ * 啾啾的小屋：气泡、笔记本、成长条和分享列表的样式。画面与工具栏在 ../room3d/controls.css。
+ * #stage 是盖在画面上的一层提示，自己不接指针，只有气泡和成长条能点。
  */
-:root {
-  --stage-w: 1536px;
-  --stage-h: 1024px;
-  --scale: 1;
-  --fade-ms: 400ms;
-  --clip-fade-ms: 150ms;
-  --night-color: rgba(10, 24, 64, 0.25);
-  --lamp-color: rgba(255, 214, 140, 0.55);
-  --lamp-off-her: saturate(0.5) url(#lamp-off-tint); /* 褪掉暖色，再按「红绿压得多、蓝压得少」上色（index.html 里的 SVG 滤镜） */
-}
-html, body { margin: 0; height: 100%; overflow: hidden; background: #070c18; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #172746; }
 body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
 
 #room3d-replay { display: flex; align-items: center; gap: .4em; }
@@ -23,230 +10,23 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   #room3d-replay span { display: none; }
 }
 
-#stage {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: var(--stage-w);
-  height: var(--stage-h);
-  transform: translate(-50%, -50%) scale(var(--scale));
-  transform-origin: center;
-  overflow: hidden;
-  background: #0b1a33;
-  transition: filter 600ms ease;
-}
-#stage.offline { filter: grayscale(1); }
+#stage { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
 #stage > * { position: absolute; }
 
-#bg { left: 0; top: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
-
-/* ───── 人物：盒子只是脚底那个点，图从这个点向上长；两张图交替淡入淡出 ───── */
-#actor {
-  left: var(--x, 430px);
-  top: var(--y, 800px);
-  width: 0;
-  height: 0;
-  z-index: 2;
-}
-/* --facing 注册成数字，走路途中转身时能过渡（scaleX 从 1 收到 0 再翻过去，像转了个身） */
-@property --facing { syntax: '<number>'; inherits: true; initial-value: 1; }
-/* 走路时随步子起伏（--bob，舞台像素）和微微摆动（--tilt，度），由 room.js 每帧算；站定时是 0 */
-#actor .pose {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: var(--h, 250px);
-  width: auto;
-  max-width: none;
-  transform: translateX(-50%) translateY(calc(var(--bob, 0) * -1px)) rotate(calc(var(--tilt, 0) * 1deg)) scaleX(var(--facing, 1));
-  transform-origin: center bottom;
-  object-fit: contain;
-  object-position: 50% 100%;
-  opacity: 0;
-  transition: opacity var(--fade-ms) ease;
-  pointer-events: none;
-  user-select: none;
-}
-#actor .pose.active { opacity: 1; }
-/* 脚下的影子：跟着高度缩放，走路起伏时不动（贴在地上） */
-#actor::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: calc(var(--h, 250px) * 0.4);
-  height: calc(var(--h, 250px) * 0.075);
-  transform: translate(-50%, 45%);
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(8, 12, 36, 0.42), rgba(8, 12, 36, 0));
-  pointer-events: none;
-}
-#actor.snap .pose { transition: none; }
-/* 坐着/趴着时轻微呼吸；走路、睡觉、离线时不呼吸 */
-#stage[data-state="idle"] #actor:not(.walking) .pose.active { animation: breathe 3.2s ease-in-out infinite; }
-@keyframes breathe { 0%, 100% { transform: translateX(-50%) scaleX(var(--facing, 1)) scaleY(1); } 50% { transform: translateX(-50%) scaleX(var(--facing, 1)) scaleY(1.012); } }
-
-/* ───── v2：家具组件和人物按底边 y 排前后 ─────
- * #things 和 #ambient 不设 z-index（不成为层叠上下文），里面的 .thing、#rain、#lamp 直接和 #actor 在 #stage 里比 z。 */
-#things { left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
-.thing { position: absolute; left: var(--x, 0px); top: var(--y, 0px); width: 0; height: 0; z-index: var(--z, 10); }
-.thing .layer {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  max-width: none;
-  transform: translateX(-50%) scale(var(--s, 1));
-  transform-origin: center bottom;
-  opacity: 0;
-  transition: opacity var(--fade-ms) ease, filter var(--lamp-fade, 300ms) ease;
-  pointer-events: none;
-  user-select: none;
-}
-.thing .layer.active { opacity: 1; }
-/* 台灯熄了：坐在桌前的她身边带着一圈亮桌面（姿势图、原地片子里都有），跟着暗下来、褪掉暖色；底图上的灯和桌面由 #lampoff 那张图盖 */
-#stage.lamp-off .thing[data-name="desk"] .layer,
-#stage.lamp-off .thing[data-name="pose-desk"]:not([data-lamp-pose="off"]) .layer,
-#stage.lamp-off[data-clip-desk="1"] #clip { filter: var(--lamp-off-her); }
-#clip { transition: filter var(--lamp-fade, 300ms) ease; }
-/* 走到书桌 / 离开书桌的过渡片：色调由 room.js 一帧帧改（#lamp-tint-clip 的矩阵），不走 CSS 的过渡 */
-#stage.lamp-off[data-clip-desk="ramp"] #clip { filter: url(#lamp-off-tint-clip); transition: none; }
-#stage.v2 #bg { z-index: 0; }
-#stage.v2 #actor { z-index: var(--z, 900); transition: opacity var(--fade-ms) ease; }
-#stage.v2 #actor.walking { transition: opacity var(--fade-ms) ease, --facing 240ms ease-in-out; }
-/* 坐进合成图：人物淡出（和家具换成合成图同时进行） */
-#stage.v2 #actor.away { opacity: 0; }
-#stage.v2 #ambient { z-index: auto; }
-#stage.v2 #rain { z-index: 5; } /* 窗外的雨：在壳子上、所有家具后面 */
-#stage.v2 #lamp, #stage.v2 #steam { z-index: 2001; }
-#stage.v2 #lampoff { z-index: 1; } /* 底图之上，窗外提亮（4）、雨丝（5）和家具之下 */
-#stage.v2 #lamp.off { opacity: 0; } /* 光晕淡出（呼吸动画不停，免得大小跳一下）；灯本身画在底图里 */
-#stage.v2 #night { z-index: 2002; }
-#stage.v2 #bubble { z-index: 2003; }
-
-/* ───── 过渡片（v2）：整间房的视频盖在所有物件上（家具/人物的 z 最多 10 + 1024），台灯、暗蓝层、气泡还在它上面 ───── */
-#clip {
-  /* 局部片子（scene2.json 的 rect）只盖她动的那一块：room.js 按 rect 设 --cx/--cy/--cw/--ch（舞台的百分比） */
-  left: var(--cx, 0%);
-  top: var(--cy, 0%);
-  width: var(--cw, 100%);
-  height: var(--ch, 100%);
-  object-fit: fill;
-  z-index: 1900;
-  opacity: 0;
-  pointer-events: none;
-  background: transparent;
-}
-#clip.fade { transition: opacity var(--clip-fade-ms) linear, filter var(--lamp-fade, 300ms) ease; }
-#clip.show { opacity: 1; }
-#stage:not(.v2) #clip { display: none; }
-/* 播片期间：底下换图不淡入淡出（片子盖着）；窗外提亮层和雨丝是 CSS 叠在静态画面上的，片子里没有，提到片子上面继续盖着 */
-#stage.clip-cut .thing .layer, #stage.v2.clip-cut #actor, #stage.clip-cut #actor .pose { transition: none; }
-#stage.v2.clip-cut:not(.clip-alpha) #sky { z-index: 1940; }
-#stage.v2.clip-cut:not(.clip-alpha) #rain { z-index: 1950; }
-/* 带透明通道的片子（clip-alpha）只有她：窗外提亮、雨丝留在原来的层，房间从片子透明的地方透上来；播着时底下的人物藏起来 */
-#stage.v2 #actor.hidden { opacity: 0; transition: none; }
-
-/* ───── 环境效果 ───── */
-#ambient { left: 0; top: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
-#ambient > * { position: absolute; }
-#ambient [hidden] { display: none; }
-
-/* 雨：窗玻璃多边形里几十条细线循环下落（clip-path 限制在窗内） */
-#rain { left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
-#rain i {
-  position: absolute;
-  top: -12%;
-  width: 1.5px;
-  height: var(--len, 60px);
-  background: linear-gradient(to bottom, rgba(190, 215, 255, 0), rgba(200, 225, 255, 0.55));
-  transform: translateY(0) rotate(6deg);
-  animation: rain-fall var(--dur, 1.4s) linear infinite;
-  animation-delay: var(--delay, 0s);
-}
-@keyframes rain-fall { to { transform: translateY(calc(var(--stage-h) * 0.5)) rotate(6deg); } }
-
-/* 台灯光晕：radial-gradient 轻微呼吸，sleep/offline 熄灭 */
-#lamp {
-  width: calc(var(--r, 170px) * 2);
-  height: calc(var(--r, 170px) * 2);
-  left: calc(var(--lx, 1300px) - var(--r, 170px));
-  top: calc(var(--ly, 255px) - var(--r, 170px));
-  border-radius: 50%;
-  background: radial-gradient(circle, var(--lamp-color) 0%, rgba(255, 200, 120, 0.18) 40%, rgba(255, 190, 110, 0) 70%);
-  mix-blend-mode: screen;
-  opacity: 1;
-  animation: lamp-breathe 4.5s ease-in-out infinite;
-  transition: opacity var(--lamp-fade, 300ms) ease;
-}
-/* 灯灭时盖在底图上的那一片：位置由 room.js 按 scene2.json 的 ambient.lamp.off.rect 设 */
-#lampoff { left: var(--ox, 0px); top: var(--oy, 0px); width: var(--ow, 0px); height: var(--oh, 0px); max-width: none; opacity: 0; transition: opacity var(--lamp-fade, 300ms) ease; pointer-events: none; user-select: none; }
-#stage.lamp-off #lampoff { opacity: 1; }
-/* 熄灯（旧场景）：光晕关掉，再用一层暗色乘上去把画里亮着的灯压暗 */
-#stage:not(.v2) #lamp.off { animation: none; mix-blend-mode: multiply; background: radial-gradient(circle, rgba(40, 46, 70, 0.9) 0%, rgba(40, 46, 70, 0.7) 35%, rgba(40, 46, 70, 0) 70%); opacity: 1; }
-/* 呼吸只动大小、不动透明度：透明度被动画占着的话开关灯的渐变不生效，光晕会在一帧里弹出来 / 弹没（2026-11-11 录屏里「墙上的白边动了一下」） */
-@keyframes lamp-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
-
-/* 杯子热气：2–3 个小圆淡出上升 */
-#steam { left: var(--mx, 1285px); top: var(--my, 905px); width: 0; height: 0; }
-#steam i {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: rgba(230, 238, 255, 0.5);
-  filter: blur(3px);
-  opacity: 0;
-  animation: steam-rise 3.6s ease-out infinite;
-}
-#steam i:nth-child(1) { animation-delay: 0s; --sx: -8px; }
-#steam i:nth-child(2) { animation-delay: 1.2s; --sx: 6px; }
-#steam i:nth-child(3) { animation-delay: 2.4s; --sx: -2px; }
-@keyframes steam-rise {
-  0% { transform: translate(-50%, 0) scale(0.6); opacity: 0; }
-  20% { opacity: 0.6; }
-  100% { transform: translate(calc(-50% + var(--sx, 0px)), -70px) scale(1.4); opacity: 0; }
-}
-
-/* ───── 她的生活：天气（room.js 的 updateWeather） ─────
- * no-rain：晴/多云不下雨。#sky 是壳子图按窗户多边形裁出来、提亮后盖在原窗户上：data-sky="day"（早上/白天晴）亮一些，"night"（晚上晴）亮一点点。 */
-#stage.no-rain #rain { display: none; }
-#sky {
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-  pointer-events: none;
-  background: 0 0 / 100% 100% no-repeat;
-  opacity: 0;
-  filter: brightness(1.75) saturate(1.2);
-  transition: opacity 1.2s ease, filter 1.2s ease;
-}
-#stage.v2 #sky { z-index: 4; } /* v2：壳子之上、雨丝（5）和家具之下 */
-#stage[data-sky="day"] #sky { opacity: 1; }
-#stage[data-sky="night"] #sky { opacity: 1; filter: brightness(1.25) saturate(1.05); }
-
-/* 睡觉：整体叠 25% 暗蓝 */
-#night { left: 0; top: 0; width: 100%; height: 100%; z-index: 5; background: var(--night-color); opacity: 0; transition: opacity 900ms ease; pointer-events: none; }
-#stage.sleep #night { opacity: 1; }
-
-/* ───── 气泡：头顶，跟着人物走 ───── */
 #bubble {
-  left: var(--bx, 430px);
-  top: var(--by, 540px);
-  transform: translate(-50%, -100%) scale(0.9);
-  z-index: 6;
-  max-width: 360px;
-  padding: 14px 20px;
-  border-radius: 22px;
+  left: 50%;
+  top: max(60px, 11%);
+  z-index: 2;
+  max-width: min(360px, 74vw);
+  padding: 10px 16px;
+  border-radius: 16px;
   background: rgba(255, 255, 255, 0.94);
   color: #1d2b44;
-  font-size: 26px;
+  font-size: clamp(13px, 2.5vmin, 16px);
   line-height: 1.35;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
   opacity: 0;
+  transform: translateX(-50%) scale(.95);
   pointer-events: none;
   transition: opacity 250ms ease, transform 250ms ease;
   word-break: break-word;
@@ -262,103 +42,54 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   transform: translateX(-50%) rotate(45deg);
   border-radius: 4px;
 }
-#bubble.show { opacity: 1; transform: translate(-50%, -100%) scale(1); pointer-events: auto; }
+#bubble.show { opacity: 1; transform: translateX(-50%); pointer-events: auto; }
 
-/* ───── 鼠标互动（room.js「鼠标互动」）─────
- * 命中由 room.js 按舞台坐标判断（她按姿势图的不透明像素），元素本身都不接指针事件。
- * 悬停在她身上：手型光标 + 1 像素柔光描边（drop-shadow 沿着透明通道走，就是她的轮廓）；悬停在家具的点击区域上也是手型。 */
-#stage.hover-her, #stage.hover-spot { cursor: pointer; }
-/* 代码画她的时候（room.js 的 live）：姿势图那两张 <img> 藏起来，canvas 里画的就是同一张图 */
-.thing.live .layer { visibility: hidden; }
-.thing canvas.live { position: absolute; pointer-events: none; }
-#stage.hover-her .thing.her .layer.active, #stage.hover-her #actor:not(.away) .pose.active, #stage.hover-her .thing.her canvas.live {
-  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.95)) drop-shadow(0 0 1px rgba(255, 240, 200, 0.6));
-  transition: opacity var(--fade-ms) ease, filter 150ms ease;
-}
-/* 点家具的亮屏卡片：--sx/--sy 是点击区域顶边中点，卡片浮在它上方，5 秒后收起 */
-.screen {
-  left: var(--sx, 0px);
-  top: var(--sy, 0px);
-  z-index: 2003;
-  transform: translate(-50%, calc(-100% - 18px)) scale(0.92);
-  transform-origin: center bottom;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 180ms ease, transform 180ms ease;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-}
-.screen[hidden] { display: none; }
-.screen.show { opacity: 1; transform: translate(-50%, calc(-100% - 18px)) scale(1); }
-.screen::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: -8px;
-  width: 16px;
-  height: 16px;
-  background: inherit;
-  transform: translateX(-50%) rotate(45deg);
-}
-#phone-screen {
-  box-sizing: border-box;
-  width: 150px;
-  height: 250px;
-  padding: 26px 14px 14px;
-  border-radius: 24px;
-  background: linear-gradient(170deg, #1b2a52, #0d1530);
-  border: 5px solid #e9eef8;
-  color: #f3f6ff;
-  text-align: center;
-}
-#phone-screen::after { background: #e9eef8; }
-#phone-screen .time { font-size: 40px; font-weight: 600; letter-spacing: 1px; }
-#phone-screen .msg { margin-top: 14px; padding: 10px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.14); font-size: 17px; line-height: 1.35; text-align: left; word-break: break-all; }
-#phone-screen .msg[hidden] { display: none; }
-/* 笔记本贴着舞台顶边，卡片放在它下方（箭头朝上） */
-#laptop-screen { top: var(--sb, 0px); transform: translate(-50%, 24px) scale(0.92); transform-origin: center top; }
-#laptop-screen.show { transform: translate(-50%, 24px) scale(1); }
-#laptop-screen::after { bottom: auto; top: -8px; }
 #laptop-screen {
+  left: 50%;
+  top: 50%;
+  z-index: 1;
   box-sizing: border-box;
-  width: 420px;
-  height: 260px;
+  width: min(320px, 70vw);
+  height: min(180px, 52vh);
   border-radius: 14px;
-  border: 10px solid #d8dde8;
+  border: 6px solid #d8dde8;
   background: radial-gradient(circle at 30% 20%, #2f4f8f, #121c3c 70%);
   color: #f3f6ff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   overflow: hidden;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity 180ms ease;
 }
-#laptop-screen::after { background: #d8dde8; }
+#laptop-screen.show { opacity: 1; }
 #laptop-screen .wallpaper { position: absolute; inset: 0; display: none; }
 #laptop-screen .wallpaper svg { width: 100%; height: 100%; opacity: 0.9; }
 #laptop-screen.desktop .wallpaper { display: block; }
-#laptop-screen .task { position: absolute; left: 24px; right: 24px; top: 50%; transform: translateY(-50%); font-size: 26px; line-height: 1.4; text-align: center; }
+#laptop-screen .task { position: absolute; left: 24px; right: 24px; top: 50%; transform: translateY(-50%); font-size: clamp(14px, 2.6vmin, 18px); line-height: 1.4; text-align: center; }
 #laptop-screen .task[hidden] { display: none; }
 #laptop-screen.desktop .task { display: none; }
 
-/* 书桌左侧抽屉上的小纸签。右边缘在舞台 x=410，上边缘在 y=396，避开台灯、笔记本和椅子。 */
 #desk-shares {
   position: absolute;
-  right: calc(50% + 358px * var(--scale));
-  top: calc(50% - 116px * var(--scale));
-  transform: rotate(-5deg);
+  z-index: 4;
+  left: clamp(8px, 2.1vmin, 22px);
+  top: clamp(8px, 2.1vmin, 22px);
   display: flex;
   align-items: center;
   gap: .36em;
-  padding: .34em .66em;
+  padding: .5em .8em;
   min-height: 25px;
   border: 1px solid #75452f;
-  border-radius: .34em;
+  border-radius: 12px;
   background: linear-gradient(155deg, #fff4d3, #f8d58f);
   box-shadow: inset 0 1px #fffbeb, 0 2px 1px #603523, 0 3px 6px #26183670;
   color: #2b416c;
-  font: 600 clamp(11px, 22px * var(--scale), 17px)/1.2 -apple-system, "PingFang SC", sans-serif;
+  font: 600 clamp(12px, 2.5vmin, 14px)/1.2 -apple-system, "PingFang SC", sans-serif;
   cursor: pointer;
 }
 #desk-shares[hidden] { display: none; }
 #desk-shares svg { width: 1.15em; height: 1.15em; }
-#stage.lamp-off + #desk-shares { filter: brightness(.82) saturate(.7); }
-#desk-shares:hover, #stage + #desk-shares:focus-visible { filter: brightness(1.1); }
+#desk-shares:hover { filter: brightness(1.1); }
 #desk-shares:focus-visible { outline: 2px solid white; outline-offset: 3px; }
 
 /* 用独立的原生对话框接住指针和键盘。仅列表滚动，收起、刷新始终能点。 */
@@ -416,20 +147,19 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   #share-list button { padding: 10px 12px; gap: 4px; }
 }
 
-/* ───── 养成状态条：舞台底部居中，右键她时出来（room.js 的 updateGrowthBar）─────
- * .celebrate：刚升级 / 拿到称号，金边、轻轻弹两下。 */
+/* 养成状态条：右键她时出来。.celebrate 是刚升级或拿到称号，金边、轻轻弹两下。 */
 #growth {
   left: 50%;
-  bottom: 30px;
-  z-index: 2004;
+  bottom: calc(clamp(8px, 2.1vmin, 22px) + 4em);
+  z-index: 3;
   box-sizing: border-box;
-  width: 760px;
-  padding: 18px 28px 16px;
-  border-radius: 26px;
+  width: min(460px, 88vw);
+  padding: .8em 1.2em;
+  border-radius: 16px;
   background: rgba(14, 22, 42, 0.84);
   color: #f3f6ff;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), inset 0 0 0 1.5px rgba(255, 255, 255, 0.08);
-  font-size: 22px;
+  font-size: clamp(12px, 2.5vmin, 15px);
   line-height: 1.4;
   opacity: 0;
   transform: translate(-50%, 14px);
@@ -438,24 +168,18 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
 }
 #growth[hidden] { display: none; }
 #growth.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
-#growth .g-head { display: flex; align-items: baseline; gap: 12px; white-space: nowrap; }
-#growth .g-level { font-weight: 700; font-size: 28px; color: #ffd98a; }
-#growth .g-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 24px; }
-#growth .g-next { font-size: 18px; opacity: 0.7; }
-#growth .g-bar { position: relative; height: 10px; margin: 10px 0; border-radius: 6px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+#growth .g-head { display: flex; align-items: baseline; gap: .6em; white-space: nowrap; }
+#growth .g-level { font-weight: 700; font-size: 1.3em; color: #ffd98a; }
+#growth .g-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 1.1em; }
+#growth .g-next { font-size: .92em; opacity: 0.7; }
+#growth .g-bar { position: relative; height: 6px; margin: .5em 0; border-radius: 6px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
 #growth .g-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p, 0) * 100%); border-radius: inherit; background: linear-gradient(90deg, #7fd1ff, #ffd98a); transition: width 600ms ease; }
-#growth .g-counts { font-size: 19px; opacity: 0.88; }
-#growth .g-memory { margin-top: 6px; font-size: 19px; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#growth .g-counts { font-size: .92em; opacity: 0.88; }
+#growth .g-memory { margin-top: 6px; font-size: .92em; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #growth .g-memory[hidden] { display: none; }
 #growth.celebrate { box-shadow: 0 0 0 3px rgba(255, 217, 138, 0.9), 0 10px 30px rgba(0, 0, 0, 0.4); animation: growth-pop 900ms ease 2; }
 @keyframes growth-pop { 50% { transform: translate(-50%, -6px) scale(1.02); } }
-#stage.reduced #growth, #stage.reduced .screen { transition: none; animation: none; }
 
-/* 减少动态效果：不下雨、灯不呼吸、不呼吸，姿势直接切 */
 @media (prefers-reduced-motion: reduce) {
-  #rain { display: none; }
-  #lamp, #steam i, #actor .pose.active, #growth { animation: none; }
+  #growth, #bubble, #laptop-screen { animation: none !important; transition: none; }
 }
-#stage.reduced #rain { display: none; }
-#stage.reduced #lamp, #stage.reduced #steam i, #stage.reduced #actor .pose.active { animation: none; }
-#stage.reduced .thing .layer, #stage.reduced #actor { transition: none; }

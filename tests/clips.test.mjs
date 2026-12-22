@@ -5,29 +5,23 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseScene, SCENE_SPRITE_DIRS, anchorHeight } from '../apps/widget/room/lib/scene.mjs'
 import { ANIM_CANVAS, SPRITE_NAMES, animNames, animSpec } from '../apps/widget/lib/sprites.mjs'
 import { parseSsim, parsePsnr, parseRate, pngSize, vp9Args, findFfmpeg, requireFfmpeg } from '../tools/clips/lib/media.mjs'
 import {
-  toGray, chromaKey, chromaKeyFrame, sampleBackground, alphaBox, touchedEdges, overBackground, mix, easeWeights, fitRect, searchRect, rectCost, alignTo, refineRect,
+  toGray, chromaKey, chromaKeyFrame, sampleBackground, alphaBox, touchedEdges, overBackground, mix, easeWeights, searchRect, rectCost,
   cropPixels, unionBox, frameRanges, sideBySide, KEY_DEFAULTS,
 } from '../tools/clips/lib/frames.mjs'
-import { SCENE_PATH, WIDGET_DIR, loadScene, checkAnchor, stillLayers, stillArgs, herBox, pad16x9, clipName, registerTransition, unregisterTransition } from '../tools/clips/lib/room-still.mjs'
+import { WIDGET_DIR } from '../tools/clips/lib/cli.mjs'
 import { GREEN, CANVAS_IN_GREEN, canvasCrop, poseInCanvas, poseInGreen, correctCrop, pasteRgba, animDecodeFilter, greenArgs } from '../tools/clips/lib/anim-canvas.mjs'
-import { sections, listItems, splitNotes, roomPrompt, animPrompt, PROMPTS_DIR } from '../tools/clips/lib/prompts.mjs'
-import { cropFilter, expectedRect, judge as judgeRoom } from '../tools/clips/room.mjs'
+import { sections, listItems, splitNotes, animPrompt, PROMPTS_DIR } from '../tools/clips/lib/prompts.mjs'
 import { parseHue, greenRatio, judge as judgeAnim } from '../tools/clips/anim.mjs'
 import { parseSize, parseShift, driftFilter } from '../tools/clips/fake.mjs'
 import { mediaFiles } from '../apps/widget/scripts/dist.mjs'
 
-// 动画素材链（tools/clips/）：纯函数直接测；最后一段在有 ffmpeg（带 libvpx-vp9）时用假片子把两条链各跑一遍。
-// 打包清单另用临时素材目录，核对灯灭版 .off / .to-off 文件进包、未完成片排除，并检查真实素材均有场景登记。
+// 动画素材链（tools/clips/）：纯函数直接测；最后一段在有 ffmpeg（带 libvpx-vp9）时用假片子把整条链跑一遍。
+// 打包清单另用临时素材目录，核对未完成片排除，并检查真实素材都是认得的动画名。
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
-const CLASSIC_SCENE_PATH = path.join(ROOT, 'apps/widget/test/fixtures/scene2-classic.json') // 旧的整套场景（合成图、sprite），工具链测试拿它测
-const scene = () => loadScene(CLASSIC_SCENE_PATH)
-const committed = () => loadScene()
-
 // ───────── ffmpeg 输出解析、编码参数 ─────────
 
 test('clips media: parse ffmpeg ssim/psnr/rate output, read PNG size, VP9 args carry colour tags and no audio', () => {
@@ -40,11 +34,11 @@ test('clips media: parse ffmpeg ssim/psnr/rate output, read PNG size, VP9 args c
   assert.equal(parseRate('24/1'), 24)
   assert.equal(parseRate('0/0'), null)
   assert.deepEqual(pngSize(path.join(WIDGET_DIR, 'assets/sprites-v2/idle.png')), { width: 328, height: 406 })
-  const room = vp9Args({ input: '-', width: 1536, height: 1024, fps: 24, out: 'x.webm' }).join(' ')
-  assert.match(room, /libvpx-vp9/)
-  assert.match(room, / -an /, '无音轨')
-  assert.match(room, /setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709:range=tv/, '色彩标记，和 PNG 对得上')
-  assert.doesNotMatch(room, /yuva420p|alpha_mode/)
+  const opaque = vp9Args({ input: '-', width: 1536, height: 1024, fps: 24, out: 'x.webm' }).join(' ')
+  assert.match(opaque, /libvpx-vp9/)
+  assert.match(opaque, / -an /, '无音轨')
+  assert.match(opaque, /setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709:range=tv/, '色彩标记，和 PNG 对得上')
+  assert.doesNotMatch(opaque, /yuva420p|alpha_mode/)
   const anim = vp9Args({ input: '-', width: 480, height: 600, fps: 24, pixFmt: 'rgba', alpha: true, out: 'y.webm' }).join(' ')
   assert.match(anim, /-pix_fmt rgba .*format=yuva420p.*-pix_fmt yuva420p/, '透明通道')
   assert.match(anim, /-auto-alt-ref 0/)
@@ -126,108 +120,22 @@ test('clips blend: ease weights make the first and last frames exactly the still
   assert.equal(frameRanges([7, 3, 4, 5, 12, 13, 20]), '3–5、7、12–13、20')
 })
 
-/** 有纹理的合成灰度图（棋盘 + 渐变），对齐测试用。 */
-function texture(w, h, fn = (x, y) => ((Math.floor(x / 7) + Math.floor(y / 5)) % 2) * 120 + ((x * 3 + y * 2) % 90)) {
-  const out = new Uint8Array(w * h)
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = fn(x, y)
-  return out
-}
-
-test('clips align: fitRect, and the search finds where the room is when the model shifted and scaled it', () => {
-  assert.deepEqual(fitRect(1280, 720, 1.5), { x: 100, y: 0, w: 1080, h: 720 })
-  assert.deepEqual(fitRect(960, 720, 1.5), { x: 0, y: 40, w: 960, h: 640 })
-  // ref 是房间（96×64）；img 里房间放大 1.04 倍、挪到 (22, 9)
+test('clips align: the search finds where she is when the model shifted and scaled the frame', () => {
+  // ref 96×64；img 里放大 1.04 倍、挪到 (22, 9)
   const rw = 96, rh = 64
   const fn = (x, y) => 128 + 60 * Math.sin(x / 4.3) * Math.cos(y / 3.1) + 40 * Math.sin((x + 2 * y) / 9)
-  const ref = new Uint8Array(rw * rh)
-  for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) ref[y * rw + x] = fn(x + 0.5, y + 0.5)
+  const texture = (w, h, at) => Uint8Array.from({ length: w * h }, (_, i) => at(i % w, Math.floor(i / w)))
+  const ref = texture(rw, rh, (x, y) => fn(x + 0.5, y + 0.5))
   const iw = 160, ih = 100, s = 1.04, ox = 22, oy = 9
   const img = texture(iw, ih, (x, y) => fn((x + 0.5 - ox) / s, (y + 0.5 - oy) / s))
   const start = { x: 20, y: 10, w: 96, h: 64 }
-  const found = alignTo(ref, rw, rh, img, iw, ih, start)
+  const found = searchRect(ref, rw, rh, img, iw, ih, start, { scaleSpan: 0.05, scaleStep: 0.01, shiftSpan: 5, shiftStep: 1, sampleStep: 2, base: start })
   assert.ok(Math.abs(found.x - ox) < 0.8 && Math.abs(found.y - oy) < 0.8, `位置 ${found.x}, ${found.y}`)
   assert.ok(Math.abs(found.w / rw - s) < 0.01, `缩放 ${found.w / rw}`)
-  const fine = refineRect(ref, rw, rh, img, iw, ih, found, start)
-  assert.ok(fine.cost <= found.cost + 1e-9)
-  assert.ok(rectCost(ref, rw, rh, img, iw, ih, fine) < rectCost(ref, rw, rh, img, iw, ih, start))
+  assert.ok(rectCost(ref, rw, rh, img, iw, ih, found) < rectCost(ref, rw, rh, img, iw, ih, start))
   // searchRect 报告相对 base 的缩放和偏移
   const same = searchRect(ref, rw, rh, img, iw, ih, { x: ox, y: oy, w: rw * s, h: rh * s }, { scaleSpan: 0, shiftSpan: 0, shiftStep: 1, base: start })
   assert.equal(same.scale.toFixed(2), '1.04')
-})
-
-// ───────── 房间：静态画面、登记 ─────────
-
-test('clips room: still layers follow the room page — composite replaces the furniture, a plain anchor draws her at anchorHeight', () => {
-  const sc = scene()
-  const bed = stillLayers(sc, 'bed')
-  assert.equal(path.basename(bed.shell), 'shell.png')
-  assert.deepEqual(bed.layers.map((l) => l.name), ['rug-empty', 'desk-empty', 'bed-sit'], '地毯垫底，再按底边 y 排；她在 bed-sit 合成图里')
-  assert.deepEqual(bed.layers.map((l) => l.her), [false, false, true])
-  assert.deepEqual(herBox(bed), { x1: 922, y1: 215, x2: 1535, y2: 823 })
-  const desk = stillLayers(sc, 'desk')
-  assert.deepEqual(desk.layers.map((l) => l.name), ['rug-empty', 'desk-sit', 'bed-empty'])
-  const win = stillLayers(sc, 'window')
-  const her = win.layers.find((l) => l.her)
-  assert.equal(her.name, 'stand-back-up')
-  assert.equal(her.h, Math.round(anchorHeight(sc, sc.anchors.window)))
-  assert.equal(her.y + her.h, sc.anchors.window.y, '脚底踩在锚点上')
-  assert.ok(Math.abs(her.x + her.w / 2 - sc.anchors.window.x) <= 0.5)
-  assert.ok(her.scaled)
-  assert.ok(SCENE_SPRITE_DIRS.some((d) => her.file.includes(d)))
-  const front = stillLayers(sc, 'front')
-  assert.equal(front.layers.at(-1).name, 'hug-knees', 'front 在床前面（底边 y 更大），最后画')
-  for (const name of Object.keys(sc.anchors).filter((n) => !sc.anchors[n].spot)) assert.equal(stillLayers(sc, name).layers.filter((l) => l.her).length, 1, `${name} 只有一层是她`)
-  assert.throws(() => stillLayers(sc, 'spot'), /没有锚点 "spot"/, 'spot 是自由走动的临时目的地，不能做静态画面')
-  assert.throws(() => stillLayers(sc, 'attic'), /没有锚点 "attic"：有 bed/)
-  assert.equal(checkAnchor(sc, '*', { wildcard: true }), '*')
-  // ffmpeg 参数：缩放的那层先预乘透明度，叠图按 RGB 算；16:9 补黑边
-  const args = stillArgs(win, 'out.png', { pad: pad16x9(1536, 1024) }).join(' ')
-  assert.match(args, /premultiply=inplace=1,scale=\d+:\d+:flags=lanczos,unpremultiply=inplace=1/)
-  assert.match(args, /overlay=\d+:\d+:format=rgb/)
-  assert.match(args, /pad=1824:1026:144:1:color=black/)
-  assert.doesNotMatch(stillArgs(bed, 'b.png').join(' '), /premultiply/, '原尺寸的组件不缩放')
-})
-
-test('clips room: 16:9 padding is exactly 16:9, clip names, crop filter scales first and pads when the crop sticks out', () => {
-  const pad = pad16x9(1536, 1024)
-  assert.deepEqual(pad, { width: 1824, height: 1026, x: 144, y: 1 })
-  assert.equal(pad.width / pad.height, 16 / 9)
-  assert.equal(clipName('bed', 'desk'), 'clips/bed-to-desk.webm')
-  assert.equal(clipName('*', 'sleep'), 'clips/any-to-sleep.webm')
-  // 1280×720 的 16:9 视频：房间在黑边中间
-  const e = expectedRect(1280, 720, 1536, 1024)
-  assert.ok(Math.abs(e.x - 144 * 1280 / 1824) < 1e-9 && Math.abs(e.w - 1536 * 1280 / 1824) < 1e-9)
-  assert.deepEqual(expectedRect(1536, 1024, 1536, 1024), { x: 0, y: 0, w: 1536, h: 1024 })
-  assert.deepEqual(expectedRect(1440, 1080, 1536, 1024), { x: 0, y: 60, w: 1440, h: 960 }, '4:3：上下有边')
-  const info = { width: 1280, height: 720 }
-  assert.equal(cropFilter(info, { x: 100, y: 0, w: 1080, h: 720 }, 1536, 1024, 24), 'scale=1820:1024:flags=lanczos,crop=1536:1024:142:0,fps=24,format=rgb24')
-  const out = cropFilter(info, { x: 98, y: -11, w: 1100, h: 733.3 }, 1536, 1024)
-  assert.match(out, /^scale=1787:100\d:flags=lanczos,pad=iw\+\d+:ih\+\d+:\d+:\d+:color=black,crop=1536:1024:\d+:\d+,format=rgb24$/)
-  const msg = judgeRoom([{ label: '尾帧', anchor: 'desk', part: '她那一块', ssim: 0.6, psnr: 15 }, { label: '首帧', anchor: 'bed', part: '整个画面', ssim: 0.97, psnr: 34 }], { minSsim: 0.85, minPsnr: 20 })
-  assert.deepEqual(msg, ['尾帧对不上 desk 的静态画面（她那一块）：SSIM 0.600（要 ≥ 0.85）、PSNR 15.0 dB（要 ≥ 20）'])
-})
-
-test('clips room: registering a transition only rewrites the transitions array, replaces the same pair and stays a valid scene', () => {
-  const text = fs.readFileSync(CLASSIC_SCENE_PATH, 'utf8')
-  const entry = { from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', ms: 6000, via: 'phone' }
-  const once = registerTransition(text, entry)
-  const head = text.slice(0, text.indexOf('"transitions"'))
-  assert.ok(once.startsWith(head), '前面（包括手排的多边形）一个字不动')
-  assert.ok(once.endsWith('\n}\n') || once.endsWith('}\n') || once.endsWith('}'))
-  assert.deepEqual(parseScene(JSON.parse(once)).transitions, [{ ...entry, holdFrom: true }])
-  const twice = registerTransition(once, { ...entry, ms: 4000 })
-  assert.deepEqual(JSON.parse(twice).transitions, [{ ...entry, ms: 4000 }], '同一对只留一条')
-  const two = registerTransition(twice, { from: 'desk', to: 'bed', clip: 'clips/desk-to-bed.webm', ms: 5000 })
-  assert.equal(JSON.parse(two).transitions.length, 2)
-  assert.match(two, /"transitions": \[\n {4}\{"from":"bed"/)
-  assert.deepEqual(JSON.parse(unregisterTransition(two, 'bed', 'desk')).transitions.map((t) => t.from), ['desk'])
-  assert.equal(unregisterTransition(text, 'bed', 'desk'), text, '没登记过：原样')
-  assert.equal(unregisterTransition(unregisterTransition(two, 'bed', 'desk'), 'desk', 'bed').slice(head.length), text.slice(head.length), '删光以后回到 []')
-  // 没有 transitions 字段：加在最后
-  const bare = JSON.stringify({ ...JSON.parse(text), transitions: undefined }, null, 2)
-  assert.deepEqual(JSON.parse(registerTransition(bare, entry)).transitions, [entry])
-  // 字符串里的括号不干扰
-  assert.deepEqual(JSON.parse(registerTransition('{ "comment": "a [b] {c}", "transitions": [ ] }', entry)).transitions, [entry])
 })
 
 // ───────── 挂件：画布几何 ─────────
@@ -280,37 +188,19 @@ test('clips anim: correcting the crop from her outline, and the decode filter cr
 
 // ───────── 提示词 ─────────
 
-test('clips prompts: every widget animation and every scene anchor has a description; room pair sections name real anchors', () => {
-  const room = sections(fs.readFileSync(path.join(PROMPTS_DIR, 'room.md'), 'utf8'))
+test('clips prompts: every widget animation and pose has a description', () => {
   const widget = sections(fs.readFileSync(path.join(PROMPTS_DIR, 'widget.md'), 'utf8'))
-  const sc = scene()
-  assert.deepEqual([...listItems(room.get('锚点')).keys()].sort(), Object.keys(sc.anchors).filter((n) => !sc.anchors[n].spot).sort(), 'spot（自由走动的临时目的地）不用写')
   assert.deepEqual([...listItems(widget.get('姿势')).keys()].sort(), [...SPRITE_NAMES].sort())
   for (const name of animNames()) assert.ok(widget.has(name), `widget.md 缺「${name}」`)
-  const pairs = [...room.keys()].filter((k) => k.includes('→'))
-  assert.ok(pairs.includes('bed → desk') && pairs.includes('bed → phone'), '收到消息那段的两支')
-  for (const pair of pairs) for (const a of pair.split(' → ')) checkAnchor(sc, a)
-  for (const s of [room.get('通用规则'), widget.get('通用规则')]) assert.match(s, /首尾帧/)
+  assert.match(widget.get('通用规则'), /首尾帧/)
   assert.match(widget.get('通用规则'), /#00FF00/)
-  assert.match(room.get('bed → desk'), /手机屏幕亮起来[\s\S]*拿起手机[\s\S]*决定去电脑上回[\s\S]*放回充电座/)
 })
 
-test('clips prompts: assembled prompts carry the shared rules and both frame descriptions, notes stay out', () => {
-  const p = roomPrompt('bed', 'desk')
-  assert.equal(p.custom, true)
-  assert.match(p.text, /^# 房间过渡片：bed → desk/)
-  assert.match(p.text, /【机位锁死】/)
-  assert.match(p.text, /首帧图：first\.png（她坐在床沿上/)
-  assert.match(p.text, /尾帧图：last\.png（她坐在书桌前/)
-  assert.doesNotMatch(p.text, /--via|备注|^>/m, '给人看的备注不进提示词')
-  assert.ok(p.notes.some((n) => n.includes('--via phone')))
-  const other = roomPrompt('rug', 'window')
-  assert.equal(other.custom, false)
-  assert.match(other.text, /她从 她盘腿坐在地毯上低头看书，/)
-  assert.doesNotMatch(other.text, /\{[AB]\}/)
+test('clips prompts: assembled prompts carry the shared rules and frame descriptions, notes stay out', () => {
   const loop = animPrompt(animSpec('sleep'))
-  for (const prompt of [p.text, loop.text]) {
-    assert.match(prompt, /唯一的一对耳朵.*鳍耳.*位置和比例沿用原图/, '房间和挂件沿用各自原图的鳍耳位置')
+  {
+    const prompt = loop.text
+    assert.match(prompt, /唯一的一对耳朵.*鳍耳.*位置和比例沿用原图/, '沿用原图的鳍耳位置')
     assert.doesNotMatch(prompt, /耳根在眉眼之间|眼睛上沿齐平/)
     assert.match(prompt, /不画人耳/, '脸侧不再生出第二对耳朵')
   }
@@ -324,28 +214,17 @@ test('clips prompts: assembled prompts carry the shared rules and both frame des
   assert.throws(() => animPrompt({ name: 'nope', start: 'idle', end: 'idle' }), /没有「nope」这一段/)
 })
 
-test('clips dist: media files are the .webm in assets/anim and assets/room2/clips, unfinished .part.webm left out', () => {
+test('clips dist: media files are the .webm in assets/anim, unfinished .part.webm left out', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-fish-dist-'))
   try {
     fs.mkdirSync(path.join(tmp, 'assets/anim'), { recursive: true })
-    fs.mkdirSync(path.join(tmp, 'assets/room2/clips'), { recursive: true })
-    for (const f of ['assets/anim/idle.webm', 'assets/anim/sleep.webm.part.webm', 'assets/anim/source.mp4', 'assets/anim/.gitkeep', 'assets/room2/clips/bed-to-desk.webm', 'assets/room2/clips/bed-to-desk.off.webm', 'assets/room2/clips/desk-lamp.to-off.webm', 'assets/room2/clips/desk-lamp.off.part.webm', 'assets/room2/clips/desk-lamp.to-off.part.webm']) fs.writeFileSync(path.join(tmp, f), '')
-    assert.deepEqual(mediaFiles(tmp), ['assets/anim/idle.webm', 'assets/room2/clips/bed-to-desk.off.webm', 'assets/room2/clips/bed-to-desk.webm', 'assets/room2/clips/desk-lamp.to-off.webm'])
+    for (const f of ['idle.webm', 'sleep.webm.part.webm', 'source.mp4', '.gitkeep']) fs.writeFileSync(path.join(tmp, 'assets/anim', f), '')
+    assert.deepEqual(mediaFiles(tmp), ['assets/anim/idle.webm'])
     assert.deepEqual(mediaFiles(path.join(tmp, 'nope')), [])
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
-  // 仓库里提交的片子（真片子才提交，假片子别提交）：挂件动画得是认得的名字，房间过渡片得登记在 scene2.json
+  // 仓库里提交的片子（真片子才提交，假片子别提交）：得是认得的动画名
   const known = new Set(animNames())
-  // 首尾帧片子登记在 scene2.json（或者还在试的预览场景 scene2-kf.json，有的话），原地循环片登记在 loops
-  const kfFile = path.join(ROOT, 'apps/widget/assets/room2/scene2-kf.json')
-  const scenes = [committed(), ...(fs.existsSync(kfFile) ? [loadScene(kfFile)] : [])]
-  // 包括被戳反应、小动作、按台灯，以及各条目登记的灯灭版和按灭版。
-  const registered = new Set(scenes.flatMap((s) => [...(s.transitions ?? []), ...Object.values(s.loops ?? {}), ...Object.values(s.reactions ?? {}), ...Object.values(s.actions ?? {}).flat(), ...(s.lamp ? [s.lamp] : [])]).flatMap((t) => [t.clip, t.off, t.toOff]).filter(Boolean).map((f) => path.basename(f)))
-  for (const f of mediaFiles()) {
-    const m = f.match(/^assets\/anim\/([a-z-]+)\.webm$/)
-    if (m) { assert.ok(known.has(m[1]), `${f}：不认得的动画名`); continue }
-    assert.match(f, /^assets\/room2\/clips\/[a-z]+-(to-[a-z]+|loop|poke|[a-z]+)(\.(off|to-off))?\.webm$/, `${f}：不该在这`)
-    assert.ok(registered.has(path.basename(f)), `${f}：没登记进 scene2.json 的 transitions / loops / reactions / actions / lamp`)
-  }
+  for (const f of mediaFiles()) assert.ok(known.has(path.basename(f, '.webm')), `${f}：不认得的动画名`)
 })
 
 // ───────── 命令行 ─────────
@@ -353,14 +232,11 @@ test('clips dist: media files are the .webm in assets/anim and assets/room2/clip
 const node = (script, args, env = {}) => spawnSync(process.execPath, [path.join(ROOT, 'tools/clips', script), ...args], { encoding: 'utf8', env: { ...process.env, ...env } })
 
 test('clips cli: usage and Chinese errors for bad input', () => {
-  const usage = node('room.mjs', [])
+  const usage = node('anim.mjs', [])
   assert.equal(usage.status, 0)
-  assert.match(usage.stdout, /node tools\/clips\/room\.mjs import <视频> <from> <to>/)
-  assert.equal(node('room.mjs', ['frobnicate']).status, 1)
-  assert.match(node('room.mjs', ['import']).stderr, /\[room\] import 要三个参数/)
-  assert.match(node('room.mjs', ['import', 'x.mp4', '*', 'desk']).stderr, /import 只认具体的锚点/)
-  assert.match(node('room.mjs', ['import', 'x.mp4', 'bed', 'desk', '--wat']).stderr, /不认识的选项 --wat/)
-  assert.match(node('room.mjs', ['list']).stdout, /锚点：bed \/ sleep/)
+  assert.match(usage.stdout, /node tools\/clips\/anim\.mjs import <视频> <名>/)
+  assert.equal(node('anim.mjs', ['frobnicate']).status, 1)
+  assert.match(node('anim.mjs', ['import', 'x.mp4', 'idle', '--wat']).stderr, /不认识的选项 --wat/)
   assert.match(node('anim.mjs', ['prep', 'dance']).stderr, /\[anim\] 不认识的动画名：dance/)
   assert.match(node('anim.mjs', ['import', 'x.mp4']).stderr, /import 要两个参数/)
   assert.match(node('anim.mjs', ['list']).stdout, /sleep-in\s+进场\s+idle → sleep/)
@@ -370,62 +246,11 @@ test('clips cli: usage and Chinese errors for bad input', () => {
   assert.equal(findFfmpeg({ FFMPEG: '/nope/ffmpeg', PATH: '/nonexistent' }, []), null)
 })
 
-// ───────── 用 ffmpeg 把两条链跑一遍（假片子） ─────────
+// ───────── 用 ffmpeg 把整条链跑一遍（假片子） ─────────
 
 const tools = findFfmpeg()
 const hasVp9 = tools && spawnSync(tools.ffmpeg, ['-hide_banner', '-encoders'], { encoding: 'utf8' }).stdout?.includes('libvpx-vp9')
 const skip = process.env.DESK_FISH_SKIP_FFMPEG_TESTS ? 'DESK_FISH_SKIP_FFMPEG_TESTS' : !hasVp9 && '没有带 libvpx-vp9 的 ffmpeg'
-
-test('clips e2e: fake room clip → import (aligned, checked, VP9, registered); a wrong last frame is refused and named', { skip, timeout: 240_000 }, () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-fish-clips-e2e-'))
-  try {
-    const scenePath = path.join(tmp, 'scene2.json')
-    fs.copyFileSync(CLASSIC_SCENE_PATH, scenePath)
-    const mp4 = path.join(tmp, 'bed-desk.mp4')
-    assert.equal(node('fake.mjs', ['room', 'bed', 'desk', mp4, '--seconds', '2', '--shift', '6,-4', '--zoom', '1.01', '--scene', scenePath]).status, 0)
-    const out = path.join(tmp, 'clips', 'bed-to-desk.webm')
-    const r = node('room.mjs', ['import', mp4, 'bed', 'desk', '--via', 'phone', '--fast', '--full', '--scene', scenePath, '--out', out, '--work', path.join(tmp, 'work')])
-    assert.equal(r.status, 0, r.stderr)
-    assert.match(r.stdout, /已纠正/)
-    assert.match(r.stdout, /有音轨（会去掉）/)
-    assert.ok(fs.existsSync(out))
-    const probe = JSON.parse(spawnSync(tools.ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', out], { encoding: 'utf8' }).stdout)
-    assert.deepEqual(probe.streams.map((s) => [s.codec_type, s.codec_name, s.width, s.height, s.color_space]), [['video', 'vp9', 1536, 1024, 'bt709']])
-    const registered = parseScene(JSON.parse(fs.readFileSync(scenePath, 'utf8'))).transitions
-    assert.deepEqual(registered, [{ from: 'bed', to: 'desk', clip: 'clips/bed-to-desk.webm', ms: 2000, holdFrom: true, via: 'phone' }])
-    // 尾帧换成窗边：报“尾帧对不上 desk”，留对比图，不登记
-    const wrong = path.join(tmp, 'wrong.mp4')
-    assert.equal(node('fake.mjs', ['room', 'bed', 'desk', wrong, '--seconds', '2', '--end', 'window', '--scene', scenePath]).status, 0)
-    const bad = node('room.mjs', ['import', wrong, 'bed', 'desk', '--fast', '--scene', scenePath, '--out', path.join(tmp, 'clips', 'w.webm'), '--work', path.join(tmp, 'work-w')])
-    assert.equal(bad.status, 1)
-    assert.match(bad.stderr, /尾帧对不上 desk 的静态画面（她那一块）/)
-    assert.doesNotMatch(bad.stderr, /首帧对不上/)
-    assert.ok(fs.existsSync(path.join(tmp, 'work-w', 'check-last.png')))
-    assert.ok(!fs.existsSync(path.join(tmp, 'clips', 'w.webm')))
-    assert.equal(parseScene(JSON.parse(fs.readFileSync(scenePath, 'utf8'))).transitions.length, 1)
-    // 坐下的片：desk.stand → desk，默认只留她动的那一块（rect），--reverse 倒放一份登记成起身，--speed 加快
-    const sit = path.join(tmp, 'sit.mp4')
-    assert.equal(node('fake.mjs', ['room', 'desk.stand', 'desk', sit, '--seconds', '2', '--scene', scenePath]).status, 0)
-    const sitOut = path.join(tmp, 'clips', 'desk.stand-to-desk.webm')
-    const rs = node('room.mjs', ['import', sit, 'desk.stand', 'desk', '--fast', '--reverse', '--speed', '1.25', '--scene', scenePath, '--out', sitOut, '--work', path.join(tmp, 'work-sit')])
-    assert.equal(rs.status, 0, rs.stderr)
-    assert.match(rs.stdout, /只留她动的那一块/)
-    assert.match(rs.stdout, /加快 1\.25 倍/)
-    const all = parseScene(JSON.parse(fs.readFileSync(scenePath, 'utf8'))).transitions
-    const down = all.find((t) => t.from === 'desk.stand' && t.to === 'desk')
-    const up = all.find((t) => t.from === 'desk' && t.to === 'desk.stand')
-    assert.ok(down && up, '坐下和起身都登记了')
-    assert.equal(up.clip, 'clips/desk-to-desk.stand.webm')
-    assert.deepEqual(up.rect, down.rect)
-    const [rx, ry, rw, rh] = down.rect
-    assert.ok(rw < 1536 && rh < 1024 && rx >= 0 && ry >= 0 && rx % 2 === 0 && rw % 2 === 0, `局部：${down.rect}`)
-    assert.ok(Math.abs(down.ms - 1600) <= 100, `2 秒加快 1.25 倍 ≈ 1.6 秒：${down.ms}`)
-    for (const f of [sitOut, path.join(tmp, 'clips', 'desk-to-desk.stand.webm')]) {
-      const st = JSON.parse(spawnSync(tools.ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', f], { encoding: 'utf8' }).stdout).streams[0]
-      assert.deepEqual([st.width, st.height], [rw, rh], path.basename(f))
-    }
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
-})
 
 test('clips e2e: fake green-screen loop and segment → VP9-alpha WebM 480×600 that starts and ends on the pose sprites', { skip, timeout: 240_000 }, () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-fish-anim-e2e-'))
@@ -446,9 +271,9 @@ test('clips e2e: fake green-screen loop and segment → VP9-alpha WebM 480×600 
       assert.equal(String(probe.streams[0].tags?.alpha_mode ?? probe.streams[0].tags?.ALPHA_MODE), '1')
     }
     // 不是绿幕：拒绝
-    const room = path.join(tmp, 'room.mp4')
-    assert.equal(node('fake.mjs', ['room', 'bed', 'desk', room, '--seconds', '2']).status, 0)
-    const bad = node('anim.mjs', ['import', room, 'idle', '--fast', '--out', path.join(tmp, 'x.webm'), '--work', path.join(tmp, 'work-x')])
+    const plain = path.join(tmp, 'plain.mp4')
+    assert.equal(spawnSync(tools.ffmpeg, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=s=1280x720:r=24:d=2', '-pix_fmt', 'yuv420p', plain]).status, 0)
+    const bad = node('anim.mjs', ['import', plain, 'idle', '--fast', '--out', path.join(tmp, 'x.webm'), '--work', path.join(tmp, 'work-x')])
     assert.equal(bad.status, 1)
     assert.match(bad.stderr, /是绿幕：要纯绿/)
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }

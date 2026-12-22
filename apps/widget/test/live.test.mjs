@@ -1,16 +1,14 @@
 /**
  * 「她此刻在干什么」（桥插件 status 的 fish.live）在挂件这边的测试：
- * - scene.mjs：normalizeLife 留住 live、lifeTarget 按 live 去书桌 / 拿手机、lifeWakeAt 到 live 过期再看一次
- * - 房间页：收到带 live 的 fish:life 以后往哪走
+ * - lib/life.mjs：normalizeLife 留住 live（按 live 判断醒没醒见 life.test.mjs）
  * - 主进程：poll() 拿到带 live 的 status → 表情、气泡（同一句不重复）、开始回话接上看手机、live 并进 fish:life 推给房间页、托盘一句
  * 旧桥插件没有 live 时的样子由 life.test.mjs、animation.test.mjs 原来那些用例守着。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { FADE_MS, normalizeLife, lifeTarget, lifeWakeAt, lifeAmbience, sampleLife, LIVE_DESK_PHASES } from '../room/lib/scene.mjs'
-import { LIVE_FRESH_MS, LIVE_TOOL_MS } from '../lib/room.mjs'
+import { normalizeLife, sampleLife } from '../lib/life.mjs'
 import { mapStatus, extractNote, statusLive } from '../lib/state.mjs'
-import { renderer, main, roomRenderer } from './harness.mjs'
+import { renderer, main } from './harness.mjs'
 
 const NOW = Date.parse('2026-11-07T06:00:00.000Z')
 const iso = (ms) => new Date(ms).toISOString()
@@ -18,7 +16,7 @@ const live = (phase, { agoMs = 10_000, detail = null, tool = null, now = NOW } =
 /** life（normalizeLife 之后的）+ live */
 const lifeWith = (liveValue, options = {}, now = NOW) => normalizeLife({ ...sampleLife(now, { phase: 'day', kind: 'idle', ...options }), ok: true, live: liveValue })
 
-// ───────── scene.mjs ─────────
+// ───────── lib/life.mjs ─────────
 
 test('normalizeLife：合法的 live 留下（规整过），没有 / 不合法就不带 live 键；再规整一遍不变', () => {
   const l = lifeWith({ ...live('watching', { detail: '  在看 BV1o1xC6DEAa ' }), extra: 1 })
@@ -27,60 +25,6 @@ test('normalizeLife：合法的 live 留下（规整过），没有 / 不合法�
   for (const bad of [undefined, null, { phase: 'dancing', at: iso(NOW) }, { phase: 'watching' }]) {
     assert.ok(!('live' in lifeWith(bad)), JSON.stringify(bad))
   }
-})
-
-test('lifeTarget：看视频 / 画图 / 调研 / 发东西 → 书桌，回话 → 拿手机；她在干活就不按作息睡；过期、idle、别的阶段交回原来的规则', () => {
-  assert.deepEqual([...LIVE_DESK_PHASES], ['watching', 'drawing', 'researching', 'posting'])
-  const at = (l, state = 'idle', options = {}) => lifeTarget(lifeWith(l, options), state, { now: NOW })
-  for (const phase of LIVE_DESK_PHASES) {
-    assert.equal(at(live(phase)), 'desk', phase)
-    assert.equal(at(live(phase), 'sleep', { phase: 'sleep' }), 'desk', `${phase}：作息是睡觉也去书桌`)
-  }
-  assert.equal(at(live('replying')), 'phone')
-  assert.equal(at(live('replying'), 'idle', { phase: 'sleep' }), 'phone', '半夜回老大的话：拿手机')
-  assert.equal(at(live('replying'), 'watch'), 'desk', '短期状态 watch 还是先管')
-  assert.equal(at(live('watching'), 'chat'), 'phone', '看手机等回复先管')
-  assert.equal(at(live('watching'), 'happy'), null)
-  assert.equal(at(live('watching'), 'translate'), 'desk')
-  // 交回原来的规则
-  assert.equal(at(live('idle'), 'idle', { phase: 'sleep' }), 'sleep')
-  assert.equal(at(live('thinking'), 'idle', { phase: 'sleep' }), 'sleep', 'thinking 由挂件状态 watch 管，不在这里')
-  assert.equal(at(live('watching', { agoMs: LIVE_TOOL_MS }), 'idle', { phase: 'sleep' }), 'sleep', '过期了')
-  assert.equal(at(live('waiting'), 'idle', { kind: 'watch' }), 'phone', '等你：照原来的「在做什么」（看视频 → 趴床玩手机）')
-  assert.equal(lifeTarget(null, 'idle', { now: NOW }), null, '没有 life 不管（挂件状态管）')
-})
-
-test('lifeWakeAt：按 live 定的目的地，到 live 过期时再看一次；lifeAmbience：她在干活就开灯', () => {
-  const l = lifeWith(live('drawing'), { phase: 'sleep' })
-  assert.equal(lifeWakeAt(l, 'idle', { now: NOW }), NOW - 10_000 + LIVE_TOOL_MS)
-  assert.equal(lifeWakeAt(lifeWith(live('error')), 'idle', { now: NOW }), lifeWakeAt(lifeWith(null), 'idle', { now: NOW }), '不管目的地的阶段：照旧（发呆换地方）')
-  assert.equal(lifeWakeAt(l, 'watch', { now: NOW }), null)
-  assert.deepEqual(lifeAmbience(l, 'idle', { now: NOW }).asleep, false)
-  assert.deepEqual(lifeAmbience(lifeWith(live('drawing', { agoMs: LIVE_TOOL_MS + 1 }), { phase: 'sleep' }), 'idle', { now: NOW }).asleep, true)
-  assert.ok(LIVE_FRESH_MS < LIVE_TOOL_MS)
-})
-
-// ───────── 房间页 ─────────
-
-async function roomWithLife() {
-  let lifeCb = null
-  const ui = roomRenderer({ fish: { onLife: (cb) => { lifeCb = cb } } })
-  await new Promise((resolve) => setTimeout(resolve, 5))
-  ui.life = (value) => lifeCb(value)
-  return ui
-}
-
-test('房间页：收到带 live 的 life——画图去书桌、回话拿手机；live 过期回到作息', async () => {
-  const ui = await roomWithLife()
-  const wall = Date.now()
-  ui.life({ ...sampleLife(wall, { phase: 'sleep' }), live: live('drawing', { now: wall, detail: '在画：鱼' }) })
-  assert.equal(ui.demo().behavior().destination, 'desk')
-  assert.ok(!ui.stage.classList.contains('sleep'), '在画图：开着灯')
-  ui.life({ ...sampleLife(wall, { phase: 'sleep' }), live: live('replying', { now: wall }) })
-  assert.equal(ui.demo().behavior().destination, 'phone')
-  ui.time.advance(LIVE_TOOL_MS)
-  assert.equal(ui.demo().behavior().destination, 'sleep', '30 分钟没动静：lifeWakeAt 叫醒，回到作息睡觉')
-  ui.time.advance(FADE_MS)
 })
 
 // ───────── 主进程 ─────────
@@ -188,7 +132,7 @@ test('main：live 并进 fish:life 推给房间页（at 换成 status 的 at）�
   `)
   app.handlers['fish:open-room']()
   const room = app.windows[0]
-  app.handlers['room:ready']({}, { hasScene: true })
+  app.handlers['room:ready']({})
   const roomLife = () => room.sent.filter(([c]) => c === 'fish:life').map(([, p]) => plain(p))
   reply('status', statusBody({ phase: 'drawing', detail: '在画：鱼' }))
   await app.run('poll()')
