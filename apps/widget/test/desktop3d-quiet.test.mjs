@@ -12,7 +12,7 @@ import { passage } from '../desktop3d/passage.mjs'
 import { seated } from '../desktop3d/pose.mjs'
 import { sceneOf, smallActions } from '../desktop3d/routine.mjs'
 import { crossing } from '../desktop3d/surf.mjs'
-import { owners, tips } from './arms.mjs'
+import { owners, tips, wrist } from './arms.mjs'
 import { open } from './models.mjs'
 
 const model = await open()
@@ -273,6 +273,57 @@ test('屈膝礼提裙边时，拇指和食指一直捏着裙布', () => {
         for (const v of end) gap = Math.min(gap, face.closestPointToPoint(v, near).distanceTo(v))
       }
       assert.ok(gap < .03, `${t} ${finger}${side} 离裙布 ${gap}`)
+    }
+  }
+})
+
+// 从桌面镜头看过去，一只手的每根手指有多少被前面的头发或衣服挡住。
+function covered(side, front) {
+  const mesh = part(side === 'L' ? '31__左臂和手' : '30__右臂和手'), bones = owners(mesh)
+  const list = bones.flatMap((name, i) => i % 4 === 0 && /^(Thumb|Index|Middle|Ring|Little)/.test(name) ? [i] : [])
+  const dots = []
+  vertices(mesh.name, v => dots.push(v.clone().project(camera)), list)
+  const box = new Box3().setFromPoints(dots), under = new Set()
+  model.scene.traverse(other => {
+    if (!other.isSkinnedMesh || !front.test(other.name)) return
+    for (const { a, b, c } of cloth(other.name)) {
+      for (const v of [a, b, c]) v.project(camera)
+      if (Math.min(a.z, b.z, c.z) > box.max.z || Math.max(a.x, b.x, c.x) < box.min.x || Math.min(a.x, b.x, c.x) > box.max.x
+        || Math.max(a.y, b.y, c.y) < box.min.y || Math.min(a.y, b.y, c.y) > box.max.y) continue
+      const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+      if (Math.abs(area) < 1e-9) continue
+      dots.forEach((v, i) => {
+        const u = ((v.x - a.x) * (c.y - a.y) - (c.x - a.x) * (v.y - a.y)) / area
+        const w = ((b.x - a.x) * (v.y - a.y) - (v.x - a.x) * (b.y - a.y)) / area
+        if (u >= 0 && w >= 0 && u + w <= 1 && a.z + u * (b.z - a.z) + w * (c.z - a.z) < v.z - .0004) under.add(i)
+      })
+    }
+  })
+  const share = {}
+  for (const finger of ['Thumb', 'Index', 'Middle', 'Ring', 'Little']) {
+    const mine = list.flatMap((id, i) => bones[id].startsWith(finger) ? [i] : [])
+    share[finger] = mine.filter(i => under.has(i)).length / mine.length
+  }
+  return share
+}
+
+test('举过头的手不扎进头发，去捏裙边的手不穿过围裙花边，五根手指都看得全', () => {
+  for (const [name, front, times] of [['stretch', /^(00|01|03|04|07|11|14|27)__/, [2.2, 2.9, 3.6]], ['curtsy', /^(02|05|06|24)__/, [.8, 1, 5.6, 5.8]]]) {
+    for (const t of times) for (const side of ['L', 'R']) {
+      small(name, t)
+      for (const [finger, share] of Object.entries(covered(side, front))) assert.ok(share < .12, `${name} ${t} ${finger}${side} 被挡住 ${share}`)
+    }
+  }
+})
+
+test('伸懒腰、手搭额前、举手庆祝时，手掌顺着小臂，手腕不折、不歪', () => {
+  for (const [name, side, ...times] of [['stretch', 'L', 2.6, 3.2, 3.6], ['stretch', 'R', 2.6, 3.2, 3.6], ['look', 'L', 2, 2.5, 3],
+    ['celebrate', 'L', 1.4, 1.8, 2.2], ['celebrate', 'R', 1.4, 1.8, 2.2]]) {
+    for (const t of times) {
+      if (name === 'celebrate') draw(name, t)
+      else small(name, t)
+      const { bend, lean } = wrist(part, side)
+      assert.ok(Math.abs(bend) < 45 && Math.abs(lean) < 20, `${name} ${t} ${side} 弯 ${bend} 歪 ${lean}`)
     }
   }
 })

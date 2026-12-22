@@ -155,7 +155,7 @@ export function quietArms(p, { head, chin, torso, chest, hips, waist, skirt }, h
       .toward('fist', p['fist' + side], { roll: .4 })
       .toward('spread', p['open' + side], { roll: .4, lead: -1 })
     // 伸懒腰时掌心朝前举起，放下时手腕先走，指尖拖在后面。
-    palm.slerp(aim(side, [-.12, .96, .1], [-.2, .05, .97]), rise)
+    palm.slerp(aim(side, [.42, .9, .1], [-.2, .05, .97]), rise)
     palm.slerp(aim(side, [.62, .72, .26], [.05, -.35, .93]), trail)
     pole.lerp(point(sign, -.2, -.22), Math.max(rise, trail))
     if (left) {
@@ -174,7 +174,7 @@ export function quietArms(p, { head, chin, torso, chest, hips, waist, skirt }, h
     wrist.lerp(point(sign * (1.94 + .15 * wave), 1.16 - .09 * wave, 1.78), lift)
     wrist.x += sign * .28 * sin(PI * lift)
     // 放下时手臂先走，掌心晚一点才转回来。
-    const swing = .43 + .26 * wave
+    const swing = .75 + .26 * wave
     palm.slerp(aim(side, [sin(swing), Math.cos(swing), 0], [0, 0, 1]), lift * (1.6 - .6 * lift))
     // 以上都是站直时的位置，弯腰、后仰和呼吸时跟着上身走。叠着的手搁在围裙上，跟着胯，弯腰时不陷进布里。
     const rest = 1 - Math.max(free, busy, gather, lift)
@@ -189,7 +189,9 @@ export function quietArms(p, { head, chin, torso, chest, hips, waist, skirt }, h
       const down = aim(side, [-.12 + .3 * tug, -.95 + .06 * tug, .08 + .44 * tug], [-.66, .05 - .25 * tug, -.75]).premultiply(hips)
       const cloth = skirt(side, point(...nip.at.map((x, i) => (i ? 1 : sign) * (x + nip.pull[i] * tug))))
       wrist.lerp(cloth.sub(point(sign * fingertips[0], fingertips[1], fingertips[2]).applyQuaternion(down)), pinch)
+      // 路上离开围裙一点，指尖不从花边里穿过去。
       wrist.x += sign * .1 * sin(PI * pinch)
+      wrist.z += .25 * sin(PI * pinch)
       palm.slerp(down, pinch)
       pole.lerp(point(sign, -.1, -.6), pinch)
       hand.toward('pinch', ramp(pinch, .5, 1))
@@ -207,11 +209,11 @@ export function quietArms(p, { head, chin, torso, chest, hips, waist, skirt }, h
       hand.toward('cheek', cheek)
       if (p.visor) {
         // 手搭在额前往远处看。抬起和放下时指尖朝上，从鬓发外侧绕过去，不挡脸。
-        wrist.lerp(point(.74, .79, 1.02).applyQuaternion(head).add(chin), p.visor)
+        wrist.lerp(point(.84, .7, 1).applyQuaternion(head).add(chin), p.visor)
         const pass = sin(PI * p.visor)
         wrist.x += .4 * pass
         wrist.z += .04 * pass
-        palm.slerp(head.clone().multiply(aim('L', [-.9, .3, .32], [-.05, -.84, -.54])), p.visor)
+        palm.slerp(head.clone().multiply(aim('L', [-.78, .56, .3], [-.2, -.73, -.65])), p.visor)
         palm.slerp(aim('L', [-.1, .97, .2], [-.8, -.1, -.6]), .75 * pass)
         pole.lerp(point(1, .05, .1), p.visor)
         pole.lerp(point(.55, -1, -.05), .8 * pass) // 手先往上走，手肘随后才抬开。
