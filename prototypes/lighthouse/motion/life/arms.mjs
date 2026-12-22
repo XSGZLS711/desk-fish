@@ -192,7 +192,10 @@ export function swingArms(rig,p){
  const near=1-phase(Math.hypot(dx,dz),.46,.715)
  const sideways=dx*Math.cos(p.yaw)-dz*Math.sin(p.yaw)
  const mix=(walk,run)=>walk*(1-r)+run*r
- const size=mix(1.08+.28*happy+.12*hurry-.45*sleepy,.80)
+ // 起跑时先屈肘再收拢，拳头不从裙面上蹭过去。
+ const tuck=phase(r,.35,1)
+ // 起步、收步和原地转身迈得小，手臂也摆得小，走开了再甩起来。
+ const size=mix((1.54+.16*happy+.08*hurry-.77*sleepy)*(.4+.6*w),.80)
  const bent=.26*hurry+.13*happy-.06*sleepy
  for(const side of ['L','R']){
    const n=side==='L'?1:-1
@@ -212,7 +215,7 @@ export function swingArms(rig,p){
    // 困倦时手臂低垂，赶路急停时转弯的手肘仍向外摆，给这两段多留一点空间。
    const margin=.17+.23*sleepy+.39*hurry*(p.turning??0)
    const close=near*phase(n*sideways,.194,.396)*(1-r)*margin
-   const out=mix(.385+.04*happy-.13*ahead-.025*ahead**2,-.10-.225*ahead)
+   const out=(.385+.04*happy-.13*ahead-.025*ahead**2)*(1-tuck)+(-.10-.225*ahead)*tuck
    aim(upper,up,mix(-.07-.06*hurry-.05*sleepy,-.47)+arm,mix(.62-.10*ahead,.645-.13*ahead)-.67*close)
    aim(elbow,down,mix(.36,1.28)+bent+fore,out-close)
    const goal=rotate(-(mix(.40,1.36)+bent+.8*lag),n*mix(-.24,-.16),Math.PI+n*(.62*out-.5*close))

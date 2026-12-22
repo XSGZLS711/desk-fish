@@ -62,6 +62,21 @@ for(const style of ['daily','happy','curious','hurry','sleepy'])test('走姿 '+s
   assert.ok(Math.min(...rear)>.12,'后脚跟没有先抬起来')
   assert.ok(Math.min(...hands)<0&&Math.max(...hands)>.05,'手没有在身前身后都摆到')
 })
+// 站在房间平时的镜头里，步子和起伏太小就看不出她在走。以腿长为一，和现成走路动作对照。
+test('走路步子迈得开，后腿伸到身后，脚跟抬得起来，身子有起伏',()=>{
+  const at=k=>bone(k).getWorldPosition(V()),leg=at('ThighL').distanceTo(at('ShinL'))+at('ShinL').distanceTo(at('FootL'))
+  for(const style of ['daily','happy','curious','hurry']) {
+    const steady=walk(style,[[.3,far]],3.2).filter(f=>f.time>1.4&&f.time<2.6)
+    const span=Math.max(...steady.map(f=>Math.abs(ahead(f,'FootL')-ahead(f,'FootR'))))/leg
+    const back=-Math.min(...steady.flatMap(f=>[ahead(f,'FootL'),ahead(f,'FootR')]))/leg
+    const kick=Math.max(...steady.flatMap(f=>f.pitch)),heights=steady.map(f=>f.Hips.y),bob=(Math.max(...heights)-Math.min(...heights))/leg
+    console.log(style,'两脚拉开',span.toFixed(2),'后脚在身后',back.toFixed(2),'脚跟抬起',kick.toFixed(2),'身子起伏',bob.toFixed(3))
+    assert.ok(span>.55,style+' 步子太小')
+    assert.ok(back>.33,style+' 后腿没有伸到身后')
+    assert.ok(kick>.85,style+' 脚跟没有抬起来')
+    assert.ok(bob>.075&&bob<.16,style+' 身子的起伏不对')
+  }
+})
 test('小跑时小腿往后收，两手屈肘前后摆，身子起伏平顺',()=>{
   const frames=walk('run',[[.3,far]],3),steady=frames.filter(f=>f.time>1.2&&f.time<2.4)
   const body=jolt(frames,['Hips','Head']),kick=Math.max(...steady.flatMap(f=>[f.FootL.y,f.FootR.y]))

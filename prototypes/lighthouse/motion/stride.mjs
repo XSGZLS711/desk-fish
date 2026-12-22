@@ -34,10 +34,10 @@ function tilt(shoe,pitch,side,lift=0){
 export function reach(a,b){
  const turn=abs(b.yaw-a.yaw)
  const advance=b.position.clone().sub(a.position).dot(ahead(a.yaw))
- return {stride:phase(advance,.07,.46),room:turn>1.17?0:(1-phase(turn,.58,1.17))*phase(advance,.044,.16)}
+ return {stride:phase(advance,.07,.62),room:turn>1.17?0:(1-phase(turn,.58,1.17))*phase(advance,.044,.16)}
 }
-const push=(mood,run)=>blend(.36+.07*(mood.happy??0)+.05*(mood.hurry??0)-.13*(mood.sleepy??0),.60,run)
-const strike=(mood,run)=>blend(.27+.05*(mood.hurry??0)+.03*(mood.happy??0)-.12*(mood.sleepy??0),.12,run)
+const push=(mood,run)=>blend(.47+.06*(mood.happy??0)+.05*(mood.hurry??0)-.20*(mood.sleepy??0),.60,run)
+const strike=(mood,run)=>blend(.31+.04*(mood.hurry??0)+.03*(mood.happy??0)-.15*(mood.sleepy??0),.12,run)
 
 // 支撑脚：刚落地时从脚跟滚到放平，身子越过去以后脚跟抬起。小跑时抬着脚跟离地，小腿向后收。
 export function support(shoe,u,side,{landed=0,heel=0,loft=0},mood={}){
@@ -65,7 +65,7 @@ export function rollStep(a,b,u,side,mood={},{heel=0,loft=0,land=1,run=0}={}){
    return old
  }
  const {happy=0,hurry=0,sleepy=0}=mood
- const peak=max(start,blend((.50+.26*stride+.10*happy-.20*sleepy)*blend(.62,1,room),1.22,run))
+ const peak=max(start,blend((.46+.58*stride+.10*happy-.24*sleepy)*blend(.62,1,room),1.22,run))
  const heelDown=land*room*strike(mood,run)
  const pitch=through([[0,start],[blend(.40,.10,run),peak],[blend(.80,.60,run),0],[blend(.97,.86,run),-heelDown],[1.0001,-heelDown]],u)
  const s=phase(u,blend(.15,0,max(run,loft)),blend(1,.90,run))

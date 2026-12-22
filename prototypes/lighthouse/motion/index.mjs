@@ -2,7 +2,7 @@
 // 单位为米。局部 +Z 是身体正前方，+X 是啾啾本人的左边。
 import {trial as floatingLocks} from '../portrait/fringe/inertia/inertia.mjs'
 import * as T from 'three'
-import {sprintHair} from '../portrait/fringe/stride.mjs'
+import {strideHair} from '../portrait/fringe/stride.mjs'
 import { createRig, rotate } from '@desk/room3d/actor/rig.mjs'
 import { createHair } from '@desk/room3d/actor/hair.mjs'
 import { flatHand } from '@desk/desktop3d/desk-hands.mjs'
@@ -46,24 +46,25 @@ function expression(pose,time,gesture,lookAt,cameraPosition,floorY) {
   const act = (a,b,c,d) => weight*pulse(age,a,b,c,d)
   const breath = Math.sin(time*2.13)
   const peek = (pose.probe??0)+.54*curious*active
-  const rest = 1-active
-  const down = .12+.12*active+.37*sleepy+.18*peek-(.18*happy+.14*hurry)*active
+  const rest = 1-active, run = pose.run??0, stroll = active*(1-run), cycle = pose.cycle??0
+  const down = .12+.04*stroll+.12*active*run+.37*sleepy+.18*peek-(.18*happy+.14*hurry)*active
   const a = {
     breath, sweep:0, down, notice:.8*peek, close:.46*sleepy,
     smile:.25+.061*breath+.56*happy, intent:0, delight:0, round:0, parted:0, laugh:0, yawn:0,
-    tilt:.01*breath+.04*active+.13*hurry*active+.11*sleepy+.15*peek-.051*happy*active,
-    shoulders:(.108+.063*happy-.041*sleepy)*beat-.013*sway+pose.shoulders,
+    tilt:.01*breath+(.012-.022*Math.cos(2*cycle-.5))*stroll+.04*active*run+.13*hurry*active+.11*sleepy+.15*peek-.051*happy*active,
+    shoulders:(.165+.05*happy-.075*sleepy-.057*run)*beat-.013*sway+pose.shoulders,
     yaw:.89*pose.look-.025*beat+.043*rest*Math.sin(.96*time),
-    pitch:.286*down+.014*breath, roll:.029*sway+.163*peek+.051*happy*beat+.022*rest*Math.sin(time*1.31),
+    pitch:.286*down+.014*breath-.030*Math.cos(2*cycle-1.1)*stroll, roll:(.075-.046*run)*sway+.163*peek+.051*happy*beat+.022*rest*Math.sin(time*1.31),
     eyes:5*(pose.eyes-pose.look), twitch:0, reach:0, bow:0, wave:0, hello:0, stretch:0,
   }
-  const run=pose.run??0
-  a.tilt+=(.29+.046*Math.sin(pose.cycle*2-.8))*run
+  // 走路时耳朵跟着每一步扇一下。
+  a.twitch+=.085*stroll*Math.sin(2*cycle-1.3)
+  a.tilt+=(.29+.046*Math.sin(cycle*2-.8))*run
   a.hipTilt=.064*run
   a.pitch-=.058*run
   a.smile+=.32*run
   a.shoulders+=.087*beat*run
-  a.twitch+=.093*run*Math.sin(pose.cycle-.18)
+  a.twitch+=.093*run*Math.sin(cycle-.18)
   if (!weight) return a
   switch(gesture.name){
     case 'plush':
@@ -113,14 +114,16 @@ function expression(pose,time,gesture,lookAt,cameraPosition,floorY) {
 }
 
 function poseBody(rig,hair,pose,time,a) {
-  const {active,sway,beat,twist} = pose
+  const {active,sway,beat,twist} = pose, run = pose.run??0, cycle = pose.cycle??0
   const {pitch,yaw,roll,breath,tilt,shoulders} = a
+  // 走路时胯往抬腿那侧沉，上身往反方向找平。小跑已经前倾，左右晃得少。
+  const hips=(.062-.033*run)*sway,ribs=-(.045-.019*run)*sway+(a.chestRoll??0)
   rig.frame(pose.p,pose.yaw)
-  rig.orient('Hips',rotate(a.hipTilt??0,twist,.029*sway))
-  const chest=rotate(tilt,shoulders,-.026*sway+(a.chestRoll??0))
+  rig.orient('Hips',rotate(a.hipTilt??0,twist,hips))
+  const chest=rotate(tilt,shoulders,ribs)
   if(a.side)chest.premultiply(rotate(0,0,a.side))
   rig.orient('Spine',chest.clone())
-  rig.orient('ClavicleR',rotate(tilt,shoulders+.606*a.bow,-.026*sway+(a.chestRoll??0)))
+  rig.orient('ClavicleR',rotate(tilt,shoulders+.606*a.bow,ribs))
   const head=rotate(pitch,yaw,roll)
   if(a.nod)head.premultiply(rotate(0,0,a.nod))
   rig.neck(chest,head,breath)
@@ -128,11 +131,15 @@ function poseBody(rig,hair,pose,time,a) {
   const flick=Math.sin(8.4*time-.39)*(.025+.047*active)+.12*pose.look+a.twitch
   hair(1+5.4*pose.sit+1.2*pose.sit**2,{head,headYaw:yaw,breath,flick,seconds:time,strands:pose.strands})
   if(pose.visit) turnHair(rig,pose)
+  // 裙摆随转胯甩开，比胯慢半拍。大腿抬到身前时把这一侧往前顶，膝盖不会从裙边里钻出来。
+  const stroll=active*(1-run),swish=.13*Math.cos(cycle-.55)*stroll,lean=.06*Math.sin(cycle-.35)*stroll
+  const place=name=>rig.root.worldToLocal(rig.bones[name].getWorldPosition(vec()))
   for (const side of ['L','R']) {
     const sign=side==='L'?1:-1
     rig.orient('Fin'+side,rotate(0,0,sign*flick).multiply(head))
-    rig.orient('Skirt'+side,rotate(-.105*sign*beat,0,-.042*sway))
     rig.poseLeg(side,pose[side])
+    const thigh=place('Shin'+side).sub(place('Thigh'+side)),push=-.36*(Math.atan2(thigh.z,-thigh.y)-.33)*stroll
+    rig.orient('Skirt'+side,rotate(push-.105*sign*beat*run,swish,lean-.042*sway*run))
   }
   rig.expression({...a,bed:a,gaze:clamp(7*yaw+a.eyes,-11,11),sit:pose.sit})
 }
@@ -264,7 +271,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(activity?.site==='bed')response?.rest?.(a,pose,time)
     if(parts?.eyes)attend(a,activity,pose,time,walk.moving?null:previous)
     poseBody(rig,hair,pose,time,a)
-    sprintHair(rig,pose,time)
+    strideHair(rig,pose,time)
     poseArms(rig,pose,a)
     if(held){
       device.hands(held)

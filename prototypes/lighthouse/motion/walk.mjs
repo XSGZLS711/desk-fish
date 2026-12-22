@@ -13,6 +13,8 @@ const leg = sign => sign > 0 ? 'L' : 'R'
 // 只在自由走动中使用。切换时记下此刻的混合结果，连续点选也只保留一段过渡。
 const blendTime = .38, peekTime = .23
 const styles = ['hurry', 'happy', 'sleepy', 'curious','run']
+// 一步最远迈多少。照现成走路动作的比例，脚掌落点相隔约腿长的八成五，后腿才伸得到身后。
+const longest = { daily: .345, happy: .355, hurry: .36, curious: .32, sleepy: .23 }
 const moods = new Map(['daily', ...styles].map(style =>
   [style, Object.fromEntries(styles.map(key => [key, Number(key === style)]))]))
 function moodAt({ style, blend }, time) {
@@ -24,8 +26,9 @@ function moodAt({ style, blend }, time) {
   return weights
 }
 
-export function plant({ x, z, yaw, width = .069, gather = false }, sign, floorY) {
-  const shoe = foot(x + sign * width * Math.cos(yaw), z - sign * width * Math.sin(yaw), yaw + sign * .05)
+export function plant({ x, z, yaw, width = .069, track = 0, gather = false }, sign, floorY) {
+  const half = width - track
+  const shoe = foot(x + sign * half * Math.cos(yaw), z - sign * half * Math.sin(yaw), yaw + sign * .05)
   const p = shoe.position
   // 鞋底最低处在踝前约十厘米。脚尖横跨地毯边缘时按鞋底而非踝心决定高度。
   const sole = (tip, offset) => floorY(p.x + tip * Math.sin(yaw) + offset * Math.cos(yaw),
@@ -148,9 +151,9 @@ function plan(state, target, floorY, changing) {
     // 转身后的头一步比直行短，后续两脚自然拉开。按行程均分，避免终点前补碎步。
     // 小跑一步迈得更远，头一步蹬起来，末两步收小刹住。
     const jog = style === 'run' ? 1 + Math.ceil((distance - .20) / .34) : 0, running = jog >= 3
-    const count = running ? jog : style === 'sleepy' ? Math.ceil(distance / .176)
-      : distance <= .22 ? 1 : 1 + Math.ceil((distance - .16) / .25)
-    const lead = from.width ? .16 : .244 - .084 * phase(size, .18, .86)
+    const furthest = longest[style] ?? longest.daily
+    const count = running ? jog : distance <= .7 * furthest ? 1 : 1 + Math.ceil((distance - .58 * furthest) / furthest)
+    const lead = from.width ? .5 * furthest : (.8 - .27 * phase(size, .18, .86)) * furthest
     const first = count === 1 ? distance : Math.min(running ? .8 * distance / (count - .6) : lead, distance / count)
     const stride = count > 1 ? (distance - first) / (count - 1) : first
     const reachAt = i => running ? first + stride * i + .10 * stride * Math.sin(Math.PI * i / (count - 1)) : first + stride * i
@@ -164,7 +167,8 @@ function plan(state, target, floorY, changing) {
     if (open && !reverse) last.at += finish * tempo
     for (let i = 0; i < count; i++) {
       const part = reachAt(i) / distance
-      const mark = i === count - 1 ? { ...to, yaw } : { x: mix(from.x, to.x, part), z: mix(from.z, to.z, part), yaw }
+      // 走直道时两脚往中线收一些，身子不必左右倒来倒去。
+      const mark = i === count - 1 ? { ...to, yaw } : { x: mix(from.x, to.x, part), z: mix(from.z, to.z, part), yaw, track: running ? 0 : .012 }
       if(clearance&&i<count-1){
         // 横开后用接下来的两三步回到原路。短步走法若在第二脚收尽，落点会在身后。
         const arc=clearance*(1-phase(i,0,Math.min(3,count-1)))
@@ -175,11 +179,11 @@ function plan(state, target, floorY, changing) {
       // 窗前的右脚跟紧邻垂毯。先迈出右脚，避免左脚走完后再拖出右脚。
       const windowHeel = from.exit==='window' && from.z< -1.32 && Math.abs(from.yaw)<.1
       const sign = last.active ? -last.sign : windowHeel ? -1 : side || -(last.sign ?? -1)
-      const pace = .37 + .115 * phase(length, .045, .23) + (i === 0 ? .035 : 0)
+      const pace = .37 + .115 * phase(length, .045, .23) - (running ? 0 : .03 * phase(length, .23, .35)) + (i === 0 ? .035 : 0)
       // 胯肩反摆、裙摆、手腕和发梢共用步幅权重。步子放慢时，相应收小动作。
       const approach = style === 'curious' && to === route.at(-1) ? .18 * phase(i, count - 3, count - 1) : 0
       const duration = pace + (i < span ? correction : 0) + approach
-      const effort = (.54 + .46 * phase(length, .05, .22)) * Math.sqrt(pace / duration)
+      const effort = (.54 + .46 * phase(length, .05, running || style === 'sleepy' ? .22 : .29)) * Math.sqrt(pace / duration)
       // 直道够三步才起跑，折角处先收着。末步只放缓，不再腾空。
       const run = running ? (i < count - 1 ? 1 : .45) * (1 - phase(size, .4, 1.23) * (1 - phase(i, 0, 2))) : 0
       step(mark, sign, duration * (1 - .39 * run), Math.min(1, effort), run)
@@ -270,18 +274,18 @@ function poseAt([a, b = a, c = b], t, mood) {
   // 起步前先把重心送向支撑腿。收步时按最后一对脚印减小起伏，站稳后不再侧移。
   const load = !a.active && duration ? sign * phase(u, 0, .24) * (1 - phase(u, .24, .62)) : 0
   const sway = (-Math.sin(cycle + .13) * active - .28 * load) * (1 + .18 * happy - .18 * hurry)
-  const twist = -.071 * beat
+  const twist = -mix(.105, .071, run) * beat
   const floor = pose => Math.min(pose.L.position.y, pose.R.position.y) - .088
-  const rise = Math.sin(cycle - .24) ** 2
-  const shift=.031-(.015+.004*run)*phase(Math.abs(spin),.07,1.05)-.005*run
+  const rise = Math.sin(cycle - mix(.34, .24, run)) ** 2
+  const shift=.023+.003*run-(.009+.010*run)*phase(Math.abs(spin),.07,1.05)
   const p = left(yaw).multiplyScalar(shift*sway)
   p.x += curve(a.x, b.x, a.vx, b.vx, duration, u)
   p.z += curve(a.z, b.z, a.vz, b.vz, duration, u)
-  p.y = .475 - (.024 - .021 * rise) * active + mix(floor(a), floor(b), w)
-  p.y += active * (happy * (.017 * rise - .010) - sleepy * (.004 + .009 * rise))
+  p.y = .475 - (mix(.042, .024, run) - mix(.044, .021, run) * rise) * active + mix(floor(a), floor(b), w)
+  p.y += active * (happy * (.010 * rise - .006) - sleepy * (.004 + .009 * rise))
   p.y -= .005 * load * load
   // 走着时身子略领先两脚中点。小跑更靠前，触地后沉下，再蹬起腾空。
-  p.addScaledVector(new Vector3(Math.sin(yaw), 0, Math.cos(yaw)), .016 * active + .062 * run)
+  p.addScaledVector(new Vector3(Math.sin(yaw), 0, Math.cos(yaw)), .026 * active + .052 * run)
   p.y += run * (-.030 + .026 * Math.cos(2 * Math.PI * (u - .79)) + (.024 - .021 * rise) * active)
   limitHeight(p, L, R, yaw + twist, sway, active)
   // 眼睛先找前方，头随后转，肩膀只跟一小段。转回正前方时不额外甩头。
