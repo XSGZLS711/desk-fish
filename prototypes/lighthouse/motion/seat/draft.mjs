@@ -3,7 +3,9 @@
 import * as T from 'three'
 import {phase} from '@desk/room3d/actor/steps.mjs'
 import {rotate} from '@desk/room3d/actor/rig.mjs'
-import {flatHand} from '@desk/desktop3d/desk-hands.mjs'
+import {restHand} from '@desk/desktop3d/desk-hands.mjs'
+import {grips} from '@desk/hands/grips.mjs'
+import {place as onto} from '@desk/hands/rig.mjs'
 import {draw} from '../../art/kit.mjs'
 const V=(...p)=>new T.Vector3(...p)
 const {sin,cos,PI,min,max}=Math
@@ -18,6 +20,7 @@ const along=V(-cos(slant),0,sin(slant)),down=V(-sin(slant),0,-cos(slant))
 const middle=first.clone().addScaledVector(along,width/2-margin).addScaledVector(down,depth/2-head)
 const pile=V(-.13,.4062,.757),askew=.11 // 写好的收在桌子里侧，画纸和笔记本之间
 const tilt=1.30                        // 举稿时纸面立起多少
+const palmHeight=.2*grips.press.wrist[1] // 手搁在纸上时手腕离纸多高
 const lengths=[1,.94,.61,1,.83,.72]    // 每行写多宽，都停在词末，段末的短一些
 const words=[0,.215,.43,.61,.72,.83,.94,1]
 const speed=3.2                        // 写满一行的秒数
@@ -301,12 +304,13 @@ export function manuscript(desk) {
   // 双手扶在纸的两侧。放平时从近身的两角按住纸边，立起来换成捧平板那样从两边托住。
   function grip(rig,state,side) {
     const {p,up}=hold({...state,offer:min(state.offer,lower[1]),turn:0})
-    const sign=side==='L'?1:-1,lay=slant*(1-up),{held,shove}=state.hold,{desk:pose}=rig
-    const flat=V(sign*(width/2+.018),.0335+.004*shove,-.112+.022*shove).applyAxisAngle(V(0,1,0),lay).add(p)
+    const sign=side==='L'?1:-1,lay=slant*(1-up),{held,shove}=state.hold
+    const flat=V(sign*(width/2+.018),palmHeight+.004*shove,-.112+.022*shove).applyAxisAngle(V(0,1,0),lay).add(p)
     const face=rotate(tilt*up-PI/2,0,0)
-    const edge=V(sign*(width/2+.030),-.016,-.042).applyQuaternion(face).add(p)
-    const palm=face.clone().multiply(pose.tablet.quaternion.clone().invert()).multiply(pose.world['Hand'+side])
-    return {wrist:flat.lerp(edge,held),palm:rotate(0,lay,0).multiply(flatHand(side,.32)).slerp(palm,held)}
+    // 举起来以后和桌面版递画一样，四指扶在朝外的一面，拇指在自己这一面，捏着两边。
+    const show=onto(side,grips.paperShow)
+    const edge=show.at.multiplyScalar(.2).add(V(sign*width/2,0,0)).applyQuaternion(face).add(p)
+    return {wrist:flat.lerp(edge,held),palm:rotate(0,lay,0).multiply(restHand(side,.32)).slerp(face.multiply(show.turn),held)}
   }
   return {update,grip}
 }
@@ -314,6 +318,6 @@ export function manuscript(desk) {
 // 扶着本子左缘的手。换页时顺势往里一推，纸自己滑过去。交稿时往右一拨，稿子就转过来了。
 export function steady({turn,offer}) {
   const nudge=pulse(turn,.12,.5,.62,1.35),twist=pulse(offer,.32,.92,1,1.5)
-  return {wrist:V(.070-.036*twist,.4462+.010*(nudge+twist),.283+.026*nudge+.016*twist),palm:flatHand('L',.44+.3*twist)}
+  return {wrist:V(.070-.036*twist,level+palmHeight+.010*(nudge+twist),.283+.026*nudge+.016*twist),palm:restHand('L',.44+.3*twist)}
 }
 export {tipAt}

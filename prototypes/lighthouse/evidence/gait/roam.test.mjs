@@ -103,7 +103,7 @@ assert.equal(quilt.length,7)
 for(const [site,label] of [['window','坐在飘窗'],['bed','躺在床上']])test(label+'看视频，两臂弯着，平板和手不穿过衣服、被子',async()=>{
   const spot=layout.spots[site],her=await enter(spot),standing=await enter(layout.start)
   standing.run(2,()=>({gesture:{name:'device',at:0,hold:true,job:video}}))
-  const usual=standing.grips(),clothes=her.skins(/^(02|05|06|08|24|25|26|33|34|围裙_)/),hands=her.skins(/^(30|31|35|38)/),screen=[]
+  const usual=standing.grips(),clothes=her.skins(/^(02|05|06|08|24|25|26|33|34|围裙_)/),hands=her.skins(/^(30|31)/),screen=[]
   her.pad.traverse(o=>{if(o.isMesh&&o.geometry.attributes.position.count>400)screen.push(surface(o,'平板'))})
   assert.ok(clothes.length>6&&hands.length>1&&screen.length)
   const around=site==='bed'?[...clothes,...quilt]:clothes

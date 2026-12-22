@@ -1,10 +1,12 @@
 // 臂链的 +Y 都是骨轴。先按腕的空间姿态反推前臂滚转，再把转动分到上臂，
 // 只改相邻两骨的局部坐标，腕点、手掌、指端在世界空间的位置和朝向不变。
-import {Matrix4,Quaternion,Vector3} from 'three'
+import {Quaternion,Vector3} from 'three'
 import {rotate} from '@desk/room3d/actor/rig.mjs'
 import {layout} from '../../layout.mjs'
 import {phase} from '@desk/room3d/actor/steps.mjs'
 import {swingOf} from '../gait.mjs'
+import {grips} from '@desk/hands/grips.mjs'
+import {place} from '@desk/hands/rig.mjs'
 const V=(...a)=>new Vector3(...a)
 const Q=()=>new Quaternion()
 const joint=(rig,name)=>rig.bones[name]
@@ -132,10 +134,7 @@ export function greet(rig,a){
  halfway.premultiply(Q().slerp(Q().setFromUnitVectors(direction,dir),.8*lag))
  rotateTo(h,halfway)
  alignPalm(rig,'R',1,oldH*(1-w)+.19*w,oldV*(1-w)+.69*w)
- const left=[]
- for(const [name,b] of Object.entries(rig.bones))if(/0[12]L$/.test(name))left.push([b,b.quaternion.clone()])
- rig.poseFingers(0,0,0,1-.90*a.relax)
- for(const [b,original] of left)b.quaternion.copy(original)
+ rig.hands.R.toward('wave',a.relax,{roll:.4,lead:-1})
 }
 export function restHands(rig,p,a){
  const {idle,inspect,curl}=a
@@ -143,22 +142,19 @@ export function restHands(rig,p,a){
    const breathe=Math.sin(p.lifeTime*1.11-.5),settle=Math.sin(p.lifeTime*.71+.23)
    const touch=a.foldHands
    // 手挨着裙边，换重心扭胯时跟着裙摆一起转，不然一侧会蹭进去，另一侧又空出一截。
-   const hips=rotate(a.hipTilt??0,p.twist,0).premultiply(rig.root.quaternion)
+   const turn=rotate(a.hipTilt??0,p.twist,0),hips=turn.clone().premultiply(rig.root.quaternion)
    for(const side of ['R','L']){
      const n=side==='L'?1:-1,tug=n<0?a.drawHem:0
      const wrist=V(n*(.238-.003*breathe-.039*tug),.004+.003*settle+.042*tug,(n>0?.062:.070)-n*.009*settle+.057*tug)
-     wrist.lerp(n>0?V(.1081,.1334+.006*settle,.209):V(-.101,.096+.006*settle,.194),touch)
-     // 从裙侧收到身前要绕过撑开的裙摆，走直线会擦过围裙。
-     wrist.addScaledVector(V(n*.35,.55,.80),.055*Math.sin(Math.PI*touch))
-     // 手掌顺着裙子的坡度略往外斜，指尖不会先戳到裙子。
-     const y=V(-n*.923,-.36,.179).normalize()
-     const x=V(-.42,n*.13,-n*.801)
-     x.addScaledVector(y,-x.dot(y)).normalize()
-     const folded=Q().setFromRotationMatrix(new Matrix4().makeBasis(x,y,x.clone().cross(y)))
-     const palm=rotate(-.27,-n*.22,Math.PI+n*.38).slerp(folded,touch)
-     // 叠手时左手盖在上面，肘比右边抬高一点。
-     const over=n>0?touch:0
-     guideArm(rig,side,wrist.applyQuaternion(hips).add(p.p),palm,a.hold,.24+.02*over,-.025-.022*over,.019,.46*over)
+     // 叠手的位置和桌面版同一份，那边从模型原点量，这里从胯量。
+     const folded=place(side,grips[n>0?'foldOver':'foldUnder'])
+     wrist.lerp(folded.at.sub(rig.hip).multiplyScalar(rig.root.scale.x).add(V(0,.006*settle,0)),touch)
+     // 从裙侧收到身前要绕过撑开的裙摆，走直线会擦过围裙。左手绕得更远，合上、分开时不从右手里穿过去。
+     wrist.addScaledVector(V(n*.35,.55,.80),(n>0?.075:.045)*Math.sin(Math.PI*touch))
+     // 手掌顺着裙子的坡度略往外斜，指尖不会先戳到裙子。叠着时两只手掌也跟着胯转，不会互相错开。
+     const palm=rotate(-.27,-n*.22,Math.PI+n*.38).slerp(folded.turn.premultiply(turn),touch)
+     // 叠手时两肘往外、往上让开围裙。
+     guideArm(rig,side,wrist.applyQuaternion(hips).add(p.p),palm,a.hold,.24,-.025+.1*touch,.019,.72*touch)
      easeBend(rig,side,.713+.267*touch,a.hold)
    }
  }
@@ -168,17 +164,13 @@ export function restHands(rig,p,a){
    guideArm(rig,'L',wrist,rotate(-.49,-.51,1.09+.29*curl).multiply(rotate(1.05,0,0)),inspect,.58,-.067,.014)
    easeBend(rig,'L',.56,inspect)
  }
+ // 低头看指尖时左手摊开，再从小指起依次收拢。
+ rig.hands.L.toward('offer',inspect).toward('cheek',.62*curl,{roll:.5})
+ // 站着时手指跟着呼吸轻轻松紧，几根错开一点，不会整排一起动。
  for(const side of ['R','L']){
    const n=side==='L'?1:-1
-   let i=0
-   for(const name of ['Index','Middle','Ring','Little']){
-     const flex=.087*idle*(1-(a.foldHands??0))*Math.sin(2.29*p.lifeTime-.28*i+.95*n)+(n>0?(.22+.035*i)*curl-.19*inspect:0)
-     for(const part of ['01','02']){
-       const b=rig.bones[name+part+side]
-       b.quaternion.multiply(rotate(0,0,-n*flex*(part==='01'?.65:1)))
-     }
-     i++
-   }
+   const flex=i=>5*idle*(1-(a.foldHands??0))*Math.sin(2.29*p.lifeTime-.28*i+.95*n)
+   rig.hands[side].add(Object.fromEntries(['Index','Middle','Ring','Little'].map((name,i)=>[name,[.65*flex(i),flex(i)]])))
  }
 }
 // 持笔或摸鲸时保留原来的腕位、指节和接触求解，只让肘与腕按自由垂臂时的局部分量逐步接力。
@@ -194,19 +186,6 @@ export function supportArms(rig){
      const w=side==='L'?left:right
      if(w)alignPalm(rig,side,1,h*(1-w)+.34*w,e*(1-w)+.995*w)
    }
- }
-}
-// 垂手时四指并拢微弯，小指弯得最多，拇指收到食指旁。原来的站姿母版五指张开，直接用会像爪子。
-const curls={Index:[-.08,.22,.40],Middle:[0,.26,.43],Ring:[.12,.30,.46],Little:[.26,.34,.50]}
-export function loosen(rig,w=1,fist=0){
- if(!w)return
- for(const side of ['L','R']){
-   const n=side==='L'?1:-1
-   for(const [name,[fan,root,tip]] of Object.entries(curls)){
-     joint(rig,name+'01'+side).quaternion.multiply(rotate(fan*w,0,-n*(root+.66*fist)*w))
-     joint(rig,name+'02'+side).quaternion.multiply(rotate(0,0,-n*(tip+.80*fist)*w))
-   }
-   joint(rig,'Thumb01'+side).quaternion.multiply(rotate(-.42*w,0,-n*(.12+.10*fist)*w))
  }
 }
 // 走跑时的摆臂沿用现成动作的节奏，上臂先走，前臂和手依次跟上，身前身后都摆到。
@@ -243,8 +222,8 @@ export function swingArms(rig,p){
    // 困倦时手臂低垂，赶路急停时转弯的手肘仍向外摆，给这两段多留一点空间。
    const margin=.17+.23*sleepy+.39*hurry*(p.turning??0)
    const close=near*phase(n*sideways,.194,.396)*(1-r)*margin
-   const out=(.385+.04*happy-.13*ahead-.025*ahead**2)*(1-tuck)+(-.10-.225*ahead)*tuck
-   aim(upper,up,mix(-.07-.06*hurry-.05*sleepy,-.47)+arm,mix(.62-.10*ahead,.645-.13*ahead)-.67*close)
+   const out=(.385+.04*happy-.13*ahead-.025*ahead**2)*(1-tuck)+(-.07-.225*ahead)*tuck
+   aim(upper,up,mix(-.07-.06*hurry-.05*sleepy,-.47)+arm,mix(.62-.10*ahead,.655-.13*ahead)-.67*close)
    aim(elbow,down,mix(.36,1.28)+bent+fore,out-close)
    const goal=rotate(-(mix(.40,1.36)+bent+.8*lag),n*mix(-.24,-.16),Math.PI+n*(.62*out-.5*close))
    model(palm,hand.slerp(goal,w))

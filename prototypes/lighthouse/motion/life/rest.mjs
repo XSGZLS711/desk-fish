@@ -8,7 +8,6 @@ import {floorY} from '../../navigation.mjs'
 import { phase, swing, limitHeight } from '@desk/room3d/actor/steps.mjs'
 import { hairMotion } from '@desk/room3d/actor/hair.mjs'
 import { rotate } from '@desk/room3d/actor/rig.mjs'
-import { flatHand } from '@desk/desktop3d/desk-hands.mjs'
 export const V=(...v)=>new T.Vector3(...v)
 export const pulse=(t,a,b,c,d)=>phase(t,a,b)*(1-phase(t,c,d))
 export const mix=(a,b,t)=>a+(b-a)*t
@@ -160,18 +159,4 @@ export function blendRest(p,w,s){
  p.look=s.look??0;p.eyes=p.look;p.shoulders=.27*p.look
  Object.assign(w,{site:s.site,age:s.time,busy:true,atBed:s.site==='bed',atWindow:s.site==='window',x:s.p.x,z:s.p.z,yaw:s.yaw,
  moving:false,seated:s.sit===1,returning:s.returning,phase:s.returning?'return':s.phase,book:s.book,cover:s.cover})
-}
-export function placeHand(rig,s,side,goal,rot,w){
- if(w<=0)return
- const wrist=rig.root.worldToLocal(goal.clone())
- rig.hold(side,wrist,rot,w)
-}
-export function brace(rig,s,hand){
- const k=phase(s.at,1.97,2.75)
- for(const side of ['L','R']){
-   const sign=side==='L'?1:-1
-   const position=local(s.p,s.yaw,sign*mix(.236,.216,s.sit),mix(-.031,-.052,s.sit),mix(.127,-.021,s.sit))
-   placeHand(rig,s,side,position,rotate(.23,0,.10*sign).multiply(flatHand(side,-.19)),k)
- }
- rig.poseFingers(1,0,0,1-.95*k)
 }

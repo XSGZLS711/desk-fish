@@ -70,7 +70,8 @@ export function deviceMotion(activity, t, p, notified = false) {
 }
 
 // 两部设备都以导出时的尺寸为准。腕的落点放在道具局部坐标系里，取放时再让肘部跟随。
-export function devices(root, models) {
+// grasp 是拿手机用哪一套握法。灯塔画室的手机小一号，手指要多弯一些，用 handset。
+export function devices(root, models, grasp = 'phone') {
   const phone = models?.phone, laptop = models?.laptop
   const lid = laptop?.getObjectByName('Lid')
   if (phone) { phone.name = '手机'; root.add(phone) }
@@ -110,12 +111,12 @@ export function devices(root, models) {
       }
       for (const side of ['L', 'R']) {
         const sign = side === 'L' ? 1 : -1
-        const { at: wrist, turn: grasp } = place(side, grips.phone)
+        const { at: wrist, turn: facing } = place(side, grips[grasp])
         // 两手一高一低，指尖在机背错开。取放时先往两侧让出机身。
         wrist.add(point(sign * .29 * ramp(arms, 0, .46), -.036 * sign, .095 * ramp(arms, 0, .24)))
           .applyQuaternion(axis).add(origin)
-        const palm = axis.clone().multiply(grasp)
-        hands[side].set('phone').toward('phoneTap', p['tap' + side], { only: ['Thumb'] })
+        const palm = axis.clone().multiply(facing)
+        hands[side].set(grasp).toward(grasp + 'Tap', p['tap' + side], { only: ['Thumb'] })
         if (side === 'R') {
           // 读完把空出的手从膝边绕到手机另一侧。落手时指腹贴着边框，不掠过背盖。
           const idle = point(-.71, -.727 + .007 * p.breath, 1.235)

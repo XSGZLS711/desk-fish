@@ -6,8 +6,8 @@ book.traverseVisible(o=>{if(o.isMesh&&/Leather|bay_Back|Brass/.test(o.name))forc
 actor.root.traverseVisible(o=>{
  if(!o.isSkinnedMesh)return
  if(/^(02|05|06|08|10|12|20|24|26|32|围裙)/.test(o.name))layers.push(surface(o,o.name.slice(0,2)))
- if(/^(31|35)/.test(o.name))arm.push(surface(o,'左'))
- if(/^(30|38)/.test(o.name))right.push(surface(o,'右'))
+ if(/^31/.test(o.name))arm.push(surface(o,'左'))
+ if(/^30/.test(o.name))right.push(surface(o,'右'))
 })
 for(const m of seats)if(/^bay_SeatCloth0[3456]$/.test(m.name))floor.push(surface(m,'垫',true))
 let i=0,p

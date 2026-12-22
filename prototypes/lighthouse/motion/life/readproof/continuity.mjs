@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import {go,world,quat,book,V,mm,bone} from './rig.mjs'
 const {PI,abs,min,max}=Math
-const keys=['UpperArm','Forearm','Hand','Index02'].flatMap(k=>[k+'L',k+'R'])
+const keys=['UpperArm','Forearm','Hand','Index03'].flatMap(k=>[k+'L',k+'R'])
 const rest={p:book.position.clone(),q:book.quaternion.clone()}
 const rates=process.env.RATE?[+process.env.RATE]:[25,30,60,100]
 const cuts=process.argv.length>2?process.argv.slice(2).map(Number):[1.8,3.45,5.93,6.49,6.82,7.43,7.775,8.29,12.72,17.69,18.34,18.65,18.976,19.65,31.55,35.0,0]

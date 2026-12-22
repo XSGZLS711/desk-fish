@@ -14,7 +14,7 @@ actor.root.traverseVisible(m=>{
   if(!/^(0[0-9]|1[0-9]|2[0-9]|3[0-9])/.test(id))return
   const part=surface(m,id)
   all.push(part)
-  if(['30','38'].includes(id))active.push(part)
+  if(id==='30')active.push(part)
   if(id==='02'||id==='05')skirt.push(part)
 })
 const ray=new T.Ray(),unit=V(),test=V()

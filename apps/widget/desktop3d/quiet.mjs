@@ -1,6 +1,7 @@
 // 空手站着的三个片段。眼神、手势和重心分别计时，切换时可从任意一帧接上。
 // 01 的呼吸、眨眼和小动作在 idle.mjs，这里只给站姿、手势的位置和点按后的回应。
 import { Vector3 } from '../spike3d/vendor/three.module.js'
+import { grips } from '../hands/grips.mjs'
 import { aim } from '../hands/rig.mjs'
 import { smooth } from './motion.mjs'
 import { rubbing } from './sleep.mjs'
@@ -126,11 +127,8 @@ export function quietMotion(activity, t, touched, p) {
 
 const point = (x, y, z) => new Vector3(x, y, z)
 
-// 站着时两手叠在围裙前，左手在外。手腕的位置、指尖和掌心的朝向都按左手写，右手沿身体中线镜像。
-export const home = {
-  L: { wrist: [.39, -.63, 1.28], fingers: [-.9, -.36, .24], palm: [-.2, -.1, -.97] },
-  R: { wrist: [.39, -.68, 1.17], fingers: [-.9, -.34, .28], palm: [-.24, -.12, -.96] },
-}
+// 站着时两手叠在围裙前，左手在外。
+export const home = { L: grips.foldOver, R: grips.foldUnder }
 
 // chest 和 waist 把站直时的一点换到此刻跟着上身、跟着裙子走到的位置。
 export function quietArms(p, { head, chin, torso, chest, waist }, hands, hold) {

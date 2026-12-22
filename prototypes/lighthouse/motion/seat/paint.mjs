@@ -4,7 +4,8 @@ import { dressPencil } from './pencil.mjs'
 import { manuscript,steady,tipAt } from './draft.mjs'
 import { phase } from '@desk/room3d/actor/steps.mjs'
 import { rotate } from '@desk/room3d/actor/rig.mjs'
-import { flatHand, guidePen } from '@desk/desktop3d/desk-hands.mjs'
+import { flatHand, guidePen, restHand } from '@desk/desktop3d/desk-hands.mjs'
+import { grips } from '@desk/hands/grips.mjs'
 const v=(...p)=>new T.Vector3(...p)
 const mix=(a,b,t)=>a+(b-a)*t
 const up=v(0,1,0)
@@ -60,7 +61,8 @@ function inkRibbon(desk) {
 }
 // 让手指正下方的纸稍微压暗。阴影和纸面共用高度，离手后随距离淡出。
 function touchShade(desk){
-  const dots=[[.081,.377,.021,.019],[.095,.392,.021,.018],[.117,.386,.023,.017],[.142,.372,.02,.018],[.076,.322,.019,.018],[.105,.367,.063,.046]]
+  // 左手五个指腹落在纸上的地方，最后一块是掌心底下淡淡的一片。
+  const dots=[[.065,.372,.018,.016],[.077,.384,.018,.016],[.096,.38,.018,.016],[.118,.366,.017,.016],[.059,.325,.018,.017],[.092,.347,.06,.046]]
   const material=new T.MeshBasicMaterial({color:0x5b3440,transparent:true,depthWrite:false,vertexColors:true,side:T.DoubleSide})
   material.forceSinglePass=true
   const geometry=new T.BufferGeometry()
@@ -185,7 +187,8 @@ export function stationery(scene,layout,source) {
         hand.quaternion.premultiply(new T.Quaternion().slerp(delta,load))
       }
     }
-    const rest={wrist:v(.128,.4434,.285),palm:flatHand('L',.44)}
+    // 左手指尖点着画纸，手腕离纸的高度和桌面版一样，换成米。画纸在这里略往下凹。
+    const rest={wrist:v(.128,.4045+.2*grips.press.wrist[1],.285),palm:restHand('L',.44)}
     if(work?.mix){
       const page=steady(work)
       rest.wrist.lerp(page.wrist,work.mix);rest.palm.slerp(page.palm,work.mix)
@@ -197,12 +200,10 @@ export function stationery(scene,layout,source) {
     }
     hand('L',rest.wrist,rest.palm,left)
     hand('R',w,palm,right)
-    rig.poseFingers(1,open,right*(1-hold.grip),0)
-    const pinky=rig.bones.Little01L
-    const axis=v(1,0,0).applyQuaternion(rig.bones.HandL.getWorldQuaternion(new T.Quaternion()).invert().multiply(rig.root.quaternion))
-    pinky.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(axis,.303*left*(1-hold.held)))
-    // 举着稿子时手指按捧平板的样子扣住两边。
-    if(hold.held)for(const key in rig.desk.local)if(/0[12][LR]$/.test(key))rig.bones[key].quaternion.slerp(rig.desk.local[key],hold.held)
+    rig.hands.R.toward('pen',right).toward('letGo',right*open)
+    rig.hands.L.toward('press',left)
+    // 举着稿子时先按住两角，纸离了桌面再从两边夹住。
+    for(const side of ['L','R'])rig.hands[side].toward('press',hold.grip).toward('paperShow',hold.held)
   }
   return {paint,tidy,dispose(){desk.removeFromParent();desk.traverse(m=>{m.geometry?.dispose();m.material?.dispose()})}}
 }

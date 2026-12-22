@@ -6,11 +6,11 @@
 export const shapes = {
   // 空着手
   flat: { Index: [0, 0, 3], Middle: [0, 0, 0], Ring: [0, 0, -3], Little: [0, 0, -7], Thumb: [0, 0, 0] },
-  relaxed: { Index: [14, 22, 2], Middle: [20, 28, 0], Ring: [24, 33, -2], Little: [28, 36, -5], Thumb: [8, 15, -8, 9, 20] },
+  relaxed: { Index: [14, 24, -1], Middle: [21, 32, 0], Ring: [27, 38, 1], Little: [32, 42, 2], Thumb: [11, 18, -12, 10, 20] },
   fist: { Index: [66, 96, 1], Middle: [72, 100, 0], Ring: [76, 100, -1], Little: [80, 96, -3], Thumb: [30, 64, 20, 42] },
   spread: { Index: [-6, 4, 14], Middle: [-6, 4, 1], Ring: [-5, 5, -11], Little: [-4, 7, -22], Thumb: [-12, -4, 4, -6] },
   // 两手叠在围裙前。上面那只轻轻搭住，下面那只放平，拇指都收在食指旁边。
-  foldOver: { Index: [16, 14, 0], Middle: [18, 16, 0], Ring: [21, 19, -1], Little: [25, 23, -3], Thumb: [9, 11, -20, 5, 19] },
+  foldOver: { Index: [17, 17, 0], Middle: [21, 20, -.9], Ring: [22.5, 21, -1], Little: [21, 23, -3], Thumb: [8.5, 11, -20.5, 5, 19] },
   foldUnder: { Index: [10, 12, 0], Middle: [12, 14, 0], Ring: [14, 16, -1], Little: [17, 20, -3], Thumb: [9, 11, -20, 5, 19] },
   // 捏住裙边：拇指和食指对着捏，其余三指松松地翘着。
   pinch: { Index: [44, 44, 0, 18], Middle: [34, 38, -2], Ring: [24, 32, -5], Little: [14, 26, -10], Thumb: [28, 22, 19, 11, 29] },
@@ -34,6 +34,8 @@ export const shapes = {
   swipe: { Index: [12, 11.3, 2, -7], Middle: [43, 45, 0, 28], Ring: [48, 53, -1, 33], Little: [47, 55, -3, 34], Thumb: [8, 14, 22, 6, -4] },
   phone: { Index: [25, 30, 1], Middle: [30.5, 32, 0], Ring: [26.5, 28.5, -1], Little: [12.5, 24, -4], Thumb: [-1, 3, 22, 3, -22] },
   phoneTap: { Thumb: [-1, 3, 15, 0, -15] },
+  handset: { Index: [29.4, 38, 1], Middle: [35.5, 37.8, 0], Ring: [31, 36.3, -1], Little: [22.5, 26.9, -4], Thumb: [13.5, 8.9, 22, 4, -22] },
+  handsetTap: { Thumb: [10.4, 15.6, 14.4, 4, -15] },
   keys: { Index: [21, 25, 1, 12], Middle: [26, 29, 0, 15], Ring: [24, 30, -1, 14], Little: [27, 31, -4, 9], Thumb: [-2, 6, 14, 2, -18] },
   keyTap: { Index: [26.5, 25, 1, 12], Middle: [17.5, 29, 0, 15], Ring: [23, 29, -1, 14], Little: [27, 28, -4, 9], Thumb: [-2, 6, 14, 2, -18] },
   trackpad: { Index: [41, 24.5, 0, 9], Middle: [23.5, 28.5, 0, 17], Ring: [9, 24, -1, 14], Little: [6, 26, -3, 14], Thumb: [17, 15, 10, 4, -1] },
@@ -49,4 +51,12 @@ export const shapes = {
   paper: { Index: [35, 48, 4, 29], Middle: [55, 48, 0, 28], Ring: [66, 57, -1, 36], Little: [64, 56, -3, 36], Thumb: [26.4, 2, 6, -4, -4] },
   paperShow: { Index: [51.5, 55.5, 0, 30], Middle: [44, 50, 0, 30], Ring: [48, 54, -1, 32], Little: [50, 54, -3, 32], Thumb: [15.5, 8.5, 10, 8.5, 20.5] },
   paperTurn: { Index: [45, 44.5, 2, 26], Middle: [50, 49, 0, 29], Ring: [55, 55, -1, 34], Little: [56, 55, -3, 34], Thumb: [4, 0, 8, -4, 10] },
+
+  // 灯塔画室里的东西。摸鲸鱼时四指顺着鲸背搭下，捏被边，托着摊开的书，翻书页。
+  pet: { Index: [15, 22.5, 2], Middle: [19, 21.5, 0], Ring: [16.5, 23.5, -2], Little: [15.5, 21, -6], Thumb: [3, 14, -4.5, 2, 6] },
+  quilt: { Index: [30, 34, 2], Middle: [34, 38, 0], Ring: [38, 42, -1], Little: [42, 44, -3], Thumb: [8, 14, 14, 6, -8] },
+  scoop: { Index: [21.5, 18.5, 1], Middle: [21, 20, 0], Ring: [22.5, 19.5, -1], Little: [27, 21, -3], Thumb: [4.5, 8, 0, 2, -8] },
+  cradle: { Index: [7, 8, 1], Middle: [7.5, 9, 0], Ring: [7.5, 10.5, -1], Little: [5.5, 15, -4], Thumb: [20, 18, -11, 2, -10] },
+  page: { Index: [13.5, 14, 1], Middle: [12, 16, 0], Ring: [14, 15.5, -1], Little: [24, 20, -4], Thumb: [2, 8, 4, 2, -10] },
+  leaf: { Index: [2, 6, 2, 3], Middle: [26, 34, 0], Ring: [34, 42, -1], Little: [38, 44, -3], Thumb: [4, 10, 6, 4, -6] },
 }

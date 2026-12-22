@@ -69,13 +69,13 @@ export function reactions(objects){
       const contact=orb?beat(.82,1.176,1.21,1.56):beat(.832,1.067,1.339,1.63)
       const reach=local(-.199,.184,.277)
       const front=v(sin(p.yaw),0,cos(p.yaw))
-      const hand=point.clone().addScaledVector(front,orb?-.21685:-.113)
-      hand.y+=orb?.014:.04425-.009*beat(1.081,1.172,1.219,1.336)
+      const hand=point.clone().addScaledVector(front,orb?-.219:-.113)
+      hand.y+=orb?.014:.0412-.009*beat(1.081,1.172,1.219,1.336)
       reach.lerp(hand,contact)
       reach.y+=.044*sin(amount*PI)
       const palm=rotate(-.057+.123*amount,.061,.076-.142*contact).multiply(flatHand('R',0))
       weightHand(rig,'R',reach,palm,amount,.84,-.037)
-      rig.poseFingers(0,.92*amount,0,1-.85*amount)
+      rig.hands.R.toward('wave',.9*amount,{roll:.3,lead:-1})
       if(orb){
         const follow=beat(1.68,2.05,2.69,3.72)
         weightHand(rig,'R',local(-.214,.2+.029*sin(4*t),.274),palm,follow*.69,.85,-.051)
@@ -85,12 +85,12 @@ export function reactions(objects){
       const q=(t-1.22)*3.5
       const palm=rotate(-.604,.758,-.503+.194*sin(q))
       weightHand(rig,'R',local(-.231+.062*sin(q),.266+.029*cos(q),.295),palm,.964*w,.68,-.071)
-      rig.poseFingers(0,.5*w,0,1-.7*w)
+      rig.hands.R.toward('offer',.8*w)
     }else if(g.variant==='bedLight'){
       const shade=beat(.13,.57,.85,1.89)
       const palm=rotate(-.41,1.29,-.282)
       weightHand(rig,'R',local(-.244,.308,.247),palm,shade,.73,-.057)
-      rig.poseFingers(0,.584*shade,0,1-.69*shade)
+      rig.hands.R.toward('visor',shade)
     }
   }
   function rest(a,p,time){

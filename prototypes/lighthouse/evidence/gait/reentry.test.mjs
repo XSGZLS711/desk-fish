@@ -21,7 +21,7 @@ for(const [i,[site,cut,again,third,normal]] of transitions.entries()){
    const spot=layout.spots[site],model=await glb('docs/blender/tripo/standing/jiujiu-h35.glb')
    const scene=new T.Scene()
    const actor=createMotion({model,layout:{...layout,start:spot},scene,floorY,planWalk})
-   const bones=['Hips','Head','FootL','FootR','HandL','HandR','HairEnd','Index02R'].map(k=>actor.root.getObjectByName(k))
+   const bones=['Hips','Head','FootL','FootR','HandL','HandR','HairEnd','Index03R'].map(k=>actor.root.getObjectByName(k))
    const pen=scene.getObjectByName('星星铅笔'),dock=pen.position.clone()
    const style={bed:'sleepy',window:'curious',desk:'daily'}[site]
    const gesture=(at,resume=false)=>({at,resume,name:site,hold:site!=='desk',variant:resume?'rain':'read'})
