@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import './alias.mjs'
 const {carry}=await import('./device.mjs')
 const {flinch,flinchTime}=await import('./life/poke.mjs')
+const {roomActivity}=await import('@desk/room3d/activity.mjs')
+const {createDuty}=await import('../activity/duty.mjs')
 const dt=1/60
 
 function standing(lasts={message:3,share:2}) {
@@ -23,6 +25,25 @@ function standing(lasts={message:3,share:2}) {
   return {log,play}
 }
 const doing=(activity,id=1)=>({name:'device',job:{activity,command:{activity,id}}})
+// 挂件排的先后、她的安排和手上的动作接在一起跑，和画室一样画完一帧才回报。
+function errands(lasts) {
+  const {play}=standing(lasts),told=[]
+  const room=roomActivity(command=>duty.perform(command))
+  const duty=createDuty(event=>{told.push(event.activity+' '+event.phase);room.onActivity(event)})
+  const signal={paused:false,jobId:null,activity:'idle',blocked:false,chat:null,shareId:null}
+  let time=0
+  room.setVisible(true)
+  return {told,
+    hear(next){room.update({...signal,...next})},
+    run(seconds){
+      for(let i=Math.round(seconds*60);i--;) {
+        const {job}=duty.next({time:time+=dt})??{}
+        const [held]=play(job?.site==='device'?{name:'device',job}:null,dt)
+        for(const phase of ['ready','complete'])if(held?.[phase])duty.tell(phase)
+      }
+    },
+  }
+}
 
 test('手抬稳才算拿好，读完或递完才算做完，看视频一直捧着',()=>{
   const {play}=standing()
@@ -57,6 +78,26 @@ test('手机换平板要先收好手机，放下以后才松开这个动作',()=
   assert.ok(swap[change-1].weight<.01)
   assert.ok(swap.slice(0,change).every(s=>!s.ready||s.action.activity==='reply'))
   assert.equal(swap.at(-1).weight,1)
+})
+test('回完信接着给你看视频，收手机那一小段不算看完，平板照样举起来递完',()=>{
+  const {told,hear,run}=errands({reply:1,share:2})
+  hear({chat:{id:1,stage:'written'}})
+  run(.7)
+  hear({shareId:3})
+  run(.5)
+  assert.deepEqual(told,['reply ready','reply complete'])
+  run(2)
+  assert.deepEqual(told.slice(2),['share ready'],'还在给你看')
+  run(1)
+  assert.deepEqual(told.slice(2),['share ready','share complete'])
+})
+test('刚回完信就来了译稿，收着手机去画桌，不算已经接过原稿',()=>{
+  const {told,hear,run}=errands({reply:1})
+  hear({chat:{id:1,stage:'written'}})
+  run(1.1)
+  hear({jobId:7})
+  run(1)
+  assert.deepEqual(told,['reply ready','reply complete'])
 })
 test('活动结束、改去别处或正要离开时收起来，收完不再占着手',()=>{
   for(const leave of [null,{name:'bed'},{...doing('view'),until:9}]) {

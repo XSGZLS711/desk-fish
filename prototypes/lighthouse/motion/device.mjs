@@ -11,21 +11,23 @@ export function carry(social) {
     const job=gesture?.name==='device'&&gesture.until===undefined?gesture.job:null
     const kind=job&&deviceOf(job.activity)
     const held=action?.weight>0?deviceOf(action.activity):null
-    const same=action&&job&&action.activity===job.activity&&action.id===job.command.id
-    if(kind&&!same&&(!held||held===kind)) {
+    const current=()=>!!(kind&&action)&&action.activity===job.activity&&action.id===job.command.id
+    if(kind&&!current()&&(!held||held===kind)) {
       // 连着换活动时，从眼下这一帧合成的姿势接过去，手和东西都不跳。
       action={activity:job.activity,id:job.command.id,t:0,weight:held?action.weight:0,previous:held?social.pose(action):null,mix:0}
     }
     if(!action)return null
-    if(kind&&action.activity===job.activity&&action.id===job.command.id) {
+    // 收手时手里还是上一件事，不能替刚接到的下一件报进度。
+    const mine=current()
+    if(mine) {
       action.t+=dt
       action.weight=Math.min(1,action.weight+dt/raise)
       if(action.previous&&(action.mix=phase(action.t,0,raise))===1)action.previous=null
     }else action.weight-=dt/lower
     if(!(action.weight>0)&&!kind){action=null;social.rest();return null}
     action.weight=Math.max(0,action.weight)
-    return {weight:phase(action.weight,0,1),ready:action.t>=raise&&action.weight===1,
-      complete:action.t>=social.duration(action.activity),action}
+    return {weight:phase(action.weight,0,1),ready:mine&&action.t>=raise&&action.weight===1,
+      complete:mine&&action.t>=social.duration(action.activity),action}
   }
   return {step,face:(a,held)=>social.face(a,held.action,held.weight),hands:held=>social.hands(held.action,held.weight)}
 }
