@@ -18,6 +18,8 @@ import { settle } from './life/cushion.mjs'
 import { fitNeck } from './life/neck.mjs'
 import {canStand,planExit,exits} from '../navigation.mjs'
 import { walkFrame } from './walk.mjs'
+import { carry } from './device.mjs'
+import { flinch } from './life/poke.mjs'
 import { fitPortrait, attend } from '../portrait/eyes/index.mjs'
 import { attachFringe } from '../portrait/fringe/index.mjs'
 import { shadeActor } from './finish.mjs'
@@ -25,7 +27,7 @@ import { deskVisit,applyDesk,study,drawingDuration } from './seat/visit.mjs'
 import { stationery } from './seat/paint.mjs'
 import { lapHands,turnHair } from './seat/move.mjs'
 
-export const gestureDurations = { plush: 5.75, wave: 3.25, notice:4.4, gaze: 7, window: 7, bed: 4, desk: drawingDuration }
+export const gestureDurations = { plush: 5.75, wave: 3.25, notice:4.4, gaze: 7, window: 7, bed: 4, desk: drawingDuration, device: Infinity }
 const release = .42
 const routines={window:windowVisit,bed:bedVisit}
 for(const [k,r] of Object.entries(routines))gestureDurations[k]=2*r.enter+r.stay+(r.leave??.83)
@@ -164,7 +166,8 @@ function poseArms(rig,pose,a) {
   if(a.wave)greet(rig,a)
 }
 
-export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=true,painting=true,response,parts,fringeInertia=false}) {
+// social 给出手机和平板的姿势，没有就不拿这两样。
+export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=true,painting=true,response,parts,fringeInertia=false,social}) {
   const pen=seating&&painting?stationery(scene,layout,parts?.desk):null
   const chair=seating?deskVisit(layout,painting):null
   const life=restCycle(layout,routines)
@@ -178,11 +181,12 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   fitPortrait(rig,parts?.eyes)
   const fringe=attachFringe(model,rig,parts?.fringe)
   const flow=fringeInertia&&fringe?floatingLocks(fringe,parts.fringe):null
+  const device=social?carry(social(rig)):null
   const cushion=settle(rig,layout)
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
   scene.add(rig.root)
   let previous,freeSince=0,lastStill=0
-  function update({time,target=null,reenter=null,style='daily',gesture=null,lookAt=null,cameraPosition=null}) {
+  function update({time,target=null,reenter=null,style='daily',gesture=null,poke=null,lookAt=null,cameraPosition=null}) {
     // 离线重播从头开始时，不能把上一次离场的脚印当作新的初始站位。
     if(time<gait.gait?.time){
       gait.depart=null
@@ -204,11 +208,12 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     let activity=life.update(time,gesture,gait)
     if(routines[previous?.name])previous=null
     const releasing=previous && time>=previous.until
+    const held=device?.step(time,gesture)
     if(!seat&&!activity){
       if(!gait.gait&&gait.start.exit)gait.depart=gait.start.exit
       const leaving=gait.depart
       const automatic=leaving&&gesture?.name===leaving&&gesture.until==null
-      gait.target=leaving?(!target||automatic?exits[leaving]:target):releasing?null:target
+      gait.target=leaving?(!target||automatic?exits[leaving]:target):releasing||(held&&gesture?.name!=='device')?null:target
     }
     gait.style=style
     const {pose,walk}=walkFrame(gait,time,{planWalk:route,floorY})
@@ -231,7 +236,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(previous && previous.cameraYaw==null && !walk.moving && cameraPosition) previous.cameraYaw=lookYaw(cameraPosition,pose)
     pose.lifeTime=time
     // 刚从座位交还导航时先站稳。小动作只在真正闲置后出现，不能从全局时钟中途跳入。
-    const engaged=!!(activity||seat||walk.moving||previous)
+    const engaged=!!(activity||seat||walk.moving||previous||held)
     if(!engaged)lastStill=time
     // 刚才站在家具入口时，原地重新坐下也要先松开手。保存指令到来前最后一帧的空闲秒数。
     pose.idleClock=Math.max(0,(engaged?lastStill:time)-freeSince)
@@ -239,8 +244,10 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(engaged&&time-lastStill>.37)freeSince=time
     const a=expression(pose,time,walk.moving?null:previous,lookAt,cameraPosition,floorY)
     if(activity)routines[activity.site].expression(a,activity)
-    if(seat) study(a,pose)
+    if(seat) study(a,pose,lookYaw(cameraPosition,pose))
     presence(a,pose,time,previous)
+    flinch(a,poke,time)
+    if(held)device.face(a,held)
     const reacting=previous?.name==='notice'&&!walk.moving
     if(reacting)response?.body?.(a,pose,previous,time,lookAt)
     if(activity?.site==='bed')response?.rest?.(a,pose,time)
@@ -248,6 +255,10 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     poseBody(rig,hair,pose,time,a)
     sprintHair(rig,pose,time)
     poseArms(rig,pose,a)
+    if(held){
+      device.hands(held)
+      walk.told=held
+    }
     const support=(a.fish||seat?.lift)?supportArms(rig):null
     if(a.fish){walk.palm=petArms(rig,a,pose,layout);walk.touch=a.fish.push;walk.site='plush';walk.phase=walk.touch>0?'pet':a.fish.feel?'reach':'watch'}
     if(reacting)response?.hands?.(rig,a,pose,previous,time,lookAt)
@@ -259,6 +270,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     }
     if(seat) lapHands(rig,pose)
     if(seat?.draw)pen.paint(rig,seat.draw)
+    pen?.tidy(time,seat)
     if(a.fish)support(a.fish.crouch,a.fish.reach)
     if(seat?.lift)support(seat.lift,seat.lift)
     if(seat?.lift)for(const m of sleeves){
@@ -275,6 +287,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     flow?.follow(time)
     light()
     if(seat){
+      if(seat.told)walk.told=seat.told
       walk.busy=true;walk.site='desk';walk.age=seat.time
       walk.phase=seat.returning?'return':seat.draw?.age>0?'paint':'sit'
     }

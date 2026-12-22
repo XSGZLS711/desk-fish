@@ -1,4 +1,5 @@
-// 单文件离线陈设。用户触发动作时保留在途动作的收尾与落脚，切天气、相机不会重置时间。
+// 灯塔画室的入口，单页样屋和挂件的房间窗口都从这里打开。
+// 用户触发动作时保留在途动作的收尾与落脚，切天气、相机不会重置时间。
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {layout} from './layout.mjs'
@@ -15,20 +16,49 @@ import {props,keys,routine,labels,manualSite} from './activity/routine.mjs'
 import {reactions} from './activity/reactions.mjs'
 import {livingObjects} from './activity/objects.mjs'
 import {bindUI} from './ui.mjs'
+import {createDuty,gaitOf,excuse} from './activity/duty.mjs'
+import {release,releaseContext} from '@desk/room3d/release.mjs'
 const vec=(...a)=>new T.Vector3(...a)
 const toVector=a=>vec(...a)
 const day=['sunset','night','rain']
 const toLook={plush:toVector(layout.contact.plush.top),gaze:toVector(layout.whale),desk:vec(-2.22,.41,-.07),bed:vec(2,.55,-.58),window:vec(-.3,1.2,-3)}
 const defaultStyle={plush:'curious',window:'curious',gaze:'happy',desk:'daily',bed:'sleepy'}
-export async function start(assets) {
-  const canvas=document.querySelector('#stage')
+// 捧手机、看视频和给你看分享都站在屋子中间，面朝镜头。
+const stand={...layout.start,face:true}
+// 推开门时她已经忙到哪一步。单位为秒，从到位算起，镜头也在这之前靠近。
+const poised={desk:8.7,bed:9.6,device:1.1}
+
+// assets(名字) 给出模型的 ArrayBuffer。单页不传 host，行为和原来一样。
+// 挂件传 host：canvas 画布、parent 控件挂在哪、still 减弱动态、social 手机和平板的姿势、
+// report 动作做到哪一步、mood 当下的走姿、above 头顶在画布的哪里、poke 戳她、growth 成长、laptop 笔记本、lamp 按了灯、fail 画面坏了，
+// keep 你自己挑的走姿、自主生活、灯和天色。窗口藏久了会收回画面，重开时照着它接着用。
+export async function start(assets,host={}) {
+  const canvas=host.canvas??document.querySelector('#stage')
+  const renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'high-performance'})
+  const off=new AbortController(),owned=[]
+  let closed=false
+  function dispose({afterPresent=false}={}) {
+    if(closed)return
+    closed=true
+    off.abort()
+    for(const free of owned.reverse())free()
+    renderer.dispose()
+    releaseContext(renderer,afterPresent)
+  }
+  try{return {...await studio(assets,host,{canvas,renderer,owned,signal:off.signal}),dispose}}
+  catch(error){dispose();throw error}
+}
+
+async function studio(assets,host,{canvas,renderer,owned,signal}) {
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(48,1,.025,160)
-  const renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'high-performance'})
+  const parts={}
+  let actorModel
+  owned.push(()=>release(scene,actorModel?.scene,...Object.values(parts)))
   const light=lighting(scene,renderer)
   const probe=reflect(scene,renderer)
   const loader=new GLTFLoader()
-  const actorModel=await loader.parseAsync(assets('actor'),'')
+  actorModel=await loader.parseAsync(await assets('actor'),'')
   const walls=[],targets=new Map(),registrations=[]
   function register(object,key,opt={}) {
     if(!object) throw Error('未找到场景模型 '+key)
@@ -39,11 +69,13 @@ export async function start(assets) {
     targets.set(object,key)
     registrations.push({object,key})
   }
-  const art=await room({scene,assets,layout,renderer,register})
-  const {parts,plush}=art
-  const objects=livingObjects(scene,registrations)
-  const actor=createMotion({scene,parts,fringeInertia:true,model:actorModel,layout,planWalk,floorY,plush,response:reactions(objects)})
-  const life=routine()
+  const art=await room({scene,assets,layout,renderer,register,parts})
+  const {plush}=art
+  const keep=host.keep??{}
+  const objects=livingObjects(scene,registrations,lamps=>{keep.lamps=lamps;host.lamp?.()})
+  const actor=createMotion({scene,parts,fringeInertia:true,model:actorModel,layout,planWalk,floorY,plush,response:reactions(objects),social:host.social})
+  owned.push(()=>actor.dispose())
+  const life=routine(),duty=createDuty(host.report)
   light.prepare()
   const reflections=await probe
   const draw=optics(renderer,scene,camera)
@@ -52,13 +84,17 @@ export async function start(assets) {
   const photo=studioCamera(camera,walls,registrations,parts.coast.getObjectByName('coast_Island'))
   const exteriorTargets=registrations.filter(x=>x.key==='exterior').map(r=>r.object)
   const openTower=exteriorTargets.concat(parts.bed,parts.tower,parts.bay,parts.desk,parts.plush)
-  const ui=bindUI(action,chosen=>{style=chosen;life.renew(time)})
+  const ui=bindUI(action,chosen=>{keep.style=style=chosen;life.renew(time)},{parent:host.parent,extra:host.laptop?['laptop']:[],guide:host.guide,style:keep.style})
+  owned.push(ui.remove)
   const weather={sunset:1,night:0,rain:0}
-  let sky='sunset',stars=0,time=0,paused=false,style='auto'
-  let pose={...layout.start,moving:false},target=null,goal=null,gesture={name:'wave',at:0},focus=null
+  let sky='sunset',stars=0,time=0,paused=false,style=keep.style??'auto'
+  let pose={...layout.start,moving:false},target=null,goal=null,gesture={name:'wave',at:0,auto:true},focus=null
   let pendingView=null,manual=false,settling=false
   let intent=null,lastAction=-1,previousIsland=false
   let last=performance.now(),frame=0,lost=false
+  // 挂件说的作息和连线。断线或暂停时她照常站着，只是不自己找事做。
+  const rest={asleep:null,offline:false,suspended:false}
+  let running=false,held=false,flinch=null
   const ray=new T.Raycaster()
   const marker=new T.Group()
   const gold=new T.MeshBasicMaterial({color:0xffdb85,transparent:true,depthWrite:false,toneMapped:false})
@@ -115,18 +151,20 @@ export async function start(assets) {
   }
   const lantern=createLantern((n,on)=>{stars=n;ui.phase(n,on)})
   ui.phase(0);ui.sky(sky)
+  if(keep.daily===false)ui.daily(life.toggle(0))
   function resize() {
     const w=canvas.clientWidth,h=canvas.clientHeight
     if(w<1||h<1) return
     renderer.setDrawingBufferSize(w,h,Math.min(2,Math.max(1,devicePixelRatio),Math.sqrt(2100000/(w*h))))
   }
   resize()
-  window.addEventListener('resize',resize)
+  window.addEventListener('resize',resize,{signal})
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault();lost=true
+    if(host.fail)return host.fail(Error('显卡收回了画面'))
     ui.notice('画面正在恢复…',60000)
-  })
-  canvas.addEventListener('webglcontextrestored',()=>{light.prepare();lost=false;last=performance.now();ui.notice('')})
+  },{signal})
+  canvas.addEventListener('webglcontextrestored',()=>{light.prepare();lost=false;last=performance.now();ui.notice('')},{signal})
   function setView(view) {
     manual=false
     pendingView=null;settling=false
@@ -138,12 +176,16 @@ export async function start(assets) {
     else ui.notice('')
   }
   let travel
+  // task.auto 是她自己的安排，task.job 是挂件交来的事。两样都不出提示，也不抢你拖好的镜头。
   function aim(name,where,task={}) {
-    if(paused)pause(false)
+    const quiet=!!(task.auto||task.job)
+    if(paused&&!quiet)pause(false)
+    if(!quiet)duty.yield(time)
     if(name && name!=='notice'){
       // 自主去程被用户接管时只换抵达后的安排，保持当前路线和步态。
       if(goal===name){
-        if(intent?.auto && !task.auto){
+        if(task.job)intent=task
+        else if((intent?.auto||intent?.job) && !task.auto){
           intent=task
           manual=false
           pendingView=name
@@ -163,20 +205,22 @@ export async function start(assets) {
     const view=task.view??(name==='invite'?'lamp':name)
     pendingView=null
     if(name){
-      if(!task.auto)manual=false
-      if(!manual){
+      if(!quiet)manual=false
+      // 你正在塔外或俯看时，她自己去忙，不把镜头拉回来。
+      if(!manual&&!(task.job&&(photo.outside||photo.mode==='map'))){
         if(story && !settling)photo.go('lamp')
         else if(!settling && photo.mode!=='home' && photo.mode!==view)photo.go(photo.mode==='desk'&&name==='plush'?'corridor':'home')
         pendingView=view
       }
-      if(!task.auto && !story)ui.notice(task.text??labels[name],1700)
+      if(!quiet && !story)ui.notice(task.text??labels[name],1700)
     }else{
-      if(!settling && photo.mode!=='map' && !manual)setView('home')
+      if(!settling && photo.mode!=='map' && !photo.outside && !manual)setView('home')
       ui.notice('')
     }
   }
   function leave(){
     const name=gesture?.name??pose.site
+    if(gesture?.job?.site==='bed')duty.rouse(time)
     // 没有新去处时，先从家具前方走到空地站稳。自主安排在离席后恢复。
     aim(null,null)
     ui.notice(name==='bed'?'慢慢醒来…':name==='window'?'准备起身…':name==='desk'?'收好画笔…':'',1350)
@@ -184,19 +228,21 @@ export async function start(assets) {
   function action(key,p,auto=false){
     if(!auto)life.renew(time)
     if(!auto&&photo.outside&&(props.includes(key)||['bed','plush','window','book','desk','story'].includes(key)))setView('home')
-    if(day.includes(key)){sky=key;ui.sky(key);return}
+    if(day.includes(key)){ui.sky(keep.sky=sky=key);return}
     if(key==='pause')return pause(!paused)
     if(key==='daily'){
-      const on=life.toggle(time);ui.daily(on)
+      const on=keep.daily=life.toggle(time);ui.daily(on)
       ui.notice(on?'让啾啾自己安排吧':'自主生活已暂停')
       return
     }
     if(key==='island')return setView(photo.outside?'home':'island')
     if(key==='home'||key==='map')return setView(key)
     if(key==='exterior')return setView('home')
+    if(key==='laptop')return host.laptop?.()
+    if(key==='actor'&&host.poke)return poke()
     if(props.includes(key)){
       if(paused)pause(false)
-      const occupied=pose.busy||goal||stars===2||gesture?.name==='gaze'||gesture?.name==='plush'
+      const occupied=duty.busy||gesture?.job||pose.busy||goal||stars===2||gesture?.name==='gaze'||gesture?.name==='plush'
       const wait=!occupied&&(key==="orb"||key==="starLight"||!p)
       const effect=objects.hit(key,time,p,wait)
       if(!effect)return
@@ -208,6 +254,8 @@ export async function start(assets) {
       }
       return aim('notice',where,{auto,point,text:text??labels[key],wait,variant:key,view:key==='bedLight'?'bed':'cabinet'})
     }
+    // 译稿、来信和要给你看的分享先做完。灯、天色和镜头随时能动。
+    if(duty.busy&&!auto&&key!=='actor')return ui.notice(excuse(duty.activity),1700)
     if(['story','lamp','star','whale'].includes(key)){
       if(paused)pause(false)
       const event=lantern.handle(key,time,gesture?.name==='gaze'||goal==='gaze')
@@ -242,6 +290,33 @@ export async function start(assets) {
     }
     if(key==='floor')ui.notice('这里有点挤，换块空地吧')
   }
+  // 戳她只叠一小段回应，不改去处，也不打断手上的事。闲着时照旧招手，睡着时连戳三下才起来。
+  const dozing=()=>pose.site==='bed'&&(pose.phase==='sleep'||pose.phase==='roll')
+  function poke(){
+    const asleep=dozing()
+    const woke=host.poke({asleep,activity:duty.job?.activity??null})
+    if(paused)return
+    if(woke){
+      duty.rouse(time)
+      if(gesture?.name==='bed'&&gesture.until===undefined)leave()
+    }
+    if(!gesture&&!goal&&!pose.busy&&!pose.moving){gesture={name:'wave',at:time};focus=null}
+    else flinch={at:time,asleep:asleep&&!woke}
+  }
+  // 译稿、来信、看视频和睡觉由挂件告诉她。手上那一步先收好，再接过去。
+  function serve(){
+    const current=goal?intent:gesture?.until===undefined?gesture:null
+    const busy=!!(goal||gesture||pose.busy||pose.moving)||stars===2||(stars===3&&!lantern.visible)
+    const {job,leave:done}=duty.next({time,asleep:rest.asleep,busy,own:!!current?.auto})??{}
+    if(done&&current?.job===done)return aim(null,null,{auto:true})
+    if(!job||current?.job===job)return
+    // 已经坐在纸前、躺好或捧着手机，就地接着做，不起身重来。
+    if(!goal&&!pose.returning&&current?.name===job.site){
+      Object.assign(gesture,{job,hold:true,auto:false})
+      return
+    }
+    aim(job.site,job.site==='device'?stand:layout.spots[job.site],{job,view:job.site})
+  }
   function findHit(x,y) {
     const rect=canvas.getBoundingClientRect()
     ray.setFromCamera({x:(x-rect.left)/rect.width*2-1,y:1-(y-rect.top)/rect.height*2},camera)
@@ -261,6 +336,7 @@ export async function start(assets) {
       }
       // 雪景球的外壳就是可点的实物。窗玻璃、光晕等仍可透选。
       if(pass && key!=='orb')continue
+      if(key==='desk'&&host.laptop&&art.laptop.containsPoint(h.point))key='laptop'
       if(key) {hit={key,point:h.point,distance:h.distance};break}
       if(!h.object.material.transparent) {hit={key:'other',distance:h.distance};break}
     }
@@ -288,12 +364,13 @@ export async function start(assets) {
     hover=setTimeout(()=>{
       const key=findHit(e.clientX,e.clientY)?.key
       const id=key==='book'?'window':key==='stool'?'desk':key
-      const title=id==='exterior'?'回到屋里':id&&document.querySelector('#trip button[data-key="'+id+'"]')?.title||labels[id]
+      const title=id==='exterior'?'回到屋里':id==='actor'&&host.poke?'戳戳她，右键看成长':id&&ui.title(id)||labels[id]
       if(title){canvas.title=title;canvas.style.cursor='pointer'}
       else if(id==='floor')canvas.style.cursor='crosshair'
     },130)
   }
-  canvas.addEventListener('pointerleave',stopHover)
+  canvas.addEventListener('pointerleave',stopHover,{signal})
+  owned.push(stopHover)
   const touches=new Map()
   let drag=false
   function pinch() {
@@ -306,7 +383,7 @@ export async function start(assets) {
     const ptr={x:e.clientX,y:e.clientY}
     touches.set(e.pointerId,ptr)
     drag=touches.size>1
-  })
+  },{signal})
   canvas.addEventListener('pointermove',e=>{
     const ptr=touches.get(e.pointerId)
     if(!ptr)return reveal(e)
@@ -317,19 +394,23 @@ export async function start(assets) {
     ptr.x=e.clientX;ptr.y=e.clientY
     if(touches.size===1) moveView(-dx*5/canvas.clientWidth,dy*2.32/canvas.clientHeight)
     else if(before>0) moveView(0,0,before/Math.max(.5,pinch()))
-  })
-  for(const kind of ['pointercancel','lostpointercapture']) canvas.addEventListener(kind,e=>touches.delete(e.pointerId))
+  },{signal})
+  for(const kind of ['pointercancel','lostpointercapture']) canvas.addEventListener(kind,e=>touches.delete(e.pointerId),{signal})
   canvas.addEventListener('pointerup',e=>{
     if(!touches.delete(e.pointerId) || drag) return
     const h=findHit(e.clientX,e.clientY)
     if(h) action(h.key,h.point)
-  })
+  },{signal})
+  if(host.growth)canvas.addEventListener('contextmenu',e=>{
+    e.preventDefault()
+    if(findHit(e.clientX,e.clientY)?.key==='actor'&&!host.growth())ui.notice('还没有读到她的成长记录。')
+  },{signal})
   canvas.addEventListener('wheel',e=>{
     e.preventDefault()
     moveView(0,0,Math.exp(T.MathUtils.clamp(e.deltaY*.0015,-.33,.33)))
-  },{passive:false})
+  },{passive:false,signal})
   addEventListener('keydown',e=>{
-    if(e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT') return
+    if(held||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT') return
     if(e.repeat&&(keys[e.key]||['i','I',' ','h','H'].includes(e.key)))return
     if(e.key==='Escape'){ui.dismiss();return}
     if(keys[e.key]){ui.dismiss();return action(keys[e.key])}
@@ -342,7 +423,7 @@ export async function start(assets) {
     if(e.key==='ArrowUp'||e.key==='ArrowDown') {e.preventDefault();moveView(0,e.key==='ArrowUp'?.11:-.11)}
     if(e.key==='+'||e.key==='=') moveView(0,0,.9)
     if(e.key==='-') moveView(0,0,1.1)
-  })
+  },{signal})
   const cuePoint=vec()
   function cue() {
     const elt=ui.cue
@@ -353,16 +434,27 @@ export async function start(assets) {
     elt.hidden=Math.abs(p.x)>.98||Math.abs(p.y)>.91||p.z< -1||p.z>1
     if(!elt.hidden) {elt.style.left=(p.x+1)*50+'%';elt.style.top=(1-p.y)*50+'%'}
   }
+  // 挂件的气泡挂在她头顶上。她不在画面里时报 null。
+  const crown=vec(),skull=actor.root.getObjectByName('Head')
+  function above() {
+    const p=skull.getWorldPosition(crown)
+    p.y+=.6
+    p.project(camera)
+    const seen=photo.interior&&!photo.shell&&Math.abs(p.x)<1&&p.y>-1&&p.z<1
+    host.above(seen?{x:(p.x+1)*.5*canvas.clientWidth,y:(1-p.y)*.5*canvas.clientHeight}:null)
+  }
   function startActivity(offset=0){
-    if(goal!=='invite')gesture={name:goal,at:time-offset,hold:manualSite(goal)&&!intent?.auto,
-      variant:intent?.variant,point:intent?.point,auto:!!intent?.auto,
+    if(goal!=='invite')gesture={name:goal,at:time-offset,hold:!!intent?.job||manualSite(goal)&&!intent?.auto,
+      variant:intent?.variant,point:intent?.point,auto:!!intent?.auto,job:intent?.job??null,
       respondAt:intent?.wait?time+(intent.variant==='orb'||intent.variant==='starLight'?1.175:.35):null}
     if(offset)gesture.resume=true
     goal=null
   }
   function update(dt) {
-    const auto=(goal&&travel)||defaultStyle[focus]||'daily'
-    const blocked=paused||ui.panel||photo.outside||photo.mode==='map'||!!gesture||!!goal||pose.busy||pose.moving||stars===2||(stars===3&&!lantern.visible)
+    if(!paused)serve()
+    const auto=(goal&&(intent?.job?gaitOf(intent.job.activity):travel))||host.mood?.()||defaultStyle[focus]||'daily'
+    const blocked=paused||ui.panel||photo.outside||photo.mode==='map'||!!gesture||!!goal||pose.busy||pose.moving||stars===2||(stars===3&&!lantern.visible)||
+      !!duty.job||rest.asleep||rest.offline||rest.suspended
     const spontaneous=life.next(time,sky,blocked)
     if(spontaneous)action(spontaneous,null,true)
     if(gesture) {
@@ -381,7 +473,7 @@ export async function start(assets) {
     // 自然结束的坐卧活动已开始起身。丢掉原来进场的目标，另点地板、换活动或重选原位都保留。
     if(pose.returning && !goal && gesture && gesture.until===undefined && !gesture.hold &&
       gesture.name===pose.site && target===layout.spots[gesture.name])target=null
-    pose=actor.update({time,dt,target,reenter:intent?.auto?null:goal,weather,sky,style:style==='auto'?auto:style,gesture,
+    pose=actor.update({time,dt,target,reenter:intent?.auto?null:goal,weather,sky,style:style==='auto'?auto:style,gesture,poke:flinch,
       lookAt:gesture?.point??toLook[gesture?.name]??null,cameraPosition:camera.position})
     // 起身后又选回原位，等双脚和手都回到入座前的姿势，从这一刻重入。后到的别处指令照常改道。
     if(pose.reenter && goal===pose.reenter.site && !intent?.auto && target===layout.spots[goal]){
@@ -398,7 +490,7 @@ export async function start(assets) {
     }
     if(settling && !pose.busy) {
       settling=false
-      if(!manual && photo.mode!=='map') photo.go(goal==='gaze'||goal==='invite'?'lamp':goal==='plush'?'corridor':'home')
+      if(!manual && !photo.outside && photo.mode!=='map') photo.go(goal==='gaze'||goal==='invite'?'lamp':goal==='plush'?'corridor':'home')
     }
     if(!pose.busy && goal && target && pose.target===target && pose.reachable) {
       const d=Math.hypot(target.x-pose.x,target.z-pose.z)
@@ -408,7 +500,7 @@ export async function start(assets) {
       if(!gesture && !pose.moving && d<.003)startActivity()
     }
     if(!pose.busy && target && !pose.reachable) {target=null;goal=null;ui.notice('换块空地吧')}
-    ui.site(!goal&&gesture?.until===undefined&&!pose.returning?gesture?.name:null)
+    ui.site(!goal&&gesture?.until===undefined&&!pose.returning&&!duty.busy?gesture?.name:null)
     marker.visible=!!target&&pose.moving&&!pose.busy&&!goal
     if(marker.visible) {
       marker.position.set(target.x,.015,target.z)
@@ -433,7 +525,8 @@ export async function start(assets) {
     if(event==='join') aim('gaze',layout.spots.gaze)
     if(event==='hint') ui.notice('最后一颗星，留给你。')
     if(event==='glow') ui.notice('看，是一头小鲸鱼！',1800)
-    photo.frame(dt,canvas.clientWidth/canvas.clientHeight,pose,gesture?.name==='desk'?age:0)
+    // 写译稿时镜头一直停在桌边特写，不随画一颗星的时长退回去。
+    photo.frame(dt,canvas.clientWidth/canvas.clientHeight,pose,gesture?.name==='desk'?gesture.job?Math.min(age,8):age:0)
     actor.root.visible=photo.interior
     if(previousIsland!==photo.outside){previousIsland=photo.outside;ui.outside(previousIsland)}
     const atWindow=gesture?.name==='window' && gesture.until===undefined && pose.phase==='watch'
@@ -446,20 +539,50 @@ export async function start(assets) {
     light.shadow(pose)
     draw()
     cue()
+    if(host.above)above()
+    // 画好这一帧才回报。对方可能立刻交来下一件事。
+    for(const phase of ['ready','complete'])if(pose.told?.[phase])duty.tell(phase)
   }
+  // 躺着睡或捧着平板看久了，画面动得慢，帧率减半。
+  const calm=()=>gesture?.job&&!duty.busy&&time-gesture.at>14
   function tick(now) {
     frame=requestAnimationFrame(tick)
     if(document.hidden || lost) return
     const d=(now-last)/1000
-    if(d<(!paused&&(pose.moving||gesture)?1/64:1/32)) return
+    if(d<(!paused&&(pose.moving||gesture&&!calm())?1/64:1/32)) return
     last=now
-    render(Math.min(.10,d))
+    try{render(Math.min(.10,d))}
+    catch(error){
+      if(!host.fail)throw error
+      cancelAnimationFrame(frame);host.fail(error)
+    }
   }
-  document.addEventListener('visibilitychange',()=>{last=performance.now();touches.clear()})
+  function run(){
+    cancelAnimationFrame(frame)
+    if(!running||held)return
+    last=performance.now();frame=requestAnimationFrame(tick)
+  }
+  owned.push(()=>{running=false;cancelAnimationFrame(frame)})
+  document.addEventListener('visibilitychange',()=>{last=performance.now();touches.clear()},{signal})
   photo.frame(0,canvas.clientWidth/canvas.clientHeight,pose)
-  render(0)
-  document.getElementById('loading').hidden=true
-  last=performance.now();frame=requestAnimationFrame(tick)
+  // 挂件先说她在忙什么再开门。手上有事就把路上那段走完，推开门她正写着、看着或睡着。
+  function open(){
+    // 天色和灯一开门就是该有的样子，不从默认的夕照慢慢变过来。
+    for(const name of day)weather[name]=Number(name===sky)
+    objects.update({time,dt:1,gesture})
+    const task=duty.next({time,asleep:rest.asleep})?.job
+    if(task||host.still)gesture=null
+    const settled=()=>gesture?.job&&time-gesture.at>=poised[gesture.name]
+    for(let i=0;task&&i<900&&!settled();i++)render(1/30,false)
+    if(host.still)pause(true)
+    render(0)
+    running=true
+    run()
+  }
+  if(!host.canvas){
+    open()
+    document.getElementById('loading').hidden=true
+  }
   // 测量区开始
   if(globalThis.__trial) {
     globalThis.__studio={
@@ -471,11 +594,25 @@ export async function start(assets) {
       },
       go:name=>photo.go(name),
       THREE:T,layout,registrations,walls,parts,report:art.report,
-      resume(){cancelAnimationFrame(frame);last=performance.now();frame=requestAnimationFrame(tick)},
-      action,findHit,scene,camera,renderer,actor,photo,objects,life,
+      resume:run,
+      action,findHit,scene,camera,renderer,actor,photo,objects,life,duty,rest,
       read:()=>({time,pose,style,travel,goal,gesture,view:photo.mode,stars,shown:lantern.visible,sky,paused,weather,target}),
       screen(x,y,z){const p=vec(x,y,z).project(camera);return [(p.x+1)*.5*innerWidth,(1-p.y)*.5*innerHeight]},
     }
   }
   // 测量区结束
+  return {
+    open,pause,
+    perform:duty.perform,
+    setEnvironment(next){Object.assign(rest,next)},
+    // 灯跟着她的作息，天色跟着外面。你按过、换过的记在 keep 里，由挂件在下一次变化时清掉。
+    setLamp(on){objects.light(on,keep.lamps)},
+    setSky(name){if(day.includes(name))ui.sky(sky=keep.sky??name)},
+    // 窗口藏起来或盖着分享面板时停住，回来接着原来的那一刻。
+    hold(on){
+      held=on
+      if(held){stopHover();touches.clear()}
+      run()
+    },
+  }
 }

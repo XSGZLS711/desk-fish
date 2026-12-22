@@ -2,10 +2,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {T} from '../motion/model-test.mjs'
-import {pathToFileURL} from 'node:url'
+import {fileURLToPath,pathToFileURL} from 'node:url'
 import {layout as L} from '../layout.mjs'
 const load=root=>import(pathToFileURL(root+'/camera.mjs'))
-const {studioCamera}=await load(process.cwd())
+const {studioCamera}=await load(fileURLToPath(new URL('..',import.meta.url)))
 const {studioCamera:old}=process.env.VIS_BASE
   ? await load(process.env.VIS_BASE)
   : await import('./fixtures/lively/camera.mjs')

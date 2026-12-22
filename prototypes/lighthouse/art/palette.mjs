@@ -2,9 +2,10 @@
 import * as T from 'three'
 import {limestone} from './limestone.mjs'
 import {atelierMaterials} from './materials.mjs'
-import oakURL from './oak.jpg'
-import rugURL from './rug.jpg'
 import {mat,flat,draw,random,mapUV,PI,TAU} from './kit.mjs'
+// 贴图按本模块的位置取，挂件直接读文件。离线构建把这两处换成内嵌数据。
+const oakURL=new URL('./oak.jpg',import.meta.url).href
+const rugURL=new URL('./rug.jpg',import.meta.url).href
 export async function palette(){
   const loader=new T.TextureLoader()
   const [oak,rug]=await Promise.all([oakURL,rugURL].map(url=>loader.loadAsync(url)))

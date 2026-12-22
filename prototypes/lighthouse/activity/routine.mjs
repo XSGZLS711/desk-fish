@@ -2,7 +2,7 @@
 export const props=['starLight','orb','artwork','bedLight']
 export const keys={2:'window',3:'plush',4:'desk',5:'bed',6:'starLight',7:'orb',8:'artwork',9:'bedLight'}
 export const labels={window:'窗边读书',plush:'摸摸小鲸',desk:'坐下画画',bed:'上床睡觉',
-   orb:'摇动雪景球',starLight:'星星灯',artwork:'看明信片',bedLight:'床头灯',actor:'打个招呼',
+   orb:'摇动雪景球',starLight:'星星灯',artwork:'看明信片',bedLight:'床头灯',laptop:'看看笔记本',actor:'打个招呼',
    story:'点亮黄铜灯',lamp:'黄铜灯',star:'点亮空心星',whale:'光鲸'}
 export const manualSite=k=>k==='window'||k==='bed'
 export function routine(){
