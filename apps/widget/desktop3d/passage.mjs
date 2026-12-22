@@ -46,8 +46,9 @@ export function passage(activity, start = motion(0, -Infinity, activity)) {
   const endpoint = leaving(0)
   const prepare = kind === 'sleep' ? 1.12 - .82 * (endpoint.bed?.rise ?? 0)
     + .53 * Math.max(endpoint.bed?.hand ?? 0, endpoint.bed?.stretch ?? 0, endpoint.bed?.brush ?? 0) : 0
-  // 伸懒腰、搭额头或掩嘴时手举得高，换场慢一点，免得两臂一下子砸下来。
-  const raised = kind === 'quiet' ? Math.max(endpoint.riseL, endpoint.riseR, endpoint.visor, endpoint.bed?.hand ?? 0) : 0
+  // 伸懒腰、搭额头或掩嘴时手举得高，提着裙边时手离得远，换场慢一点，免得两臂一下子甩过来。
+  const raised = kind === 'quiet' ? Math.max(endpoint.riseL, endpoint.riseR, endpoint.visor, endpoint.bed?.hand ?? 0,
+    .6 * endpoint.pinchL, .6 * endpoint.pinchR) : 0
   const pace = seconds[kind] + .4 * raised
   const duration = prepare + pace
   const timing = kind === 'laptop' ? seconds.translate : kind === 'phone' || kind === 'quiet' ? seconds.tablet : seconds[kind]

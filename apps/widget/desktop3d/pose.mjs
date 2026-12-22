@@ -10,7 +10,7 @@ import { study } from './translation.mjs'
 import { pool } from './tide.mjs'
 import { viewing, scroll, gripAt, gripTablet } from './viewing.mjs'
 import { quietArms } from './quiet.mjs'
-import { standing } from './stand.mjs'
+import { nip, standing } from './stand.mjs'
 import { devices } from './devices.mjs'
 import { foam } from './foam.mjs'
 import { aim, rigHands } from '../hands/rig.mjs'
@@ -62,11 +62,12 @@ function drape(mesh) {
         knees[j][3 * i + 1] = .28 * weight
         knees[j][3 * i + 2] = .44 * weight
       }
-      // 屈膝礼时捏住裙子两侧往外提。指尖处跟得最紧，下面的裙褶、花边和内衬一起张开。
+      // 屈膝礼时捏住裙子两侧往外提。捏着的一点跟着手指走，往四周越远动得越少，像支起一个尖。
       pinched.forEach((delta, j) => {
-        const sign = j ? -1 : 1
-        const near = smooth((sign * x - .2) / .8) * smooth((-y - .68) / .62) * Math.exp(-Math.hypot(z - .7, .12) / .55)
-        delta.set([sign * .42 * near, .32 * near, .03 * near], 3 * i)
+        const sign = j ? -1 : 1, [ax, ay, az] = nip.at
+        const broad = (x, y, z) => smooth((x - .2) / .8) * smooth((-y - .68) / .62) * Math.exp(-Math.hypot(z - az, .12) / .55)
+        const near = .6 * broad(sign * x, y, z) / broad(ax, ay, az) + .4 * Math.exp(-Math.hypot(sign * x - ax, y - ay, z - az) / .3)
+        delta.set([sign * nip.pull[0] * near, nip.pull[1] * near, nip.pull[2] * near], 3 * i)
       })
     }
   }
@@ -460,7 +461,7 @@ export function seated(gltf, models) {
     if (p.quiet) {
       const middle = position(bones.Spine)
       const chest = v => v.sub(origin).applyQuaternion(torso).add(middle)
-      quietArms(p, { head: orientation(bones.Head), chin: position(bones.Head), torso, chest, waist: stand.waist }, hands, releaseHand)
+      quietArms(p, { head: orientation(bones.Head), chin: position(bones.Head), torso, chest, ...stand }, hands, releaseHand)
     }
     // 转头时后发稍晚跟上，发尾在转动中轻微反向摆动。
     const drift = look - p.hairTurn
@@ -485,7 +486,7 @@ export function seated(gltf, models) {
     }
     for (const brow of eyebrows) brow.morphTargetInfluences[0] = 1.14 * p.notice + .45 * p.joy - .17 * p.down - .56 * p.intent * (1 - bodies)
     rightLock.morphTargetInfluences[0] = Math.max(.88 * (script?.clipR ?? 0) * (1 - arms), smooth((reachR - .12) / .63),
-      Math.max(p.cheerR ?? 0, p.riseR ?? 0, p.visor ?? 0) * (1 - arms))
+      Math.max(p.cheerR ?? 0, p.riseR ?? 0) * (1 - arms))
     for (const edge of skirt) {
       const weights = edge.morphTargetInfluences
       weights[0] = (script || p.laptop ? 1 : bodies) * (1 - (wave?.perch ?? 0))
@@ -493,8 +494,9 @@ export function seated(gltf, models) {
       weights[2] = (wave?.liftR ?? 0) + (sleep ? .56 * bob : 0)
       weights[3] = p.laptop ? 1 - smooth(travel?.slide ?? 0) : 0
       weights[4] = tablet.visible ? 1 - smooth(release / .42) : 0
-      weights[5] = (p.tugL ?? 0) * (1 - bodies)
-      weights[6] = (p.tugR ?? 0) * (1 - bodies)
+      // 手一松开裙子就落下来。
+      weights[5] = (p.tugL ?? 0) * (1 - arms)
+      weights[6] = (p.tugR ?? 0) * (1 - arms)
       weights[7] = upright
     }
     const eyelid = eyelidClosure(p)

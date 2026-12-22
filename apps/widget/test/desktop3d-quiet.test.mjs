@@ -6,7 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
-import { OrthographicCamera, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
+import { Box3, OrthographicCamera, Quaternion, Triangle, Vector3 } from '../spike3d/vendor/three.module.js'
 import { player } from '../desktop3d/player.mjs'
 import { idleMotion, seconds } from '../desktop3d/idle.mjs'
 import { motion } from '../desktop3d/motion.mjs'
@@ -14,7 +14,7 @@ import { passage } from '../desktop3d/passage.mjs'
 import { seated } from '../desktop3d/pose.mjs'
 import { sceneOf, smallActions } from '../desktop3d/routine.mjs'
 import { crossing } from '../desktop3d/surf.mjs'
-import { tips } from './arms.mjs'
+import { owners, tips } from './arms.mjs'
 
 const bytes = readFileSync(new URL('../../../docs/blender/tripo/standing/jiujiu-h35.glb', import.meta.url))
 const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
@@ -102,12 +102,13 @@ test('01 发呆时脚不挪动，手跟着身体，隔一阵换一次重心，�
   const bones = []
   model.scene.traverse(o => { if (o.isBone) bones.push(o) })
   at(2)
-  const held = () => ['HandL', 'HandR'].map(name => part('Spine').worldToLocal(point(name)))
+  // 手搁在围裙上，围裙跟着胯走。
+  const held = () => ['HandL', 'HandR'].map(name => part('Hips').worldToLocal(point(name)))
   const hands = held(), feet = ['FootL', 'FootR'].map(point), weight = []
   let paused = 0
   for (let t = 2; t < 90; t += .5) {
     at(t)
-    held().forEach((v, i) => assert.ok(v.distanceTo(hands[i]) < .02))
+    held().forEach((v, i) => assert.ok(v.distanceTo(hands[i]) < .005))
     assert.ok(point('FootL').distanceTo(feet[0]) < .001 && point('FootR').distanceTo(feet[1]) < .001)
     weight.push(point('Hips').x)
     if (JSON.stringify(idleMotion(t, -Infinity, { seed: 7 })) !== JSON.stringify(idleMotion(t + 1, -Infinity, { seed: 7 }))) continue
@@ -221,13 +222,61 @@ test('小动作各有各的样子：伸懒腰举过头，哈欠掩住嘴，屈�
   assert.ok(bow.tiltX > start.tiltX + .2 && point('Head').y < head.y - .05)
   assert.ok(bow.tugL > .9 && bow.tugR > .9 && point('HandL').x > lap.x + .2 && point('HandL').y < lap.y + .4)
   small('look', 2.1)
-  assert.ok(point('Middle03R').y > part('Head').localToWorld(new Vector3(0, .3, 0)).y)
+  assert.ok(point('Middle03L').y > part('Head').localToWorld(new Vector3(0, .3, 0)).y)
   // 眼睛先到，头再跟上。
   const glance = small('glance', .2)
   assert.ok(glance.gaze > 5 && Math.abs(glance.tiltY - start.tiltY) < .03)
   assert.ok(small('glance', 1.1).tiltY > start.tiltY + .3)
   const ear = small('ear', .4)
   assert.ok(ear.finL > .4 && Math.abs(ear.finR) < .1)
+})
+
+// 一块布此刻的全部三角形。
+function cloth(name) {
+  const at = [], index = part(name).geometry.index.array
+  vertices(name, v => at.push(v.clone()))
+  return Array.from({ length: index.length / 3 }, (_, i) => new Triangle(at[index[3 * i]], at[index[3 * i + 1]], at[index[3 * i + 2]]))
+}
+
+test('呼吸、弯腰吹泡泡、转身张望时，叠着的手一直搁在围裙上，不陷进布里', () => {
+  const mesh = part('30__右臂和手'), hand = owners(mesh).flatMap((name, i) => /^(Hand|Thumb|Index|Middle|Ring|Little)/.test(name) ? [i] : [])
+  for (const [name, ...times] of [['ear', 0], ['bubbles', 1, 1.8, 3.4, 4.3, 6.6], ['look', 2.2, 3, 5.5], ['yawn', 1, 3.3, 5.2], ['glance', 1.5]]) {
+    for (const t of times) {
+      small(name, t)
+      const points = []
+      vertices(mesh.name, v => points.push(v.clone()), hand)
+      let gap = Infinity
+      for (const { a, b, c } of cloth('06__围裙与白腰带')) {
+        const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+        // 只看朝前的布面。从正面看手指压着哪一片，就量它离这一片多远。
+        if (area < 1e-7) continue
+        for (const v of points) {
+          const u = ((v.x - a.x) * (c.y - a.y) - (c.x - a.x) * (v.y - a.y)) / area
+          const w = ((b.x - a.x) * (v.y - a.y) - (v.x - a.x) * (b.y - a.y)) / area
+          if (u >= 0 && w >= 0 && u + w <= 1) gap = Math.min(gap, v.z - a.z - u * (b.z - a.z) - w * (c.z - a.z))
+        }
+      }
+      assert.ok(gap > 0 && gap < .12, `${name} ${t} 手离围裙 ${gap}`)
+    }
+  }
+})
+
+test('屈膝礼提裙边时，拇指和食指一直捏着裙布', () => {
+  const near = new Vector3()
+  for (const t of [1.7, 2.3, 2.9, 3.6, 4.2]) {
+    small('curtsy', t)
+    const skirt = cloth('02__百褶裙')
+    for (const [side, name] of [['L', '31__左臂和手'], ['R', '30__右臂和手']]) for (const finger of ['Thumb', 'Index']) {
+      const end = []
+      vertices(name, v => end.push(v.clone()), owners(part(name)).flatMap((bone, i) => bone === finger + '03' + side ? [i] : []))
+      const box = new Box3().setFromPoints(end).expandByScalar(.1)
+      let gap = Infinity
+      for (const face of skirt) if (box.intersectsTriangle(face)) {
+        for (const v of end) gap = Math.min(gap, face.closestPointToPoint(v, near).distanceTo(v))
+      }
+      assert.ok(gap < .03, `${t} ${finger}${side} 离裙布 ${gap}`)
+    }
+  }
 })
 
 test('小动作的手、呆毛、发梢和泡泡都在画面里', () => {
