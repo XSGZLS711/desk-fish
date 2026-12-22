@@ -28,6 +28,9 @@ jobs:
         run: |
           set -e
           for f in $(git ls-files '*.py'); do python3 -m py_compile "$f"; done
-      # node 22 的 --test 不认目录参数（node 21 起只收 glob），所以用 glob；和 package.json 的 `npm test` 一致。
-      - name: Unit tests
-        run: node --test "tests/**/*.test.mjs" "apps/widget/test/*.test.mjs"
+      - name: Asset manifest
+        run: node tools/assets.mjs check
+      # 公开检出没有 desk-fish-assets 的模型。需要它们的测试列在 tests/private-assets.json，其余全部在这里跑；
+      # 完整的 `npm test` 合并前在还原过素材的电脑上跑，结果写进 PR。
+      - name: Unit tests (public)
+        run: npm run test:public

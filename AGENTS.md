@@ -8,9 +8,10 @@ desk-fish 把 Windows 上的 DSH 鱼（啾啾）接到 Mac 桌面。整体分工
 
 ## 怎么跑
 
-- 测试：`npm test`（node:test，Node 22 以上，零依赖，不需要 `npm install`）
+- 公开检出的测试：`npm run test:public`（CI 跑的就是它）
+- 完整测试：`npm test`，要先还原私有素材（node:test，Node 22 以上，零依赖，不需要 `npm install`）
 - 语法检查：`npm run check`
-- CI 跑的就是这两样，加上 `python3 -m py_compile`。交活前两样都要过。
+- CI 跑公开测试、语法检查、素材清单核对，加上 `python3 -m py_compile`。交活前语法检查和完整测试都要过；没有素材就跑公开测试，并说明完整测试没跑。
 
 ## 测试放哪
 

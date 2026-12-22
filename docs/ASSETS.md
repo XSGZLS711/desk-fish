@@ -10,15 +10,17 @@
 
 ## 仅有公开代码
 
-在仓库根目录使用 Node.js 22 以上和 Git，无需下载素材。第一条只检查清单格式、路径及 Git 忽略状态。下面的测试子集覆盖还原、桌面活动判定和样屋逻辑。
+在仓库根目录使用 Node.js 22 以上和 Git，无需下载素材。第一条只检查清单格式、路径及 Git 忽略状态。`test:public` 跑全部不需要私有素材的测试，CI 用的也是它。
 
 ```sh
 node tools/assets.mjs check
 npm run check
-node --test tests/assets.test.mjs apps/widget/test/desktop3d-routine.test.mjs prototypes/lighthouse/activity.test.mjs prototypes/lighthouse/lantern-state.test.mjs prototypes/lighthouse/navigation.test.mjs
+npm run test:public
 ```
 
-缺少私有素材时，三维预览、挂件打包、样屋构建和几何检查无法完整运行。`npm test` 会在读取站姿等资源时失败。原有 CI 若只检出公开仓并运行全套测试，也会遇到这个问题。保留完整测试并如实记录失败，禁止用空文件或跳过断言代替验证。
+需要私有素材的测试逐条登记在 [private-assets.json](../tests/private-assets.json)，没登记的都会跑，登记的名字过期会报错。新测试要读私有模型时才往里加，不要拿它跳过别的失败。
+
+缺少私有素材时，三维预览、样屋构建和几何检查无法运行，挂件只能打[经典原画版](widget.md#打包)，`npm test` 会在读取站姿等资源时失败。公开测试通过不等于完整验收：合并前要在还原过素材的电脑上跑 `npm test`，把结果写进 PR。禁止用空文件或放宽断言代替验证。
 
 ## 有私库权限
 

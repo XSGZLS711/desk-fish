@@ -460,6 +460,14 @@ npm run dist -- --arch=x64      # 或 --arch=arm64
 open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼托盘图标、桌面出现啾啾，Dock 里没有图标
 ```
 
+打出哪种包由三维素材决定。素材在私有仓，还原办法见 [ASSETS.md](ASSETS.md)。
+
+| 四个运行模型（`docs/blender/tripo/` 三个、`room3d/scene/room.glb`） | 结果 |
+|---|---|
+| 都在 | 三维版。打完逐个核对，包里少一个就报错 |
+| 都没有（公开检出） | 开头和结尾各警告一次，打只用经典原画的版本：没有三维啾啾和立体小屋入口，其余功能照常 |
+| 只有一部分 | 报错退出并列出缺的文件，不打降级的包 |
+
 `scripts/dist.mjs` 做两件事：
 
 1. 把 `packages/pdf-translate/`（`index.mjs`、`translate.mjs`、`babeldoc_events.py`）复制到 `apps/widget/vendor/pdf-translate/`（已 `.gitignore`）。
@@ -486,6 +494,8 @@ bash mac/install-widget.sh --no-dist  # 跳过打包，用 dist/ 里已有的 .a
 launchctl list | grep desk-fish       # 应看到 com.lucian.desk-fish.widget.app（和转发 com.lucian.desk-fish.dsh-tunnel）
 tail -f ~/.desk-fish/logs/widget.log
 ```
+
+**已经装着三维版时**，别在没有素材的检出里直接跑安装脚本：它会打出经典原画版并替换掉现有的 .app。先还原素材。选过的形象存在 `~/.desk-fish/widget.json`，换回三维版后照旧生效。
 
 脚本做的事（可重复运行，每次整个替换）：
 

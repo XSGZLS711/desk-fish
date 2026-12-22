@@ -54,18 +54,18 @@ Windows 上要一个登录令牌（`claude setup-token` → `~/.desk-fish/claude
 
 ## 测试
 
-使用 Node.js 22 以上和 Git。公开检出可运行以下检查，更多无需私有素材的用例见[素材说明](docs/ASSETS.md)。
+使用 Node.js 22 以上和 Git。公开检出可运行以下检查，分工见[素材说明](docs/ASSETS.md)。
 
 ```sh
 node tools/assets.mjs check
-node --test tests/assets.test.mjs
 npm run check
+npm run test:public
 ```
 
 在新检出副本中恢复私有素材后运行 `npm test`，覆盖根目录和挂件测试。缺少模型时全套测试会失败，公开子集不能替代整体验收。
 
 用例用 `CLAUDE_BIN` 指向 `tests/fixtures/fake-claude.mjs`（假的 claude，不联网不花钱），`DESK_FISH_HOME` / `CLAUDE_SKILLS_DIR` 指到临时目录，真 clone 的用例靠 git 的 `url.insteadOf` 改写到本地 bare 仓库，离线也能跑。
-CI（`.github/workflows/ci.yml`）在每个 PR 和 main 的 push 上跑：`node --check` 所有 JS、`py_compile` Mac 脚本、再跑这套测试。
+CI（`.github/workflows/ci.yml`）在每个 PR 和 main 的 push 上跑：`node --check` 所有 JS、`py_compile` Mac 脚本、核对素材清单、再跑 `npm run test:public`。
 
 ## 文档
 

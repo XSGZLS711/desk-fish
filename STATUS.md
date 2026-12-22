@@ -1,8 +1,21 @@
 # 进度报告 / 交接
 
-更新时间：2026-11-14
+更新时间：2026-12-22
 
-## 2026-11-14：原地的动画改成代码动（feat/room-desk-fix，没提交、没推送）
+## 2026-12-22：三维挂件、立体小屋和灯塔样屋汇总在 PR #46（草稿，没合并）
+分支 `codex/desk-fish-snapshot`，从 main 的 `9e5a36e` 起。方向、版本和协作约定见[项目记忆](docs/PROJECT_MEMORY.md)。
+
+**现在的样子**
+- 桌面挂件默认用三维啾啾，可切回经典原画（[widget.md](docs/widget.md)）。房间里有立体预览入口（[jiujiu-room3d.md](docs/jiujiu-room3d.md)）。灯塔样屋还是独立原型，没接进挂件。
+- 三维模型在私有仓 `desk-fish-assets`，公开仓只有清单和还原工具（[ASSETS.md](docs/ASSETS.md)）。
+- 没有私有素材也能打包：`npm run dist` 给出警告，打只用经典原画的版本。素材齐全时打三维版并逐个核对，只还原了一部分会报错。
+- CI 跑 `npm run test:public`，跳过的用例逐条列在 `tests/private-assets.json`。完整的 `npm test` 合并前在有素材的电脑上跑，结果写进 PR。
+
+**还没做的**
+- 灯塔样屋带素材的检查没在审核时重跑。三维版没在真机上长时间试用。
+
+
+## 2026-11-14：原地的动画改成代码动（已随 PR #46 提交，未合并）
 用户要不再依赖即梦、用代码复刻。给了 A（全部骨骼 + 补画朝向）/ B（原地的换成代码、走动留视频）/ C（3D）；用户先选 B，又要了 A 的样片对比（`tools/clips/work/plan-a-bed-to-window.mp4`，用现成 sprite 拼的床沿 → 窗边，明显不如视频），还没最后定。
 
 **做了的（B）**
