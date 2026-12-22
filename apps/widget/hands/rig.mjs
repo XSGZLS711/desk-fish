@@ -89,6 +89,7 @@ const about = (axis, degrees) => new Quaternion().setFromAxisAngle(axis, degrees
 const mirror = q => q.set(q.x, -q.y, -q.z, q.w)
 
 export function rigHands(bones) {
+  if (!bones.Index03L) throw new Error('这个模型还是旧手，每根手指只有两节。先按 docs/ASSETS.md 换成新模型')
   const hands = { L: new Hand(), R: new Hand(), apply }
   const thumb = { L: bones.Thumb01L.quaternion.clone(), R: mirror(bones.Thumb01R.quaternion.clone()) }
   function write(side) {
