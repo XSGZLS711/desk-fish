@@ -178,7 +178,7 @@ export async function streamFrames(tools, { decodeArgs, frameBytes, encodeArgs, 
 
 /**
  * VP9 编码参数（WebM、无音轨），带上和 PNG 对得上的色彩标记（BT.709 矩阵/原色、sRGB 传递函数、limited range；
- * 不带的话 Electron 里比 PNG 亮一截，见 docs/widget.md「过渡片」）。alpha 为真时编 yuva420p（VP9 透明通道）。
+ * 不带的话 Electron 里比 PNG 亮一截）。alpha 为真时编 yuva420p（VP9 透明通道）。
  */
 export function vp9Args({ input, width, height, fps, pixFmt = 'rgb24', alpha = false, crf = 30, fast = false, out }) {
   const fmt = alpha ? 'yuva420p' : 'yuv420p'

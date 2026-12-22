@@ -245,7 +245,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 ## `GET /desk-fish/life`
 
-她的生活：现在是作息里的哪一段、在做什么、外面什么天气。挂件每 60 秒拉一次，房间按它决定她在哪、开不开灯、窗外下不下雨（见 [widget.md](widget.md)「跟着她的生活走」）。
+她的生活：现在是作息里的哪一段、在做什么、外面什么天气。挂件每 60 秒拉一次，小屋按作息决定她睡没睡、开不开灯，托盘显示一句摘要（见 [widget.md](widget.md)「她的作息」）。
 代码在 `lib/life.js`（纯函数 + 读文件，测试 `tests/bridge-life.test.mjs`）。所有来源缺失/损坏都降级，**永远 200**。
 
 ```json
@@ -277,13 +277,13 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 每个来源出若干"事件"（`{ kind, at, detail, source }`），取**最新的一条**；它超过 20 分钟就是 `idle`（两次醒来之间她在发呆），`since` 记着最后那件事的时间、`detail` 是「上一件：看视频」。什么都没有 → `{ "kind": "idle", "since": null, "detail": null, "source": null }`。比现在晚 5 分钟以上的事件当成解析错了丢掉。
 
-| `kind` | 含义 | 房间里 |
-|---|---|---|
-| `post` | 发动态（公开日记） | 书桌 |
-| `reply` | 回评论 / 私信 / 挂件，或把视频分享到评论区、自评 | 书桌 |
-| `watch` | 看视频 | 趴床玩手机 |
-| `diary` | 写日记 | 书桌 |
-| `idle` | 发呆（掷到不看、只能歇、或 20 分钟没动静） | 地毯看书 / 窗边轮换 |
+| `kind` | 含义 |
+|---|---|
+| `post` | 发动态（公开日记） |
+| `reply` | 回评论 / 私信 / 挂件，或把视频分享到评论区、自评 |
+| `watch` | 看视频 |
+| `diary` | 写日记 |
+| `idle` | 发呆（掷到不看、只能歇、或 20 分钟没动静） |
 
 | `source` | 文件 | 时间 | kind |
 |---|---|---|---|
@@ -321,7 +321,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 ## `GET /desk-fish/growth`
 
-她的养成：从她**真实做过的事**数出来的等级、称号、进度、几项计数和最近的回忆。挂件每 5 分钟拉一次，房间里悬停 / 点她时显示，新升一级、新得称号时她开心一下（见 [widget.md](widget.md)「养成状态条」）。
+她的养成：从她**真实做过的事**数出来的等级、称号、进度、几项计数和最近的回忆。挂件每 5 分钟拉一次，房间里右键她时显示，新升一级、新得称号时她开心一下（见 [widget.md](widget.md)「养成状态条」）。
 代码在 `lib/growth.js`（纯函数 + 带缓存的读取器，测试 `tests/bridge-growth.test.mjs`）。门禁和别的路由一样（回环 Host + `X-Desk-Fish-Key`、只支持 GET）；所有来源缺失/损坏都降级，**永远 200**。
 
 思路改写自 [vlln/whale-girl](https://github.com/vlln/whale-girl)（MIT）的成长系统（`docs/growth-system.md`、`lib/src/pet-state.mjs`）：单一经验轴、等级只由经验派生、称号是计数上的门槛（拿到就不会掉）、零负反馈、回忆只留最近几条。
@@ -434,7 +434,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 ## `POST /desk-fish/interact`
 
-老大在桌面挂件的房间里和她玩了（戳她、开关台灯、点床头柜的手机、点笔记本、点窗户切雨声），挂件攒几秒报一次（见 [widget.md](widget.md)「鼠标互动」）。代码在 `lib/interact.js`（纯函数 + 读写两个文件），测试 `tests/bridge-interact.test.mjs`。门禁和别的路由一样（回环 Host + `X-Desk-Fish-Key`），只支持 POST。
+老大在桌面挂件的房间里和她玩了（戳她、开关台灯、点笔记本），挂件攒几秒报一次（见 [widget.md](widget.md)「戳她、台灯和笔记本」）。接口也认手机和窗户，现在的小屋不发这两种。代码在 `lib/interact.js`（纯函数 + 读写两个文件），测试 `tests/bridge-interact.test.mjs`。门禁和别的路由一样（回环 Host + `X-Desk-Fish-Key`），只支持 POST。
 
 请求体两种写法都认（`Content-Type` 随意，按 JSON 解析），加起来算：
 

@@ -1331,7 +1331,7 @@ async function captureRoom(dir) {
   if (state !== 'ready') { console.warn('[capture] 小屋没打开（缺房间模型或三维画面起不来），跳过房间截图'); return }
   for (const name of ['room', 'room-growth']) {
     if (name === 'room-growth') send('fish:growth', { ...sampleGrowth(Date.now()), celebrate: { text: 'capture' } })
-    await wait(1200)
+    await wait(name === 'room-growth' ? 3000 : 1200) // 状态条要淡入，慢机器上多等一会
     const image = await page.capturePage()
     const file = path.join(dir, `widget-${name}.png`)
     fs.writeFileSync(file, image.toPNG())

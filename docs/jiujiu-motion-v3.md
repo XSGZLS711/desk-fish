@@ -36,9 +36,9 @@
 | --- | --- | --- | --- |
 | 01 [发呆](../apps/widget/assets/sprites-v2/idle.png) | [00:00](img/jiujiu-desktop/v2/day.mp4#t=0) | [00:00](img/jiujiu-desktop/v3/day.mp4#t=0) | 望远时短暂张口，眨眼和笑意错开。最后一段回到同一坐姿。 |
 | 02 [犯困](img/jiujiu-desktop/gesture-tail.png) | [00:05](img/jiujiu-desktop/v2/day.mp4#t=5) | [00:05](img/jiujiu-desktop/v3/day.mp4#t=5) | 收起笑意，手先放低，抬手让开鲸鱼后再抱住。盘腿时拇指跟着裙摆升高。 |
-| 03 [熟睡](../apps/widget/assets/sprites-room/sleep-bed.png) | [00:16.6](img/jiujiu-desktop/v2/day.mp4#t=16.6) | [00:16.6](img/jiujiu-desktop/v3/day.mp4#t=16.6) | 保留抱紧、贴脸和呼吸。入睡合唇，避免反复做说话的动作。 |
-| 04 [醒来](../apps/widget/assets/sprites-room/stretch.png) | [00:19](img/jiujiu-desktop/v2/day.mp4#t=19) | [00:19](img/jiujiu-desktop/v3/day.mp4#t=19) | 伸懒腰用原有哈欠，睁眼后有短暂疑问。送走鲸鱼时从尾鳍旁撤手。 |
-| 05 [接稿](../apps/widget/assets/sprites-room/read.png) | [00:28](img/jiujiu-desktop/v2/day.mp4#t=28) | [00:28](img/jiujiu-desktop/v3/day.mp4#t=28) | 先看原稿，再夹边。放回时左手翻面接替，右手从纸边退去取笔。 |
+| 03 熟睡 | [00:16.6](img/jiujiu-desktop/v2/day.mp4#t=16.6) | [00:16.6](img/jiujiu-desktop/v3/day.mp4#t=16.6) | 保留抱紧、贴脸和呼吸。入睡合唇，避免反复做说话的动作。 |
+| 04 醒来 | [00:19](img/jiujiu-desktop/v2/day.mp4#t=19) | [00:19](img/jiujiu-desktop/v3/day.mp4#t=19) | 伸懒腰用原有哈欠，睁眼后有短暂疑问。送走鲸鱼时从尾鳍旁撤手。 |
+| 05 接稿 | [00:28](img/jiujiu-desktop/v2/day.mp4#t=28) | [00:28](img/jiujiu-desktop/v3/day.mp4#t=28) | 先看原稿，再夹边。放回时左手翻面接替，右手从纸边退去取笔。 |
 | 06 [翻译](img/jiujiu-desktop/translate.mp4) | [00:38](img/jiujiu-desktop/v2/day.mp4#t=38) | [00:38](img/jiujiu-desktop/v3/day.mp4#t=38) | 遇到难句嘴角收住，抬眼时唇形收圆，想通后展成笑再继续写。 |
 | 07 [递稿](../apps/widget/assets/sprites-v2/done.png) | [00:51.8](img/jiujiu-desktop/v2/day.mp4#t=51.8) | [00:51.8](img/jiujiu-desktop/v3/day.mp4#t=51.8) | 笔落座后松指。抬眼、开口、点头分开，稿纸依旧沿桌面推出。 |
 | 08 [刷视频](../apps/widget/assets/sprites-v2/watch.png) | [00:58](img/jiujiu-desktop/v2/day.mp4#t=58) | [00:58](img/jiujiu-desktop/v3/day.mp4#t=58) | 收桌后先搭膝。看到纸船抬脚笑，接稳平板再划。手指需让开斜过来的边框。 |

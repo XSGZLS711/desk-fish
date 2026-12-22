@@ -32,7 +32,7 @@
     .bubble { position: absolute; top: 12px; max-width: calc(100% - 26px); border-radius: 14px; padding: 6px 14px; background: white; font-size: 14px; font-weight: 530; pointer-events: none; text-align: center }
     .scene.home { background: #142644 }
     .home .hint { color: white; background: #142644ed; padding: 4px 14px; border-radius: 10px; bottom: 9px }
-    .room { position: relative; width: 100%; aspect-ratio: 3/2; background: url("../apps/widget/assets/room2/shell.png") center/100% 100% }
+    .room { position: relative; width: 100%; aspect-ratio: 3/2; background: url("img/room2-shell.png") center/100% 100% }
     .home .bubble { z-index: 1 }
     .room::after { content: "1"; position: absolute; left: 28%; top: 22%; border-radius: 50%; background: #ffe1a6; color: #503417; font: bold 14px/24px ui-monospace, monospace; width: 24px; height: 24px; border: 2px solid white }
     .lost::before, .home::before { display: none }
@@ -83,7 +83,7 @@
       <section class="scene" aria-label="拟议中的桌面交互">
         <button class="seat" aria-label="问啾啾正在做什么" aria-expanded="false"></button>
         <button class="room" hidden aria-label="翻看书桌上留下的推荐" aria-expanded="false"></button>
-        <img id="offline" src="../apps/widget/assets/room2/shell.png" alt="暂时没有啾啾的消息" hidden>
+        <img id="offline" src="img/room2-shell.png" alt="暂时没有啾啾的消息" hidden>
         <p class="bubble" role="status" hidden></p>
         <p class="hint"></p>
       </section>

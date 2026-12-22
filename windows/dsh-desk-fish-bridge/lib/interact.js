@@ -1,5 +1,5 @@
 /**
- * dsh-desk-fish-bridge 的「房间互动」：POST /desk-fish/interact（2026-11-09，docs/room-interaction-plan.md「留痕」）。
+ * dsh-desk-fish-bridge 的「房间互动」：POST /desk-fish/interact（2026-11-09，docs/bridge-api.md）。
  * 挂件把老大在房间里戳她、开关台灯、点手机 / 笔记本 / 窗户的次数攒着报上来（{ counts: { poke: 3, lamp: 1 } }，或单条 { kind, count }）。
  * 这里：
  *   - 记进 $DESK_FISH_HOME/interact.json（按天：{ days: { "2026-11-09": { poke: 12, lamp: 2 } } }，只留最近 INTERACT_KEEP_DAYS 天）

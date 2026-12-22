@@ -36,9 +36,9 @@
 | --- | --- | --- |
 | 01 [发呆](../apps/widget/assets/sprites-v2/idle.png) | [00:00](img/jiujiu-desktop/v2/day.mp4#t=0) | 目光先望远，脚尖慢下来。结尾回到同一坐姿，轻拍裙边。 |
 | 02 [犯困](img/jiujiu-desktop/gesture-tail.png) | [00:05](img/jiujiu-desktop/v2/day.mp4#t=5) | 垫子托住身体，鲸鱼到腿上，揉眼后才掩嘴。 |
-| 03 [熟睡](../apps/widget/assets/sprites-room/sleep-bed.png) | [00:16.6](img/jiujiu-desktop/v2/day.mp4#t=16.6) | 抱紧鲸鱼后脸靠下，软垫承重，呼吸延续。 |
-| 04 [醒来](../apps/widget/assets/sprites-room/stretch.png) | [00:19](img/jiujiu-desktop/v2/day.mp4#t=19) | 睁眼看鲸鱼，伸腰时鲸鱼留在腿上，拢鬓角后收手。 |
-| 05 [接稿](../apps/widget/assets/sprites-room/read.png) | [00:28](img/jiujiu-desktop/v2/day.mp4#t=28) | 目送鲸鱼离开，看纸堆，读完稿子才取笔。 |
+| 03 熟睡 | [00:16.6](img/jiujiu-desktop/v2/day.mp4#t=16.6) | 抱紧鲸鱼后脸靠下，软垫承重，呼吸延续。 |
+| 04 醒来 | [00:19](img/jiujiu-desktop/v2/day.mp4#t=19) | 睁眼看鲸鱼，伸腰时鲸鱼留在腿上，拢鬓角后收手。 |
+| 05 接稿 | [00:28](img/jiujiu-desktop/v2/day.mp4#t=28) | 目送鲸鱼离开，看纸堆，读完稿子才取笔。 |
 | 06 [翻译](img/jiujiu-desktop/translate.mp4) | [00:38](img/jiujiu-desktop/v2/day.mp4#t=38) | 三行笔迹按笔尖路径展开。第二行末收眉，停笔想词，复核原稿后再写。 |
 | 07 [递稿](../apps/widget/assets/sprites-v2/done.png) | [00:51.8](img/jiujiu-desktop/v2/day.mp4#t=51.8) | 看落款、放笔、推纸，留出对视与点头。 |
 | 08 [刷视频](../apps/widget/assets/sprites-v2/watch.png) | [00:58](img/jiujiu-desktop/v2/day.mp4#t=58) | 给纸船让路，双腕先放松，平板落稳后短划，眼睛再追随内容。 |

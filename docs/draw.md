@@ -8,7 +8,7 @@
 | provider | 打到哪个端点 | 参考图怎么送 | 默认 baseUrl / model | 适合 |
 |---|---|---|---|---|
 | `seedream`（推荐） | 火山方舟 `POST {baseUrl}/images/generations` | JSON 的 `image` 字段，data URL 数组，最多 10 张 | `https://ark.cn-beijing.volces.com/api/v3` / `doubao-seedream-5-0-flash-260915` | 国内直连，带参考图，最像她 |
-| `gemini` | `POST {baseUrl}/models/{model}:generateContent` | `inlineData`，和 `tools/gemini-edit.py` 同一套 | `https://generativelanguage.googleapis.com/v1beta` / `gemini-3.1-flash-image` | 要能连 Google；**现在预付额度用完了，真调会回 402** |
+| `gemini` | `POST {baseUrl}/models/{model}:generateContent` | `inlineData` | `https://generativelanguage.googleapis.com/v1beta` / `gemini-3.1-flash-image` | 要能连 Google；**现在预付额度用完了，真调会回 402** |
 | `openai` | 有参考图：先 `POST {baseUrl}/images/edits`；接口不支持就退回 `/images/generations` | multipart 的 `image` 字段（多张用 `image[]`，和 OpenAI 官方 SDK 一样）；退回时不送 | 都要自己填 | OpenAI、其它 OpenAI 兼容服务 |
 
 参考图默认是脚本旁边的 `draw-ref.png`（她的 sprite），`refs` 可以改；`doctor` 和 `--dry` 会打印「参考图 N 张 → POST <端点>」，先看这一行就知道这次送不送参考图。
@@ -61,7 +61,7 @@ scp draw.json lushan-laptop:.desk-fish/draw.json
 
 ### Gemini
 
-Mac 上已有 `~/.desk-fish/image-api.env`（一行 `GEMINI_API_KEY=...`，`tools/gemini-edit.py` 在用）。把这个文件原样带到 Windows 的 `%USERPROFILE%\.desk-fish\image-api.env`（scp，别经聊天软件）：
+Mac 上已有 `~/.desk-fish/image-api.env`（一行 `GEMINI_API_KEY=...`）。把这个文件原样带到 Windows 的 `%USERPROFILE%\.desk-fish\image-api.env`（scp，别经聊天软件）：
 
 ```
 scp ~/.desk-fish/image-api.env lushan-laptop:.desk-fish/image-api.env
