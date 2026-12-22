@@ -2,9 +2,9 @@
 
 2026-12-22 更新。正式挂件默认使用三维啾啾。[查看实机结果和 68 秒回放](jiujiu-live-widget.md)。轻点头部回应，点身体打开小屋。右键或菜单栏选「桌面形象 → 经典原画」可切回原版。选择保存在 `widget.json` 的 `appearance` 字段中，只有经典原画会写入 `classic`。启用系统「减少动态效果」或三维加载失败时保留原画。
 
-挂件分两块：**挂件 = 紧凑版的她**（250×310 透明置顶小窗，只有人物、状态、气泡、说话），**房间 = [立体小屋](jiujiu-room3d.md)**（点身体打开一个普通窗口，她在三维小屋里走动、写字、看手机，见下文「房间」）。两边共用主进程推的状态。
+挂件分两块：**挂件 = 紧凑版的她**（250×310 透明置顶小窗，只有人物、状态、气泡、说话），**房间 = [灯塔画室](jiujiu-room3d.md)**（点身体打开一个普通窗口，她在灯塔里走动、写译稿、看手机，见下文「房间」）。两边共用主进程推的状态。
 
-挂件只有紧凑模式。挂件窗口的位置、房间窗口的大小位置、庆祝过的等级和称号、房间音效开关、还没报给桥的互动保存在 `~/.desk-fish/widget.json`（`{ x, y, room: { x, y, width, height }, growth: { level, titles }, sound: { enabled }, interact?: { poke: 3, … } }`，`growth` 见下文「养成状态条」，`sound` / `interact` 见「戳她、台灯和笔记本」）。
+挂件只有紧凑模式。挂件窗口的位置、房间窗口的大小位置、庆祝过的等级和称号、房间音效开关、还没报给桥的互动保存在 `~/.desk-fish/widget.json`（`{ x, y, room: { x, y, width, height }, growth: { level, titles }, sound: { enabled }, interact?: { poke: 3, … } }`，`growth` 见下文「养成状态条」，`sound` / `interact` 见「戳她、灯和笔记本」）。
 旧版本还在里面写过 `mode` 字段（紧凑、SVG 小屋、壁纸三种模式的名字）：2026-11-06 删掉小屋模式、壁纸模式和房间 v1 之后，读到任何 `mode` 都当紧凑模式，下次保存时不再写这个字段；只有 `{ x, y }` 的更老的文件照样能读。
 
 经典原画使用 8 张 PNG sprite（透明角色图）（`apps/widget/assets/sprites-v2/`，透明底，约 330×410），按状态换图；气泡、zzz、角标、断线插头这些叠加层是 Inline SVG（内联矢量图）和 CSS animation（样式动画），没有远程图片或新增依赖。
@@ -62,23 +62,24 @@ npx electron . --translate=/path/a.pdf --skip-translation
 - **动画**：呼吸、递文件位移、看手机位移都作用于整张图的 `transform`。
 - **smoke**：`fish:ready` 要等 `idle.png` 解码完（或 3 秒超时）再发，`hasFish` 是 `naturalWidth > 0`，`--smoke` 要它为真。
 
-## 房间（apps/widget/room/ 和 room3d/）
+## 房间（apps/widget/room/、room3d/ 和 prototypes/lighthouse/）
 
-房间就是立体小屋。怎么玩、动作和机位、验收记录见 [jiujiu-room3d.md](jiujiu-room3d.md)，这里只写它怎么接到挂件上。旧的 2D 房间（分层贴图加过渡片）在 2026-12-22 删除，代码和素材在 git 历史里。
+房间就是灯塔画室。她跟着什么走、怎么玩、怎么验收见 [jiujiu-room3d.md](jiujiu-room3d.md)，这里只写它怎么接到挂件上。更早的 2D 房间（分层贴图加过渡片）和矩形立体小屋都在 2026-12-22 删除，代码在 git 历史里。
 
 | 文件 | 做什么 |
 |---|---|
-| `room/index.html`、`room/room.css` | 小屋画面、按钮、气泡、成长条、笔记本屏幕、分享列表 |
-| `room/room.js` | 接主进程推来的状态、作息、成长和活动，管气泡、台灯、笔记本、音效和分享列表 |
-| `room/lib/interact.mjs`、`room/lib/sound.mjs` | 戳的计数和叫醒、台灯状态、笔记本文字，用 Web Audio 现场合成的音效 |
-| `room3d/controller.mjs`、`room3d/stage.mjs` | 载入、机位、点选、绘制时钟，以及三维场景和动作 |
+| `room/index.html`、`room/room.css` | 画布、气泡、成长条、笔记本屏幕、分享列表，以及让画室代码能在页面里直接载入的 import map |
+| `room/room.js` | 接主进程推来的状态、作息、成长和活动，管气泡、笔记本、音效和分享列表，决定灯和天色 |
+| `room/lib/interact.mjs`、`room/lib/sound.mjs` | 戳的计数和叫醒、笔记本文字，用 Web Audio 现场合成的音效 |
+| `room3d/controller.mjs` | 载入、停住、释放和重试，把活动、作息、灯和天色递给画室 |
+| `prototypes/lighthouse/main.mjs` | 画室本身：三维场景、动作、走动、镜头、点选和画面上的按钮 |
 | `lib/life.mjs` | 作息数据的规整，和「她现在是不是在睡」 |
 
 ### 窗口
 
 - `openRoom()` 打开普通窗口（默认 960×640，`minWidth` 320）加载 `room/index.html`，和挂件用同一份 `preload.cjs`。关闭只是隐藏，退出时才真关。大小和位置存进 `widget.json` 的 `room`。
 - 点挂件里的她或托盘「打开房间」都会打开它，「打开 DSH」留在托盘。
-- 小屋随窗口打开自动载入。模型读取失败或绘图环境丢失时显示「小屋暂时打不开。」和「重试」，挂件和气泡照常。公开检出和经典原画版没有房间模型，窗口里会写明「这个版本没有带小屋的三维素材。」，不再有平面房间可退。
+- 画室随窗口打开自动载入，窗口藏满 30 秒后释放。模型读取失败或绘图环境丢失时显示「小屋暂时打不开。」和「重试」，挂件和气泡照常。公开检出和经典原画版没有房间模型，窗口里会写明「这个版本没有带小屋的三维素材。」，不再有平面房间可退。
 - 房间页就绪后报 `room:ready`，主进程随即推一次状态、音效开关、活动、成长和作息。
 
 ### 她的作息（`fish:life`）
@@ -86,9 +87,9 @@ npx electron . --translate=/path/a.pdf --skip-translation
 主进程每 60 秒拉一次桥插件的 `GET /desk-fish/life`（作息、在做什么、天气，格式见 [bridge-api.md](bridge-api.md)），`normalizeLife` 后推给房间页。拿不到（旧桥插件、离线）就推 `null`，房间只跟状态走。托盘第二行显示一句摘要（「白天 · 在看视频 · 晴」）。
 
 - **她在不在睡**由 `isAsleep(life, state)` 判断：有作息时以作息为准，状态里的 `sleep` 只表示「不在醒来窗口里」。正在翻译、看东西、看留言、开心、离线，或有新鲜的实时活动，都算醒着。
-- 她睡着或离线时台灯熄灭。空闲时去哪儿由[自主生活](../apps/widget/room3d/life.mjs)决定，正在做的事由[活动同步](jiujiu-room3d.md#在挂件里跟随啾啾)决定。
+- 她睡着或离线时星星灯和床头灯熄灭。空闲时去哪儿由画室的[自主生活](../prototypes/lighthouse/activity/routine.mjs)决定，正在做的事由[活动同步](jiujiu-room3d.md#她跟着真的在做的事走)决定。
 - 墙上时间按 `life.at` 加收到以后经过的时间算，每次推送校准。
-- 天气只用在托盘摘要里，小屋窗外暂时不随天气变化。
+- 窗外跟着作息和天气换：睡觉的时段是月夜，醒着下雨是听雨，其余是夕照。你手动换过的保留到下一次变化。
 
 ### 养成状态条（`fish:growth`）
 
@@ -102,16 +103,17 @@ npx electron . --translate=/path/a.pdf --skip-translation
   - 记录只往上合并（等级取大、称号取并集）。
 - 托盘第三行显示一句「Lv.4「陪老大一周」 · 还差 71 升级」。
 
-### 戳她、台灯和笔记本
+### 戳她、灯和笔记本
 
-- **左键她 = 戳**：她歪一下头再复原，脚下不动，走着时也不停步。气泡按连戳次数「嘿嘿」→「痒」→「别戳啦」（两下相隔不到 8 秒算一串），单日超过 30 次换成不耐烦的，不扣成长。她在看留言或写回复时说「等下，在回你消息呢」。
-- **叫醒**：睡着时 10 秒内连戳 3 下才醒。前两下「唔……」不睁眼，第三下「……叫我干嘛」，自主生活时还会起来伸个懒腰，过一会儿继续睡。
-- **台灯**：默认跟作息走，你点过的保留到下一次作息切换（她入睡或醒来）。开灯不会叫醒她。
-- **笔记本**：屏幕放大 5 秒，显示她当前任务的一句话（`life.live.detail`，其次是状态），闲着显示壁纸。
-- **音效**：戳她「啾」、台灯「咔哒」，零素材。托盘「房间音效」开关记在 `widget.json` 的 `sound.enabled`，默认开。她睡着时音量减半，窗口不在前台不出声。
+- **左键她 = 戳**：她歪一下头再复原，脚下不动，走着时也不停步。闲着时还会招招手。气泡按连戳次数「嘿嘿」→「痒」→「别戳啦」（两下相隔不到 8 秒算一串），单日超过 30 次换成不耐烦的，不扣成长。她在看留言或写回复时说「等下，在回你消息呢」。
+- **叫醒**：睡着时 10 秒内连戳 3 下才醒。前两下「唔……」不睁眼，第三下「……叫我干嘛」，起床陪你至少 30 秒，再回去睡。
+- **灯**：星星灯和床头灯默认跟作息走，你按过的保留到下一次作息切换（她入睡或醒来）。开灯不会叫醒她。
+- **笔记本**：画桌上那台。屏幕放大 5 秒，显示她当前任务的一句话（`life.live.detail`，其次是状态），闲着显示壁纸。
+- **气泡**：挂在她头顶上跟着走。画室每画一帧报一次头顶在窗口里的位置，`room.css` 负责不让它出窗口。
+- **音效**：戳她「啾」、按灯「咔哒」，零素材。托盘「房间音效」开关记在 `widget.json` 的 `sound.enabled`，默认开。她睡着时音量减半，窗口不在前台不出声。
 - **留痕**：每次互动调 `window.fish.interact(kind)`（`poke` / `lamp` / `laptop`），主进程攒着、去抖 3 秒后 `POST /desk-fish/interact`（见 [bridge-api.md](bridge-api.md)）。桥不在线就留着每分钟重试，退出前写进 `widget.json` 的 `interact`。
 
-旧房间里点床头柜手机、点窗户听雨声、调试菜单「房间：去…」没有搬过来。房间窗口里也不能点手机说话或拖 PDF，用挂件或托盘。
+2D 房间里点床头柜手机、点窗户听雨声、调试菜单「房间：去…」没有搬过来，画室下雨时也没有雨声。房间窗口里也不能点手机说话或拖 PDF，用挂件或托盘。
 
 ## 跟她说话
 
@@ -176,7 +178,7 @@ npx electron . --translate=/path/a.pdf --skip-translation
 
 ## 状态表
 
-挂件用这张表，房间按[活动同步](jiujiu-room3d.md#在挂件里跟随啾啾)选动作。桥插件 `GET /desk-fish/status` 的响应经 `apps/widget/lib/state.mjs` 的 `mapStatus(json, prevNote, { seenLive })` 变成 `{ state, badge, bubble }`：
+挂件用这张表，房间按[活动同步](jiujiu-room3d.md#她跟着真的在做的事走)选动作。桥插件 `GET /desk-fish/status` 的响应经 `apps/widget/lib/state.mjs` 的 `mapStatus(json, prevNote, { seenLive })` 变成 `{ state, badge, bubble }`：
 
 | 条件 | 挂件状态 | 样子 |
 |---|---|---|
@@ -235,18 +237,19 @@ open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼
 
 打出哪种包由三维素材决定。素材在私有仓，还原办法见 [ASSETS.md](ASSETS.md)。
 
-| 四个运行模型（`docs/blender/tripo/` 三个、`room3d/scene/room.glb`） | 结果 |
+| 15 件运行素材（清单在 `lib/models.mjs`：`docs/blender/tripo/` 三个模型，`prototypes/lighthouse/` 九个模型、两张贴图和一份倒影数据） | 结果 |
 |---|---|
 | 都在 | 三维版。打完逐个核对，包里少一个就报错 |
 | 都没有（公开检出） | 开头和结尾各警告一次，打只用经典原画的版本：没有三维啾啾，打开房间只显示说明，其余功能照常 |
 | 只有一部分 | 报错退出并列出缺的文件，不打降级的包 |
 
-`scripts/dist.mjs` 做两件事：
+`scripts/dist.mjs` 做三件事：
 
 1. 把 `packages/pdf-translate/`（`index.mjs`、`translate.mjs`）复制到 `apps/widget/vendor/pdf-translate/`（已 `.gitignore`）。
    `main.mjs` 用 `lib/translator-path.mjs` 找翻译模块：`vendor/pdf-translate/index.mjs` 存在就用它（打包后），否则回退到 `../../packages/pdf-translate/index.mjs`（仓库里跑）。
 2. 调 `@electron/packager` 打到 `dist/啾啾-darwin-<arch>/啾啾.app`：`name` 啾啾、`appBundleId` `com.lucian.desk-fish.widget`、`asar: false`（打完要逐个核对包里的文件）、
    `Info.plist` 加 `LSUIElement=true`（没有 Dock 图标）；`test/`、`scripts/`、`dist/`、`node_modules/`、`*.md`、`package-lock.json` 不进包。
+3. 三维版再放进运行素材和灯塔画室的代码。画室在挂件目录外面，脚本从 `prototypes/lighthouse/main.mjs` 顺着 `import` 找，测试、造型脚本和单页构建不进包。
 
 包里的布局：
 
@@ -254,6 +257,7 @@ open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼
 |---|---|
 | `啾啾.app/Contents/MacOS/啾啾` | 可执行文件（launchd 指向这里） |
 | `啾啾.app/Contents/Resources/app/` | `main.mjs`、`preload.cjs`、`index.html`、`fish.css`、`renderer.js`、`lib/`、`room/`、`room3d/`、`assets/`（sprite 和挂件动画），三维版另有模型 |
+| `啾啾.app/Contents/Resources/app/lighthouse/` | 灯塔画室的代码、九个模型、贴图和倒影数据，只有三维版才有 |
 | `啾啾.app/Contents/Resources/app/vendor/pdf-translate/` | 翻译模块副本 |
 
 **BabelDOC 不进包**：翻译模块仍然是到本机 `~/Projects/Large_Projects/BabelDOC` 仓库里 `uv run babeldoc`（见 [pdf-translate.md](pdf-translate.md)），
