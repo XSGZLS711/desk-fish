@@ -154,8 +154,9 @@ export function quietArms(p, { head, chin, torso, chest, hips, waist, skirt }, h
       .toward('offer', .85 * trail)
       .toward('fist', p['fist' + side], { roll: .4 })
       .toward('spread', p['open' + side], { roll: .4, lead: -1 })
-    // 伸懒腰时掌心朝前举起，放下时手腕先走，指尖拖在后面。
-    palm.slerp(aim(side, [.42, .9, .1], [-.2, .05, .97]), rise)
+      .toward('flat', .45 * rise * p['open' + side])
+    // 伸懒腰时掌心朝着看她的人举起，五指伸直，放下时手腕先走，指尖拖在后面。
+    palm.slerp(aim(side, [.42, .9, .1], [left ? .2 : -.2, .05, .97]), rise)
     palm.slerp(aim(side, [.62, .72, .26], [.05, -.35, .93]), trail)
     pole.lerp(point(sign, -.2, -.22), Math.max(rise, trail))
     if (left) {
