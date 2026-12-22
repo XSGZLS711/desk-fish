@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { extractNote, mapStatus, statusLive } from '../lib/state.mjs'
 import { walkFrame } from '../room3d/actor/walk.mjs'
-import { clock, element, main, preloadRoom, read } from './harness.mjs'
+import { clock, main, preloadRoom } from './harness.mjs'
 
 const iso = (offset = 0) => new Date(Date.now() + offset).toISOString()
 const reply = (channel = '挂件') => ({ channel, at: iso(), owner: '模拟问题', fish: '模拟回复' })
@@ -17,25 +17,10 @@ const share = () => ({ ...reply('评论分享'), bv: 'BV1Aa411111A' })
 const writing = { phase: 'replying', tool: 'edit', detail: '在写回复' }
 
 // 保留真实控制器的播放、暂停、试演、恢复和事件分发。只有舞台改为手动报告落座和动作结束。
-function installPreview(room, advance) {
-  const ctx = room.run('globalThis')
-  const { els } = room
-  ctx.document.body = element()
-  ctx.window.matchMedia = () => Object.assign(element(), { matches: false })
-  for (const [, id] of read('room/index.html').matchAll(/id="(room3d-[^"]+)"/g)) els[id] = element()
-  els['room3d-toggle'].querySelector = () => element()
-  els['room3d-controls'].querySelectorAll = () => []
-  const view = els['room3d-view']
-  view.replaceChildren = (...children) => { view.children = children }
-  // 书桌的两个监听分别负责列表和暂停动作，同一点击应依次触发。
-  for (const el of [els['desk-shares'], els['share-panel']]) el.addEventListener = (name, listener) => {
-    const before = el.listeners[name]
-    el.listeners[name] = event => { before?.(event); listener(event) }
-  }
-  els['desk-shares'].click = () => els['desk-shares'].listeners.click()
+function drive(advance) {
   const changes = []
   const current = () => changes.at(-1)
-  let nextEvent
+  let nextEvent, room
   const stage = {
     setLamp() {}, dispose() {}, pick: () => 'desk',
     render(seconds, _shot, playback) {
@@ -47,11 +32,8 @@ function installPreview(room, advance) {
       return { fps: 30, event }
     },
   }
-  const source = read('room3d/controller.mjs').replace(/^export /gm, '')
-  const bind = room.run('(() => {\n' + source + '\nreturn bindRoomPreview\n})()')
-  ctx.bindRoomPreview = options => bind(options, async () => stage)
   async function click(id) {
-    els['room3d-' + id].listeners.click({ clientX: 10, clientY: 20 })
+    room.els['room3d-' + id].listeners.click({ clientX: 10, clientY: 20 })
     await room.settled()
     advance(64)
   }
@@ -60,7 +42,10 @@ function installPreview(room, advance) {
     advance(96)
     assert.equal(nextEvent, null, '舞台应已绘制含动作回报的帧')
   }
-  return { click, report, current, actions: () => changes.map(c => c.activity) }
+  let onFailure
+  const breakStage = () => onFailure(new Error('模拟图形故障'))
+  return { createStage: async (_canvas, options) => { onFailure = options.onFailure; return stage }, attach(page) { room = page },
+    preview: { click, report, breakStage, current, actions: () => changes.map(c => c.activity) } }
 }
 
 // 只给本组翻译任务接入真实的文件查询与读取。让桌面目录、原稿和新旧输出都落在临时目录。
@@ -121,11 +106,13 @@ async function setup(t, { flags = [], withShares = false, autonomous = false } =
   const win = app.run('openRoom()')
   win.emit('ready-to-show')
   win.emit('show')
-  const scene = JSON.parse(read('assets/room2/scene2.json'))
-  scene.rigs = {} // 原画只走过渡片，不请求浏览器中的骨骼图片。
-  const { room, sent, api } = preloadRoom(app, win, scene)
+  let room
   function advance(ms) { time.advance(ms); room.time.advance(ms) }
-  const preview = installPreview(room, advance)
+  const { createStage, attach, preview } = drive(advance)
+  const page = preloadRoom(app, win, { createStage })
+  const { sent, api } = page
+  room = page.room
+  attach(room)
   const events = channel => win.sent.filter(([name]) => name === channel).map(([, value]) => value)
   const signals = () => events('room:activity')
   async function poll(data = {}) {
@@ -158,7 +145,7 @@ async function setup(t, { flags = [], withShares = false, autonomous = false } =
     assert.ok(!widget.includes('room:activity'))
     assert.deepEqual(requests.filter(([method, path, body]) =>
       method !== 'GET' || body != null || !['/desk-fish/status', '/desk-fish/chat'].includes(path)), [])
-    const allowed = ['fish:scene-config', 'room:ready']
+    const allowed = ['fish:room-config', 'room:ready']
     if (withShares) allowed.push('room:shares', 'room:close-shares', 'room:open-share')
     assert.deepEqual(sent.filter(([name]) => !allowed.includes(name)), [], '不发消息或上报互动')
     assert.equal(opened.length, withShares ? 1 : 0)
@@ -166,8 +153,9 @@ async function setup(t, { flags = [], withShares = false, autonomous = false } =
     assert.doesNotMatch(JSON.stringify(signals()), /\.pdf|BV1|模拟问题|模拟回复|percent|原稿|译稿|在写回复/)
   })
   await room.settled()
-  await preview.click('toggle')
-  assert.equal(room.run('document.body.dataset.room3d'), 'ready')
+  await room.settled()
+  advance(64)
+  assert.equal(room.mode(), 'ready')
   assert.equal(signals().length, 1, '首次就绪仅同步一次活动')
   if (!autonomous) {
     // 这批用例专查原跟随协议，仍通过页面按钮进入原来的空闲表现。
@@ -218,7 +206,7 @@ test('先做完也要等接稿结束和坐稳，主进程只给本次有效译�
   p.report('ready')
   assert.deepEqual(p.current(), { activity: 'deliver', id: receive.id })
   p.report('complete')
-  p.api.roomReady({ hasScene: true })
+  p.api.roomReady()
   p.advance(5000)
   assert.deepEqual(p.actions(), ['life', 'idle', 'receive', 'translate', 'deliver', 'idle'])
   assert.deepEqual(p.signals().filter(s => s.completedId).map(s => s.completedId), [jobId])
@@ -409,13 +397,14 @@ test('离线跳过仍可展示处理文件，模块未接入也不能演接稿�
   noDelivery(p)
 })
 
-test('回原画再进屋只续写手头的稿，旧回报失效，隐藏或休眠时交稿不会事后补演', async t => {
+test('画面出错重试后只续写手头的稿，旧回报失效，隐藏或休眠时交稿不会事后补演', async t => {
   const p = await setup(t)
   const a = await p.start()
   p.report('complete')
   const first = p.current()
-  await p.click('toggle')
-  await p.click('toggle')
+  p.breakStage()
+  assert.equal(p.room.mode(), 'failed')
+  await p.click('retry')
   assert.equal(p.current().activity, 'translate')
   assert.notEqual(p.current().id, first.id)
   await a.finish()
@@ -543,7 +532,7 @@ test('挂件信收到后查推荐、翻评论再回到回复，重复状态和�
   await p.poll({ pending: 1, latest })
   assert.equal(p.current().activity, 'reply')
   p.report('complete')
-  p.api.roomReady({ hasScene: true })
+  p.api.roomReady()
   await p.poll({ latest, phase: 'replying', tool: 'pwsh', detail: '在看老大的挂件留言' })
   assert.deepEqual(p.actions(), ['life', 'idle', 'message', 'browse', 'comments', 'write', 'reply', 'idle'])
 })

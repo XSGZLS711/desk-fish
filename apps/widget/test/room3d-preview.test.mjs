@@ -1,5 +1,5 @@
 /**
- * 在原小屋的页面替身里运行真实的立体预览控制器。三维绘制、聊天记录和外链用替身，
+ * 在页面替身里运行真实的小屋页面和控制器。三维绘制、聊天记录和外链用替身，
  * 加载完成顺序与时间都由测试控制，不开窗口、不读取账号、不访问网络。
  */
 import test from 'node:test'
@@ -7,21 +7,19 @@ import assert from 'node:assert/strict'
 import { sampleGrowth } from '../lib/room.mjs'
 import { mapStatus } from '../lib/state.mjs'
 import { roomSignals } from '../room3d/activity.mjs'
-import { sampleLife } from '../room/lib/scene.mjs'
+import { sampleLife } from '../lib/life.mjs'
 import { performanceFrame } from '../room3d/actor/timeline.mjs'
 import { walkFrame } from '../room3d/actor/walk.mjs'
 import { createRoomLife } from '../room3d/life.mjs'
 import { chooseWalkStyle } from '../room3d/walk-style.mjs'
-import { element, read, roomRenderer } from './harness.mjs'
+import { roomRenderer } from './harness.mjs'
 
-async function preview({ independent = false, reduced = false, following = false, search = '', start = new Date(2026, 11, 17, 12) } = {}) {
+async function preview({ independent = false, reduced = false, following = false, hidden = false, search = '', start = new Date(2026, 11, 17, 12) } = {}) {
   const requests = [], freed = [], frames = [], lights = [], history = [], opened = []
-  const walks = [], rendered = []
+  const walks = [], rendered = [], target = { hit: null }
   let activity
-  const sceneJson = JSON.parse(read('assets/room2/scene2.json'))
-  sceneJson.rigs = {} // 原画走过渡片，不请求各处的图片骨骼。
   const fish = independent ? null : {
-    sceneConfig: async () => ({ packaged: true, scene: sceneJson }),
+    roomConfig: async () => ({ packaged: true, has3d: true }),
     async roomShares() {
       history.push('read')
       return { ok: true, items: [{ id: 7, at: '2026-12-16T00:00:00Z', channel: '评论分享', bv: 'BV1Aa411111A', fish: '小鲸鱼' }] }
@@ -31,46 +29,16 @@ async function preview({ independent = false, reduced = false, following = false
     async openShare(id) { opened.push(id); return true },
   }
   if (following) fish.onRoomActivity = callback => { activity = callback }
-  const ui = roomRenderer({ search, sceneJson, fish, reduced, random: () => .5 })
-  const { els, time } = ui
+  const ui = roomRenderer({ search, fish, reduced, random: () => .5, createStage })
+  const { els, time, media, cameras, key, mode } = ui
   const context = ui.run('globalThis')
   // 只替换本页的当地时钟，作息和动画随同一个可控时钟前进。
   context.Date = class extends Date {
     static now() { return start.getTime() + time.now() }
     constructor(...args) { super(...(args.length ? args : [context.Date.now()])) }
   }
-  const { document, window } = context
-  document.body = element()
-  const media = Object.assign(element(), { matches: reduced })
-  window.matchMedia = () => media
-  const html = read('room/index.html')
-  for (const [, id] of html.matchAll(/id="(room3d-[^"]+)"/g)) els[id] = element()
-  const cameras = Array.from(html.matchAll(/data-shot="(\w+)"/g), ([, shot]) => Object.assign(element(), { dataset: { shot } }))
-  const view = els['room3d-view'], toggle = els['room3d-toggle']
-  const panel = els['share-panel'], entry = els['desk-shares']
-  toggle.querySelector = () => element()
-  els['room3d-controls'].querySelectorAll = () => cameras
-  ui.clip.getAttribute = name => ui.clip[name]
-  view.replaceChildren = (...children) => {
-    view.children = children
-    for (const child of children) child.remove = () => { view.children = view.children.filter(el => el !== child) }
-  }
-  // 原画和立体预览共用入口与原生对话框，两边注册的监听都要按顺序触发。
-  for (const el of [panel, entry]) el.addEventListener = (name, listener) => {
-    const previous = el.listeners[name]
-    el.listeners[name] = event => { previous?.(event); listener(event) }
-  }
-  entry.click = () => entry.listeners.click()
-  const keys = []
-  const add = document.addEventListener
-  document.addEventListener = (name, listener) => {
-    if (name === 'keydown') keys.push(listener)
-    add(name, listener)
-  }
-  const key = key => keys.forEach(fn => fn({ key, target: document.body, preventDefault() {} }))
+  const view = els['room3d-view'], panel = els['share-panel']
   const click = (id, event) => els['room3d-' + id].listeners.click(event)
-  const mode = () => document.body.dataset.room3d
-  const target = { hit: null }
   function createStage(_canvas, { packaged, onFailure }) {
     const id = requests.length, loading = Promise.withResolvers()
     requests.push({
@@ -106,12 +74,9 @@ async function preview({ independent = false, reduced = false, following = false
     })
     return loading.promise
   }
-  context.console = { ...console, warn() {} }
-  const source = read('room3d/controller.mjs').replace(/^export /gm, '')
-  const bind = ui.run('(() => {\n' + source + '\nreturn bindRoomPreview\n})()')
-  context.bindRoomPreview = options => bind(options, createStage)
+  if (hidden) ui.visible(false)
   await ui.settled()
-  return { ui, time, els, view, toggle, panel, media, cameras, requests, frames, freed, lights, history, opened,
+  return { ui, time, els, view, panel, media, cameras, requests, frames, freed, lights, history, opened,
     click, key, mode, walks, rendered, activity,
     pick(hit) { target.hit = hit; click('view', { clientX: 20, clientY: 30 }) } }
 }
@@ -125,7 +90,7 @@ function until(time, rendered, condition, message, limit = 90_000) {
 
 test('独立 3D 小屋醒后自行伸懒腰、到窗前、摸布偶、回床边，画画与点地仍可主动选择', async () => {
   const { time, click, pick, requests, rendered, ui, history, opened } =
-    await preview({ independent: true, search: '?v=3d' })
+    await preview({ independent: true })
   await requests[0].finish()
   assert.equal(rendered.at(-1).kind, 'life', '常规独立预览应自行活动')
   for (const name of ['stretch', 'window', 'plush', 'bed']) {
@@ -161,7 +126,7 @@ test('独立 3D 小屋醒后自行伸懒腰、到窗前、摸布偶、回床边�
 })
 
 test('自主生活暂停及后台回收后在原时间、原落点和原动作继续', async () => {
-  const { time, click, requests, rendered, ui, freed } = await preview({ independent: true, search: '?v=3d' })
+  const { time, click, requests, rendered, ui, freed } = await preview({ independent: true })
   await requests[0].finish()
   assert.equal(rendered.at(-1).kind, 'life')
   until(time, rendered, f => f.gesture === 'stretch', '应先伸懒腰')
@@ -191,7 +156,6 @@ test('挂件小屋只在空闲时自主，真实视频与译稿能接管，重�
   const noon = new Date(2026, 11, 17, 12).getTime()
   ui.send('Life', sampleLife(noon, { phase: 'sleep' }))
   activity({ activity: 'sleep' })
-  click('toggle')
   await requests[0].finish()
   assert.equal(rendered.at(-1).gesture, 'bed')
   ui.send('Life', sampleLife(noon, { phase: 'day' }))
@@ -222,15 +186,14 @@ test('离线时重新打开小屋会继续已在进行的本机翻译', async ()
   const { ui, activity, time, click, requests, rendered, els } = await preview({ following: true })
   ui.send('State', { state: 'offline' })
   activity({ activity: 'idle', jobId: 73, blocked: true })
-  click('toggle')
   await requests[0].finish()
   until(time, rendered, f => f.kind === 'translate' && f.seconds > 0, '离线不能冻结正在进行的本机任务', 1000)
   assert.match(els['room3d-caption'].textContent, /译稿/)
   assert.deepEqual(ui.interactions, [])
 })
 
-test('显式指定独立试演时刻从原画画片段起步，可随后切入自主生活', async () => {
-  const { click, requests, rendered } = await preview({ independent: true, search: '?v=3d&at=6.9&shot=side' })
+test('显式指定独立试演时刻从画画片段起步，可随后切入自主生活', async () => {
+  const { click, requests, rendered } = await preview({ independent: true, search: '?at=6.9&shot=side' })
   await requests[0].finish()
   assert.deepEqual(rendered.at(-1), { kind: 'drawing', seconds: 6.9 })
   click('life')
@@ -309,7 +272,6 @@ test('走姿只认明确的活动和可达落点，作息先于落点，落点�
 
 test('自动走姿按当地时间和目的地选择，点当前走姿也会固定，恢复自动时重看当前目标', async () => {
   const { click, time, pick, walks, requests, els } = await preview({ start: new Date(2026, 11, 17, 22, 59, 59) })
-  click('toggle')
   await requests[0].finish()
   click('walk')
   const auto = els['room3d-auto']
@@ -345,7 +307,6 @@ test('自动走姿按当地时间和目的地选择，点当前走姿也会固�
 
 test('自动走姿只在下一程采纳新活动，往返、重走和改点都能选，翻译仍接管', async () => {
   const { click, time, pick, walks, requests, activity, ui, history, opened, els } = await preview({ following: true })
-  click('toggle')
   await requests[0].finish()
   click('walk')
   click('loop')
@@ -375,7 +336,6 @@ test('自动走姿收到桥的休眠状态后仍按有效的清醒作息去绿�
   const now = new Date(2026, 11, 17, 12).getTime()
   const json = { ok: true, at: new Date(now).toISOString(), fish: { state: 'sleep' } }
   const { click, requests, pick, activity, ui, walks } = await preview({ following: true })
-  click('toggle')
   await requests[0].finish()
   const signal = roomSignals()({ json, now })
   assert.equal(signal.activity, 'sleep')
@@ -394,7 +354,6 @@ test('自动走姿短暂隐藏后保留主进程去重的持续活动，清除�
   const now = new Date(2026, 11, 17, 12).getTime(), at = new Date(now).toISOString()
   const json = { ok: true, at, fish: { state: 'awake', live: { tool: 'bili.mjs watch-video', phase: 'watching', since: at, at } } }
   const { click, requests, pick, activity, ui, walks, time } = await preview({ following: true })
-  click('toggle')
   await requests[0].finish()
   const poll = roomSignals()
   const video = poll({ json, now })
@@ -422,7 +381,6 @@ test('自动走姿短暂隐藏后保留主进程去重的持续活动，清除�
 
 test('自动走姿不沿用被屏蔽、暂停或已过期的消息，重复通知不续期', async () => {
   const { click, time, pick, walks, requests, activity, ui } = await preview({ following: true })
-  click('toggle')
   await requests[0].finish()
   click('walk')
   pick({ x: -.6, z: .85 })
@@ -450,7 +408,6 @@ test('自动走姿不沿用被屏蔽、暂停或已过期的消息，重复通�
 test('选走姿只作用于本次走动，暂停换姿不重置路线，往返和重走保留，翻译优先', async () => {
   const { time, click, key, pick, walks, requests, frames, els, ui, activity, opened, history } =
     await preview({ following: true })
-  click('toggle')
   await requests[0].finish()
   const styles = els['room3d-styles']
   const selected = () => ['daily', 'hurry', 'happy', 'sleepy', 'curious']
@@ -508,7 +465,7 @@ test('选走姿只作用于本次走动，暂停换姿不重置路线，往返�
 
 test('从暂停的试演进入走动，拖动只绕看，暂停与后台恢复不改落点，退出还原原帧', async () => {
   const { ui, time, click, key, requests, view, frames, walks, freed, pick, mode } =
-    await preview({ independent: true, search: '?v=3d&shot=close&at=12' })
+    await preview({ independent: true, search: '?shot=close&at=12' })
   await requests[0].finish()
   const before = frames.at(-1), goal = { x: -.65, z: .85 }
   assert.deepEqual(before, [12, 'close'])
@@ -556,12 +513,11 @@ test('从暂停的试演进入走动，拖动只绕看，暂停与后台恢复�
   assert.equal(frames.length, restored)
   assert.deepEqual(frames.at(-1), before)
   key('Escape')
-  assert.equal(mode(), 'off')
+  assert.equal(mode(), 'ready', '没在走动时按 Esc 仍留在小屋')
 })
 
 test('单击只走一趟，开启往返才轮流到两端，关闭后重走仍从原出发点开始', async () => {
   const { time, click, pick, walks, requests, frames, els } = await preview()
-  click('toggle')
   await requests[0].finish()
   click('walk')
   const start = walks.at(-1), goal = { x: -.6, z: .85 }
@@ -587,7 +543,6 @@ test('单击只走一趟，开启往返才轮流到两端，关闭后重走仍�
 
 test('自由走动仍可点灯，翻译任务一到便停止往返，交稿前不能抢回走动', async () => {
   const { click, requests, pick, activity, walks, lights, time, els } = await preview({ following: true })
-  click('toggle')
   await requests[0].finish()
   click('walk')
   click('loop')
@@ -612,27 +567,21 @@ test('自由走动仍可点灯，翻译任务一到便停止往返，交稿前�
   assert.ok(walks.length > count && !walks.at(-1).target)
 })
 
-test('正式小屋需点选才载入，首帧到达才让原画退场，回去时按最新目的地落座', async () => {
-  const { ui, toggle, view, mode, click, requests, frames, freed, key, cameras } = await preview({ search: '?v=3d' })
-  assert.equal(toggle.hidden, false)
-  assert.equal(requests.length, 0)
-  assert.deepEqual(cameras.map(b => b.dataset.shot), ['wide', 'side', 'close'])
-  const room = ui.demo()
-  room.go('rug')
-  ui.clip.fire('canplay')
-  assert.equal(ui.clip.paused, false)
-  click('toggle')
+test('打开房间直接载入小屋，首帧到达才亮出工具栏，切镜头和暂停不改时间', async () => {
+  const { ui, mode, click, requests, frames, key, cameras, els } = await preview()
+  assert.equal(requests.length, 1)
   assert.equal(requests[0].packaged, true)
+  assert.equal(ui.ready(), 1, '不等模型就报就绪')
   assert.equal(mode(), 'loading')
-  assert.equal(ui.clip.paused, false)
+  assert.match(els['room3d-notice'].textContent, /布置/)
+  assert.equal(els['room3d-controls'].hidden, true)
+  assert.deepEqual(cameras.map(b => b.dataset.shot), ['wide', 'side', 'close'])
+  click('life')
   await requests[0].finish()
   assert.equal(mode(), 'ready')
+  assert.equal(els['room3d-controls'].hidden, false)
+  assert.equal(els['room3d-notice'].textContent, '')
   assert.deepEqual(frames, [[0, 'wide']])
-  assert.equal(ui.clip.paused, true)
-  assert.equal(ui.clip.src, '')
-  assert.equal(room.clipping(), null)
-  const count = ui.clip.sources.length
-  room.go('window')
   ui.time.advance(2400)
   click('play')
   const [at] = frames.at(-1)
@@ -641,54 +590,86 @@ test('正式小屋需点选才载入，首帧到达才让原画退场，回去�
   key('3')
   assert.deepEqual(frames.slice(-2), [[at, 'side'], [at, 'close']])
   assert.deepEqual(cameras.map(b => b.attributes['aria-pressed']), ['false', 'false', 'true'])
-  room.go('desk')
   const paused = frames.length
   ui.time.advance(60_000)
-  assert.equal(frames.length, paused)
-  assert.equal(ui.clip.sources.length, count)
   key('Escape')
-  assert.equal(toggle.focused, true)
-  assert.equal(mode(), 'off')
-  assert.equal(view.children.length, 0)
-  assert.deepEqual(freed, [0])
-  assert.equal(requests[0].afterPresent, true, '可见画布要留出最后一次合成时间')
-  assert.equal(room.place().anchor, 'desk')
-  assert.equal(room.seated(), true)
-  assert.equal(room.clipping(), null)
+  assert.equal(frames.length, paused)
+  assert.equal(mode(), 'ready')
 })
 
-test('连点进退时串行加载，旧请求和旧图形错误不能覆盖新画面，失败可退回再开', async () => {
-  const { click, requests, freed, frames, mode, view, els, time, ui } = await preview()
-  click('toggle')
-  click('toggle')
-  click('toggle')
-  assert.equal(requests.length, 1)
+test('打不开时留下提示和重试，气泡与分享照常，重试成功后跟上最新活动', async () => {
+  const { ui, click, requests, freed, mode, view, els, time, panel, history, activity, rendered } = await preview({ following: true })
+  await requests[0].fail()
+  assert.equal(mode(), 'failed')
+  assert.equal(view.children.length, 0)
+  const notice = els['room3d-notice'], retry = els['room3d-retry']
+  assert.equal(retry.hidden, false)
+  time.advance(60_000)
+  assert.match(notice.textContent, /打不开/, '提示不自动消失')
+  assert.equal(requests.length, 1, '不自己反复重试')
+  ui.send('Bubble', { text: '我在呢' })
+  assert.equal(ui.text.textContent, '我在呢')
+  els['desk-shares'].click()
+  await ui.settled()
+  assert.equal(panel.open, true)
+  assert.deepEqual(history, ['read'])
+  els['share-close'].listeners.click()
+  time.advance(0)
+  activity({ activity: 'view' })
+  click('retry')
+  click('retry')
+  assert.equal(retry.hidden, true)
+  assert.equal(mode(), 'loading')
+  assert.equal(requests.length, 2, '连点只载入一次')
+  await requests[1].finish()
+  assert.equal(mode(), 'ready')
+  assert.equal(notice.textContent, '')
+  until(time, rendered, f => f.kind === 'view', '应接上失败期间收到的活动', 3000)
+  requests[1].onFailure(new Error('当前画面出错'))
+  assert.equal(mode(), 'failed')
+  assert.equal(retry.hidden, false)
+  assert.deepEqual(freed, [1])
+  click('retry')
+  await requests[2].finish()
+  requests[1].onFailure(new Error('旧画面出错'))
+  assert.equal(mode(), 'ready', '旧画面的错误不影响新画面')
+  assert.equal(view.children.length, 1)
+  ui.windowListeners.pagehide()
+  assert.deepEqual(freed, [1, 2])
+  assert.equal(requests[2].afterPresent, true, '可见画布要留出最后一次合成时间')
+})
+
+test('载入途中关页，迟到的画面直接回收，不再显示', async () => {
+  const { ui, requests, freed, frames, mode } = await preview()
+  ui.windowListeners.pagehide()
   await requests[0].finish()
   assert.deepEqual(freed, [0])
   assert.equal(requests[0].afterPresent, false, '过期画布未展示，不必延迟回收')
-  assert.equal(requests.length, 2)
   assert.deepEqual(frames, [])
-  await requests[1].finish()
-  requests[0].onFailure(new Error('旧画面出错'))
+  assert.equal(mode(), 'off')
+})
+
+test('没有带模型的版本说明原因，不去载入，也不给重试', async () => {
+  const requests = []
+  const ui = roomRenderer({ fish: { roomConfig: async () => ({ packaged: true, has3d: false }) }, createStage: () => requests.push(1) })
+  await ui.settled()
+  assert.match(ui.els['room3d-notice'].textContent, /三维素材/)
+  assert.equal(ui.els['room3d-retry'].hidden, true)
+  assert.deepEqual(requests, [])
+  assert.equal(ui.ready(), 1)
+  ui.send('Bubble', { text: '在呢' })
+  ui.send('State', { state: 'sleep' })
+  assert.equal(ui.text.textContent, '在呢')
+})
+
+test('窗口藏着时不载入模型，显示出来才载入', async () => {
+  const { ui, requests, mode } = await preview({ hidden: true })
+  assert.deepEqual(requests, [])
+  assert.equal(ui.ready(), 1)
+  ui.visible(true)
+  assert.equal(requests.length, 1)
+  await requests[0].finish()
   assert.equal(mode(), 'ready')
-  assert.equal(view.children.length, 1)
-  requests[1].onFailure(new Error('当前画面出错'))
-  assert.equal(mode(), 'failed')
-  assert.match(els['room3d-notice'].textContent, /原画/)
-  assert.deepEqual(freed, [0, 1])
-  const count = frames.length
-  time.advance(4000)
-  assert.equal(frames.length, count)
-  assert.equal(els['room3d-notice'].textContent, '')
-  click('toggle')
-  await requests[2].fail()
-  assert.equal(mode(), 'failed')
-  assert.equal(view.children.length, 0)
-  click('toggle')
-  await requests[3].finish()
-  assert.equal(mode(), 'ready')
-  ui.windowListeners.pagehide()
-  assert.deepEqual(freed, [0, 1, 3])
 })
 
 function cadence(time, frames, fps, seconds = 3) {
@@ -701,7 +682,7 @@ function cadence(time, frames, fps, seconds = 3) {
 
 test('走动每秒六十帧，坐定画画降到三十帧，隐藏停画，持续隐藏回收，恢复保留时间和镜头', async () => {
   const { ui, time, click, key, requests, frames, freed } = await preview()
-  click('toggle')
+  click('life') // 只看画画
   await requests[0].finish()
   cadence(time, frames, 60)
   time.advance(9000)
@@ -730,16 +711,13 @@ test('走动每秒六十帧，坐定画画降到三十帧，隐藏停画，持�
   assert.equal(frames.at(-1)[1], 'side')
   click('replay')
   assert.deepEqual(frames.at(-1), [0, 'side'])
-  click('toggle')
-  assert.deepEqual(freed, [0, 1])
-  assert.equal(requests[1].afterPresent, true)
 })
 
 test('跟随按睡眠、空闲、互动和赶路调速，暂停与隐藏时不补演，试演结束沿用跟随时钟', async () => {
   const { ui, time, click, requests, frames } = await preview({ independent: true })
-  const control = ui.demo().three
+  const control = ui.demo()
   control.setActivity({ activity: 'sleep', id: 1 })
-  click('toggle')
+  click('life') // 只跟随活动
   await requests[0].finish()
   time.advance(1000)
   cadence(time, frames, 6)
@@ -775,7 +753,7 @@ test('掉帧时按经过时间迈步，长卡顿限制单步跳跃，恢复顺�
   const { time, click, requests, frames } = await preview()
   let delay = 100
   time.requestAnimationFrame = fn => time.setTimeout(() => fn(time.now()), delay)
-  click('toggle')
+  click('life') // 只看画画
   await requests[0].finish()
   time.advance(900)
   assert.equal(frames.length, 10)
@@ -793,12 +771,11 @@ test('掉帧时按经过时间迈步，长卡顿限制单步跳跃，恢复顺�
 
 test('桌面点选沿用原分享框，打开后暂停，选卡才交给外链替身，台灯、任务与消息照常更新', async () => {
   const { ui, time, els, click, key, mode, pick, panel, requests, frames, lights, history, opened } = await preview()
-  click('toggle')
   await requests[0].finish()
   assert.deepEqual(history, [])
-  const wasOn = ui.demo().lamp().on
+  const wasOn = ui.stage.dataset.lamp === 'on'
   pick('lamp')
-  assert.equal(ui.demo().lamp().on, !wasOn)
+  assert.equal(ui.stage.dataset.lamp, wasOn ? 'off' : 'on')
   assert.equal(lights.at(-1), !wasOn)
   click('lamp')
   assert.equal(lights.at(-1), wasOn)
@@ -807,7 +784,7 @@ test('桌面点选沿用原分享框，打开后暂停，选卡才交给外链�
   ui.send('State', { state: 'translate' })
   pick('laptop')
   assert.equal(els['laptop-screen'].classList.contains('show'), true)
-  assert.match(ui.screenParts.task.textContent, /译/)
+  assert.match(ui.task.textContent, /译/)
   ui.send('TranslateDone')
   assert.equal(ui.stage.dataset.state, 'happy')
   pick('desk')
@@ -829,82 +806,32 @@ test('桌面点选沿用原分享框，打开后暂停，选卡才交给外链�
   assert.deepEqual(frames.at(-1), frames[count - 1])
   time.advance(200)
   assert.ok(frames.at(-1)[0] > frames[count - 1][0])
-  assert.deepEqual(ui.interactions, [])
+  assert.deepEqual(ui.interactions, ['lamp', 'lamp', 'laptop'])
 })
 
-async function waitingLamp() {
-  const page = await preview()
-  const room = page.ui.demo()
-  page.ui.send('State', { state: 'sleep' })
-  room.settle()
-  assert.equal(room.tap('lamp'), 'story')
-  assert.equal(room.lamp().story.phase, 'waiting')
-  return { ...page, room }
-}
-
-for (const phase of ['等她起床', '按灯计时中', '按灯片播放中']) {
-  test('原画睡眠开灯后' + phase + '进入预览，再次进退不会让她卡在书桌', async () => {
-    const { room, ui, click, requests, time } = await waitingLamp()
-    if (phase !== '等她起床') {
-      time.advance(room.lamp().story.at - time.now())
-      if (phase === '按灯计时中') {
-        room.settle() // 跳过起床和走路片，走无视频的定时按灯路径。
-      } else {
-        for (const target of ['bed', 'desk']) {
-          assert.equal(room.clipping().to, target)
-          ui.clip.fire('canplay')
-          ui.clip.fire('ended')
-          time.advance(600)
-        }
-        ui.clip.fire('canplay')
-        assert.equal(room.clipping().file, room.scene().lamp.toOff)
-        assert.equal(room.clipping().phase, 'playing')
-      }
-      time.advance(250)
-      assert.equal(room.errand().target, 'desk')
-      assert.equal(room.place().anchor, 'desk')
-    }
-    assert.equal(room.lamp().on, true)
-    const destinations = []
-    for (let i = 0; i < 2; ++i) {
-      click('toggle')
-      await requests[i].finish()
-      time.advance(i === 0 ? 50_000 : 100)
-      destinations.push(room.behavior().destination)
-      click('toggle')
-      time.advance(100)
-    }
-    assert.equal(room.lamp().on, true)
-    assert.equal(room.place().anchor, 'sleep')
-    assert.deepEqual(destinations, ['sleep', 'sleep'], '原画的差事在预览中也不能继续赶路')
-    ui.send('State', { state: 'idle' })
-    time.advance(101_000)
-    assert.equal(room.errand(), null)
-    assert.equal(room.lamp().story, null)
-    ui.send('Life', sampleLife(time.now(), { phase: 'day', kind: 'watch' }))
-    room.settle()
-    assert.equal(room.place().anchor, 'phone', '重新跟随看视频的作息')
-  })
-}
-
-test('睡着后原画开灯，立体预览里关灯，跨过原候灯时间回去仍然熄灯', async () => {
-  const { room, click, requests, time, lights } = await waitingLamp()
-  click('toggle')
+test('台灯跟作息熄灭和点亮，手动点过的保留到下一次切换，离线也熄灯', async () => {
+  const { ui, click, requests, lights } = await preview()
   await requests[0].finish()
   assert.equal(lights.at(-1), true)
-  click('lamp')
+  ui.send('State', { state: 'sleep' })
   assert.equal(lights.at(-1), false)
-  time.advance(50_000)
-  click('toggle')
-  time.advance(1000)
-  assert.equal(room.lamp().on, false)
-  assert.equal(room.lamp().story, null)
-  assert.equal(room.errand(), null)
-  assert.equal(room.place().anchor, 'sleep')
+  click('lamp')
+  assert.equal(lights.at(-1), true)
+  ui.send('State', { state: 'sleep' })
+  assert.equal(lights.at(-1), true, '同一段睡眠不抢回去')
+  ui.send('State', { state: 'idle' })
+  ui.send('State', { state: 'sleep' })
+  assert.equal(lights.at(-1), false)
+  ui.send('ChatIncoming')
+  assert.equal(lights.at(-1), true, '来信时醒来开灯')
+  ui.send('ChatReply', { fish: '看到啦' })
+  assert.equal(lights.at(-1), false)
+  ui.send('State', { state: 'offline' })
+  assert.equal(lights.at(-1), false)
 })
 
 test('独立预览遵守减少动态效果，允许主动选帧，点桌面不读取聊天', async () => {
-  const { ui, requests, frames, pick, els, panel, time } = await preview({ independent: true, reduced: true, search: '?v=3d&shot=close' })
+  const { ui, requests, frames, pick, els, panel, time } = await preview({ independent: true, reduced: true, search: '?shot=close' })
   await requests[0].finish()
   assert.equal(requests[0].packaged, false)
   time.advance(60_000)
@@ -912,7 +839,7 @@ test('独立预览遵守减少动态效果，允许主动选帧，点桌面不�
   const [at, shot] = frames[0]
   assert.ok(at >= 10)
   assert.equal(shot, 'close')
-  const control = ui.demo().three
+  const control = ui.demo()
   assert.equal(control.seek(-1, 'side'), false)
   assert.equal(control.seek(2, 'invalid'), false)
   assert.equal(control.seek(6.9, 'side'), true)
@@ -926,7 +853,6 @@ test('独立预览遵守减少动态效果，允许主动选帧，点桌面不�
 test('自主生活里戳她有台词和回应并计入互动，睡着连戳三下才醒，待三十秒后接着睡', async () => {
   const page = await preview({ following: true })
   const { ui, time, rendered, click, requests, activity, pick } = page
-  click('toggle')
   await requests[0].finish()
   activity({ activity: 'idle' })
   time.advance(2000)
@@ -955,7 +881,6 @@ test('自主生活里戳她有台词和回应并计入互动，睡着连戳三�
 
 test('只跟随活动时也能叫醒，回信时戳她只说在回消息，翻译和画画不被打断', async () => {
   const { ui, time, rendered, click, requests, activity, pick } = await preview({ following: true })
-  click('toggle')
   await requests[0].finish()
   click('life')
   activity({ activity: 'sleep' })
@@ -990,7 +915,6 @@ test('只跟随活动时也能叫醒，回信时戳她只说在回消息，翻�
 
 test('右键她显示成长条，没有数据时说明，右键别处不出现', async () => {
   const { ui, time, els, click, requests, pick } = await preview()
-  click('toggle')
   await requests[0].finish()
   const menu = () => els['room3d-view'].listeners.contextmenu({ clientX: 20, clientY: 30, preventDefault() {} })
   pick(null)

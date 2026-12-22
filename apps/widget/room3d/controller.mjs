@@ -1,4 +1,4 @@
-// 默认只绑定入口。主动试演时才载入三维库、人物、房间和图形上下文。
+// 小屋的镜头、走动、点选和绘制时钟。窗口可见时才载入三维库、人物、房间和图形上下文。
 const shots = ['wide', 'side', 'close']
 const labels = { desk: '查看书桌分享', lamp: '开关台灯', laptop: '查看笔记本', her: '戳戳她，右键看成长' }
 const translating = activity => ['receive', 'translate', 'deliver'].includes(activity)
@@ -7,10 +7,9 @@ const activities = new Set(['idle', 'sleep', 'receive', 'translate', 'deliver', 
   'waitReply', 'reply', 'browse', 'view', 'comments', 'subtitles', 'draft', 'comment', 'share'])
 const build = async (...args) => (await import('./stage.mjs')).createRoomStage(...args)
 
-export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, onActivity, onDemo,
+export function bindRoom({ packaged, lampOn, onReady, onLamp, onLaptop, onActivity, onDemo,
   onPoke, onGrowth, walkStyle, startLife, createLife, onLife }, createStage = build) {
   const $ = id => document.getElementById(id)
-  const toggle = $('room3d-toggle'), label = toggle.querySelector('span')
   const viewport = $('room3d-view'), tools = $('room3d-controls')
   const cameras = tools.querySelectorAll('[data-shot]')
   const play = $('room3d-play'), lamp = $('room3d-lamp')
@@ -23,7 +22,7 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
     ({ style, button: $('room3d-style-' + style) }))
   const loop = $('room3d-loop'), hint = $('room3d-hint')
   const shares = $('desk-shares'), panel = $('share-panel')
-  const notice = $('room3d-notice')
+  const notice = $('room3d-notice'), retry = $('room3d-retry')
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   let wanted = false, active = false, loading = false, revision = 0
   let stage = null, shot = 'wide', paused = false, seconds = 0
@@ -31,7 +30,7 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
   let enabled = !!startLife && !reduced.matches, routine, living = false, lifeLabel, lifeTime = 0, settling = false
   const environment = {}
   let poke, rousedUntil = 0 // 被戳的回应跟当前画面共用时钟；跟随休息时叫醒的期限
-  // 首帧 onMode(true) 可能同步收到正在运行的本机译稿。断线只冻结空闲活动。
+  // 首帧 onReady(true) 可能同步收到正在运行的本机译稿。断线只冻结空闲活动。
   const frozen = () => living && quiet(playback?.command.activity) && (environment.offline || environment.suspended)
   let outing, guideTimer, drag, dragged = false
   let last = 0, due = 0, frameId = 0, timer, releaseTimer, noticeTimer, hoverTimer
@@ -44,9 +43,7 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
     if (text) noticeTimer = setTimeout(() => { notice.textContent = '' }, 3800)
   }
   function controls() {
-    label.textContent = wanted ? (stage ? '回原画' : '取消载入') : '立体预览'
     tools.hidden = !active || !stage
-    toggle.setAttribute('aria-expanded', String(active))
     for (const b of cameras) b.setAttribute('aria-pressed', String(shot === b.dataset.shot))
     lamp.setAttribute('aria-pressed', String(lampOn))
     play.classList.toggle('paused', paused)
@@ -134,15 +131,17 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
     document.body.dataset.room3d = 'off'
     if (active) {
       active = false
-      onMode(false)
+      onReady(false)
     }
     controls()
   }
   function fail(error) {
     exit()
     document.body.dataset.room3d = 'failed'
-    message('立体小屋暂时打不开，已回到原画。')
-    console.warn('[立体小屋]', error?.message || error)
+    clearTimeout(noticeTimer)
+    notice.textContent = '小屋暂时打不开。'
+    retry.hidden = false
+    console.warn('[小屋]', error?.message || error)
   }
   // 跟随中接稿、回信各有固定机位与锚点，切镜头时暂停生活时钟，不让旧活动在幕后继续。
   function selectMode(live) {
@@ -185,9 +184,12 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
       fps = state?.fps ?? (seconds < 11 ? 60 : 30)
       if (!active) {
         active = true
-        onMode(true)
+        onReady(true)
       }
-      if (document.body.dataset.room3d !== 'ready') document.body.dataset.room3d = 'ready'
+      if (document.body.dataset.room3d !== 'ready') {
+        document.body.dataset.room3d = 'ready'
+        message('')
+      }
       const event = state?.event
       // 成功画完这一帧后再回调。回调可同步推进下一阶段，无需重入绘制循环。
       if (!outing && !living && event && live && live.command.id === event.id && live.command.activity === event.activity) {
@@ -232,6 +234,8 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
     const key = revision
     loading = true
     document.body.dataset.room3d = 'loading'
+    clearTimeout(noticeTimer)
+    notice.textContent = '正在布置小屋…'
     controls()
     const canvas = document.createElement('canvas')
     canvas.setAttribute('role', 'img')
@@ -271,6 +275,7 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
   function open(camera, at) {
     if (wanted) return
     wanted = true
+    retry.hidden = true
     message('')
     shot = shots.includes(camera) ? camera : 'wide'
     paused = reduced.matches
@@ -466,8 +471,7 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
     else load()
   }
 
-  toggle.hidden = false
-  toggle.addEventListener('click', () => { if (wanted) exit(); else open() })
+  retry.addEventListener('click', () => open(shot))
   for (const b of cameras) b.addEventListener('click', () => switchShot(b.dataset.shot))
   play.addEventListener('click', togglePlayback)
   walk.addEventListener('click', toggleWalk)
@@ -537,7 +541,7 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
     const target = pick(event)
     if (target === 'her') pokeHer()
     else if (target === 'desk') {
-      if (shares.hidden) message('独立预览不读取聊天，回到挂件的小屋可以查看分享。')
+      if (shares.hidden) message('独立预览不读取聊天，从挂件进小屋可以查看分享。')
       else shares.click()
     } else if (target === 'lamp') onLamp()
     else if (target === 'laptop') onLaptop()
@@ -555,7 +559,7 @@ export function bindRoomPreview({ packaged, lampOn, onMode, onLamp, onLaptop, on
   document.addEventListener('keydown', event => {
     if (!wanted || blocked() || event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
     if (event.key === 'Escape') {
-      if (outing) { leaveWalk(); walk.focus() } else { exit(); toggle.focus() }
+      if (outing) { leaveWalk(); walk.focus() }
       return
     }
     if (!active) return

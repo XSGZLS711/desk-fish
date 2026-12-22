@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { MODELS, missingModels } from '../lib/models.mjs'
 import { copyModels, edition } from '../scripts/dist.mjs'
-import { element, main, renderer, roomRenderer } from './harness.mjs'
+import { main, renderer } from './harness.mjs'
 
 function sandbox(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-fish-edition-'))
@@ -53,7 +53,7 @@ test('经典原画版不启动三维，也不改用户选过的形象', () => {
   app.run('pushDesk(undefined, true)')
   assert.deepEqual(desk().map(m => m.enabled), [false])
   assert.equal(app.run('useDesk'), true)
-  assert.equal(app.run('sceneConfig().has3d'), false)
+  assert.equal(app.handlers['fish:room-config']().has3d, false)
   const look = app.run('buildMenu()').find(item => item.label === '桌面形象').submenu
   assert.deepEqual(Array.from(look, item => [item.checked, item.enabled]), [[false, false], [true, false]])
 })
@@ -63,15 +63,5 @@ test('带模型的包照常用三维', () => {
   app.run('pushDesk(undefined, true)')
   assert.equal(desk().at(-1).enabled, true)
   assert.equal(desk().at(-1).packaged, true)
-  assert.equal(app.run('sceneConfig().has3d'), true)
-})
-
-test('经典原画版的房间不给立体预览入口，场景照常载入', async () => {
-  const sceneConfig = async () => ({ packaged: true, has3d: false })
-  const ui = roomRenderer({ fish: { sceneConfig } })
-  const toggle = ui.els['room3d-toggle'] = Object.assign(element(), { querySelector: () => element() })
-  for (let i = 0; i < 5; i++) await ui.settled()
-  assert.equal(ui.readyInfo.at(-1).hasScene, true)
-  assert.equal(toggle.hidden, true)
-  assert.equal(ui.run('typeof window.roomDemo'), 'object')
+  assert.equal(app.handlers['fish:room-config']().has3d, true)
 })

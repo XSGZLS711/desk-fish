@@ -35,7 +35,7 @@ const CONFIG = path.join(BASE, 'draw.json')
 const LOG = path.join(BASE, 'draw.log')
 const OUT_DIR = path.join(DSH_HOME, 'whale-work', 'draw')
 const TIMEOUT_MS = Number(process.env.DESK_FISH_IMAGE_TIMEOUT_MS) || 180_000
-// key 文件：和 tools/gemini-edit.py 共用（一行 GEMINI_API_KEY=...），也认 ARK_API_KEY=...
+// key 文件：一行 GEMINI_API_KEY=...，也认 ARK_API_KEY=...
 const ENV_FILE = path.join(BASE, 'image-api.env')
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta'
 const GEMINI_MODEL = 'gemini-3.1-flash-image'
@@ -240,7 +240,7 @@ export async function generate(cfg, desc, { size = cfg.size, withCharacter = tru
   return { buf: await generateOpenAI(cfg, url, prompt(0), size), sent: 0, url, note, editsError }
 }
 
-/** Gemini generateContent：参考图 + 文字 → 图（和 tools/gemini-edit.py 同一套请求） */
+/** Gemini generateContent：参考图 + 文字 → 图 */
 async function generateGemini(cfg, r, prompt) {
   const parts = r.refs.map(p => {
     const buf = fs.readFileSync(p)

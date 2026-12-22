@@ -1,6 +1,6 @@
 /**
  * ffmpeg / ffprobe 的薄封装：找程序、探测视频、按帧读写原始像素、算 SSIM/PSNR。只用 Node 标准库。
- * room.mjs、anim.mjs、fake.mjs 共用；解析 ffmpeg 输出的纯函数（parseSsim / parsePsnr / parseRate）tests/clips.test.mjs 直接测。
+ * anim.mjs、fake.mjs 共用；解析 ffmpeg 输出的纯函数（parseSsim / parsePsnr / parseRate）tests/clips.test.mjs 直接测。
  */
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -190,63 +190,6 @@ export function vp9Args({ input, width, height, fps, pixFmt = 'rgb24', alpha = f
     ...(alpha ? ['-auto-alt-ref', '0', '-metadata:s:v:0', 'alpha_mode=1'] : []),
     '-an', '-f', 'webm', out,
   ]
-}
-
-/**
- * 反应片「姿势 → 高点 → 倒回姿势」的滤镜：留到第 peak 帧（含），再把前 peak 帧倒过来接上，高点之后原片剩下的不要。
- * 烘成一段顺着放的片子，房间页就不用一格格把 currentTime 往回拨（VP9 只有开头一个关键帧，每次往回 seek 都要从头重解，机器一慢画面就定住、最后跳回首帧）。
- */
-export function mirrorFilter(peak) {
-  if (!Number.isInteger(peak) || peak < 1) throw new Error(`高点帧要是 ≥ 1 的整数：${peak}`)
-  return `trim=end_frame=${peak + 1},setpts=PTS-STARTPTS,split[a][b];[b]reverse,trim=start_frame=1,setpts=PTS-STARTPTS[r];[a][r]concat=n=2:v=1:a=0,format=rgba`
-}
-/** mirrorFilter 烘出来的帧数：去（含高点）peak + 1 帧，回 peak 帧。 */
-export const mirrorFrames = (peak) => 2 * peak + 1
-
-/**
- * 「伸手去 → 停一下 → 收回」的片子怎么拼（按台灯）：原片只有去程，而且开头她常常愣一会儿才动。
- * 留第 0 帧（就是姿势图）→ 跳到第 start 帧接着放到第 peak 帧（手到位）→ 第 peak 帧重复 hold 次 → 把去程倒过来放回第 start 帧 → 第 0 帧。
- * 跳过去的那几帧不是硬切：去程开头 ease 帧（回程结尾同样）往第 0 帧混一点（toStill 是混进去的比例），接缝看不出来。
- * @returns {{ frames: { src: number, toStill: number }[], cue: number }} cue = 手刚到位那一帧在新片子里的序号（切灯用）
- */
-export function pressPlan({ start, peak, hold = 0, ease = 0 }) {
-  for (const [name, v] of [['start', start], ['peak', peak], ['hold', hold], ['ease', ease]]) {
-    if (!Number.isInteger(v) || v < 0) throw new Error(`${name} 要是 ≥ 0 的整数：${v}`)
-  }
-  const first = Math.max(1, start)
-  if (peak < first) throw new Error(`到位帧（${peak}）要在开始动的那一帧（${first}）之后`)
-  const go = []
-  for (let k = first; k <= peak; k++) {
-    const j = k - first
-    go.push({ src: k, toStill: first > 1 && j < ease ? 1 - (j + 1) / (ease + 1) : 0 })
-  }
-  const frames = [{ src: 0, toStill: 0 }, ...go]
-  for (let i = 0; i < hold; i++) frames.push({ src: peak, toStill: 0 })
-  for (let i = go.length - 2; i >= 0; i--) frames.push(go[i])
-  frames.push({ src: 0, toStill: 0 })
-  return { frames, cue: go.length }
-}
-
-/**
- * 她从第几帧开始动：dists[k] = 第 k 帧和「还没动时的那一帧」差多少（from = 那一帧的序号；片子开头几帧是往姿势图渐变的，要拿渐变完的第一帧来比，
- * 拿第 0 帧比的话视频和姿势图本来就有的色差会被当成动了）。差到「到位时的差」的 frac 倍算开始动了，再往前让 lead 帧（动作的起势别剪掉）。
- * 一直没动（到位时都没差）→ 1。
- */
-export function motionStart(dists, peak, { frac = 0.12, lead = 0, from = 0 } = {}) {
-  const top = dists[peak] ?? 0
-  if (!(top > 0)) return 1
-  let k = Math.max(1, from + 1)
-  while (k < peak && dists[k] < top * frac) k++
-  return Math.max(1, k - lead)
-}
-
-/**
- * 解码 / 重采样用的帧率。即梦网页「下载」拿到的 mp4 是 24 帧 / 秒的画面放在 1/60 秒的时间格上，平均帧率算出来是 24.12 这种数；
- * 直接拿它重采样，片子后半段每隔一帧就是重复帧、同时丢掉一帧真的（看起来一顿一顿，2026-11-11 巡检发现）。离整数不到半帧就取整。
- */
-export function steadyFps(fps) {
-  const r = Math.round(fps)
-  return r >= 1 && Math.abs(fps - r) < 0.5 ? r : fps
 }
 
 /** 编好的视频的首帧和尾帧（alpha 时用 libvpx 解码才保留透明通道）。尾帧：从最后一秒开始解，取最后一整帧。 */

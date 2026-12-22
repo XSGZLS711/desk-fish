@@ -30,8 +30,6 @@ contextBridge.exposeInMainWorld('fish', {
   onLife: (cb) => on('fish:life', cb),
   /** 养成（桥插件 /desk-fish/growth，主进程每 5 分钟推一次）：normalizeGrowth 之后的，或 null（拿不到）；刚庆祝过时带 celebrate: { text } */
   onGrowth: (cb) => on('fish:growth', cb),
-  /** 老大最近一条消息（status 的 chat.latest，变了才推）：{ at, owner, fish } 或 null。房间里点床头柜手机亮屏用 */
-  onChatLatest: (cb) => on('fish:chat-latest', cb),
   /** 书桌回看只读已有记录。只在用户点选时允许把本次记录序号交给主进程。 */
   roomShares: () => ipcRenderer.invoke('room:shares'),
   onSharesChanged: (cb) => on('room:shares-changed', cb),
@@ -40,19 +38,17 @@ contextBridge.exposeInMainWorld('fish', {
     ? ipcRenderer.invoke('room:open-share', id) : Promise.resolve(false),
   /** 托盘「房间音效」开关：{ enabled } */
   onRoomSound: (cb) => on('fish:room-sound', cb),
-  /** 托盘「调试」里的「房间：去窗边 / 去看书……」：{ target }，target 是锚点名，null = 她自己定 */
-  onRoomGo: (cb) => on('room:go', cb),
-  /** 房间页：和她互动了一下（poke / lamp / phone / laptop / window），主进程去抖后上报桥插件 */
+  /** 房间页：和她互动了一下（poke / lamp / laptop），主进程去抖后上报桥插件 */
   interact: (kind) => ipcRenderer.send('room:interact', String(kind)),
   onOpenChat: (cb) => on('fish:open-chat', cb),
   say: (text) => ipcRenderer.invoke('fish:say', text),
   openDsh: () => ipcRenderer.send('fish:open-dsh'),
   /** 点她：打开独立的房间窗口（room/index.html） */
   openRoom: () => ipcRenderer.send('fish:open-room'),
-  /** 房间页：fetch 不到 assets/room2/scene2.json 时让主进程读 → { scene, sprites } 或 { scene: null, error } */
-  sceneConfig: () => ipcRenderer.invoke('fish:scene-config'),
-  /** 房间页的 smoke 握手：{ hasScene, hasSprites } */
-  roomReady: (info) => ipcRenderer.send('room:ready', info ?? {}),
+  /** 房间页的配置：{ packaged, has3d }，去哪里找模型、这个版本有没有带模型 */
+  roomConfig: () => ipcRenderer.invoke('fish:room-config'),
+  /** 房间页准备好收消息了（smoke 也等它） */
+  roomReady: () => ipcRenderer.send('room:ready'),
   dropPdf: (filePath) => ipcRenderer.send('fish:drop-pdf', String(filePath)),
   /** 调试用：强制切状态；传 null 恢复自动 */
   setState: (state) => ipcRenderer.send('fish:set-state', state ?? null),

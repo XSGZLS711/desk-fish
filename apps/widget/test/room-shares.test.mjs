@@ -94,15 +94,12 @@ async function setup(t, ...flags) {
   return { ...connection, app, win, calls, opened, bridge, poll, click, items, reads }
 }
 
-test('房间打开和状态更新不读历史。她还在走去地毯时，书桌能直接查看、选择第二条原片，全程只读', async t => {
+test('房间打开和状态更新不读历史。书桌能直接查看、选择第二条原片，全程只读', async t => {
   const { room, calls, opened, click, poll, items, sent } = await setup(t)
   assert.equal(room.els['desk-shares'].hidden, false)
   assert.equal(calls.length, 0)
   await poll(comment)
   assert.equal(calls.length, 1)
-  room.demo().go('rug')
-  const journey = room.demo().clipping()
-  assert.equal(journey.to, 'rug')
   await click('desk-shares')
   assert.equal(room.els['share-panel'].open, true)
   assert.equal(calls.length, 2)
@@ -125,7 +122,6 @@ test('房间打开和状态更新不读历史。她还在走去地毯时，书�
   assert.deepEqual(opened, [])
   await click(items()[1])
   assert.deepEqual(opened, ['https://www.bilibili.com/video/BV1Bb422222B/'])
-  assert.deepEqual(room.demo().clipping(), journey)
   assert.equal(sent.filter(([name]) => name === 'room:open-share').length, 1)
   assert.ok(!sent.some(([name]) => name === 'room:interact' || name === 'fish:say'))
   assert.ok(calls.every(call => !call.body && (call.method ?? 'GET') === 'GET'))
@@ -196,8 +192,8 @@ test('页面隐藏或窗口关掉，旧卡都失效。再显示不会自动拉�
   assert.equal(opened.length, 1)
 })
 
-test('演示、截图和启动自检禁用历史请求和打开视频', async t => {
-  for (const flag of ['--chat-demo', '--room-demo', '--smoke', '--capture=/tmp/sample']) {
+test('聊天演示、截图和启动自检禁用历史请求和打开视频', async t => {
+  for (const flag of ['--chat-demo', '--smoke', '--capture=/tmp/sample']) {
     await t.test(flag, async sub => {
       const { api, calls, opened } = await setup(sub, flag)
       assert.equal((await api.roomShares()).ok, false)

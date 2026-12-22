@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { selectIdleAction, truncateBubble, shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey } from '../lib/room.mjs'
+import { truncateBubble, shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey } from '../lib/room.mjs'
 
 const at = (second) => `2026-11-05T04:00:${String(second).padStart(2, '0')}.000Z`
 test('chat timestamps ignore duplicates, stale, missing and malformed bridge data', () => {
@@ -23,18 +23,6 @@ test('chat timestamps ignore duplicates, stale, missing and malformed bridge dat
   // 回复块 21:30（分钟精度）早于私信到达的 21:30:45 也算本次的回复
   assert.ok(replyMatchesIncoming({ lastIncomingAt: '2026-11-05T04:00:45.000Z', latest: { at: '2026-11-05T04:00:00.000Z' } }))
   assert.equal(replyMatchesIncoming({ lastIncomingAt: '2026-11-05T04:02:00.000Z', latest: { at: '2026-11-05T04:00:00.000Z' } }), false)
-})
-
-test('idle choices stay bounded and avoid immediate repeats', () => {
-  const actions = ['front', 'window', 'bookshelf', 'rug'] // 房间页的出门目的地（room/lib/scene.mjs 的 ROAM_TARGETS）
-  for (const previous of [null, ...actions]) {
-    for (const random of [0, .25, .5, .75, 1]) {
-      const action = selectIdleAction(previous, () => random, actions)
-      assert.ok(actions.includes(action))
-      assert.notEqual(action, previous)
-    }
-  }
-  assert.equal(selectIdleAction(null, () => 0.5), undefined, '没给候选就没有')
 })
 
 test('reply bubbles trim and truncate Unicode characters without breaking emoji', () => {

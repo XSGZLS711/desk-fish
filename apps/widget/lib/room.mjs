@@ -1,15 +1,10 @@
 /**
- * 挂件和房间页共用的纯函数（不依赖 Electron）：消息时间戳判断、回复气泡截断、房间页行为状态机挑下一个出门目的地用的 selectIdleAction，
+ * 挂件和房间页共用的纯函数（不依赖 Electron）：消息时间戳判断、回复气泡截断，
  * 桥插件 fish.live（她此刻在干什么）的规整和新鲜度判断，以及养成（/desk-fish/growth）的规整、状态条文字、
  * 「同一个里程碑只庆祝一次」的判断（growthNews）和演示用的假数据。
  */
 export const READING_MS = 60_000
 export const REPLY_MS = 8_000
-/** 从 actions 里随机挑一个，不和上一次 previous 重复。 */
-export function selectIdleAction(previous = null, random = Math.random, actions = []) {
-  const choices = actions.filter((a) => a !== previous)
-  return choices[Math.min(choices.length - 1, Math.max(0, Math.floor(random() * choices.length)))]
-}
 export function truncateBubble(text, limit = 60) {
   const chars = Array.from(typeof text === 'string' ? text.trim() : '')
   return chars.length > limit ? chars.slice(0, limit).join('') + '…' : chars.join('')
@@ -44,7 +39,7 @@ export function replyMatchesIncoming(chat) {
 
 // ───────────────────────── 实时状态（桥插件 status 的 fish.live） ─────────────────────────
 // 桥订阅 DSH 的会话事件折叠出来的「她此刻在干什么」（见 docs/bridge-api.md「fish.live」）。
-// 主进程（lib/state.mjs 的 mapStatus）和房间页（room/lib/scene.mjs 的 lifeTarget）都用这里判断新不新鲜，口径一致。
+// 主进程（lib/state.mjs 的 mapStatus）和小屋（lib/life.mjs 的 isAsleep）都用这里判断新不新鲜，口径一致。
 
 export const LIVE_PHASES = Object.freeze(['thinking', 'working', 'watching', 'drawing', 'researching', 'replying', 'posting', 'waiting', 'error', 'idle'])
 /** 跑工具、等审批时 DSH 不发事件（调研、看视频、画图都要几分钟），这些阶段多认一会儿。 */
@@ -184,7 +179,7 @@ export function celebrationText(news) {
   return null
 }
 
-/** 演示 / 截图用的假数据（--room-demo、浏览器 ?demo=1、--capture），走和真的一样的 normalizeGrowth。 */
+/** 独立预览和截图用的假数据（浏览器直接打开、--capture），走和真的一样的 normalizeGrowth。 */
 export function sampleGrowth(now = Date.now(), { level = 4, extraTitle = null } = {}) {
   const iso = (agoMs) => new Date(now - agoMs).toISOString()
   const day = 24 * 3600_000

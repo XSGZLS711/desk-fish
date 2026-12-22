@@ -10,65 +10,24 @@
   <script src="room.js" type="module"></script>
 </head>
 <body>
-  <!-- 灯灭时她身上和她身边那圈桌面的色调（room.css 的 --lamp-off-her）：暖光没了，红、绿压得多，蓝压得少；屏幕的蓝光还在 -->
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-    <filter id="lamp-off-tint" color-interpolation-filters="sRGB">
-      <feColorMatrix type="matrix" values="0.50 0 0 0 0  0 0.58 0 0 0  0 0 0.82 0 0  0 0 0 1 0" />
-    </filter>
-    <!-- 走到书桌 / 离开书桌的过渡片：同一个色调，但要渐渐压上去 / 放开（room.js 按播放进度改 values，见 lib/interact.mjs 的 clipTintAt） -->
-    <filter id="lamp-off-tint-clip" color-interpolation-filters="sRGB">
-      <feColorMatrix id="lamp-tint-clip" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
-    </filter>
-  </svg>
-  <!--
-    舞台固定 1536×1024，按窗口等比缩放。组件化场景，布局在 ../assets/room2/scene2.json。
-    层次：壳子 #bg（shell.png）→ 物件（#things 里每件家具一个 .thing，加上人物 #actor；按底边 y 排 z-index，地毯这种 flat 的垫底；
-    每件家具两张 <img> 交替做 0.4 秒交叉淡入淡出，她坐进家具时整块换成“家具 + 她”的合成图、人物隐藏）→ 环境层（窗外的雨在家具后面，
-    台灯光晕在上面）→ 睡觉时的暗蓝层 → 气泡 → 亮屏卡片（点手机 / 笔记本）→ 养成状态条（底部居中，右键她时出来）。
-    鼠标互动（悬停描边、戳她、点家具）都在 room.js 里按舞台坐标自己判断命中（她按姿势图的不透明像素，家具按 scene2.json 的 hotspots），不靠元素的 pointer-events。
-    过渡片 #clip（v2）：铺满舞台的整间房视频，z 在所有家具和人物之上、台灯/暗蓝层/气泡之下；平时透明，
-    scene2.json 的 transitions 登记了 A → B 的片时淡入播放，播完底下已经换成 B 的静态画面，再淡出。
-    家具、雨丝、光晕、热气都由 room.js 按场景文件生成；页面上不显示调试文字。
-  -->
   <div id="stage" data-state="idle" aria-label="啾啾的房间">
-    <img id="bg" src="../assets/room2/shell.png" alt="" draggable="false">
-    <div id="things"></div>
-    <div id="actor" role="img" aria-label="啾啾">
-      <img class="pose active" id="pose-a" alt="" draggable="false" decoding="sync">
-      <img class="pose" id="pose-b" alt="" draggable="false" decoding="sync">
-    </div>
-    <video id="clip" preload="auto" muted playsinline disablepictureinpicture disableremoteplayback aria-hidden="true"></video>
-    <div id="ambient">
-      <!-- 灯灭时盖在底图上的那一片（scene2.json 的 ambient.lamp.off），0.3 秒淡入淡出 -->
-      <img id="lampoff" alt="" draggable="false" hidden>
-      <div id="rain" hidden></div>
-      <div id="lamp" hidden></div>
-      <div id="steam" hidden><i></i><i></i><i></i></div>
-    </div>
-    <div id="night"></div>
     <div id="bubble" role="status" aria-live="polite"><span class="text"></span></div>
-    <!-- 点家具的亮屏（room.js 按 scene2.json 的 hotspots 定位，5 秒后收起）：床头柜手机 = 时间 + 老大最近一条消息；笔记本 = 她当前任务一句话，闲着是桌面 -->
-    <div id="phone-screen" class="screen" aria-hidden="true" hidden><div class="time"></div><div class="msg" hidden></div></div>
-    <div id="laptop-screen" class="screen" aria-hidden="true" hidden>
+    <!-- 点笔记本：她当前任务一句话，闲着是桌面，5 秒后收起 -->
+    <div id="laptop-screen" aria-hidden="true">
       <div class="wallpaper"><svg viewBox="0 0 120 60" aria-hidden="true"><path d="M12 36c10-18 34-22 52-14 8 4 14 2 22-6-2 12-8 18-16 20-18 8-40 8-58 0z" fill="#8fc3ff"/><circle cx="30" cy="30" r="2.2" fill="#1d2b44"/><path d="M90 16c4-6 10-8 16-6-4 2-8 6-10 12" fill="#8fc3ff"/><path d="M34 44c6 3 14 3 20 0" stroke="#dbeafe" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
       <div class="task"></div>
     </div>
     <!-- 养成状态条：右键她时出来（等级、称号、进度、几项计数、最近一条回忆），内容由 room.js 按 fish:growth 填 -->
     <div id="growth" role="status" aria-label="啾啾的成长" hidden></div>
   </div>
-  <!-- 标签跟着抽屉定位，独立于舞台命中和人物走位。面板用窗口尺寸，缩小房间也能读。 -->
   <button type="button" id="desk-shares" aria-haspopup="dialog" aria-controls="share-panel" title="书桌上的视频分享" hidden>
     <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
       <rect x="1" y="3" width="18" height="14" rx="4" fill="currentColor"/>
       <path d="M8 6.5 14 10l-6 3.5z" fill="#fff3cf"/>
     </svg>分享
   </button>
-  <!-- 立体预览单独接住镜头和几何点选，书桌仍使用下面同一个对话框。 -->
+  <!-- 小屋画面，接住镜头和几何点选。书桌使用下面的对话框。 -->
   <div id="room3d-view"></div>
-  <button id="room3d-toggle" type="button" aria-controls="room3d-view room3d-controls" aria-expanded="false" hidden>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg>
-    <span>立体预览</span>
-  </button>
   <div id="room3d-controls" hidden>
     <div id="room3d-caption" class="room3d-caption">画画试演</div>
     <div class="room3d-walk-tools">
@@ -111,6 +70,7 @@
     </div>
   </div>
   <div id="room3d-notice" role="status"></div>
+  <button type="button" id="room3d-retry" hidden>重试</button>
   <dialog id="share-panel" aria-labelledby="share-heading" aria-describedby="share-scope">
     <header>
       <h2 id="share-heading">啾啾的分享</h2>
