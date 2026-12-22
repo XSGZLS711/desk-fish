@@ -17,9 +17,9 @@ function standing(lasts={message:3,share:2}) {
     face(){},hands(){},
   })
   let time=0
-  const play=(gesture,seconds)=>Array.from({length:Math.round(seconds*60)},()=>{
+  const play=(gesture,seconds,settled)=>Array.from({length:Math.round(seconds*60)},()=>{
     time+=dt
-    const held=hold.step(time,gesture)
+    const held=hold.step(time,gesture,settled)
     return held&&{...held,action:{...held.action}}
   })
   return {log,play}
@@ -109,6 +109,24 @@ test('活动结束、改去别处或正要离开时收起来，收完不再占�
     for(let i=1;i<end;i++)assert.ok(lower[i].weight<=lower[i-1].weight)
     assert.equal(log.length,1)
     assert.ok(lower.slice(end).every(s=>s===null))
+  }
+})
+test('在飘窗或床上，等坐好躺好、两手空出来才拿起平板，要起身就先收好',()=>{
+  const {play,log}=standing()
+  const seat={...doing('view'),name:'window'}
+  assert.ok(play(seat,1,false).every(s=>s===null))
+  assert.ok(play(seat,1,true).at(-1).ready)
+  assert.equal(play(seat,1,false).at(-1),null)
+  assert.equal(log.length,1)
+})
+test('拿到一半不拿了，或放到一半又要拿，手先慢下来再折回',()=>{
+  const watch=doing('view')
+  for(const swap of [[[watch,.26],[null,.5]],[[watch,1],[null,.3],[watch,.6]]]) {
+    const {play}=standing()
+    const weights=swap.flatMap(([gesture,seconds])=>play(gesture,seconds)).map(s=>s?.weight??0)
+    const speeds=weights.slice(1).map((w,i)=>w-weights[i])
+    assert.ok(Math.max(...speeds)>.04&&Math.min(...speeds)<-.02,'要真的折回')
+    for(let i=1;i<speeds.length;i++)assert.ok(Math.abs(speeds[i]-speeds[i-1])<.02,'第 '+i+' 格手突然调头')
   }
 })
 test('醒着被戳时眯眼歪头再复原，睡着时只嘟囔，不睁眼也不笑',()=>{

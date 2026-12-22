@@ -4,7 +4,9 @@ import {layout} from '../../layout.mjs'
 const {sin,cos,abs,exp,PI,sqrt}=Math
 const smooth=T.MathUtils.smoothstep
 const bell=(x,s)=>exp(-x*x/(s*s))
-export function quiltWarp({weight=0,side=0,breath=0,peel=0}={},top=layout.contact.bed.coverZ-layout.bed.z){
+// low 是被头比睡觉时低多少米。躺着看平板时只盖到腰，肩和袖子旁不用让位，也不用为胸口鼓起来。
+export function quiltWarp({weight=0,side=0,breath=0,peel=0,low=0}={}){
+    const top=layout.contact.bed.coverZ-layout.bed.z+low,snug=1-smooth(low,0,.12)
     const lift=sin(PI*weight)
     // 先将被头的指袢挑高，再越过鞋头。被面、里衬与整圈包缝共用位移，归被时沿同一路径放回。
     const toes=smooth(weight,.003,.046)*(1-smooth(weight,.063,.288))
@@ -22,26 +24,26 @@ export function quiltWarp({weight=0,side=0,breath=0,peel=0}={},top=layout.contac
       const chest=bell(x+.106,.151),knees=bell(x-.209,.143)
       const center=.139+weight*side*.023+.013*sin(x*5)
       const volume=exp(-(((z-center)/(.245+.019*knees))**4))
-      const profile=.151+.109*chest+.046*knees-.101*smooth(x,.463,.704)
+      const profile=.151+(.056+.053*snug)*chest+.046*knees-.101*smooth(x,.463,.704)
       // 侧卧时膝盖上方的被里一起抬起，保持格纹外层和里衬有相同折线。
       y+=weight*.013*side*bell(x-.172,.12)*bell(z-.084,.137)
       y+=weight*(.027*bell(z-.302,.079)*bell(x+.214,.118)-.0056*sin(PI*10*u)+abs(edge)*.009*sin(21*u+8*v))
       y+=weight*drop*(.031+profile*volume+.012*side*edge+.0081*breath*bell(x+.027,.251))*(1-smooth(x,.59,.792))
     }
     // 被头随右前臂滑向床尾，肩峰和面颊之间自然留出空隙。
-    const notch=smooth(weight,.465,.834)*bell(u,.216)*bell(z-.385-.046*side,.112)
+    const notch=snug*smooth(weight,.465,.834)*bell(u,.216)*bell(z-.385-.046*side,.112)
     // 被头沿着泡袖根外绕。整圈连同里衬使用同一平滑裁量，不挪指尖或关节。
     const shoulder=2.03-z+.047*side
     const alongSleeve=smooth(shoulder,1.664,1.77)*(1-smooth(shoulder,1.779,1.865))
-    const rim=smooth(weight,.827,.968)*bell(u,.221)*alongSleeve
+    const rim=snug*smooth(weight,.827,.968)*bell(u,.221)*alongSleeve
     x+=.118*notch+.085*rim
     // 袖子贴在被头内侧，翻边外侧向手掌方向卷起留出指腹支点。
-    const curl=bell(shoulder-1.742,.062)*bell(u,.104)*smooth(weight,.931,.997)
+    const curl=snug*bell(shoulder-1.742,.062)*bell(u,.104)*smooth(weight,.931,.997)
     y+=.037*curl
     // 双层包边在腋下弯回床垫。只增加折边垂量，不挪动表层和手的接触带。
     if(kind==='HeadHem'){
       const bend=smooth(a,.07,1)
-      const hang=bell(shoulder-1.751,.098)*smooth(weight,.923,.996)*(1-smooth(side,.019,.52))
+      const hang=snug*bell(shoulder-1.751,.098)*smooth(weight,.923,.996)*(1-smooth(side,.019,.52))
       y-=.092*hang*bend
       x+=.003*hang*bend
     }

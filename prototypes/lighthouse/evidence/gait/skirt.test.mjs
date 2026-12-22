@@ -64,7 +64,7 @@ function poke(yaw) {
   }
   return most
 }
-for(const style of ['daily','happy','curious','hurry','sleepy','run'])test('走姿 '+style+' 的腿一直在裙子里',()=>{
+for(const style of ['daily','happy','curious','hurry','sleepy','amble','run'])test('走姿 '+style+' 的腿一直在裙子里',()=>{
   let most=-Infinity
   for(let i=0;i<3.6*60;i++) {
     const time=i/60,{yaw}=actor.update({time,style,target:time<.3?null:far})

@@ -1,10 +1,11 @@
 // 坐到弧窗前沿，撑手挪入，先左脚后右脚探上软垫。转头看雨时书仍由腿和两手共同托住。
+// 看视频时同样坐上来，书留在窗台上，撑稳以后两手去捧平板。
 import {turnOut} from './rising.mjs'
 import {loadSeat} from '../support.mjs'
 import { phase } from '@desk/room3d/actor/steps.mjs'
 import { rotate } from '@desk/room3d/actor/rig.mjs'
 import { V,pulse,local,sitStart,landing } from './rest.mjs'
-import {readArms} from './reading.mjs'
+import {readArms,propArms} from './reading.mjs'
 const {cos,sin,PI}=Math
 const enter=8.3,stay=13.1
 // 落脚点在身体前后交替，髋部经过两脚支撑线上方，不能跟着迈出的脚移到极限。
@@ -35,7 +36,7 @@ function release(age,dt){
  const u=k+.083*phase(start,1.75,2.37)*sin(PI*k)**2
  return {duration,leaf:Math.max(0,Math.min(2.37,start*(1-u)+speed*dt*(1-x)**2))}
 }
-function body(t,idle,fade,l,variant,exit,out=0){
+function sit(t,l,out){
  const {seat,yaw}=l.contact.window
  const s=sitStart(l.spots.window,route,t,V(seat[0],0,-1.633),seat[1],true,out)
  const a=phase(t,3.52,4.15),b=phase(t,4.14,4.99),c=phase(t,5.15,5.91)
@@ -65,7 +66,10 @@ function body(t,idle,fade,l,variant,exit,out=0){
  s.look=.25*pulse(t,.11,.45,1.82,2.52)+.33*pulse(t,3.36,4.53,5.5,6.07)
  s.out=out
  turnOut(s,t,false,out)
- loadSeat(s,'window')
+ return loadSeat(s,'window')
+}
+function body(t,idle,fade,l,variant,exit,out=0){
+ const s=sit(t,l,out)
  const book=l.contact.book
  const touch=phase(t,5.99,6.76)
  const move=phase(t,6.71,8.05)
@@ -124,4 +128,16 @@ function expression(a,s){
  a.eyes+=3.96*watch+5*hold*fade*sin(clock*12*PI/13.1+.47)
  a.sweep=.51*move
 }
+// 平板比站着时抬高一掌、放平一些，往怀里收一点，下沿刚好在裙子上方，两臂还弯着。
+// 大半时间盯着屏幕，隔半分钟抬头望一眼海，再朝屋里笑笑。
+const cycle=31.4
+function lounge(t,idle,fade,l,variant,exit,out=0){
+ const s=sit(t,l,out),clock=Math.max(0,idle%cycle-cycle+8.9)
+ const watch=pulse(clock,1.35,3.19,6.59,8.41)*fade
+ const hold=phase(t,5.13,5.91)
+ return Object.assign(s,{reach:0,move:0,flip:0,hold,watch,clock,relax:hold*(.12+.05*watch),
+   free:t>=5.36,ahead:Math.max(watch,pulse(clock,6.49,7.37,8.07,8.88)*fade),desk:{tilt:.4,lift:.155,out:-.045},
+   phase:s.sit<1?'approach':t<5.91?'settle':'view'})
+}
 export const windowVisit={landings:route.map(step=>step[0]),enter,stay,leave:release(stay,0).duration,release,body,expression,arms:readArms}
+export const windowView={landings:windowVisit.landings,enter:5.95,stay,leave:.66,body:lounge,expression,arms:propArms}

@@ -81,6 +81,37 @@ test('作息说在睡就去睡，手上有真事时先做事，叫醒后至少�
   assert.equal(nap.next({time:0,asleep:false}),null)
   assert.equal(nap.next({time:1,asleep:null}).job.site,'bed')
 })
+test('坐着、躺着看视频时，两段之间空一会儿不起身，空久了才走，来了别的事照样马上接',()=>{
+  const seated=()=>{
+    const told=[],duty=createDuty(event=>told.push(event))
+    duty.perform({activity:'view',id:1})
+    const {job}=duty.next({time:0,cosy:true})
+    duty.perform({activity:'idle',id:2})
+    return {told,duty,job}
+  }
+  const {told,duty,job}=seated()
+  for(const time of [1,8,20]) {
+    assert.equal(duty.next({time,cosy:true}).job,job)
+    assert.equal(job.activity,'view','手里还是刚才那段')
+    duty.tell('ready')
+  }
+  assert.deepEqual(told,[],'空着的时候不替下一段报进度')
+  duty.perform({activity:'browse',id:3})
+  assert.equal(duty.next({time:21,cosy:true}).job,job,'接着看，不用重新坐过来')
+  duty.perform({activity:'idle',id:4})
+  assert.equal(duty.next({time:40,cosy:true}).job,job,'从刚才那段看完重新数')
+  assert.deepEqual(duty.next({time:60,cosy:true}),{leave:job})
+  assert.equal(duty.next({time:60.1,cosy:true}),null)
+  const standing=seated()
+  assert.deepEqual(standing.duty.next({time:1}),{leave:standing.job},'站着看的照旧放下')
+  for(const [activity,site] of [['message','device'],['translate','desk']]) {
+    const {duty}=seated()
+    duty.perform({activity,id:9})
+    assert.deepEqual([duty.next({time:1,cosy:true}).job.activity,duty.job.site],[activity,site])
+  }
+  const sleepy=seated()
+  assert.equal(sleepy.duty.next({time:1,asleep:true,cosy:true}).job.site,'bed','困了就睡')
+})
 test('每一步只报一次，换了活动以后旧的那一步不再算数',()=>{
   const told=[]
   const duty=createDuty(event=>told.push(event))

@@ -12,9 +12,9 @@ const leg = sign => sign > 0 ? 'L' : 'R'
 
 // 只在自由走动中使用。切换时记下此刻的混合结果，连续点选也只保留一段过渡。
 const blendTime = .38, peekTime = .23
-const styles = ['hurry', 'happy', 'sleepy', 'curious','run']
+const styles = ['hurry', 'happy', 'sleepy', 'curious','run','amble']
 // 一步最远迈多少。照现成走路动作的比例，脚掌落点相隔约腿长的八成五，后腿才伸得到身后。
-const longest = { daily: .345, happy: .355, hurry: .36, curious: .32, sleepy: .23 }
+const longest = { daily: .345, happy: .355, hurry: .36, curious: .32, sleepy: .23, amble: .27 }
 const moods = new Map(['daily', ...styles].map(style =>
   [style, Object.fromEntries(styles.map(key => [key, Number(key === style)]))]))
 function moodAt({ style, blend }, time) {
@@ -90,7 +90,7 @@ function plan(state, target, floorY, changing) {
     last = { ...landing, at: state.peek, probe: true }
     steps.push(last)
   }
-  const tempo = style === 'hurry' ? .83 : style === 'happy' ? .94 : style === 'sleepy' ? 1.17 : 1
+  const tempo = style === 'hurry' ? .83 : style === 'happy' ? .94 : style === 'sleepy' ? 1.17 : style === 'amble' ? 1.24 : 1
   function step(mark, sign, duration, active, run=0) {
     const next = { ...last, mark, sign, run, at: last.at + duration * tempo, active, probe: false,
       [leg(sign)]: plant(mark, sign, floorY), vx: 0, vz: 0, spin: 0 }
@@ -118,8 +118,15 @@ function plan(state, target, floorY, changing) {
     const dx = to.x - from.x, dz = to.z - from.z
     const distance = Math.hypot(dx, dz)
     if (distance < 1e-6) continue
-    const angle = Math.atan2(dx, dz) - from.yaw
+    const angle = (to.tread ? to.yaw : Math.atan2(dx, dz)) - from.yaw
     const delta = Math.atan2(Math.sin(angle), Math.cos(angle))
+    if (to.tread) {
+      // 闲逛的路线一点就是一步，转弯摊在每一步里，中途不收脚。
+      const pace = .37 + .115 * phase(distance, .045, .23)
+      step({ x: to.x, z: to.z, yaw: from.yaw + delta, track: .012 },
+        last.active ? -last.sign : Math.sign(delta) || 1, pace + (last.active ? 0 : .035), 1)
+      continue
+    }
     // 在正后方约两度内，以当前支撑脚确定转向，微小的点选误差不让她反复换边。
     const turn = Math.abs(delta) > Math.PI - .04 && Math.sign(delta) === (last.sign ?? -1)
       ? delta - Math.sign(delta) * 2 * Math.PI : delta
@@ -183,7 +190,7 @@ function plan(state, target, floorY, changing) {
       // 胯肩反摆、裙摆、手腕和发梢共用步幅权重。步子放慢时，相应收小动作。
       const approach = style === 'curious' && to === route.at(-1) ? .18 * phase(i, count - 3, count - 1) : 0
       const duration = pace + (i < span ? correction : 0) + approach
-      const effort = (.54 + .46 * phase(length, .05, running || style === 'sleepy' ? .22 : .29)) * Math.sqrt(pace / duration)
+      const effort = (.54 + .46 * phase(length, .05, running || style === 'sleepy' || style === 'amble' ? .22 : .29)) * Math.sqrt(pace / duration)
       // 直道够三步才起跑，折角处先收着。末步只放缓，不再腾空。
       const run = running ? (i < count - 1 ? 1 : .45) * (1 - phase(size, .4, 1.23) * (1 - phase(i, 0, 2))) : 0
       step(mark, sign, duration * (1 - .39 * run), Math.min(1, effort), run)
@@ -254,7 +261,7 @@ function facing(a, b, time) {
 }
 
 function poseAt([a, b = a, c = b], t, mood) {
-  const { hurry, happy, sleepy } = mood
+  const { hurry, happy, sleepy, amble } = mood
   const duration = b.at - a.at
   const u = duration ? Math.max(0, Math.min(1, (t - a.at) / duration)) : 0
   const sign = b.probe || !duration ? 0 : b.sign
@@ -282,7 +289,8 @@ function poseAt([a, b = a, c = b], t, mood) {
   p.x += curve(a.x, b.x, a.vx, b.vx, duration, u)
   p.z += curve(a.z, b.z, a.vz, b.vz, duration, u)
   p.y = .475 - (mix(.042, .024, run) - mix(.044, .021, run) * rise) * active + mix(floor(a), floor(b), w)
-  p.y += active * (happy * (.010 * rise - .006) - sleepy * (.004 + .009 * rise))
+  // 捧着屏幕边走边看时步子小，身子放稳，画面不跟着一颠一颠。
+  p.y += active * (happy * (.010 * rise - .006) - sleepy * (.004 + .009 * rise) + amble * (.018 - .024 * rise))
   p.y -= .005 * load * load
   // 走着时身子略领先两脚中点。小跑更靠前，触地后沉下，再蹬起腾空。
   p.addScaledVector(new Vector3(Math.sin(yaw), 0, Math.cos(yaw)), .026 * active + .052 * run)
