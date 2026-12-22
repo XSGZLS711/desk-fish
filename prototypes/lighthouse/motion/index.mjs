@@ -173,7 +173,6 @@ function poseArms(rig,pose,a) {
       trail:.086+.061*sign*soft+.09*open+(.147*sign*Math.cos(cycle-.5)-.09)*active})
   }
   // 平时手指松松地弯着，小跑半握拳。两手在身前交叠时左手轻轻搭在右手上。
-  // 小跑时松松地握着拳。
   const fist=.8*(pose.run??0)*active,fold=a.foldHands??0
   rig.hands.L.set('relaxed').toward('fist',fist).toward('foldOver',fold)
   rig.hands.R.set('relaxed').toward('fist',fist).toward('foldUnder',fold)
