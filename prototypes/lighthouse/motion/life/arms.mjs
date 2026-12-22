@@ -60,6 +60,34 @@ export function guideArm(rig,side,goal,palm,amount,support=.3,elbow=-.026,arc=.0
  hand.quaternion.copy(fore.getWorldQuaternion(Q()).invert().multiply(q0))
  alignPalm(rig,side,1,wristStart*(1-amount)+.36*amount,foreStart*(1-amount)+.93*amount)
 }
+// 坐着、躺着时把手从支撑的地方送到平板边上。腕往外、往上绕开裙子，手掌、肘尖和两节胳膊的滚转
+// 都从眼下的样子平着过去，两头分别等于原来的姿势和握好的姿势。
+export function handover(rig,side,wrist,palm,amount){
+ const upper=joint(rig,'UpperArm'+side),fore=joint(rig,'Forearm'+side),hand=joint(rig,'Hand'+side)
+ const n=side==='L'?1:-1,space=rig.root.quaternion.clone().invert()
+ const at=b=>rig.root.worldToLocal(b.getWorldPosition(V()))
+ const roll=b=>{const a=spin(b.quaternion);return n*Math.atan2(Math.sin(a),Math.cos(a))}
+ const line=()=>at(hand).sub(at(upper)).normalize()
+ const flat=(p,axis)=>p.addScaledVector(axis,-axis.dot(p)).normalize()
+ const elbow=()=>flat(at(fore).sub(at(upper)),line())
+ const from=at(hand),q=hand.getWorldQuaternion(Q()).premultiply(space),old=elbow(),start=line(),h=roll(hand),f=roll(fore)
+ rig.hold(side,wrist,palm,1)
+ if(!(amount<1))return
+ const bent=elbow(),end=line(),near=(a,b)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*amount,wristRoll=near(h,roll(hand)),foreRoll=near(f,roll(fore))
+ from.lerp(wrist,amount).addScaledVector(V(n*.8,.7,.1),.35*Math.sin(Math.PI*amount))
+ rig.hold(side,from,q.slerp(palm,amount),1)
+ const axis=line(),now=elbow()
+ // 两头的肘尖各自平移到眼下这条肩腕线上，再按夹角匀着转过去。
+ const bring=(p,own)=>p.applyQuaternion(Q().setFromUnitVectors(own,axis))
+ bring(old,start);bring(bent,end)
+ const swing=Math.atan2(axis.dot(old.clone().cross(bent)),old.dot(bent))
+ const goal=old.applyAxisAngle(axis,swing*amount)
+ const keep=hand.getWorldQuaternion(Q()),turn=Q().setFromAxisAngle(axis,Math.atan2(axis.dot(now.clone().cross(goal)),now.dot(goal)))
+ const world=upper.getWorldQuaternion(Q()).premultiply(space).premultiply(turn).premultiply(rig.root.quaternion)
+ upper.quaternion.copy(upper.parent.getWorldQuaternion(Q()).invert().multiply(world))
+ hand.quaternion.copy(fore.getWorldQuaternion(Q()).invert().multiply(keep))
+ alignPalm(rig,side,1,wristRoll,foreRoll)
+}
 export function easeBend(rig,side,limit,weight){
  if(!weight)return
  const hand=joint(rig,'Hand'+side)
@@ -192,7 +220,10 @@ export function swingArms(rig,p){
  const near=1-phase(Math.hypot(dx,dz),.46,.715)
  const sideways=dx*Math.cos(p.yaw)-dz*Math.sin(p.yaw)
  const mix=(walk,run)=>walk*(1-r)+run*r
- const size=mix(1.08+.28*happy+.12*hurry-.45*sleepy,.80)
+ // 起跑时先屈肘再收拢，拳头不从裙面上蹭过去。
+ const tuck=phase(r,.35,1)
+ // 起步、收步和原地转身迈得小，手臂也摆得小，走开了再甩起来。
+ const size=mix((1.54+.16*happy+.08*hurry-.77*sleepy)*(.4+.6*w),.80)
  const bent=.26*hurry+.13*happy-.06*sleepy
  for(const side of ['L','R']){
    const n=side==='L'?1:-1
@@ -212,7 +243,7 @@ export function swingArms(rig,p){
    // 困倦时手臂低垂，赶路急停时转弯的手肘仍向外摆，给这两段多留一点空间。
    const margin=.17+.23*sleepy+.39*hurry*(p.turning??0)
    const close=near*phase(n*sideways,.194,.396)*(1-r)*margin
-   const out=mix(.385+.04*happy-.13*ahead-.025*ahead**2,-.10-.225*ahead)
+   const out=(.385+.04*happy-.13*ahead-.025*ahead**2)*(1-tuck)+(-.10-.225*ahead)*tuck
    aim(upper,up,mix(-.07-.06*hurry-.05*sleepy,-.47)+arm,mix(.62-.10*ahead,.645-.13*ahead)-.67*close)
    aim(elbow,down,mix(.36,1.28)+bent+fore,out-close)
    const goal=rotate(-(mix(.40,1.36)+bent+.8*lag),n*mix(-.24,-.16),Math.PI+n*(.62*out-.5*close))

@@ -37,8 +37,8 @@ function walk(style) {
   for(let i=0;i<900;i++) {
     const state=actor.update({time:clock+=1/60,style,target:i<30?from:to})
     if(i>60&&!state.moving)break
-    // 只看走稳以后的中段，起步、转身和收步不算。
-    if(i<60||Math.abs(state.z)>.45||Math.abs(Math.sin(state.yaw))>.02)continue
+    // 只看走稳以后的中段，起步、转身和收步不算。小跑的头两步手还在往里收，也不算。
+    if(i<60||Math.abs(state.z)>.45||Math.abs(Math.sin(state.yaw))>.02||style==='run'&&Math.abs(state.z-from.z)<.65)continue
     const [left,right]=wrists()
     width.push(left.x-right.x)
     reach.push(left.z,right.z)

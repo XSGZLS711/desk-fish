@@ -132,13 +132,24 @@ function gestureIndex(rig,k,release){
    }
  }
 }
-export function readArms(rig,s){
- left(rig,s)
- right(rig,s)
+function cuff(rig,s){
  rig.poseFingers(1,0,0,1-.95*phase(s.at,1.97,2.75))
  // 上臂抬起时保留荷叶边包住上臂，原握笔缩袖幅度仅在窗座减小。
  const sleeve=rig.root.getObjectByName('21__右泡袖')
  sleeve.morphTargetInfluences[0]*=1-.816*phase(s.at,2,2.74)
+}
+// 只撑着软垫挪进去坐稳，不去拿书。
+export function propArms(rig,s){
+ for(const side of ['L','R']){
+   const {p,q}=ground(side,s)
+   carry(rig,s,side,at(s,p),q,phase(s.at,1.97,2.75),side==='R'?.46*pulse(s.at,3.42,3.78,3.92,4.26):0,side==='L'?-.029:-.019)
+ }
+ cuff(rig,s)
+}
+export function readArms(rig,s){
+ left(rig,s)
+ right(rig,s)
+ cuff(rig,s)
  gestureIndex(rig,s.flip,s.out??0)
  const fold=pulse(s.at,6.616,6.903,7.395,7.764)
  if(fold){

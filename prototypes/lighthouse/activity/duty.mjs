@@ -11,22 +11,24 @@ export const excuse=name=>papers.includes(name)?'等她把这份译稿写完吧'
 const mood={desk:'hurry',phone:'hurry',tablet:'curious',bed:'sleepy'}
 export const gaitOf=name=>mood[deviceOf(name)??siteOf(name)]
 // 站稳多久才接着看视频或去睡。叫醒以后至少陪你这么久，起身的时间另算。
-const breather=6,visit=30
+// 坐着、躺着看视频时，两段之间空一会儿不急着起来。
+const breather=6,visit=30,linger=25
 
 export function createDuty(report) {
-  let command={activity:'idle',id:0},job=null,restAt=0,awakeUntil=-Infinity
+  let command={activity:'idle',id:0},job=null,restAt=0,awakeUntil=-Infinity,busyAt=-Infinity
   const told=new Set()
   function wanted(time,asleep) {
     const {activity}=command
     if(siteOf(activity)&&activity!=='sleep')return activity
     return (asleep??activity==='sleep')&&time>=awakeUntil?'sleep':'idle'
   }
-  // busy 表示你点的活动还在进行，或者她还没站稳。own 是她自己安排的，可以打断。
-  function next({time,asleep=null,busy=false,own=false}) {
+  // busy 表示你点的活动还在进行，或者她还没站稳。own 是她自己安排的，可以打断。cosy 是正坐着、躺着看视频。
+  function next({time,asleep=null,busy=false,own=false,cosy=false}) {
     const activity=wanted(time,asleep),site=siteOf(activity)
     const same=job&&job.site===site&&(site!=='desk'||job.id===command.id)
     if(!same) {
       const before=job
+      if(before&&!site&&cosy&&time<busyAt+linger)return {job}
       job=null
       if(!site)return before?{leave:before}:null
       if(!pressing(activity)&&!before&&busy&&!own){restAt=time+breather;return null}
@@ -35,6 +37,7 @@ export function createDuty(report) {
     }
     job.activity=activity
     job.command=command
+    busyAt=time
     return {job}
   }
   return {

@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 翻译 PDF（便携式文档） | 到画桌坐下，从笔座取笔，一行行写译稿。隔几行看一眼原稿，卡住了抬头想一想，写满就换页。完成后写完手上这一行，把稿子转过来双手举给你看，再放到写好的那叠上 | 在菜单栏点「翻译 PDF…」并选择文件。打开房间时已经在翻，她就已经在写，省去接稿 |
 | 新留言和回复 | 站在屋子中间拿手机读信、打字、等待，再抬眼回应 | 只有对应的非空回复写进记录才显示「已写下回复」。读信后去查视频时先收起手机 |
-| 视频、字幕和评论 | 捧平板挑视频、看视频、读字幕、翻评论、写草稿或评论 | 按已有工具状态区分。写评论的动作不能证明已发送 |
+| 视频、字幕和评论 | 捧平板挑视频、看视频、读字幕、翻评论、写草稿或评论。看久了会[换地方](#看视频时换着地方看) | 按已有工具状态区分。写评论的动作不能证明已发送 |
 | 新分享 | 把平板转向你 | 只认明确标记、时间有效、视频编号和原话齐全的新分享。普通聊天里的链接不会触发 |
 | 睡觉 | 上床盖好被子，屋里熄灯，窗外是月夜 | 有作息时以作息为准，桥说的休眠也可能只是白天发呆 |
 
@@ -25,6 +25,16 @@
 - 你拖动过镜头，或者正在塔外、俯看时，她自己去忙不会把镜头拉回来。
 
 规则在 [duty.mjs](../prototypes/lighthouse/activity/duty.mjs)。
+
+### 看视频时换着地方看
+
+她先站着看 36 秒，再捧着平板慢慢绕屋子走一圈，然后去飘窗坐 96 秒，偶尔抬头望海。起来站一会儿、再走一圈，最后上床躺着看两分钟，从头轮起。时长从她到了、拿稳平板才开始数，中途被叫走就停表。推开门时她可能正站着、坐着或躺着，由这件事的编号决定。
+
+- **来信、分享和译稿**照样先做。她收好平板，起身回屋子中间或去画桌，做完再接着看。
+- **两段视频之间**空不到 25 秒，她坐着、躺着不起来。
+- **躺着看到睡觉时间**，平板收起来，拉上被子就地睡。你点「上床睡觉」也一样。她坐在飘窗看视频时点「窗边读书」，她先收好平板再拿书。
+
+路线和时长在 [roam.mjs](../prototypes/lighthouse/activity/roam.mjs)。
 
 ### 什么时候递回译稿
 
@@ -79,9 +89,10 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 ## 改动作和陈设
 
 - **写译稿**的节奏、每行长短、抬笔和举稿时间在 [draft.mjs](../prototypes/lighthouse/motion/seat/draft.mjs)，手机和平板的拿放在 [device.mjs](../prototypes/lighthouse/motion/device.mjs)，戳她的反应在 [poke.mjs](../prototypes/lighthouse/motion/life/poke.mjs)。
-- **走路和小跑**分四处。落脚点、步长和身子起伏在 [walk.mjs](../prototypes/lighthouse/motion/walk.mjs)，脚跟先着地再滚到前掌在 [stride.mjs](../prototypes/lighthouse/motion/stride.mjs)，手臂在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)。手臂摆动的节奏在 [gait.mjs](../prototypes/lighthouse/motion/gait.mjs)，取自 Quaternius 的 [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)（CC0），她的短臂和大裙摆另定了平均位置。
+- **坐着、躺着看平板**的身子和被子在 [window.mjs](../prototypes/lighthouse/motion/life/window.mjs) 的 `windowView` 和 [bed.mjs](../prototypes/lighthouse/motion/life/bed.mjs) 的 `view`。平板放哪由里面的 `desk` 定，`tilt` 是放平多少，`lift` 是抬高，`out` 是离身子多远。手从撑着的地方送到平板边上走 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs) 的 `handover`。改完跑 [roam.test.mjs](../prototypes/lighthouse/evidence/gait/roam.test.mjs)，它查平板拿没拿稳、手臂绷没绷直、有没有穿衣服和被子、半路叫走时关节跳不跳。
+- **走路和小跑**分五处。落脚点、步长和身子起伏在 [walk.mjs](../prototypes/lighthouse/motion/walk.mjs)，脚跟先着地再滚到前掌在 [stride.mjs](../prototypes/lighthouse/motion/stride.mjs)，手臂在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)，后发跟着步子荡在 [fringe/stride.mjs](../prototypes/lighthouse/portrait/fringe/stride.mjs)，胯、肩和裙摆在 [index.mjs](../prototypes/lighthouse/motion/index.mjs)。捧着平板走用 `amble`，步子小，身子放稳。手臂摆动的节奏在 [gait.mjs](../prototypes/lighthouse/motion/gait.mjs)，取自 Quaternius 的 [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)（CC0），她的短臂和大裙摆另定了平均位置。
 - **垂在两侧的手**也在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)，`loosen` 管手指的弯度，`restHands` 管站着时两手放在哪和那几个小动作。站着时手挨着裙边，跟着胯一起转。胳膊垂下或往后摆时，腰后的飘带和裙侧会让开，在 [ribbon.mjs](../prototypes/lighthouse/motion/life/ribbon.mjs)。
-- 改完姿势跑两组测试。[stride.test.mjs](../prototypes/lighthouse/evidence/gait/stride.test.mjs) 查脚跟先着地、身子不顿、改道时手不猛甩，[arms.test.mjs](../prototypes/lighthouse/evidence/arms.test.mjs) 查两手离身子多远、有没有穿裙子。数字只能防倒退，自然不自然要连着看画面。
+- 改完姿势跑三组测试。[stride.test.mjs](../prototypes/lighthouse/evidence/gait/stride.test.mjs) 查步子迈多大、脚跟先着地、身子不顿、改道时手不猛甩，[skirt.test.mjs](../prototypes/lighthouse/evidence/gait/skirt.test.mjs) 查腿有没有从裙子里钻出来，[arms.test.mjs](../prototypes/lighthouse/evidence/arms.test.mjs) 查两手离身子多远、有没有穿裙子。数字只能防倒退，自然不自然要连着看画面。
 - **镜头**在 [camera.mjs](../prototypes/lighthouse/camera.mjs) 的 `presets`，`device` 是看手机和平板时的近景。
 - **陈设和鲸鱼**用 Blender 分区重建，见[样屋说明](../prototypes/lighthouse/README.md#blender-建模)。软墩上的鲸鱼是[蓝鲸版](../prototypes/lighthouse/blue-whale/README.md)。
 
@@ -102,4 +113,4 @@ node --test "prototypes/lighthouse/**/*.test.mjs"
 - **打包后的应用**：用 `npm run dist` 打出 arm64 应用，再把里面的代码和素材放进同版本的 Linux Electron 33.4.11 打开。看过进屋、捧平板看视频、翻译到一半进屋、递稿、夜里睡着、成长条、笔记本、戳她，以及 960 到 320 像素宽的窗口。
 - **源码目录**：另看过接稿到递稿、来信和回信、分享、捧平板、睡觉和叫醒，以及藏起窗口 31 秒后重开。
 
-**没有在 Mac 上打开过，也没有测实际帧率、耗电和长时间运行。**
+**在 Mac 上只开过用假数据的试用版，没有量过实际帧率、耗电和长时间运行。**
