@@ -122,6 +122,7 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 - **屋里能放东西的地方**在 [places.mjs](../prototypes/lighthouse/activity/places.mjs)，一处写一段：东西的位置和朝向，她站多远，弯腰弯多少。两只小木架照着这里的位置搭，在 [stands.mjs](../prototypes/lighthouse/studio/stands.mjs)。加了新的一处，[模型测试](../prototypes/lighthouse/art/verify/assembly.test.mjs)会查东西有没有悬空或陷进家具。
 - **拿、放、掏和揣**的快慢在 [handling.mjs](../prototypes/lighthouse/motion/handling.mjs)，弯腰在 [reach.mjs](../prototypes/lighthouse/motion/life/reach.mjs)。东西始终是同一件，先定它在哪，手再按它身上的握点跟过去。坐下和躺下时平板怎么让开，由飘窗和床的 `roomy`（怀里放得下）、`spare`（右手腾得开）和 `desk` 里的 `cup`、`elbows`（手腕和胳膊肘）定。改完跑 [handling.test.mjs](../prototypes/lighthouse/evidence/handling.test.mjs)，它查东西是不是等手捏住才动、放得准不准、一路上手腕歪没歪。
 - **围裙上的小兜**在 [pouch.mjs](../prototypes/lighthouse/portrait/pouch.mjs)：兜口在哪、多宽多深、鼓多高都是开头几个数，针脚和影子照同样的数画。她坐下、躺下时裙子会按层重新叠过，小兜的 `loft` 记着每一点要比围裙高多少，缝边不动，往里才松开。改了裙子、坐姿或步态，跑 [pouch.test.mjs](../prototypes/lighthouse/evidence/pouch.test.mjs)，它查小鲸鱼有没有被围裙盖住、兜边有没有翘起来。
+- **坐下、起身时的裙子**在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。大腿还斜着往下时，前片贴着大腿的斜度垂，放平了才摊到膝上。同一套算法在着色器和脚本里各有一份，要一起改。改完跑 [hem.test.mjs](../prototypes/lighthouse/evidence/hem.test.mjs)，它查裙边有没有自己往上掀、大腿有没有露出来。
 - **镜头**在 [camera.mjs](../prototypes/lighthouse/camera.mjs) 的 `presets`，`device` 是看手机和平板时的近景。
 - **陈设和鲸鱼**用 Blender 分区重建，见[样屋说明](../prototypes/lighthouse/README.md#blender-建模)。软墩上的鲸鱼是[蓝鲸版](../prototypes/lighthouse/blue-whale/README.md)。
 
