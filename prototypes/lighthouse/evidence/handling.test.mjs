@@ -1,5 +1,5 @@
 // 走到架子前、床边、桌角，把平板和手机拿起来再放回去，手机还要从口袋里掏出来、揣回去。用真实骨架、家具和东西从头演一遍，逐格量。
-// 东西只在手指捏住以后才动，拿起放下的那一刻不跳。手腕往拇指那边只能歪一点，手臂不绷直。旁边那样横着挪一步就到。
+// 东西只在手指捏住以后才动，拿起放下的那一刻不跳。手腕往拇指那边只能歪一点，手臂不绷直，换手时手指不从平板里穿。旁边那样横着挪一步就到。
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {glb,T} from '../motion/model-test.mjs'
@@ -23,7 +23,7 @@ async function enter() {
   const bone=name=>actor.root.getObjectByName(name),at=name=>bone(name).getWorldPosition(V())
   const things={tablet:'desk',phone:'pocket'},order={target:null,errand:null}
   let frame=0,state
-  const her={actor,scene,parts,items,things,time:()=>frame/hz,
+  const her={actor,scene,parts,items,things,order,time:()=>frame/hz,
     step(){state=actor.update({time:++frame/hz,things,...order});scene.updateMatrixWorld(true);return state},
     rest(seconds){for(let i=0;i<seconds*hz;i++)her.step()},
     walk(to,visit){
@@ -149,6 +149,44 @@ test('抱着平板从画桌走到床边，左手一直搂在平板外面，右�
   const {bend,lean,stretch}=hold.r
   assert.ok(bend[0]>30&&bend[1]<56&&lean[0]>-10&&lean[1]<20&&stretch[1]<.94,'搂着的手不顺 '+hold.text())
   assert.ok(free.r.lean[0]>-25&&free.r.lean[1]<20,'空着的手不顺 '+free.text())
+})
+
+test('抱着换成捧着，躺着搂住它睡着再醒来，拇指都从平板边框外面绕，不从中间穿过去',async()=>{
+  const her=await enter(),{order,items:{tablet},actor:{root}}=her,last={},passes=[]
+  her.things.tablet='hand'
+  const job=(activity,id)=>({site:activity==='sleep'?'bed':'device',activity,command:{activity,id}})
+  // 拇指尖在屏幕和后盖两面之间来回时，看它经过平板那个平面的一刻离边框多远。
+  function play(seconds) {
+    for(let i=0;i<seconds*hz;i++) {
+      her.step()
+      const back=tablet.getWorldQuaternion(Q()).invert(),centre=tablet.getWorldPosition(V())
+      for(const side of ['L','R']) {
+        const [knuckle,tip]=['Thumb02','Thumb03'].map(name=>root.getObjectByName(name+side).getWorldPosition(V()).sub(centre).applyQuaternion(back))
+        tip.add(tip.clone().sub(knuckle).multiplyScalar(.8))
+        const was=last[side]
+        last[side]=tip
+        if(was&&was.z*tip.z<0)passes.push({side,time:her.time(),out:Math.abs(was.clone().lerp(tip,was.z/(was.z-tip.z)).x)-.125})
+      }
+    }
+  }
+  play(1.2)
+  order.gesture={name:'device',at:her.time(),job:job('view',1)}
+  play(1.2)
+  order.gesture.until=her.time()
+  play(1.2)
+  assert.equal(passes.filter(p=>p.side==='L').length,3,'抱进怀里，捧起来，再抱回去')
+  order.gesture=null
+  her.walk(layout.spots.bed)
+  order.gesture={name:'bed',at:her.time(),hold:true,variant:'tablet',job:job('view',2)}
+  play(10)
+  const before=passes.length
+  order.gesture.job=job('sleep',3)
+  play(2)
+  order.gesture.job=job('view',4)
+  play(2)
+  assert.deepEqual(passes.slice(before).map(p=>p.side).sort(),['L','L','R','R'])
+  console.log('拇指离边框 mm',passes.map(p=>p.side+(p.out*1000).toFixed(0)).join(' '))
+  for(const {side,time,out} of passes)assert.ok(out>.006,side+' '+time.toFixed(2)+' 秒，拇指从平板里穿过去')
 })
 
 test('放好平板接着放手机，脸朝着画桌横着挪两小步，不转圈，两脚不交叉',async()=>{

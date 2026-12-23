@@ -59,7 +59,7 @@ export function carry({rig,social,hosts={},scene}){
   const embrace={at:fromHip(hug.at).add(hip),turn:rotate(hug.lean,0,0)}
   const wrap=place('L',table.tabletHug),flat=place('L',table.handsetPocket)
   const over=place('L',table.tabletHugOver),under=place('R',table.tabletHugUnder)
-  const look=slide(raise,lower),clasp=slide(.62,.46),aid=slide(.62,.62)
+  const look=slide(raise,lower),clasp=slide(.70,.68),aid=slide(.62,.62)
   aid.set(1)
   const size=Object.fromEntries(names.map(name=>[name,items[name].scale.x]))
   const at=Object.fromEntries(names.map(name=>[name,null]))
@@ -180,15 +180,15 @@ export function carry({rig,social,hosts={},scene}){
     const both=phase(seat?.both??0,.12,1)
     let left=0
     if(clasp){
-      // 抱进怀里：平板先贴过来，左手绕过边框搂到外面，搂稳了右手才松开。
+      // 抱进怀里：平板先贴过来，左手绕过边框搂到外面，搂稳了右手才松开。半路往外让开，拇指从边框外面绕，不从平板里穿。
       const near=phase(clasp,0,.82),chest=along(1,seat?{lift:.4*seat.lift*weight}:{},pose.chest)(embrace)
       body=lerp(body,chest,near)
       left=phase(clasp,.08,.72)
       grips.L=lerp(grips.L,lerp(wrap,over,both),left)
-      grips.L.at.add(V(.13,0,.07).multiplyScalar(sin(PI*left)))
+      grips.L.at.add(V(.32,0,.04).multiplyScalar(sin(PI*left)))
       if(both){
         grips.R={...lerp(grips.R,under,left),weight:grips.R.weight}
-        grips.R.at.add(V(-.13,0,.07).multiplyScalar(sin(PI*left)))
+        grips.R.at.add(V(-.32,0,.04).multiplyScalar(sin(PI*left)))
       }
       grips.R.weight*=1-phase(clasp,.62,1)*(1-both)
     }
