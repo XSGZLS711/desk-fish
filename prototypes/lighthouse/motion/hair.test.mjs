@@ -1,10 +1,10 @@
 // 头发的弹簧骨。搭一副只有头、身子和三列发骨的架子来算，不读模型，没有私有素材也能跑。
-// 真实的头发、身子和家具在 evidence/hair.test.mjs 里查。
+// 坐下、躺下以后换上的那一副在 strands.test.mjs 里查，真实的头发、身子和家具在 evidence/hair.test.mjs 里查。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import './alias.mjs'
 const T=await import('three')
-const {layout}=await import('../layout.mjs'),{springs}=await import('../portrait/hair/springs.mjs'),{lay}=await import('../portrait/hair/resting.mjs')
+const {layout}=await import('../layout.mjs'),{springs}=await import('../portrait/hair/springs.mjs')
 const {VRMSpringBoneManager:Manager}=await import('@desk/spike3d/vendor/three-vrm-springbone.module.js')
 const V=(...a)=>new T.Vector3(...a)
 const columns=[-24,0,24],rows=7,length=.46
@@ -37,14 +37,12 @@ function enter({x=0,y=.475,z=0,yaw=0}={}) {
   const {follow}=springs({root,bones},skeleton,{columns,rows,tips},layout)
   const now=()=>chain.slice(1).map(b=>b.getWorldPosition(V()))
   return {root,now,
-    // 每一节外面那一层朝着哪边。
-    faces:()=>chain.slice(1).map((b,i)=>{const a=T.MathUtils.degToRad(columns[Math.floor(i/rows)]);return V(Math.sin(a),0,-Math.cos(a)).transformDirection(b.matrixWorld)}),
     // 离捏好的位置最远多少米，头怎么转就跟着怎么转。
     off:()=>Math.max(...now().map((p,i)=>p.distanceTo(home[i].clone().applyMatrix4(bones.Head.matrixWorld)))),
     step(time,pose={}) {
       root.position.set(pose.x??x,pose.y??y,pose.z??z);root.rotation.y=pose.yaw??yaw
       root.updateMatrixWorld(true)
-      follow(time,pose.seat)
+      follow(time,pose.seat,!!pose.seat)
     }}
 }
 
@@ -96,24 +94,23 @@ test('挡头发的身子跟着她走，她在哪就在哪',()=>{
     for(const o of shapes)assert.ok(p.copy(o.shape.offset).applyMatrix4(o.parent.matrixWorld).distanceTo(q.setFromMatrixPosition(o.colliderMatrix))<1e-6,o.parent.name)
   }
 })
-// 站到后脑正好落在枕头上、靠垫前的地方，慢慢躺下、靠下，待上二十秒，起来走回屋子中间。
-for(const [site,how,spot] of [['bed','recline',{x:2.03,y:.1,z:-.21}],['window','nestle',{x:-.627,y:.58,z:-2.02,yaw:1.08}]])test('在 '+site+' 上头发照摆好的样子铺开，待多久都不拧，起来又回到原样',()=>{
-  const her=enter(spot),lines=lay(site,columns),{smoothstep}=T.MathUtils,moments=[]
-  let before,step=0
-  for(let i=0;i<=32*60;i++) {
-    const t=i/60
-    const back=smoothstep(t,24.5,27),{lerp}=T.MathUtils
-    her.step(t,{x:lerp(spot.x,0,back),y:lerp(spot.y,.475,back),z:lerp(spot.z,0,back),seat:{support:{site},[how]:smoothstep(t,1,2.5)*(1-smoothstep(t,24,25.5))}})
+// 走到后脑正好落在枕头上、靠垫前的地方，待上十秒，再走回屋子中间。这时看得见的是另一副头发，由它让开家具。
+for(const [site,spot] of [['bed',{x:2.03,y:.1,z:-.21}],['window',{x:-.627,y:.58,z:-2.02,yaw:1.08}]])test('坐到 '+site+' 上以后，家具不推平时这一副，由它自己垂着；起来又回到原样',()=>{
+  const {smoothstep,lerp}=T.MathUtils,yaw=spot.yaw,her=enter({yaw}),free=enter({yaw,y:spot.y})
+  let before,step=0,apart=0
+  for(let i=0;i<=20*60;i++) {
+    const t=i/60,there=smoothstep(t,.5,2.5)*(1-smoothstep(t,12.5,15)),lying=site==='bed'?smoothstep(t,2,3.5)*(1-smoothstep(t,12,13)):0
+    const seat=t<15.5&&{support:{site},recline:lying}
+    her.step(t,{x:spot.x*there,y:lerp(.475,spot.y,there),z:spot.z*there,seat})
+    // 屋子中间没有家具，在那里原地待着的是另一个。
+    free.step(t,{seat})
     const now=her.now()
+    if(t>7&&t<12)apart=Math.max(apart,...free.now().map((p,k)=>p.sub(free.root.position).add(her.root.position).distanceTo(now[k])))
     if(before)step=Math.max(step,...now.map((p,k)=>p.distanceTo(before[k])))
     before=now
-    if(t===4||t===23)moments.push([now,her.faces()])
   }
-  const [[there,facing],[later,still]]=moments,off=there.map((p,i)=>Math.min(...lines[Math.floor(i/rows)].map(q=>p.distanceTo(q))))
-  const turned=facing.map((d,i)=>T.MathUtils.radToDeg(d.angleTo(still[i])))
-  console.log(site,'离摆好的线最远 mm',(Math.max(...off.filter((_,i)=>i%rows>2))*1000).toFixed(0),'十九秒里挪了 mm',(Math.max(...there.map((p,i)=>p.distanceTo(later[i])))*1000).toFixed(1),'拧了几度',Math.max(...turned).toFixed(1),'一帧最多动 mm',(step*1000).toFixed(0),'起来以后差 mm',(her.off()*1000).toFixed(1))
-  assert.ok(off.every((d,i)=>i%rows<3||d<.02),'没有铺到摆好的地方')
-  assert.ok(there.every((p,i)=>p.distanceTo(later[i])<.002)&&turned.every(d=>d<3),'待久了慢慢挪了、拧了')
+  console.log(site,'和没有家具时差 mm',(apart*1000).toFixed(2),'一帧最多动 mm',(step*1000).toFixed(0),'起来以后差 mm',(her.off()*1000).toFixed(1))
+  assert.ok(apart<.0005,'还被家具顶着')
   assert.ok(step<.05,'头发弹了一下')
   assert.ok(her.off()<.004,'没有回到原样')
 })

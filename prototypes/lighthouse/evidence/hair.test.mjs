@@ -1,13 +1,17 @@
-// 背后的半扎。用真实的骨架、头发模型和家具位置，把站、走、跑、坐飘窗、画画和上床各演一遍。
+// 背后的半扎。用真实的骨架、头发模型和家具，把站、走、跑、坐飘窗、画画和上床各演一遍。
 // 旧长发要换干净，站着时保持捏好的样子。发束不陷进身子、家具和玻璃，不从胸前和手臂里穿过，也不会一帧弹开。
+// 坐在飘窗上、躺在床上时换成拆开的那一副，拿看得见的发面和枕头、床单、被子、靠垫、窗子的实物网格比，不拿简化的碰撞面比。
 // 帧率不同、时钟跳过一段、屋里有两个人时都要稳得住。好不好看仍要连着看画面。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {glb,T} from '../motion/model-test.mjs'
 import {layout} from '../layout.mjs'
 import {floorY,planWalk} from '../navigation.mjs'
+import {relief} from './relief.mjs'
 const {createMotion}=await import('../motion/index.mjs')
-const {hypot,min,max,abs,floor,sin,cos,PI}=Math
+const {dressBed}=await import('../motion/studio/linens.mjs'),{upholstery}=await import('../motion/upholstery.mjs')
+const {part,staticSet}=await import('../art/studio/index.mjs')
+const {hypot,min,max,abs,floor,atan2,PI}=Math
 const V=(...a)=>new T.Vector3(...a)
 
 async function enter(start=layout.start) {
@@ -22,8 +26,8 @@ async function enter(start=layout.start) {
 }
 const farthest=(a,b)=>max(...a.map((p,i)=>p.distanceTo(b[i])))
 
-test('旧长发换干净，正面的头发还在，新的三块和头共用一副骨架',async()=>{
-  const {actor,bones}=await enter(),meshes=[],named=pattern=>meshes.filter(o=>pattern.test(o.name))
+test('旧长发换干净，正面的头发还在，新的几块和头共用一副骨架',async()=>{
+  const {actor,hair,bones}=await enter(),meshes=[],named=pattern=>meshes.filter(o=>pattern.test(o.name))
   actor.root.traverse(o=>{if(o.isMesh)meshes.push(o)})
   assert.deepEqual(named(/^(00|01|04|11|14|22|27)__/).map(o=>o.name),[],'还留着旧长发')
   for(const front of [/^03__/,/^07__/,/^15__/,/^额发/,/^游丝/])assert.equal(named(front).length,1,'正面的头发不对 '+front)
@@ -36,6 +40,10 @@ test('旧长发换干净，正面的头发还在，新的三块和头共用一�
     for(const a of [position,normal,skinWeight])assert.ok(a.array.every(Number.isFinite),name)
     for(let i=0;i<skinWeight.count;i++)assert.ok(abs(skinWeight.getX(i)+skinWeight.getY(i)+skinWeight.getZ(i)+skinWeight.getW(i)-1)<.003,name+' 权重')
   }
+  // 坐下、躺下才换上的那一副，先藏着。
+  const spare=named(/^散开/)
+  assert.equal(spare.length,4)
+  for(const mesh of spare)assert.ok(!mesh.visible&&mesh.skeleton===hair.skeleton,mesh.name)
   // 原来垂在长发外面的细丝不要了，只留眉边的几缕。
   const {index,attributes:{uv}}=named(/^游丝/)[0].geometry
   for(let i=0;i<index.count;i++)assert.ok(uv.getX(index.getX(i))>=24)
@@ -58,8 +66,6 @@ for(const yaw of [layout.start.yaw,2.4])test('站着时头发就是捏好的样�
   assert.ok(step<.003,'站着还在抖')
 })
 
-// 每列的方位角，正后方为零，往她左手边为正。
-const columns=[-108,-90,-72,-48,-24,0,24,48,72,90,108]
 // 陷进去多深，单位米，不大于零就是在外面。尺寸从家具模型量来，和代码里推头发的那几个面分开写。
 const solids={
   地板:(x,y)=>-y,
@@ -71,31 +77,85 @@ const solids={
   桌面:(x,y,z)=>abs(z)<1.05&&y>.35?min(.405-y,-1.83-x):0,
 }
 const lap=[{x:-.9,z:.6},{x:.65,z:.5},{x:.4,z:-.75},{x:-.9,z:-.6}]
-const sit=(site,until)=>t=>({target:layout.spots[site],gesture:{name:site,at:.5,hold:site!=='desk',variant:'read',...(t>until&&{until})}})
+const sit=(site,until,variant='read')=>t=>({target:layout.spots[site],gesture:{name:site,at:.5,hold:site!=='desk',variant,...(t>until&&{until})}})
+// furniture 按实物网格量的家具，settled 坐稳、躺稳的那几秒。
 const scenes={
   走一圈:{seconds:14,input:t=>({style:'daily',target:lap[min(3,floor(t/3))]})},
   跑一圈:{seconds:12,input:t=>({style:'run',target:lap[min(3,floor(t/2))]})},
-  坐飘窗:{start:'window',seconds:34,input:sit('window',22),settled:[9,21],hang:[0,0,1]},
   画画:{start:'desk',seconds:30,input:sit('desk',Infinity)},
-  上床睡觉:{start:'bed',seconds:36,input:sit('bed',22),settled:[9,21],hang:[-1,0,0],lying:true},
+  坐飘窗:{start:'window',seconds:34,input:sit('window',22),furniture:byWindow,settled:[12,17]},
+  上床睡觉:{start:'bed',seconds:36,input:sit('bed',22),furniture:inBed,settled:[11,17]},
+  躺着看平板:{start:'bed',seconds:28,input:sit('bed',14,'tablet'),furniture:inBed,settled:[10,14]},
+}
+// 实物网格照她这时坐着、躺着的样子压好，返回一组量陷进去多深的函数。
+const load=async name=>{const {scene}=await glb(new URL('../studio/models/'+name+'.glb',import.meta.url));scene.updateMatrixWorld(true);return scene}
+const above=p=>V(p.x,p.z,p.y),named=(root,pattern)=>{const all=[];root.traverse(o=>{if(o.isMesh&&pattern.test(o.name))all.push(o)});return all}
+// 她自己身上：衣服、皮肤、鞋袜。头发和鳍耳不算。
+const clothed=root=>named(root,/^(\d\d__(?!.*(鬓角|卷发|鳍耳))|颈部)/)
+const areas={bed:[1.36,-1.1,2.7,.65],window:[-1.35,-2.75,.1,-1.3]}
+async function inBed() {
+  const bed=await load('bed'),dress=dressBed({parts:{bed},layout,register(){}}),area=areas.bed
+  const soft=named(bed,/^bed_(FittedSheet|Pillow|Case)/),quilt=named(bed,/^bed_Fold/),toy=named(bed,/^bed_StripedCase/)
+  return state=>{
+    dress({pose:state})
+    bed.updateMatrixWorld(true)
+    return {枕头和床单:relief(soft,above,area),被子:relief(quilt,above,area,{hollow:true}),抱枕:relief(toy,above,area,{hollow:true})}
+  }
+}
+async function byWindow() {
+  const bay=await load('bay'),seat=part(bay,'bay_Seat'),rests=['Indigo','Sailor'].map(name=>staticSet(part(seat,`bay_${name}Rest`)))
+  const press=upholstery('window',[['indigo',rests[0]],['sailor',rests[1]]])
+  // 窗子从塔心往外看，横着按角度算。
+  const outward=p=>V(atan2(p.x,-p.z),p.y,-hypot(p.x,p.z)),panes=relief(named(part(bay,'bay_Sash'),/./),outward,[-.7,.2,.3,1.4])
+  for(const rest of rests)rest.removeFromParent()
+  const pads=relief(named(seat,/./),above,areas.window)
+  return state=>{
+    press(state)
+    return {坐垫:pads,窗子:panes,靠垫:relief(rests.flatMap(rest=>named(rest,/./)),p=>V(p.z,p.y,p.x),[-2.45,.15,-1.5,.75],{hollow:true})}
+  }
+}
+// 最多许陷进去多深，单位米，照头一条对得上的算。停稳以后不许切进枕头、床单、坐垫、靠垫。被子软，压着它的几缕会陷进去一点。
+// 平时那一副的发束有几厘米粗，搭在边角上时外层会陷进一些。
+const limits=[[/^停稳时切进被子/,.015],[/^停稳时切进/,.002],[/^切进被子/,.03],[/^切进/,.006],[/^发面/,.075],[/^发束中心进身子/,.02],[/./,.03]]
+// 拆开的每一缕，从头到梢隔几行取左右两边的一对点，用来看这一缕朝哪面。
+function edges({geometry:{index,attributes:{_still,_stilln}}}) {
+  const rows=new Map()
+  for(const i of new Set(index.array)) {
+    const row=_stilln.getW(i)+'/'+_still.getW(i),x=_still.getX(i),pair=rows.get(row)??rows.set(row,{x:[9,-9],i:[]}).get(row)
+    if(x<pair.x[0]){pair.x[0]=x;pair.i[0]=i}
+    if(x>pair.x[1]){pair.x[1]=x;pair.i[1]=i}
+  }
+  return [...rows.values()].filter((_,k)=>k%4===0).map(({i})=>i)
 }
 const arms=[['UpperArmL','ForearmL',.036],['ForearmL','HandL',.030],['UpperArmR','ForearmR',.036],['ForearmR','HandR',.030]]
-for(const [name,{start,seconds,input,settled,hang,lying}] of Object.entries(scenes))test(name+'时头发不陷进身子和家具，不会一帧弹开',async()=>{
+for(const [name,{start,seconds,input,furniture,settled}] of Object.entries(scenes))test(name+'时头发不陷进身子和家具，不会一帧弹开',async()=>{
   const {actor,hair,bones,places}=await enter(start?layout.spots[start]:layout.start),bone=n=>actor.root.getObjectByName(n)
+  const loose=['长发','里层','侧发','头顶'].map(n=>bone('散开·'+n)),shape=await furniture?.(),pairs=edges(loose[0])
   // 身子的几个球和胶囊。代码里一步只往外挪一点，这里用库里原来的算法，按骨头真正在的地方量实际陷了多深。
   const body=[]
   actor.root.traverse(o=>{if(o.shape?.calculateCollision&&o.parent.isBone)body.push([o,Object.getPrototypeOf(o.shape).calculateCollision,new T.Matrix4()])})
   assert.equal(body.length,8)
   const p=V(),a=V(),b=V(),out=V(),hip=V(),up=V(),front=V(),side=V(),deep={}
   const note=(what,depth,time)=>{if(depth>(deep[what]?.[0]??0))deep[what]=[depth,time]}
-  const count=hair.geometry.attributes.position.count
-  let before,peak=0,when=0,facing=1,pierced=0
+  // 发面上隔几个面取一个角。几块发面共用一份点，没有画出来的点不算。
+  const every=(mesh,step,visit)=>{const {index}=mesh.geometry;for(let j=0;j<index.count;j+=3*step)visit(mesh.getVertexPosition(index.getX(j),p).applyMatrix4(mesh.matrixWorld))}
+  let before,facing,peak=0,when=0,quick=0,flashed=0,pierced=0,worn=0
   for(let i=0;i<=seconds*60;i++) {
-    const time=i/60
-    actor.update({time,...input(time)})
-    const now=places()
-    if(before){const v=farthest(now,before)*60;if(v>peak){peak=v;when=time}}
+    const time=i/60,state=actor.update({time,...input(time)}),whole=hair.visible
+    assert.equal(loose[0].visible,!whole,'两副头发要正好穿着一副')
+    // 看得见的那一副走得多快。换了一副的那一帧点数不同，不比。
+    const now=whole?places():[]
+    if(!whole)every(loose[0],97,p=>now.push(p.clone()))
+    if(before?.length===now.length){
+      const speeds=now.map((q,k)=>q.distanceTo(before[k])*60),v=max(...speeds)
+      if(v>peak){peak=v;when=time}
+      quick=max(quick,speeds.filter(v=>v>3).length/speeds.length)
+    }
     before=now
+    // 每一缕朝着哪面。一帧里转过四十五度，看着就是一闪。
+    const faces=whole?undefined:pairs.map(([i,j])=>loose[0].getVertexPosition(j,V()).sub(loose[0].getVertexPosition(i,p)).normalize())
+    if(facing&&faces)flashed=max(flashed,faces.filter((v,k)=>v.angleTo(facing[k])>PI/4).length/faces.length)
+    facing=faces
     for(const [o,,here] of body) {
       here.copy(o.parent.matrixWorld).setPosition(p.copy(o.shape.offset).applyMatrix4(o.parent.matrixWorld))
       assert.ok(p.distanceTo(out.setFromMatrixPosition(o.colliderMatrix))<1e-6,'挡头发的身子没有跟着她走')
@@ -103,44 +163,54 @@ for(const [name,{start,seconds,input,settled,hang,lying}] of Object.entries(scen
     if(i%3===0) {
       bone('Hips').getWorldPosition(hip);bone('Head').getWorldPosition(up).sub(hip)
       const tall=up.length(),yaw=actor.root.rotation.y
-      front.set(sin(yaw),0,cos(yaw)).projectOnPlane(up.normalize()).normalize();side.crossVectors(up,front)
-      now.forEach((q,k)=>{
-        const r=k%7,c=(k-r)/7
-        if(!r)return
-        for(const [what,depth] of Object.entries(solids))note('发束中心进'+what,depth(q.x,q.y,q.z),time)
-        // 躺着时头枕在头发上，后脑那个球不算。
-        for(const [o,measure,here] of body)if(!lying||o.parent!==bones[0])note('发束中心进身子',-measure.call(o.shape,here,q,0,out),time)
-        // 胸前和肚子前面，左右各十一厘米。
-        a.lerpVectors(now[k-1],q,.5).sub(hip)
+      front.set(Math.sin(yaw),0,Math.cos(yaw)).projectOnPlane(up.normalize()).normalize();side.crossVectors(up,front)
+      // 胸前和肚子前面，左右各十一厘米。
+      const across=q=>{
+        a.copy(q).sub(hip)
         const h=a.dot(up)
         if(h>0&&h<tall&&a.dot(front)>-.02)note('发束从胸前穿过',.11-abs(a.dot(side)),time)
-        // 坐稳、躺稳以后，平铺在床上的一节外面朝上，垂着的朝屋里。最外侧两绺细，不算。
-        if(!settled||time<settled[0]||time>settled[1]||r<2||r>5||c<1||c>7)return
-        b.subVectors(now[k+1],q).normalize()
-        const turn=columns[c]*PI/180
-        out.set(sin(turn),0,-cos(turn)).transformDirection(bones[1+k].matrixWorld)
-        if(b.y<-.85)facing=min(facing,out.dot(p.set(...hang)))
-        else if(lying&&b.y>-.45)facing=min(facing,out.y)
+      }
+      // 躺着时搭过肩膀、铺在被子上的那几缕本来就在身前。
+      if(!whole)up.y>.8&&now.forEach(across)
+      else now.forEach((q,k)=>{
+        if(k%7===0)return
+        for(const [what,depth] of Object.entries(solids))note('发束中心进'+what,depth(q.x,q.y,q.z),time)
+        for(const [o,measure,here] of body)note('发束中心进身子',-measure.call(o.shape,here,q,0,out),time)
+        across(b.lerpVectors(now[k-1],q,.5))
       })
     }
     if(i%6===0) {
       const limbs=arms.map(([from,to,r])=>[bone(from).getWorldPosition(V()),bone(to).getWorldPosition(V()),r])
-      let inside=0
-      for(let j=3;j<count;j+=29) {
-        hair.getVertexPosition(j,p).applyMatrix4(hair.matrixWorld)
-        for(const [what,depth] of Object.entries(solids))note('发面进'+what,depth(p.x,p.y,p.z),time)
-        if(limbs.some(([from,to,r])=>{b.subVectors(to,from);a.subVectors(p,from);return a.addScaledVector(b,-min(1,max(0,a.dot(b)/b.lengthSq()))).length()<r}))inside+=29
-      }
-      pierced=max(pierced,inside/count)
+      let inside=0,seen=0
+      every(whole?hair:loose[0],29,p=>{
+        seen++
+        if(whole)for(const [what,depth] of Object.entries(solids))note('发面进'+what,depth(p.x,p.y,p.z),time)
+        if(limbs.some(([from,to,r])=>{b.subVectors(to,from);a.subVectors(p,from);return a.addScaledVector(b,-min(1,max(0,a.dot(b)/b.lengthSq()))).length()<r}))inside++
+      })
+      pierced=max(pierced,inside/seen)
+    }
+    if(i%15===0&&!whole) {
+      // 坐稳、躺稳以后连她自己身上也量，衣服、手臂、脖子都算。
+      const calm=time>=settled[0]&&time<=settled[1],solid=Object.entries(shape(state)),own=calm?clothed(actor.root).map(mesh=>relief([mesh],above,areas[start],{hollow:true})):[]
+      let cut=0,seen=0
+      for(const [mesh,step] of [[loose[0],5],[loose[1],5],[loose[2],3],[loose[3],5]])if(mesh.visible)every(mesh,step,p=>{
+        seen++
+        for(const [what,depth] of solid){const d=depth(p);if(d>0){note('切进'+what,d,time);if(calm)note('停稳时切进'+what,d,time)}}
+        if(own.some(depth=>depth(p)>.002))cut++
+      })
+      worn=max(worn,cut/seen)
     }
   }
   assert.ok(before.every(q=>q.toArray().every(Number.isFinite)))
-  console.log(name,'发骨最快 m/s',peak.toFixed(2),'在 '+when.toFixed(1)+' 秒',Object.entries(deep).map(([k,[d,t]])=>`${k} ${(d*1000).toFixed(0)} mm（${t.toFixed(1)} 秒）`).join('，')||'哪里都没陷进去','在手臂里的发面 ‰',(pierced*1000).toFixed(1),settled?'朝外最少 '+facing.toFixed(2):'')
-  assert.ok(peak<3,'头发弹了一下')
-  assert.ok(facing>.4,'头发拧过来了')
-  assert.ok(pierced<.012,'头发从手臂里穿过')
-  // 发束有几厘米粗，搭在边角上时外层会陷进一点，上床和起身时滑过床沿最明显。
-  for(const [what,[depth]] of Object.entries(deep))assert.ok(depth<(what.startsWith('发面')?.075:what==='发束中心进身子'?.02:.03),what)
+  const list=o=>Object.entries(o).map(([k,[d,t]])=>`${k} ${(d*1000).toFixed(1)} mm（${t.toFixed(1)} 秒）`).join('，')||'哪里都没陷进去'
+  console.log(name,'最快 m/s',peak.toFixed(2),'在 '+when.toFixed(1)+' 秒，快过 3 m/s 的 ‰',(quick*1000).toFixed(1),shape?'一帧里翻面的 ‰ 最多 '+(flashed*1000).toFixed(1):'',list(deep),'在手臂里的发面 ‰',(pierced*1000).toFixed(1),settled?'停稳时切进她身上的 ‰ '+(worn*1000).toFixed(1):'')
+  // 一缕打着弯翻过去时，外面零星几个点会快一点。
+  assert.ok(peak<(furniture?7:3)&&quick<.01,'头发弹了一下')
+  assert.ok(flashed<.007,'头发闪了一下')
+  // 趴在画桌上时几缕搭着胳膊，算进来最多。
+  assert.ok(pierced<.02,'头发从手臂里穿过')
+  assert.ok(worn<.005,'停稳以后头发切进了衣服、手臂或者脖子')
+  for(const [what,[depth]] of Object.entries(deep))assert.ok(depth<limits.find(([name])=>name.test(what))[1],what)
 })
 
 test('三十帧和六十帧、一百二十帧走出来的头发差不多',async()=>{

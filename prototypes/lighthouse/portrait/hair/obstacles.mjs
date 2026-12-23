@@ -31,7 +31,7 @@ export function solids(rig,{desk},columns){
   const body=parts.map(([name,from,to,r])=>{
     const bone=rig.bones[name],inverse=boneInverses[bones.indexOf(bone)]
     const local=p=>new T.Vector3(...p).applyMatrix4(inverse)
-    // 躺下、靠下以后头发夹在身子和家具中间，铺成什么样由 resting.mjs 定，身子不再推。
+    // 躺下以后头发夹在身子和床中间，铺成什么样由 strands/ 定，身子不再推。
     return add(bone,to?new Capsule({offset:local(from),tail:local(to),radius:r*scale}):new Sphere({offset:local(from),radius:r*scale}),()=>yielding)
   })
   // 桌边按世界坐标算，也要挂在她身上：弹簧骨每步只刷新它们共同的上一级，有一个没处挂，身子那几块就全留在原地不跟着走。
@@ -94,7 +94,7 @@ export function furniture({window:win}){
   ]
 }
 // 床面，连枕头一起，有多高。枕头四周垫一道斜坡：头发从枕头上搭下来本来就悬着一段，发尾滑上去时也不会一下子跳高。
-export function bedTop(x,z){
+function bedTop(x,z){
   const u=(x-1.897)/.33,v=(z+.546)/.254,pillow=max(0,1-u*u)*max(0,1-v*v)
   if(pillow>0)return max(.39,.361+.094*pillow**.46)
   return .334+.056*smooth(-hypot(max(0,abs(u)-1)*.33,max(0,abs(v)-1)*.254),-.06,0)

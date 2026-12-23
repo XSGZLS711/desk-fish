@@ -1,5 +1,5 @@
 // 在蒙皮之后处理软垫支撑，影子和离线测量使用同一弧面。裙摆托在膝上。
-// 长发往哪里铺由 portrait/hair 的弹簧骨决定，这里只把贴着软垫的那一层收在布面外。
+// 长发坐下、躺下以后换成 portrait/hair/strands 里的那一副，自己托在布面上，不经过这里。平时那一副挨着靠垫时才在这里让开。
 import * as T from 'three'
 import {tailor} from '../../portrait/skirt.mjs'
 const {sin,cos,hypot,max,min,exp}=Math
@@ -294,7 +294,7 @@ export function settle(rig,layout){
  }
  install(depth)
  rig.root.traverse(mesh=>{
-   if(!mesh.isSkinnedMesh)return
+   if(!mesh.isSkinnedMesh||mesh.name.startsWith('散开·'))return
    const name=mesh.name
    const shoe=/^(28|29)__/.test(name)
    const type=shoe||name.startsWith('21__')?4:/^半扎/.test(name)?1:/^((02|05|06|24)__|围裙_)/.test(name)?2:/^(10|12|20|32)__/.test(name)?3:/^(30|31|35|38)__/.test(name)?4:/^(03|07|16|17)__/.test(name)?5:/^23__/.test(name)?6:/^(25|33|34)__/.test(name)?7:0

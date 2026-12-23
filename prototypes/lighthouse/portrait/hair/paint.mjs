@@ -24,10 +24,11 @@ export const vertex=/* glsl */`
 `
 // 平摊着的头发会被压扁，法线跟着压过的面走，不能只随骨头转。
 export const flattened=/* glsl */`
+  vec3 combed=objectNormal;
   #include <skinnormal_vertex>
   #ifdef USE_SKINNING
     mat3 bent=mat3(skinMatrix);
-    objectNormal=mat3(cross(bent[1],bent[2]),cross(bent[2],bent[0]),cross(bent[0],bent[1]))*normal;
+    objectNormal=mat3(cross(bent[1],bent[2]),cross(bent[2],bent[0]),cross(bent[0],bent[1]))*combed;
   #endif
 `
 export const paint=/* glsl */`

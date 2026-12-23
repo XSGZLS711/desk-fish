@@ -5,7 +5,7 @@ import struct
 import numpy as np
 
 TYPES = {5120: 'i1', 5121: 'u1', 5122: '<i2', 5123: '<u2', 5125: '<u4', 5126: '<f4'}
-CODES = {'<u2': 5123, '<u4': 5125, '|u1': 5121, '<f4': 5126}
+CODES = {'|i1': 5120, '|u1': 5121, '<i2': 5122, '<u2': 5123, '<u4': 5125, '<f4': 5126}
 SIZES = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
 
 
@@ -48,8 +48,8 @@ def array(doc, binary, index):
     return data if width > 1 else data.ravel()
 
 
-def append(doc, binary, values, kind, target=None, bounds=False):
-    """把数组接在缓冲末尾，返回新访问器的编号。"""
+def append(doc, binary, values, kind, target=None, bounds=False, normalized=False):
+    """把数组接在缓冲末尾，返回新访问器的编号。normalized 的整数读出来是 0 到 1 或 -1 到 1。"""
     align(binary)
     values = np.ascontiguousarray(values)
     view = {'buffer': 0, 'byteOffset': len(binary), 'byteLength': values.nbytes}
@@ -62,6 +62,8 @@ def append(doc, binary, values, kind, target=None, bounds=False):
     if bounds:
         accessor['min'] = [float(x) for x in values.min(0)]
         accessor['max'] = [float(x) for x in values.max(0)]
+    if normalized:
+        accessor['normalized'] = True
     doc['accessors'].append(accessor)
     return len(doc['accessors']) - 1
 
