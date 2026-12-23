@@ -324,7 +324,8 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
       walk.busy=true;walk.site='desk';walk.age=seat.time
       walk.phase=seat.returning?'return':seat.draw?.age>0?'paint':'sit'
     }
-    if(activity?.reenter||seat?.reenter)walk.reenter=activity?.reenter??seat.reenter
+    // 手脚回到入座前的姿势，可以当场再坐下，这时不算在起身。算的话下一格会把同一件事重派一遍，她就卡在座位边上。
+    if(activity?.reenter||seat?.reenter)Object.assign(walk,{reenter:activity?.reenter??seat.reenter,returning:false})
     return walk
   }
   return {root:rig.root,update,dispose(){flow?.dispose();pen?.dispose();rig.root.removeFromParent()}}
