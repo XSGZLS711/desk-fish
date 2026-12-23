@@ -48,7 +48,7 @@ export function settleStep(p,elapsed,land) {
   }
   if(!(elapsed>=0))return
   const u=phase(elapsed,0,releaseTime)
-  for(const k of ['active','sway','beat','twist','look','fold','lift','comb'])if(Number.isFinite(p[k]))p[k]*=1-u
+  for(const k of ['active','sway','beat','twist','look','fold','lift'])if(Number.isFinite(p[k]))p[k]*=1-u
   const h=.475+Math.min(p.L.position.y,p.R.position.y)-.088
   p.p.y+=(h-p.p.y)*u
   limitHeight(p.p,p.L,p.R,p.yaw+p.twist,p.sway,p.active)

@@ -237,7 +237,7 @@ open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼
 
 打出哪种包由三维素材决定。素材在私有仓，还原办法见 [ASSETS.md](ASSETS.md)。
 
-| 15 件运行素材（清单在 `lib/models.mjs`：`docs/blender/tripo/` 三个模型，`prototypes/lighthouse/` 九个模型、两张贴图和一份倒影数据） | 结果 |
+| 16 件运行素材（清单在 `lib/models.mjs`：`docs/blender/tripo/` 三个模型，`prototypes/lighthouse/` 十个模型、两张贴图和一份倒影数据） | 结果 |
 |---|---|
 | 都在 | 三维版。打完逐个核对，包里少一个就报错 |
 | 都没有（公开检出） | 开头和结尾各警告一次，打只用经典原画的版本：没有三维啾啾，打开房间只显示说明，其余功能照常 |
@@ -257,7 +257,7 @@ open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼
 |---|---|
 | `啾啾.app/Contents/MacOS/啾啾` | 可执行文件（launchd 指向这里） |
 | `啾啾.app/Contents/Resources/app/` | `main.mjs`、`preload.cjs`、`index.html`、`fish.css`、`renderer.js`、`lib/`、`room/`、`room3d/`、`assets/`（sprite 和挂件动画），三维版另有模型 |
-| `啾啾.app/Contents/Resources/app/lighthouse/` | 灯塔画室的代码、九个模型、贴图和倒影数据，只有三维版才有 |
+| `啾啾.app/Contents/Resources/app/lighthouse/` | 灯塔画室的代码、十个模型、贴图和倒影数据，只有三维版才有 |
 | `啾啾.app/Contents/Resources/app/vendor/pdf-translate/` | 翻译模块副本 |
 
 **BabelDOC 不进包**：翻译模块仍然是到本机 `~/Projects/Large_Projects/BabelDOC` 仓库里 `uv run babeldoc`（见 [pdf-translate.md](pdf-translate.md)），

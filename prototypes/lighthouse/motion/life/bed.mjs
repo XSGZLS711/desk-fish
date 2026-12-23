@@ -154,14 +154,4 @@ function arms(rig,s){
 
  }
 }
-function drape(rig,s){
- const f=s.recline
- if(f<=0)return
- for(const [joint,pitch,yaw,twist] of [
-    ['Hair',-1.45,.10,.08],['HairEnd',-1.61,-.04,-.075],['CurlL',-1.54,.47,-.19],['CurlR',-1.51,-.57,.08]]){
-   const bone=rig.bones[joint],before=bone.quaternion.clone()
-   rig.orient(joint,rotate(pitch,yaw+.1*s.roll,twist))
-   bone.quaternion.slerp(before,1-f)
- }
-}
-export const bedVisit={landings:route.map(step=>step[0]),enter,stay,leave,body,expression,arms,drape}
+export const bedVisit={landings:route.map(step=>step[0]),enter,stay,leave,body,expression,arms}

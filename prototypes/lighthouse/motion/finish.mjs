@@ -1,7 +1,8 @@
 import * as T from 'three'
 import {weave,sheen,pleatedNormal,peach} from '../portrait/satin.mjs'
-// 用材质自身的坐标顺着发丝留细线，让窗光、灯光分别决定哪一侧亮起。
-const hair = /* glsl */ `
+import * as satin from '../portrait/hair/paint.mjs'
+// 用材质自身的坐标顺着发丝留细线，让窗光、灯光分别决定哪一侧亮起。depth 是细线画多深。
+const hair = depth => /* glsl */ `
   float crown = smoothstep(.30, 1.24, strand.y);
   diffuseColor.rgb = mix(diffuseColor.rgb * vec3(.87,.815,.652), vec3(.049,.058,.164), crown * .68);
   // 顺着卷束的弧面分出宽窄不一的笔触，镜头拉远时先淡去细线。
@@ -10,6 +11,7 @@ const hair = /* glsl */ `
   float brush = sin(flow * 11. + strand.y) * .073 * (1. - smoothstep(.044,.18,width))
     + sin(flow * 45. + .79 * sin(flow * 11.)) * .077 * (1. - smoothstep(.012,.059,width));
   brush *= smoothstep(-1.47,.17,strand.y) * .71 + .29;
+  brush *= ${depth};
   diffuseColor.rgb *= 1. + brush;
 `
 
@@ -52,11 +54,14 @@ const rim = /* glsl */ `
 `
 
 
+// 缎面按裁片编号画褶子，23 是胸前的领结。脑后那只借它的画法，用小数区分开。
+const backBow=23.2
 // 沿用小屋的发丝笔触、头部轮廓和手绘五官。光量来自圆屋自身的场景光。
 function tint(kind) {
   if(kind==='fin') return 'outgoingLight=totalDiffuse*.79+diffuseColor.rgb*vec3(.15,.17,.235)+.065*totalSpecular+vec3(.014,.021,.047)*pow(1.-clamp(dot(normal,geometryViewDir),0.,1.),2.);'
   if(kind==='skin') return peach
-  if(kind==='hair') return rim
+  if(kind==='hair'||kind==='side') return rim
+  if(kind==='satin') return satin.finish
   if(kind==='woven') return sheen
   if(kind==='clothes') return 'outgoingLight = totalDiffuse*.73 + diffuseColor.rgb*vec3(.138,.14,.16) + totalSpecular*.26;'
   const ink=kind==='portrait-iris' || kind==='portrait-dot'
@@ -77,19 +82,25 @@ function finish(material,kind,uniforms) {
         return mix(white,iris,oval(uv,vec2(1.))*(1.-behind));`)
       .replace('543.6 + 6.9 * reading - 2.5 * notice','541.6 + 6.9 * reading - 3.2 * notice - 7.4 * delight - 4.2 * laugh')
       .replace('vec2(39.6,37.5)','(vec2(39.6,37.5)*(1. - .083*delight - .042*laugh))')
-    const locks=kind==='hair',cloth=kind==='woven'
-    const strand=locks?'varying vec3 strand; varying float foldAcross; uniform vec3 headCenter,nape;\n':cloth?'varying vec3 seamLocal; varying float softEdge,cutID;\n':kind==='skin'?'varying vec3 seamLocal;\n':''
-    shader.vertexShader='varying vec3 roomPoint;\n'+strand+(cloth?'attribute float tailoringPiece;\n':'')+shader.vertexShader.replace('#include <project_vertex>',`
+    const locks=kind==='hair'||kind==='side',cloth=kind==='woven',silk=kind==='satin'
+    const strand=locks?'varying vec3 strand; varying float foldAcross; uniform vec3 headCenter,nape;\n':cloth?'varying vec3 seamLocal; varying float softEdge,cutID;\n':kind==='skin'?'varying vec3 seamLocal;\n':silk?satin.varyings:''
+    shader.vertexShader='varying vec3 roomPoint;\n'+strand+(cloth?'attribute float tailoringPiece;\n':silk?satin.attributes:'')+shader.vertexShader
+      .replace('#include <skinnormal_vertex>',silk?satin.flattened:'#include <skinnormal_vertex>')
+      .replace('#include <project_vertex>',`
       roomPoint=(modelMatrix*vec4(transformed,1.)).xyz;
       ${locks?`
         strand=position;
         vec2 across=vec2(.35+abs(position.z),position.x*(1.-2.*smoothstep(-.55,.73,position.z)));
         foldAcross=dot(normal.xz,normalize(across));
-      `:cloth?'seamLocal=position;cutID=tailoringPiece;softEdge=smoothstep(.52,.78,length(position.xz-vec2(.0,.48)));':kind==='skin'?'seamLocal=position;':''}
+      `:cloth?`
+        seamLocal=position;cutID=tailoringPiece;softEdge=smoothstep(.52,.78,length(position.xz-vec2(.0,.48)));
+        // 脑后的蝴蝶结是胸前那只放大、转到背后做的，褶子按胸前那只的位置画。
+        if(abs(cutID-${backBow})<.05)seamLocal=vec3(-position.x,position.y-1.478,-1.328-position.z)/2.05+vec3(0.,.03,.92);
+      `:kind==='skin'?'seamLocal=position;':silk?satin.vertex:''}
       #include <project_vertex>
     `)
-    shader.fragmentShader='varying vec3 roomPoint; uniform vec3 lampCenter;\n'+strand+shader.fragmentShader
-      .replace('#include <color_fragment>','#include <color_fragment>\n'+(locks?hair:cloth?weave:''))
+    shader.fragmentShader='varying vec3 roomPoint; uniform vec3 lampCenter;\n'+strand+(silk?satin.paint:'')+shader.fragmentShader
+      .replace('#include <color_fragment>','#include <color_fragment>\n'+(locks?hair(kind==='side'?'.4':'1.'):cloth?weave:''))
       .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+(cloth?pleatedNormal:''))
       .replace('#include <opaque_fragment>',`
         vec3 roomNormal=inverseTransformDirection(normal,viewMatrix);
@@ -122,7 +133,7 @@ export function shadeActor(rig,layout) {
       m=ribbon
     }
     if(/^(缎面|蕾丝|棉布)/.test(m.name)){
-      const index=Number.parseInt(mesh.name,10)||0
+      const index=mesh.name==='脑后蝴蝶结'?backBow:Number.parseInt(mesh.name,10)||0
       const sheet=new Float32Array(mesh.geometry.attributes.position.count).fill(index)
       mesh.geometry.setAttribute('tailoringPiece',new T.BufferAttribute(sheet,1))
     }
@@ -137,7 +148,7 @@ export function shadeActor(rig,layout) {
         if(skin)m.emissive.setHex(0)
         const soft=/^(缎面|蕾丝|棉布)/.test(m.name)
         if(soft)m.roughness=.84
-        finish(m,skin?'skin':m.name.startsWith('鳍耳')?'fin':m.name.startsWith('夜蓝')?'hair':soft?'woven':'clothes',uniforms)
+        finish(m,skin?'skin':m.name.startsWith('鳍耳')?'fin':m.name.startsWith('夜蓝')?'hair':m.name.startsWith('侧发')?'side':m.name.startsWith('缎发')?'satin':soft?'woven':'clothes',uniforms)
         seen.set(m,m)
       }
     }

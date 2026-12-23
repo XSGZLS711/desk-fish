@@ -25,7 +25,7 @@ test('素材全缺时打经典原画版，齐全时打三维版，只有一部�
   const { dir, put } = sandbox(t)
   assert.deepEqual(edition(dir), { full: false, missing: MODELS.map(m => m.source) })
   put(MODELS[0])
-  assert.throws(() => edition(dir), /不完整.*phone\.glb.*laptop\.glb.*bay\.glb.*fringe\.glb.*oak\.jpg/)
+  assert.throws(() => edition(dir), /不完整.*phone\.glb.*laptop\.glb.*bay\.glb.*fringe\.glb.*hair\.glb.*oak\.jpg/)
   MODELS.slice(1).forEach(m => put(m))
   assert.deepEqual(edition(dir), { full: true, missing: [] })
   put(MODELS[3], '')

@@ -1,7 +1,8 @@
 // 只在支撑人物的真实材质上计算厘米级遮蔽。脚、臀与发尾使用世界坐标，随起身或抬脚自然散开。
 // 远离坐卧位置的材质只走一次区域判断，场景里没有悬在织物上的透明贴片。
 import * as T from 'three'
-const joints=['Hips','Spine','Head','HairEnd','FootL','FootR','HandL','HandR','ShinL','ShinR']
+// 发5·3 是半扎正后方那一列的中段，见 portrait/hair。
+const joints=['Hips','Spine','Head','发5·3','FootL','FootR','HandL','HandR','ShinL','ShinR']
 export function fabricContact(scene){
   const bones=joints.map(name=>scene.getObjectByName(name))
   const p=joints.map(()=>new T.Vector3())

@@ -57,7 +57,7 @@ const file = (p, hash) => {
 const data = {
   actor: file(process.env.DESK_ACTOR || 'docs/blender/tripo/standing/jiujiu-h35.glb','7f7b2278e1e0b01caa5685d85566bf8687048f835b1b28dbb37ef347e7d02f55'),
 }
-const zones=['desk','bay','plush','neck','bed','tower','coast','eyes','fringe']
+const zones=['desk','bay','plush','neck','bed','tower','coast','eyes','fringe','hair']
 const missing=[]
 for(const name of zones){
   const model=path.join(trial&&get('models')||path.join(base,'studio','models'),name)
@@ -118,6 +118,7 @@ const html = text(path.join(base,'shell.html')).replace('</style>',()=>text(path
   Object.entries(data).map(([name,b64])=>'<script type="application/octet-stream" data-native="'+name+'">'+b64+'</script>').join(''))
   .replace('<!--LAUNCH-->', () => '<script>'+boot+'</script>')
   .replace('<!--CREDITS-->', () => '<!--\n' + text(path.join(three,'LICENSE-three.txt')) +
+    '\n长发的弹簧骨 @pixiv/three-vrm-springbone\n' + text(path.join(three,'LICENSE-three-vrm.txt')) +
     '\n角色原型 溟月 @上善无形，女仆鲸鱼娘形象设计 @ZipZipPipe，项目已有非商业衍生美术 CC BY-NC-SA 4.0。\n-->')
 fs.writeFileSync(out,html)
 console.log(files.length + ' 个本地模块，' + (Buffer.byteLength(html)/1048576).toFixed(2) + ' MiB，' + out)

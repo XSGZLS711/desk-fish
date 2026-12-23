@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-const room = ['bay', 'tower', 'coast', 'desk', 'plush', 'bed', 'neck', 'eyes', 'fringe'].map((name) => `studio/models/${name}.glb`)
+const room = ['bay', 'tower', 'coast', 'desk', 'plush', 'bed', 'neck', 'eyes', 'fringe', 'hair'].map((name) => `studio/models/${name}.glb`)
 export const MODELS = Object.freeze([
   ...['standing/jiujiu-h35.glb', 'props/phone.glb', 'props/laptop.glb'].map((file) => ({
     source: `docs/blender/tripo/${file}`, packaged: `desktop3d/models/${file}`,

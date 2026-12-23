@@ -13,6 +13,7 @@
 - [桌边预览](apps/widget/desktop3d/README.md)、[房间](docs/jiujiu-room3d.md)和[灯塔样屋](prototypes/lighthouse/README.md)分别说明运行方式和验证范围。挂件的房间就是灯塔样屋，它也能在本地单独构建成一页网页。
 - 角色原型「溟月」出自 @上善无形，女仆鲸鱼娘设计出自 @ZipZipPipe。基于 [dsh-pet](https://github.com/PC2005-cloud/dsh-pet#许可) 的角色衍生美术，包括啾啾的三维模型及其渲染，沿用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 署名、非商业性使用和相同方式共享的约定。详见[站姿模型与调整记录](docs/blender/tripo/standing/README.md#素材与署名)、[道具来源](docs/blender/tripo/props/README.md)和 [Three.js 的 MIT 许可](apps/widget/spike3d/vendor/LICENSE-three.txt)。
 - 啾啾手指弯曲的比例参考 [handy-work](https://www.npmjs.com/package/handy-work)（MIT，Ada Rose Cannon）。手的做法、出处和调手势的页面见[啾啾的手](docs/blender/tripo/hands/README.md)。
+- 灯塔画室里长发的摆动用 [three-vrm](https://github.com/pixiv/three-vrm) 的弹簧骨（[MIT 许可](apps/widget/spike3d/vendor/LICENSE-three-vrm.txt)）。
 - 公开仓保留代码和资源清单，三维运行素材另存于私有仓 `desk-fish-assets`。原始下载仅保留在本地。请先看[素材还原与公开验证](docs/ASSETS.md)。
 
 ## 现状（2026-11-04）

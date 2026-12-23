@@ -1,25 +1,21 @@
-// 主束、耳侧薄绺和梢端回丝是一条有根的发辫。骨架决定大弧，新添三段只分担相对惯性。
+// 眉边的几缕细丝和两侧贴腮的鬓角根在头上，头一动，梢头慢半拍跟过去。背后的半扎另有弹簧骨，见 portrait/hair。
 // 形态在蒙皮前生效，桌面、枕垫与阴影使用落座后的同一组终点。
 import * as T from 'three'
-const {min,max,sin,cos,tanh,exp,sqrt,abs}=Math
+const {sin,cos,tanh,exp,sqrt,abs}=Math
 const smooth=T.MathUtils.smoothstep
-function lace(source,side) {
-  const g=source.geometry,{position:p,uv}=g.attributes
-  const n=p.count,skin=new Uint16Array(n*4),weights=new Float32Array(n*4)
-  const indices=Object.fromEntries(side.skeleton.bones.map((b,i)=>[b.name,i]))
-  // 同一组 UV 小数部分表示沿梢的进度，整数部分索引原生控制笼的发束。
-  for(let j=0;j<n;j++){
-    const x=p.getX(j),y=p.getY(j)*200,tag=Math.floor(uv.getX(j)),k=tag%12
-    const head=tag>=24||k===11?1:smooth(y,k<5?38:16,k<5?262:240)
-    const curl=(1-head)*smooth(k<5?165-y:44-y,0,k<5?165:174)*[1,.88,.99,.96,.93,.91,.85,.71,.28,0,0,0][k]
-    const slow=(1-head-curl)*smooth(20-y,0,255)
-    skin.set([indices.Head,indices.Hair,indices.HairEnd,x>0?indices.CurlL:indices.CurlR],j*4)
-    weights.set([head,max(0,1-head-curl-slow),slow,curl],j*4)
-  }
+function lace(source,side,head) {
+  const g=source.geometry,{index,attributes:{uv}}=g
+  // 同一组 UV 小数部分表示沿梢的进度，整数部分是发束的编号。24 起是眉边的几缕，前面的原来垂在长发外面，半扎以后不画。
+  const keep=[]
+  for(let i=0;i<index.count;i+=3)if(uv.getX(index.getX(i))>=24)keep.push(index.getX(i),index.getX(i+1),index.getX(i+2))
+  if(!keep.length)throw Error('缺眉边的细丝')
+  g.setIndex(keep)
+  const n=uv.count,skin=new Uint16Array(n*4),weights=new Float32Array(n*4)
+  for(let j=0;j<n;j++){skin[4*j]=head;weights[4*j]=1}
   g.setAttribute('skinIndex',new T.BufferAttribute(skin,4))
   g.setAttribute('skinWeight',new T.BufferAttribute(weights,4))
   const o=new T.SkinnedMesh(g,side.material)
-  o.name='游丝 · 耳后与发尾'
+  o.name='游丝 · 眉边'
   o.frustumCulled=false;o.castShadow=o.receiveShadow=true
   o.bind(side.skeleton,side.bindMatrix)
   side.parent.add(o)
@@ -27,7 +23,7 @@ function lace(source,side) {
 }
 function bend(o){
   const g=o.geometry,{position:p,uv}=g.attributes,count=p.count
-  const wisp=o.name.startsWith('游丝'),side=/^(11|14)__/.test(o.name),cheek=/^(03|07)__/.test(o.name)
+  const wisp=o.name.startsWith('游丝')
   const targets=g.morphAttributes.position??=[]
   const start=targets.length
   const bends=['侧拂','回卷','浮起','延迟'].map(name=>{
@@ -35,18 +31,13 @@ function bend(o){
     b.name='灯塔 · '+name;targets.push(b);return b
   })
   for(let i=0;i<count;i++){
-    const x=p.getX(i),y=p.getY(i),z=p.getZ(i),s=Math.sign(x)
-    let t=smooth(.98-y,0,side?1.72:2.7),power=side?.81:1
-    let layer=smooth(-z,.21,1.47)
-    if(cheek){
-      t=smooth(1.06-y,.15,1.05)*smooth(abs(x),.47,.94)
-      power=.178;layer=.22
-    }
+    const x=p.getX(i),y=p.getY(i),s=Math.sign(x)
+    let t,power,layer
     if(wisp){
-      const tag=Math.floor(uv.getX(i)),seed=tag%12
-      t=smooth(uv.getX(i)-tag,.046,.764)
-      power=tag>=24?.246:seed===11?.185:(1.04+.27*sin(1.693*tag))
-      layer=.5+.47*sin(2.18*tag)
+      const tag=Math.floor(uv.getX(i))
+      t=smooth(uv.getX(i)-tag,.046,.764);power=.246;layer=.5+.47*sin(2.18*tag)
+    }else{
+      t=smooth(1.06-y,.15,1.05)*smooth(abs(x),.47,.94);power=.178;layer=.22
     }
     const sweep=power*t*(.51+.49*layer),wave=t*t*power
     bends[0].setXYZ(i,.135*sweep,-.021*sweep*x,.038*sweep*x)
@@ -59,10 +50,10 @@ function bend(o){
   o.updateMorphTargets()
   return (x,z,y,lag,haze)=>{
     const w=o.morphTargetInfluences
-    w[start]=x;w[start+1]=z;w[start+2]=y;w[start+3]=lag+haze*(side?.7:wisp?1.:.32)
+    w[start]=x;w[start+1]=z;w[start+2]=y;w[start+3]=lag+haze*(wisp?1.:.32)
   }
 }
-export function spring(freq,zeta){
+function spring(freq,zeta){
   let x=0,v=0
   const h=freq*zeta,b=sqrt(freq*freq-h*h)
   // 解析解。无论浏览器以 12 Hz 还是 60 Hz 更新，停步后都在相同时间回落。
@@ -76,11 +67,10 @@ export function spring(freq,zeta){
 }
 export function trail(rig,source,side){
   if(!source)return
-  const wisp=lace(source,side)
+  const wisp=lace(source,side,side.skeleton.bones.indexOf(rig.bones.Head))
   const drives=[]
   rig.root.traverse(o=>{
-    if(!o.isSkinnedMesh||!(o===wisp||/^(00|01|03|04|07|11|14|22)__/.test(o.name)))return
-    drives.push(bend(o))
+    if(o===wisp||/^(03|07)__/.test(o.name))drives.push(bend(o))
   })
   const xy=spring(13.2,.52),back=spring(12.2,.54),up=spring(16.6,.52),last=spring(8.26,.45)
   const prev=new T.Vector3()

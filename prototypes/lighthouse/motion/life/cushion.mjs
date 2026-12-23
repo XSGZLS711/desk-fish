@@ -1,4 +1,5 @@
-// 在蒙皮之后处理软垫支撑，影子和离线测量使用同一弧面。坐到软垫上时发尾向两侧铺开，裙摆托在膝上。
+// 在蒙皮之后处理软垫支撑，影子和离线测量使用同一弧面。裙摆托在膝上。
+// 长发往哪里铺由 portrait/hair 的弹簧骨决定，这里只把贴着软垫的那一层收在布面外。
 import * as T from 'three'
 import {tailor} from '../../portrait/skirt.mjs'
 const {sin,cos,hypot,max,min,exp}=Math
@@ -38,7 +39,7 @@ float calfEdge(vec2 pt,vec3 a,vec3 b){
 }
 `
 const bend=`
-// 负编号只标识后发及耳后细丝。在碰到鲸背绒层前开始沿弧面轻轻偏开。
+// 负编号只标识后发。在碰到鲸背绒层前开始沿弧面轻轻偏开。
 if(whaleCore.w>0. && hemPart<0.){
  vec3 pt=(modelMatrix*vec4(transformed,1.)).xyz;
  vec3 v=pt-whaleCore.xyz;
@@ -61,46 +62,20 @@ if((seatShape.x>.00001&&supportKind>.1)||(byWindow>.00001&&supportKind==1.)){
  float d=windowSeat?length(pt.xz)-1.62:x-1.45;
  float edge=smoothstep(-.024,.002,d);
  if(supportKind<1.5){
-   float fly=smoothstep(.68,.92,y);
-   // 双臂撑在床沿或窗垫时，背发先随上臂绕到肩后。肩线以上的短发和鬓边不跟动。
-   float back=seatShape.x*(1.-smoothstep(.0,.38,seatShape.w));
-   float side=abs(dot(vec2(facing.y,-facing.x),pt.xz-pelvis.xz));
-   float pass=back*smoothstep(.074,.157,side)*(1.-smoothstep(.183,.328,pt.y-pelvis.y));
    if(windowSeat){
-     // 两只靠垫分别收边。按切向分出各束走向，法向只在靠近织面时柔和地压扁。
-     float contact=smoothstep(-.09,.161,-x-.83)*(1.-fly)*smoothstep(1.372,1.562,-z);
-     pt.z+=contact*(.051+.056*smoothstep(.0,.166,-x-.847));
-     float extra=dot(facing,pt.xz-pelvis.xz)+.082;
-     pt.xz-=facing*pass*.5*(extra+sqrt(extra*extra+.0032));
+     // 后面有两只靠垫，下面是坐垫，靠玻璃一侧搭着织毯，那一片比裸坐垫高几毫米。
      float blue=pt.z+2.178,striped=pt.z+1.807,dy=pt.y-.28;
      float b=-.888-.62*blue*blue-.44*dy*dy-.16*smoothstep(.185,.325,abs(blue));
      float s=-.854-.61*striped*striped-.46*dy*dy-.24*smoothstep(.093,.191,-striped);
      float limit=max(b,s)-.16*smoothstep(.501,.746,pt.y);
      float gap=pt.x-limit;
-     if(gap<.064)pt.x+=.064*exp((gap-.064)/.064)-gap;
+     if(gap<.030)pt.x+=.030*exp((gap-.030)/.030)-gap;
      float radius=length(pt.xz),excess=radius-2.443;
      float reduction=(1.-smoothstep(.287,.457,pt.y))*.5*(excess+sqrt(excess*excess+.00098));
      pt.xz-=pt.xz*reduction/max(.001,radius);
-     // 朝玻璃的发梢沿座垫落下；织毯所在一片比裸坐垫高几毫米。
      float seatR=smoothstep(2.238,2.42,radius);
      float blanket=(1.-smoothstep(.0,.112,pt.x+.78-.37*(pt.z+2.1)))*(1.-smoothstep(2.116,2.181,-pt.z));
      height=max(height-.004*seatR,.198-.004*seatR+.019*blanket);
-     float skim=seated*(1.-smoothstep(.214,.447,pt.y))*smoothstep(2.083,2.196,-pt.z);
-     pt.y-=.022*skim;
-     pt.x+=.018*skim*smoothstep(-.827,-.68,pt.x);
-   }
-   if(!windowSeat){
-     float extra=dot(facing,pt.xz-pelvis.xz)+.113;
-     pt.xz-=facing*pass*.5*(extra+sqrt(extra*extra+.0032));
-     float fan=smoothstep(-.371,-.157,pt.z)*seatShape.w;
-     pt.z-=fan*.082;
-     pt.y-=fan*max(0.,pt.y-.338)*.73;
-     // 靠枕两侧的发尾在掀被前收往枕边，软约束保留发束弧度。
-     float gather=smoothstep(.35,.729,seatShape.w)*(1.-smoothstep(.394,.651,pt.y));
-     float excess=max(.0,pt.z+.437);
-     pt.z-=gather*(.602+.197*smoothstep(2.089,2.231,pt.x))*excess;
-     pt.y+=.014*gather;
-
    }
  }else if(supportKind<2.5){
    float reach=distance(pt.xz,pelvis.xz);
@@ -318,15 +293,14 @@ export function settle(rig,layout){
    }
  }
  install(depth)
- const hair=[]
  rig.root.traverse(mesh=>{
    if(!mesh.isSkinnedMesh)return
    const name=mesh.name
    const shoe=/^(28|29)__/.test(name)
-   const type=shoe||name.startsWith('21__')?4:/^(00|01|04|11|14|22)__|^游丝/.test(name)?1:/^((02|05|06|24)__|围裙_)/.test(name)?2:/^(10|12|20|32)__/.test(name)?3:/^(30|31|35|38)__/.test(name)?4:/^(03|07|16|17)__/.test(name)?5:/^23__/.test(name)?6:/^(25|33|34)__/.test(name)?7:0
+   const type=shoe||name.startsWith('21__')?4:/^半扎/.test(name)?1:/^((02|05|06|24)__|围裙_)/.test(name)?2:/^(10|12|20|32)__/.test(name)?3:/^(30|31|35|38)__/.test(name)?4:/^(03|07|16|17)__/.test(name)?5:/^23__/.test(name)?6:/^(25|33|34)__/.test(name)?7:0
    const p=mesh.geometry.attributes.position
    const part=({12:1,10:2,20:3,32:4,'05':5,21:6,'02':7,24:8,'06':9})[name.slice(0,2)]??0
-   const tail=/^(00__|游丝)/.test(name)
+   const tail=/^半扎/.test(name)
    const zones=new Float32Array(p.count).fill(tail?-1:part)
    if(shoe){
      // 皮鞋靠脚跟一侧的绒口随脚踝略向下折，鞋掌、跟底和扣饰不动。
@@ -336,7 +310,6 @@ export function settle(rig,layout){
    mesh.geometry.setAttribute('supportKind',new T.Float32BufferAttribute(new Float32Array(p.count).fill(type),1))
    install(mesh.material)
    if(!type)return
-   if(/^(00|01|04)__/.test(name))hair.push(mesh)
    mesh.customDepthMaterial=depth
    const sample=mesh.getVertexPosition
    mesh.getVertexPosition=function(i,target){
@@ -354,22 +327,13 @@ export function settle(rig,layout){
      }
      const edge=smooth(window?hypot(x,z)-1.62:x-1.45,-.024,.002)
      if(type===1){
-       const ax=facing.value.x,az=facing.value.y
-       const back=seatShape.value.x*(1-smooth(seatShape.value.w,0,.38))
-       const side=Math.abs(az*(v.x-pelvis.value.x)-ax*(v.z-pelvis.value.z))
-       const pass=back*smooth(side,.074,.157)*(1-smooth(v.y-pelvis.value.y,.183,.328))
        if(window){
-         const q=smooth(-x-.83,-.09,.161)*(1-smooth(y,.68,.92))*smooth(-z,1.372,1.562)
-         v.z+=q*(.051+.056*smooth(-x-.847,0,.166))
-         const extra=ax*(v.x-pelvis.value.x)+az*(v.z-pelvis.value.z)+.082
-         const drift=pass*.5*(extra+Math.sqrt(extra*extra+.0032))
-         v.x-=ax*drift;v.z-=az*drift
          const blue=v.z+2.178,striped=v.z+1.807,dy=v.y-.28
          const b=-.888-.62*blue*blue-.44*dy*dy-.16*smooth(Math.abs(blue),.185,.325)
          const s=-.854-.61*striped*striped-.46*dy*dy-.24*smooth(-striped,.093,.191)
          const limit=max(b,s)-.16*smooth(v.y,.501,.746)
          const gap=v.x-limit
-         if(gap<.064)v.x+=.064*exp((gap-.064)/.064)-gap
+         if(gap<.030)v.x+=.030*exp((gap-.030)/.030)-gap
          const radius=hypot(v.x,v.z),excess=radius-2.443
          const reduction=(1-smooth(v.y,.287,.457))*.5*(excess+Math.sqrt(excess*excess+.00098))
          v.x-=v.x*reduction/max(.001,radius)
@@ -377,21 +341,6 @@ export function settle(rig,layout){
          const seatR=smooth(radius,2.238,2.42)
          const blanket=(1-smooth(v.x+.78-.37*(v.z+2.1),0,.112))*(1-smooth(-v.z,2.116,2.181))
          h=max(h-.004*seatR,.198-.004*seatR+.019*blanket)
-         const skim=seated.value*(1-smooth(v.y,.214,.447))*smooth(-v.z,2.083,2.196)
-         v.y-=.022*skim
-         v.x+=.018*skim*smooth(v.x,-.827,-.68)
-       }
-       if(!window){
-         const extra=ax*(v.x-pelvis.value.x)+az*(v.z-pelvis.value.z)+.113
-         const drift=pass*.5*(extra+Math.sqrt(extra*extra+.0032))
-         v.x-=ax*drift;v.z-=az*drift
-         const fan=smooth(v.z,-.371,-.157)*seatShape.value.w
-         v.z-=fan*.082
-         v.y-=fan*max(0,v.y-.338)*.73
-         const gather=smooth(seatShape.value.w,.35,.729)*(1-smooth(v.y,.394,.651))
-         const excess=max(0,v.z+.437)
-         v.z-=gather*(.602+.197*smooth(v.x,2.089,2.231))*excess
-         v.y+=.014*gather
        }
      }
      if(type===2){
@@ -557,7 +506,6 @@ export function settle(rig,layout){
    pleat.value=s.site==='window'?smooth(s.at,2.82,3.3)*(1-smooth(s.at,5.65,6.31)):0
    compression.value=s.sink??0
    seatShape.value.set(w,s.site==='window'?.20:.322,smooth(s.at,3.21,4.34),s.recline??0)
-   for(const o of hair)o.morphTargetInfluences[0]*=1-.81*w
    ankleL.value.copy(world(rig.bones.FootL));ankleR.value.copy(world(rig.bones.FootR))
    kneeL.value.copy(world(rig.bones.ShinL));kneeR.value.copy(world(rig.bones.ShinR))
    pelvis.value.copy(s.p)
