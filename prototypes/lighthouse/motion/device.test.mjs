@@ -14,7 +14,7 @@ const dt=1/60
 function standing(lasts={message:3,share:2},things=null) {
   const root=new Object3D(),spine=new Object3D()
   root.add(spine)
-  const hold=carry({scene:new Object3D(),rig:{root,bones:{Spine:spine},hip:new Vector3()},social:{
+  const hold=carry({scene:new Object3D(),pouch:{shape(){}},rig:{root,bones:{Spine:spine},hip:new Vector3()},social:{
     items:{tablet:new Object3D(),phone:new Object3D()},
     light(){},pose(action){return {...action}},duration:name=>lasts[name]??Infinity,
   }})
@@ -44,7 +44,7 @@ function errands(lasts,keep={things:{tablet:'desk',phone:'pocket'},tidied:new Da
     run(seconds){
       for(let i=Math.round(seconds*60);i--;) {
         const {job}=duty.next({time:time+=dt})??{},device=job?.site==='device'?job:null
-        const errand=belongings.step({time,need:deviceOf(device?.activity),at:{x:0,z:0},there,clear:!held?.action,free:!job})
+        const errand=belongings.step({time,need:deviceOf(device?.activity),at:{x:0,z:0},there,still:true,clear:!held?.action,free:!job})
         there=errand?.target??null
         if(errand?.at!=null&&errand!==doing)did.push([errand.kind,errand.item,errand.place].filter(Boolean).join(' '))
         doing=errand?.at!=null?errand:null
@@ -78,10 +78,10 @@ test('同一件东西换着用时不放下重拿，从眼下的姿势接过去',
   assert.ok(first.action.t<=dt,'新动作从头开始')
   assert.equal(next.at(-1).action.previous,null)
 })
-test('回完信接着给你看视频：手机揣回口袋，走去拿起平板，再举起来递完',()=>{
+test('回完信接着给你看视频：手机揣回小兜，走去拿起平板，再举起来递完',()=>{
   const {told,did,things,hear,run}=errands({reply:1,share:2})
   hear({chat:{id:1,stage:'written'}})
-  run(2.5)
+  run(3.4)
   assert.deepEqual([did,told],[['draw phone'],['reply ready','reply complete']])
   hear({shareId:3})
   run(4)
@@ -96,7 +96,7 @@ test('回完信接着给你看视频：手机揣回口袋，走去拿起平板�
 test('刚回完信就来了译稿，收着手机去画桌，不算已经接过原稿',()=>{
   const {told,hear,run}=errands({reply:1})
   hear({chat:{id:1,stage:'written'}})
-  run(2.5)
+  run(3.4)
   hear({jobId:7})
   run(1)
   assert.deepEqual(told,['reply ready','reply complete'])

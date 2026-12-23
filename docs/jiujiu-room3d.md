@@ -30,9 +30,10 @@
 
 平板和手机是屋里的真东西，不会凭空出现。它们平时靠在画桌靠海那头的两只小木架上，要用时她走过去拿，用完再放下。
 
-- **去拿**：看视频前先去拿平板，读信前先去拿手机。手机揣在身上时，就地从裙子左边的侧缝掏出来。东西上次搁在哪，她就去哪儿找。
-- **带着走**：平板用左手抱在胸前，手机揣进口袋。要写译稿、看书、摸小鲸时先把手里的放下。上床前先把床沿的收走。
-- **丢三落四**：看完以后，平板大约一半的时候放回木架，其余随手搁在床沿，或者画桌靠门那头。手机多半揣回口袋，偶尔放回木架，也会随手一搁。
+- **去拿**：看视频前先去拿平板，读信前先去拿手机。手机揣在身上时，站定了从围裙正中的小兜里掏。东西上次搁在哪，她就去哪儿找。
+- **带着走**：平板用左手抱在胸前，手机横着揣进小兜。揣手机要停一下，低头放好再走。要写译稿、看书、摸小鲸时先把手里的放下。上床前先把床沿的收走。
+- **小兜**：原来的模型没有兜。开门时照着围裙的曲面缝上一只，围裙上的小鲸鱼跟着绣到兜面上。手机在里面时兜面微微鼓着，手伸进去会撑开。抱着平板走时，平板下沿挨着它，走快了就跟着斜一点，所以抱着平板不小跑。
+- **丢三落四**：看完以后，平板大约一半的时候放回木架，其余随手搁在床沿，或者画桌靠门那头。手机多半揣回小兜，偶尔放回木架，也会随手一搁。
 - **早上收拾**：每天早上五点以后第一次闲下来，她把没在原位的都放回木架，说一句「先把东西放回原处」。时间跟着电脑走。中午以后才第一次打开房间，当天就算收拾过了。
 - 打开房间时她已经在看视频，平板就在手里。东西放在哪一直记到退出挂件，再打开时都在木架上。
 
@@ -119,7 +120,8 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 - 改完姿势跑四组测试。[stride.test.mjs](../prototypes/lighthouse/evidence/gait/stride.test.mjs) 查步子迈多大、脚跟先着地、身子不顿、改道时手不猛甩，[skirt.test.mjs](../prototypes/lighthouse/evidence/gait/skirt.test.mjs) 查腿有没有从裙子里钻出来，[arms.test.mjs](../prototypes/lighthouse/evidence/arms.test.mjs) 查两手离身子多远、有没有穿裙子，[wrist.test.mjs](../prototypes/lighthouse/evidence/wrist.test.mjs) 查摸小鲸、举稿子、翻绘本时手腕有没有折过头。数字只能防倒退，自然不自然要连着看画面。
 - **平板和手机什么时候去拿、放到哪**在 [belongings.mjs](../prototypes/lighthouse/activity/belongings.mjs)，机会有多大、几点开始收拾都是文件开头的数。
 - **屋里能放东西的地方**在 [places.mjs](../prototypes/lighthouse/activity/places.mjs)，一处写一段：东西的位置和朝向，她站多远，弯腰弯多少。两只小木架照着这里的位置搭，在 [stands.mjs](../prototypes/lighthouse/studio/stands.mjs)。加了新的一处，[模型测试](../prototypes/lighthouse/art/verify/assembly.test.mjs)会查东西有没有悬空或陷进家具。
-- **拿、放、掏口袋**的快慢在 [handling.mjs](../prototypes/lighthouse/motion/handling.mjs)，弯腰在 [reach.mjs](../prototypes/lighthouse/motion/life/reach.mjs)。东西始终是同一件，先定它在哪，手再按它身上的握点跟过去。坐下和躺下时平板怎么让开，由飘窗和床的 `roomy`（怀里放得下）、`spare`（右手腾得开）和 `desk` 里的 `cup`、`elbows`（手腕和胳膊肘）定。改完跑 [handling.test.mjs](../prototypes/lighthouse/evidence/handling.test.mjs)，它查东西是不是等手捏住才动、放得准不准、一路上手腕歪没歪。
+- **拿、放、掏和揣**的快慢在 [handling.mjs](../prototypes/lighthouse/motion/handling.mjs)，弯腰在 [reach.mjs](../prototypes/lighthouse/motion/life/reach.mjs)。东西始终是同一件，先定它在哪，手再按它身上的握点跟过去。坐下和躺下时平板怎么让开，由飘窗和床的 `roomy`（怀里放得下）、`spare`（右手腾得开）和 `desk` 里的 `cup`、`elbows`（手腕和胳膊肘）定。改完跑 [handling.test.mjs](../prototypes/lighthouse/evidence/handling.test.mjs)，它查东西是不是等手捏住才动、放得准不准、一路上手腕歪没歪。
+- **围裙上的小兜**在 [pouch.mjs](../prototypes/lighthouse/portrait/pouch.mjs)：兜口在哪、多宽多深、鼓多高都是开头几个数，针脚和影子照同样的数画。她坐下、躺下时裙子会按层重新叠过，小兜的 `loft` 记着每一点要比围裙高多少，缝边不动，往里才松开。改了裙子、坐姿或步态，跑 [pouch.test.mjs](../prototypes/lighthouse/evidence/pouch.test.mjs)，它查小鲸鱼有没有被围裙盖住、兜边有没有翘起来。
 - **镜头**在 [camera.mjs](../prototypes/lighthouse/camera.mjs) 的 `presets`，`device` 是看手机和平板时的近景。
 - **陈设和鲸鱼**用 Blender 分区重建，见[样屋说明](../prototypes/lighthouse/README.md#blender-建模)。软墩上的鲸鱼是[蓝鲸版](../prototypes/lighthouse/blue-whale/README.md)。
 

@@ -24,9 +24,14 @@ test('手指捏住了东西才离开原处，东西放稳了手指才松开',()=
   for(const beat of [...film('take'),...film('put')])if(beat.there<1)assert.equal(beat.grip,1)
   for(const beat of [...film('take'),...film('put')])if(beat.grip>0&&beat.grip<1)assert.ok(beat.reach>.95,'手到了才合拢')
   for(const beat of [...film('draw'),...film('stow')]) {
-    if(beat.deep<.99)assert.equal(beat.grip,1,'手机露出口袋时要捏着')
-    if(beat.deep>.2)assert.ok(beat.mouth>.95,'手还没到口袋口，手机不能先进去 '+beat.mouth.toFixed(2))
+    if(beat.deep<.99)assert.equal(beat.grip,1,'手机露出小兜时要捏着')
+    if(beat.deep>.2)assert.ok(beat.mouth>.95,'手还没到兜口，手机不能先进去 '+beat.mouth.toFixed(2))
     if(beat.deep>.2)assert.ok(beat.turn>.95,'贴平了才滑得进去 '+beat.turn.toFixed(2))
+  }
+  // 兜口先撑开，手指才伸得进去，全退出来了才合上。
+  for(const beat of [...film('draw'),...film('stow')]) {
+    if(beat.dip>0&&beat.dip<1)assert.ok(beat.reach>.8,'手到了兜口才往里伸 '+beat.reach.toFixed(2))
+    if(beat.dip>.3&&beat.deep>.2)assert.ok(beat.open>.8,'兜口还没撑开 '+beat.open.toFixed(2))
   }
 })
 test('每一拍都是连着的，没有哪一格突然跳过去',()=>{

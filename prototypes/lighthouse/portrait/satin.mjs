@@ -1,4 +1,5 @@
 // 按裁片区分缎带、泡袖和棉围裙。所有针脚在原生绑定坐标系，布料的受力方向随最终蒙皮法线转动。
+import {pouchSeams} from './pouch.mjs'
 export const weave=/* glsl */`
  vec3 weaveP=seamLocal*200.;
  float xw=abs(weaveP.x),yw=weaveP.y,zw=weaveP.z;
@@ -22,7 +23,9 @@ export const weave=/* glsl */`
  float piece=floor(cutID+.5);
  float cuff=float(piece==19.||piece==21.);
  float bow=float(piece==23.);
- float cotton=float(piece==6.||piece==25.);
+ // 40 是围裙正中小兜的面子，41 是翻进去的里子。
+ float pocket=float(piece==40.||piece==41.);
+ float cotton=float(piece==6.||piece==25.)+pocket;
  float tailoring=0.;
  float canvasShadow=0.;
  float stitching=0.;
@@ -60,6 +63,7 @@ export const weave=/* glsl */`
  float stitches=.52+.48*sin(embroider)*(1.-smoothstep(1.7,3.4,fwidth(embroider)));
  stitching+=apron*stitchLine*stitches;
  stitching+=front*exp(-.346*(abs(band)-7.5)*(abs(band)-7.5))*(.53+.47*cos(.74*xw));
+${pouchSeams}
  diffuseColor.rgb*=1.+linen+rib+fold-.147*welt+.117*seam*basting+tailoring;
  diffuseColor.rgb*=vec3(1.)-vec3(.84,1.,.89)*canvasShadow;
  diffuseColor.rgb+=vec3(.014,.008,.018)*indigo*(.46+.5*bow+.35*cuff);

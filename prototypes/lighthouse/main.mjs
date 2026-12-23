@@ -337,7 +337,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     const site=job.site==='device'?spotOf(place):job.site
     // 捧着平板走到半路来了信，或者要给你看，先收好，回屋子中间面朝你。
     const astray=site==='device'&&!watching&&Math.hypot(pose.x-stand.x,pose.z-stand.z)>.05
-    // 手里拿的不是这件事要用的，或者东西还放在别处，先去换过来。口袋里的手机随手就能掏。
+    // 手里拿的不是这件事要用的，或者东西还放在别处，先去换过来。小兜里的手机站定了就能掏。
     const swap=!!belongings&&site==='device'&&!belongings.handy(deviceOf(job.activity))
     if(here?.name===site&&!astray&&!swap){
       // 已经坐在纸前、躺好或捧着手机，就地接着做，不起身重来。躺着看困了也就地睡。
@@ -497,6 +497,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
       need:deviceOf(doing?.job?.activity),
       clear:!pose.busy&&(!gesture||gesture.name==='device'&&!pose.told?.action),
       there:!pose.moving&&pose.target&&Math.hypot(pose.target.x-pose.x,pose.target.z-pose.z)<.004?pose.target:null,
+      still:!pose.moving,
       alone:life.enabled&&!rest.asleep&&!rest.offline&&!rest.suspended})
     if(errand?.target&&gesture)gesture.until??=time
     if(errand&&belongings.cleaning&&!tidying)ui.notice('先把东西放回原处',1700)
@@ -519,6 +520,8 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
       !!duty.job||rest.asleep||rest.offline||rest.suspended
     // 捧着平板走时步子放慢，你挑的走姿等她放下再用。
     const ambling=gesture?.name==='device'&&gesture.until===undefined&&(lap||intent?.carry)
+    // 怀里抱着平板也不小跑，裙摆甩起来会撞上它，改成快步走。
+    const chosen=ambling?'amble':style==='auto'?auto:style,walk=chosen==='run'&&belongings?.things.tablet==='hand'?'hurry':chosen
     const spontaneous=life.next(time,sky,blocked)
     if(spontaneous)action(spontaneous,null,true)
     if(gesture) {
@@ -537,7 +540,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     // 自然结束的坐卧活动已开始起身。丢掉原来进场的目标，另点地板、换活动或重选原位都保留。
     if(pose.returning && !goal && gesture && gesture.until===undefined && !gesture.hold &&
       gesture.name===pose.site && target===layout.spots[gesture.name])target=null
-    pose=actor.update({time,dt,target:errand?.target??target,things:belongings?.things,errand:errand?.at!=null?errand:null,reenter:intent?.auto?null:goal,weather,sky,style:ambling?'amble':style==='auto'?auto:style,gesture,poke:flinch,
+    pose=actor.update({time,dt,target:errand?.halt?null:errand?.target??target,things:belongings?.things,errand:errand?.at!=null?errand:null,reenter:intent?.auto?null:goal,weather,sky,style:walk,gesture,poke:flinch,
       lookAt:gesture?.point??toLook[gesture?.name]??null,cameraPosition:camera.position})
     // 起身后又选回原位，等双脚和手都回到入座前的姿势，从这一刻重入。后到的别处指令照常改道。
     if(pose.reenter && goal===pose.reenter.site && !intent?.auto && target===layout.spots[goal]){

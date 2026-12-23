@@ -12,14 +12,15 @@ const wandering=new Set(names.flatMap(item=>Object.keys(places).filter(name=>nam
 function room(keep={},{day=23,hour=14}={}) {
   const clock={day,hour},belongings=createBelongings(keep,{clock:()=>new Date(2026,11,clock.day,clock.hour)})
   const {things}=belongings,her={x:0,z:.40},did=[]
-  let time=0,there=null,doing=null
+  let time=0,there=null,doing=null,moving=false
   const said=({kind,item,place})=>[kind,item,place].filter(Boolean).join(' ')
   return {belongings,things,did,clock,keep,
     get there(){return there},
-    run(seconds,{need=null,goal=null,next=null,clear=true,free=!need&&!goal,alone=true}={}) {
+    // walking 是她自己正走去别处，不是为了这趟拿放。
+    run(seconds,{need=null,goal=null,next=null,clear=true,free=!need&&!goal,alone=true,walking=false}={}) {
       for(let i=Math.round(seconds/dt);i--;) {
         const before={...things}
-        const errand=belongings.step({time:time+=dt,need,goal,next,clear,free,alone,at:her,there})
+        const errand=belongings.step({time:time+=dt,need,goal,next,clear,free,alone,at:her,there,still:!moving})
         const moved=names.filter(name=>things[name]!==before[name])
         assert.ok(moved.length<=1&&(!moved.length||doing?.item===moved[0]),'没人动它，东西自己换了地方')
         assert.ok(names.filter(name=>things[name]==='hand').length<=1,'两只手一次只拿一样')
@@ -28,10 +29,11 @@ function room(keep={},{day=23,hour=14}={}) {
         if(errand?.at!=null&&errand!==doing){assert.equal(errand.at,time);did.push(said(errand))}
         doing=errand?.at!=null?errand:null
         const to=errand?.target
-        if(!to){there=null;continue}
+        if(!to){there=null;moving=walking&&!errand?.halt&&!doing;continue}
         const dx=to.x-her.x,dz=to.z-her.z,left=Math.hypot(dx,dz),step=Math.min(dt,left)
         if(left>1e-9){her.x+=dx/left*step;her.z+=dz/left*step}
         there=left-step<.004?to:null
+        moving=!there
       }
       return things
     },
@@ -39,7 +41,7 @@ function room(keep={},{day=23,hour=14}={}) {
 }
 const tidied=new Date(2026,11,23).toDateString()
 
-test('要看视频先走去架子那儿拿平板，来信就从口袋里掏手机，拿到手才算能用',()=>{
+test('要看视频先走去架子那儿拿平板，来信就从小兜里掏手机，拿到手才算能用',()=>{
   const her=room({things:{tablet:home,phone:'pocket'},tidied}),{belongings}=her
   assert.deepEqual([belongings.handy('tablet'),belongings.handy('phone'),belongings.handy(null)],[false,true,true])
   her.run(1,{need:'tablet'})
@@ -59,6 +61,18 @@ test('手机换平板、平板换手机，都要先把手里的放下',()=>{
   assert.equal(her.did.length,4)
   assert.match(her.did[2],/^put tablet /)
   assert.equal(her.did[3],'draw phone')
+})
+test('掏手机、揣手机都站定了做：正走着来了信，走到了再掏；拿着手机要去写译稿，先停下揣好再走',()=>{
+  const her=room({things:{tablet:home,phone:'pocket'},tidied})
+  her.run(1,{goal:'gaze',walking:true})
+  her.run(3,{need:'phone',goal:'device',walking:true})
+  assert.deepEqual([her.did,her.belongings.busy],[[],true],'边走边掏')
+  her.run(lasts('draw')+.1,{need:'phone',goal:'device'})
+  assert.deepEqual([her.did,her.things.phone],[['draw phone'],'hand'])
+  her.run(1,{goal:'gaze',walking:true})
+  assert.equal(her.things.phone,'hand','拿着手机走过去看投影')
+  her.run(lasts('stow')+.1,{goal:'desk',walking:true})
+  assert.deepEqual([her.did,her.things.phone],[['draw phone','stow phone'],'pocket'],'没有停下来揣')
 })
 test('去坐下、躺下或写译稿以前先放下手里的，抱着平板去看就一直抱着',()=>{
   for(const goal of ['desk','bed','window','plush','notice']) {

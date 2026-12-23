@@ -25,6 +25,7 @@ import { carry } from './device.mjs'
 import { flinch } from './life/poke.mjs'
 import { fitPortrait, attend } from '../portrait/eyes/index.mjs'
 import { attachFringe } from '../portrait/fringe/index.mjs'
+import { sewPouch } from '../portrait/pouch.mjs'
 import { shadeActor } from './finish.mjs'
 import { deskVisit,applyDesk,study,drawingDuration } from './seat/visit.mjs'
 import { stationery } from './seat/paint.mjs'
@@ -197,6 +198,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const pen=seating&&painting?stationery(scene,layout,parts?.desk,papers):null
   const chair=seating?deskVisit(layout,painting,papers):null
   const life=restCycle(layout,routines)
+  const pouch=sewPouch(model.scene)
   const rig=createRig(model,.2)
   rig.neck=fitNeck(rig,parts?.neck)
   const loungeLegs=limbAngles(rig)
@@ -204,11 +206,12 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const route=reachWalk((from,to)=>gait.depart?planExit(gait.depart,from,to,planWalk):to.trail?[from,...to.trail(from)]:planWalk(from,to))
   const hair=createHair(rig,()=>({p:vec(0,.475,0),yaw:0,active:0,sway:0,beat:0}))
   const light=shadeActor(rig,layout)
+  pouch.stitch()
   fitPortrait(rig,parts?.eyes)
   const fringe=attachFringe(model,rig,parts?.fringe)
   const flow=fringeInertia&&fringe?floatingLocks(fringe,parts.fringe):null
   const part=(zone,name)=>parts?.[zone]?.getObjectByName(name)
-  const device=social?carry({rig,social:social(rig,pack),scene,hosts:{desk:part('desk','desk_Bench'),bed:part('bed','bed_Suite')}}):null
+  const device=social?carry({rig,social:social(rig,pack),scene,pouch,hosts:{desk:part('desk','desk_Bench'),bed:part('bed','bed_Suite')}}):null
   const cushion=settle(rig,layout)
   const cloth=yielding(rig)
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
@@ -242,7 +245,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
       if(!gait.gait&&gait.start.exit)gait.depart=gait.start.exit
       const leaving=gait.depart
       const automatic=leaving&&gesture?.name===leaving&&gesture.until==null
-      gait.target=leaving?(!target||automatic?exits[leaving]:target):releasing||errand?.place?null:target
+      gait.target=leaving?(!target||automatic?exits[leaving]:target):releasing||errand?null:target
     }
     gait.style=style
     const {pose,walk}=walkFrame(gait,time,{planWalk:route,floorY})

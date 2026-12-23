@@ -14,7 +14,7 @@ const V=(...a)=>new T.Vector3(...a),hz=60
 const phone=(await glb('docs/blender/tripo/props/phone.glb')).scene.getObjectByName('Phone')
 const video={site:'device',activity:'view',command:{activity:'view',id:1}}
 const seat=(name,more)=>({name,at:0,hold:true,variant:'tablet',job:video,...more})
-// 平板已经从架子上拿到手里，手机在口袋里。
+// 平板已经从架子上拿到手里，手机揣在小兜里。
 const things={tablet:'hand',phone:'pocket'}
 
 async function enter(start) {
