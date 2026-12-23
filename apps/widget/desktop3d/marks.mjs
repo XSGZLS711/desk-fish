@@ -34,7 +34,7 @@ const ramp = (t, a, b) => smooth((t - a) / (b - a))
 // 从第 a 秒冒出来，略冲过头再缩回，到第 b 秒缩没。
 const back = k => { const u = min(1, max(0, k)) - 1; return 1 + 2.4 * u ** 3 + 1.4 * u * u }
 const pop = (t, a, b, out = .2) => t <= a || t >= b ? 0 : back((t - a) / .17) * (1 - ramp(t, b - out, b))
-// 位置从头的正中算起，往右、往上，单位和模型相同。at 是另外跟着的一块骨头。
+// 位置从头的正中算起，往右、往上，单位和模型相同。at 是另外跟着的一块骨头，afloat 的从画面正中算起，谁也不跟。
 const mark = (kind, ink, size, x, y, more) => size > .01 && { kind, ink, size, x, y, turn: 0, wide: 1, tall: 1, alpha: 1, ...more }
 
 // 惊叹线从头边往外迸，一道接一道。收尾时先从靠头的一端变短，再飞散。
@@ -69,11 +69,11 @@ const puff = (t, a, b, x, y, size) => {
 // 耳边一抖一抖的弧线。
 const buzz = (t, a, b, at, side) => [0, 1].map(k => mark('arc', 'gold', (.36 + .1 * k) * pop(t, a + .05 * k, b), side * (.82 + .24 * k), .5 + .1 * k,
   { at, turn: side * -1.35 + .08 * sin(34 * t) }))
-// 一呼一吸冒一个 z，从头边往右上飘，越飘越大，飘远了淡掉。
+// 一呼一吸冒一个 z，从头边往右上飘，越飘越大，飘远了淡掉。飘出来以后就不跟着她动了。
 const zzz = t => [0, 1, 2].map(i => {
   const every = 2.3, life = 6.2, n = floor(t / every) - i, s = t - n * every, k = s / life
-  return n >= 0 && s < life && mark('zed', 'sea', (.28 + .34 * k) * smooth(s / .5), 1.66 + .92 * k + .07 * sin(1.9 * s), 1.24 + 1.12 * k,
-    { turn: .16 * sin(1.3 * s) - .06, alpha: 1 - ramp(k, .74, 1) })
+  return n >= 0 && s < life && mark('zed', 'sea', (.28 + .34 * k) * smooth(s / .5), 1.18 + .92 * k + .07 * sin(1.9 * s), 2.02 + 1.12 * k,
+    { afloat: true, turn: .16 * sin(1.3 * s) - .06, alpha: 1 - ramp(k, .74, 1) })
 })
 
 // 待机小动作里反应最强的那一下。
@@ -179,10 +179,10 @@ export function marks(root, bones) {
     const list = p.marks ?? []
     air.visible = list.length > 0
     if (!air.visible) return
-    root.updateWorldMatrix(true, true)
+    root.updateWorldMatrix(true, list.some(({ afloat }) => !afloat))
     const head = bones.Head.localToWorld(new Vector3(0, 1.15, 0))
-    const spots = list.map(({ at, x, y, size, tall, turn }) => {
-      const from = at ? bones[at].getWorldPosition(new Vector3()) : head
+    const spots = list.map(({ at, afloat, x, y, size, tall, turn }) => {
+      const from = afloat ? new Vector3() : at ? bones[at].getWorldPosition(new Vector3()) : head
       // 按长边和朝向算出它占多高、多宽。
       const long = size * max(.6, tall) / 2 + .03, half = { x: long * max(abs(sin(turn)), .8), y: long * max(abs(cos(turn)), .8) }
       return { x: from.dot(right) + x, y: from.dot(up) + y, half }

@@ -39,10 +39,11 @@ export function player(initial, { random } = {}) {
   let previous, changed, afterWake, blend = .56, settling = 0
   let route, target, elapsed, arriving, replayOnReturn, beat, tap = Infinity, notified = false
   let leftover, parted = Infinity, returned = Infinity
-  function state() {
+  // ahead 只在睡熟以后用，看稍后的样子。
+  function state(ahead = 0) {
     if (route) return route.frame(elapsed, arriving, beat)
     if (sceneOf(activity) === 'quiet') return onward()(0)
-    const p = motion(time, touched, activity, stopped, phase, notified)
+    const p = motion(time + ahead, touched, activity, stopped, phase, notified)
     if (showing && activity === 'share') showing.pose(p, time)
     if (exchange && p.phone) phoneReaction(p, time, activity === 'reply', time - exchange.finish, exchange.rest)
     if (!previous) return p
@@ -80,8 +81,8 @@ export function player(initial, { random } = {}) {
     leftover = symbols()
     parted = 0
   }
-  function frame() {
-    const p = state()
+  function frame(ahead) {
+    const p = state(ahead)
     p.marks = [...parted < .24 ? faded(leftover(parted), 1 - smooth(parted / .24)) : [],
       ...route ? crossingMarks(beat, (route.duration - elapsed) * (arriving ? 1 : -1)) : faded(symbols()(0), smooth(returned / .2))]
     if (tap >= .64) return p
@@ -346,6 +347,18 @@ export function player(initial, { random } = {}) {
     } else small.later()
     touched = time
   }
+  const busy = () => route || previous || tap < .64 || time - touched < 2.33 || demo || cue >= 0
+  const asleep = () => activity === 'sleep' || (activity === 'drowse' && time >= ASLEEP_AT)
+  // 睡熟以后，从 a 到 b 身上最多挪几个像素（中号挂件）。蹭鲸鱼和抖耳朵比呼吸快得多，最后一项是身子自己在晃。
+  const moved = (a, b, seconds) => 1.6 * Math.abs(b.breath - a.breath) + 8.8 * Math.abs(b.snuggle - a.snuggle) +
+    6.9 * Math.abs(b.flick - a.flick) + .5 * seconds
+  // 睡熟以后每秒换二十张。从此刻起几张以内，她身上最多只挪半个像素。
+  function calm() {
+    const now = state()
+    let k = 0
+    while (k < 6 && moved(now, state((k + 1) / 20), (k + 1) / 20) < .5) k++
+    return k
+  }
   return {
     frame, request, advance: tick, touch,
     get clock() { return time + phase },
@@ -355,13 +368,18 @@ export function player(initial, { random } = {}) {
     get small() { return activity === 'idle' && !route ? small.act ?? null : null },
     // 只改变采样密度。换道具、同一场景内的过渡、触碰和连播保持原来的绘制速度。
     get fps() {
-      if (route || previous || tap < .64 || time - touched < 2.33 || demo || cue >= 0) return 30
+      if (busy()) return 30
+      if (asleep()) return calm() ? 20 : 30
       if (activity === 'idle' && small.act) return 30
-      if (activity === 'sleep' || (activity === 'drowse' && time >= ASLEEP_AT)) return 6
       if (activity === 'idle') return small.pace
       if (activity === 'celebrate' && time > 3.42) return 12
       if (['browse', 'view', 'subtitles', 'comments', 'confirm'].includes(activity)) return 15
       return 30
+    },
+    // 睡着时隔多少秒真画一张就够，中间的从前后两张叠出来。零是每一张都要真画。
+    get still() {
+      const k = asleep() && !busy() ? calm() : 0
+      return k > 1 ? k / 20 : 0
     },
   }
 }
