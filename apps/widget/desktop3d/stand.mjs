@@ -102,5 +102,5 @@ export function standing(bones, rest) {
     const swung = v.clone().sub(p).applyQuaternion(bone.getWorldQuaternion(new Quaternion()).multiply(q.clone().invert()))
     return waist(v).lerp(swung.add(bone.getWorldPosition(new Vector3())), .5)
   }
-  return { pelvis, leg, waist, skirt, hips: seat.q }
+  return { pelvis, leg, skirt, hips: seat.q }
 }
