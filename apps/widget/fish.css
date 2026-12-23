@@ -72,7 +72,8 @@ body.sleep .zzz text { animation: zzz 3s ease-in-out infinite; }
 body.sleep .zzz text:nth-child(2) { animation-delay: -.8s; }
 body.sleep .zzz text:nth-child(3) { animation-delay: -1.6s; }
 body.reading .zzz { display: none; }
-body.wait .badge { display: inline; transform-origin: 121px 21px; animation: badge 1.6s ease-in-out infinite; }
+/* 刚冒出来时晃几下就停。一直晃的话，窗口每秒要重画六十次，比她睡着时整个人还费电。 */
+body.wait .badge { display: inline; transform-origin: 121px 21px; animation: badge 1.6s ease-in-out 4; }
 body.offline .unplugged { display: inline; }
 @keyframes breathe { 50% { transform: scaleY(1.015); } }
 @keyframes zzz { 0%, 100% { opacity: .25; transform: translateY(2px); } 50% { opacity: 1; transform: translateY(-4px); } }
