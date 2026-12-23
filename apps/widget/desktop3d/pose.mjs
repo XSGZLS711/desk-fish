@@ -13,6 +13,7 @@ import { quietArms } from './quiet.mjs'
 import { nip, standing } from './stand.mjs'
 import { devices } from './devices.mjs'
 import { foam } from './foam.mjs'
+import { marks } from './marks.mjs'
 import { aim, rigHands } from '../hands/rig.mjs'
 
 const point = (x, y, z) => new Vector3(x, y, z)
@@ -178,6 +179,7 @@ export function seated(gltf, models) {
   const useDevice = devices(root, models)
   const water = pool(root)
   const froth = foam(root, bones.Head)
+  const emblems = marks(root, bones)
   lining(root, bones.Spine)
   const hands = rigHands(bones)
   const mixer = new AnimationMixer(root)
@@ -542,5 +544,6 @@ export function seated(gltf, models) {
     sleeve(position(bones.UpperArmR), position(bones.ForearmR), position(bones.HandR), script || p.laptop ? 1 - arms : 0)
     root.updateMatrixWorld(true)
     froth(p)
+    emblems(p)
   }
 }

@@ -4,7 +4,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Box3, OrthographicCamera, Quaternion, Triangle, Vector3 } from '../spike3d/vendor/three.module.js'
+import { Box3, OrthographicCamera, Quaternion, Ray, Triangle, Vector3 } from '../spike3d/vendor/three.module.js'
 import { player } from '../desktop3d/player.mjs'
 import { idleMotion, seconds } from '../desktop3d/idle.mjs'
 import { motion } from '../desktop3d/motion.mjs'
@@ -12,6 +12,7 @@ import { passage } from '../desktop3d/passage.mjs'
 import { seated } from '../desktop3d/pose.mjs'
 import { sceneOf, smallActions } from '../desktop3d/routine.mjs'
 import { crossing } from '../desktop3d/surf.mjs'
+import { swaying } from '../desktop3d/sway.mjs'
 import { owners, tips, wrist } from './arms.mjs'
 import { open } from './models.mjs'
 
@@ -50,74 +51,130 @@ function sole(side) {
   return { toe, low: Math.min(front, back), flat: Math.abs(front) < .003 && Math.abs(back) < .003 }
 }
 
-// 小动作做到第 t 秒。
+// 小动作做到第 t 秒。种子 3 站到第 28 秒时手垂着，要用手的小动作都从这个站姿开始。
 function small(name, t) {
-  const state = idleMotion(20 + t, -Infinity, { act: { name, t }, since: t, seed: 3 })
-  pose(20 + t, state)
+  const state = idleMotion(28 + t, -Infinity, { act: { name, t }, since: t, seed: 3 })
+  pose(28 + t, state)
   return state
 }
+// 手叠着、背着或正在换过去的份量，平时垂着是 0。
+const held = p => (p.claspL ?? 0) + (p.claspR ?? 0) + (p.behindL ?? 0) + (p.behindR ?? 0)
 const camera = new OrthographicCamera(-3.237, 3.237, 3.6, -3.6, .1, 50)
 camera.position.set(6.9, 2.2, 19)
 camera.lookAt(new Vector3(0, -.014, 0))
 camera.updateMatrixWorld(true)
-// 逐帧跟住两只手。手掌转得太快、指尖一下挪太远，或者正动着突然停住，都算不自然。
-function follow(label) {
+// 逐帧跟住两只手。手掌转得太快、指尖一下挪太远，或者正动着突然停住，都算不自然。庆祝是使劲往上甩，loose 放宽一点。
+function follow(label, loose = 1) {
   let last
   return () => {
     const now = ['L', 'R'].map((side, i) => {
       const q = angle('Hand' + side), v = point('Middle03' + side), h = last?.[i]
       if (!h) return { q, v }
       const turn = h.q.angleTo(q), far = h.v.distanceTo(v)
-      assert.ok(turn < Math.PI / 7, label() + ' 翻腕 ' + turn)
-      assert.ok(far < .28, label() + ' 跳手 ' + far)
-      assert.ok(Math.abs(far - (h.far ?? far)) < .06, label() + ' 忽快忽慢 ' + h.far + ' ' + far)
+      assert.ok(turn < loose * Math.PI / 7, label() + ' 翻腕 ' + turn)
+      assert.ok(far < loose * .28, label() + ' 跳手 ' + far)
+      assert.ok(Math.abs(far - (h.far ?? far)) < loose * .06, label() + ' 忽快忽慢 ' + h.far + ' ' + far)
       return { q, v, far }
     })
     last = now
   }
 }
 
-test('01 站着，两脚踩在同一块地面上，腿不交叠，双手叠在围裙前', () => {
+test('01 站着时抬头挺胸，总有一只脚踩实，腿不交叠，两手垂在身侧', () => {
   assert.ok(Math.abs(soles.L.floor - soles.R.floor) < .002)
   for (let t = 2; t < 60; t += 1.7) {
-    pose(t, idleMotion(t, -Infinity, { seed: 7 }))
+    const p = idleMotion(t, -Infinity, { seed: 7 })
+    pose(t, p)
+    assert.ok(sole('L').flat || sole('R').flat, t + ' 两只脚都没踩实')
     for (const [side, sign] of [['L', 1], ['R', -1]]) {
       const hip = point('Thigh' + side), knee = point('Shin' + side), ankle = point('Foot' + side)
-      assert.ok(sole(side).flat)
-      // 坐着时大腿往前伸，膝盖弯成直角。站着时从胯到脚踝差不多是一条竖线。
-      assert.ok(knee.clone().sub(hip).angleTo(ankle.clone().sub(knee)) < .6, '膝盖弯了')
-      assert.ok(ankle.clone().sub(hip).angleTo(new Vector3(0, -1, 0)) < .12, '腿没有站直')
+      // 不吃力的那只脚可以松一松脚跟，脚尖还点在地上。
+      assert.ok(Math.abs(sole(side).low) < .005, `${t} ${side} 脚尖离地 ${sole(side).low}`)
+      // 坐着时大腿往前伸，膝盖弯成直角。站着时从胯到脚踝差不多是一条竖线，松着的那条腿膝盖可以多弯一点。
+      const bent = knee.clone().sub(hip).angleTo(ankle.clone().sub(knee))
+      assert.ok(bent < (sole(side).flat ? .5 : .8), `${t} ${side} 膝盖弯了 ${bent}`)
+      assert.ok(ankle.clone().sub(hip).angleTo(new Vector3(0, -1, 0)) < .15, '腿没有站直')
       assert.ok(sign * knee.x > .2 && sign * ankle.x > .2, '两腿叠在一起')
+      const hand = point('Hand' + side), elbow = point('Forearm' + side), tip = point('Middle03' + side)
+      if (!held(p)) assert.ok(sign * hand.x > 1 && hand.y < elbow.y - .25 && tip.y < hand.y - .2, `${t} ${side} 手没有垂在身侧`)
     }
-    const left = point('Middle03L'), right = point('Middle03R'), chest = point('Spine')
-    assert.ok(point('HandL').x > 0 && point('HandR').x < 0 && left.x < right.x, '双手没有交叠')
-    assert.ok(point('HandL').y < chest.y && point('HandL').z > chest.z + .5 && rightPalm().z < -.6)
+    // 脸比平视略抬一点，脖子立在肩膀正上方。低头、探脖子就显得驼背。
+    const face = part('Head').localToWorld(new Vector3(0, 0, 1)).sub(part('Head').localToWorld(new Vector3())).normalize()
+    const neck = point('Head').sub(point('Spine'))
+    assert.ok(face.y > .08 && face.y < .2, `${t} 脸抬了 ${face.y}`)
+    assert.ok(Math.abs(neck.z / neck.y) < .04, `${t} 脖子往前探 ${neck.z / neck.y}`)
   }
 })
 
-test('01 发呆时脚不挪动，手跟着身体，隔一阵换一次重心，停住的几秒整副骨架一动不动', () => {
-  const at = (t, clock = t) => pose(clock, idleMotion(t, -Infinity, { seed: 7 }))
-  const bones = []
-  model.scene.traverse(o => { if (o.isBone) bones.push(o) })
+test('01 发呆时脚尖不挪动，隔一阵换一次重心。中间身子也轻轻摇着，每一帧都只动一点点', () => {
+  const at = t => pose(t, idleMotion(t, -Infinity, { seed: 7 }))
   at(2)
-  // 手搁在围裙上，围裙跟着胯走。
-  const held = () => ['HandL', 'HandR'].map(name => part('Hips').worldToLocal(point(name)))
-  const hands = held(), feet = ['FootL', 'FootR'].map(point), weight = []
-  let paused = 0
+  const toes = ['L', 'R'].map(side => sole(side).toe), weight = []
   for (let t = 2; t < 90; t += .5) {
     at(t)
-    held().forEach((v, i) => assert.ok(v.distanceTo(hands[i]) < .005))
-    assert.ok(point('FootL').distanceTo(feet[0]) < .001 && point('FootR').distanceTo(feet[1]) < .001)
+    for (const [i, side] of ['L', 'R'].entries()) assert.ok(sole(side).toe.distanceTo(toes[i]) < .003, `${t} ${side} 脚尖挪了`)
     weight.push(point('Hips').x)
-    if (JSON.stringify(idleMotion(t, -Infinity, { seed: 7 })) !== JSON.stringify(idleMotion(t + 1, -Infinity, { seed: 7 }))) continue
-    const before = bones.map(b => b.matrixWorld.clone())
-    at(t + 1)
-    bones.forEach((b, i) => assert.ok(b.matrixWorld.equals(before[i]), b.name))
-    paused++
   }
-  assert.ok(paused > 0)
   const sway = Math.max(...weight) - Math.min(...weight), fastest = Math.max(...weight.slice(1).map((x, i) => Math.abs(x - weight[i])))
-  assert.ok(sway > .05 && sway < .2 && fastest < .06, `重心移了 ${sway}，半秒最多 ${fastest}`)
+  assert.ok(sway > .15 && sway < .42 && fastest < .14, `重心移了 ${sway}，半秒最多 ${fastest}`)
+  // 头顶离脚最远，动得最多。桌面上一格是 43 像素，一帧不到半个像素，三秒里又看得出她在动。
+  let last, far = 0
+  for (let t = 50; t < 80; t += 1 / 30) {
+    at(t)
+    const now = part('Head').localToWorld(new Vector3(0, 1.5, 0))
+    if (last) assert.ok(now.distanceTo(last) < .012, `${t} 头一下动了 ${now.distanceTo(last)}`)
+    last = now
+  }
+  for (let t = 50; t < 80; t += 3) {
+    const seen = [0, 1, 2, 3].map(k => { at(t + k); return part('Head').localToWorld(new Vector3(0, 1.5, 0)) })
+    far = Math.max(...seen.map(v => v.distanceTo(seen[0])))
+    assert.ok(far > .01, `${t} 三秒里几乎没动 ${far}`)
+  }
+})
+
+test('01 垂着的手像挂在肩上：身子移开时先落在后面，晚一点荡过头，再回来停住。吸气时跟着抬一点', () => {
+  // 身子一直在轻轻摇，单看一次分不清。把几次换重心对齐了取平均，摇晃互相抵消，剩下的就是手怎么跟。
+  // 只看垂着的手，这里不让它们叠到身前或背到身后。
+  const mean = { Hips: [], HandL: [], HandR: [] }, step = 1 / 30, hanging = { claspL: 0, claspR: 0, behindL: 0, behindR: 0 }
+  let times = 0
+  for (const seed of [3, 7, 14, 40]) {
+    const at = t => ({ ...idleMotion(t, -Infinity, { seed }), ...hanging }), only = t => at(t).shift - swaying(t, seed).shift
+    for (let t = 8; t < 55; t += .1) {
+      if (Math.abs(only(t + .1) - only(t)) < 1e-9) continue
+      const far = only(t + 3) - only(t)
+      if (Math.abs(far) > .1) {
+        const from = {}
+        for (let i = 0; i < 135; i++) {
+          pose(t, at(t + i * step))
+          for (const name in mean) {
+            const { x } = point(name)
+            from[name] ??= x
+            mean[name][i] = (mean[name][i] ?? 0) + Math.sign(far) * (x - from[name])
+          }
+        }
+        times++
+      }
+      t += 4.5
+    }
+  }
+  assert.ok(times >= 8, '只找到 ' + times + ' 次')
+  for (const name in mean) mean[name] = mean[name].map(x => x / times)
+  const far = mean.Hips.at(-1), quarter = mean.Hips.findIndex(x => x > far / 4), there = mean.Hips.findIndex(x => x > .97 * far)
+  assert.ok(far > .12, '挪得太近 ' + far)
+  for (const name of ['HandL', 'HandR']) {
+    const hand = mean[name], end = hand.at(-1), most = Math.max(...hand), when = hand.indexOf(most)
+    assert.ok(hand[quarter] < .8 * mean.Hips[quarter], `胯走了 ${mean.Hips[quarter]}，${name} 已经走了 ${hand[quarter]}`)
+    assert.ok(most > end + .04, name + ' 没有荡过头')
+    assert.ok(when > there - 6 && when < there + 18, `${name} 在胯停下后 ${(when - there) * step} 秒荡到最远`)
+    assert.ok(Math.max(...hand.slice(100)) - Math.min(...hand.slice(100)) < .03, name + ' 还没停住')
+  }
+  // 只差一口气的两刻：肩膀和手都抬起来一点。
+  const calm = idleMotion(50, -Infinity, { seed: 7 }), height = breath => {
+    pose(50, { ...calm, breath, shrugL: calm.shrugL + .09 * (breath - calm.breath), shrugR: calm.shrugR + .09 * (breath - calm.breath) })
+    return ['HandL', 'HandR'].map(name => point(name).y)
+  }
+  const out = height(0)
+  height(1).forEach((y, i) => assert.ok(y - out[i] > .02 && y - out[i] < .12, '吸气时手抬了 ' + (y - out[i])))
 })
 
 test('做小动作、等你确认和庆祝时，踩着的脚不打滑，也不陷进地面。庆祝时两脚真的离了地', () => {
@@ -143,7 +200,8 @@ test('做小动作、等你确认和庆祝时，踩着的脚不打滑，也不�
 })
 
 test('屈膝礼先把重心移到左脚，右脚才往后划。庆祝时左脚往后翘，身体压在右脚上', () => {
-  small('curtsy', 0)
+  // 小动作开头先从摇着的站姿收回来站正，从那时量起。
+  small('curtsy', .9)
   const start = point('Hips').x, behind = sole('R').toe.z
   small('curtsy', 1.3)
   assert.ok(point('Hips').x > start + .03 && Math.abs(sole('R').toe.z - behind) < .01)
@@ -160,7 +218,8 @@ test('换到坐着的任务：先踩着地屈膝，被浪托起来才离地。�
     const show = player('idle', { random: () => .5 })
     show.advance(4)
     pose(show.clock, show.frame())
-    const stood = ['L', 'R'].map(side => point('Foot' + side)), height = point('Hips').y
+    // 不吃力的那只脚跟会松一松，所以看脚尖。脚跟抬起来时量的这一点自己也会挪千分之三。
+    const stood = ['L', 'R'].map(side => sole(side).toe), height = point('Hips').y
     const watch = leaving => {
       const last = {}
       let dipped = 0, planted = 0
@@ -169,7 +228,7 @@ test('换到坐着的任务：先踩着地屈膝，被浪托起来才离地。�
         pose(show.clock, p)
         if (p.quiet && b < .15) {
           planted++
-          for (const [i, side] of ['L', 'R'].entries()) assert.ok(point('Foot' + side).distanceTo(stood[i]) < .002, `${activity} 还没离地脚就动了`)
+          for (const [i, side] of ['L', 'R'].entries()) assert.ok(sole(side).toe.distanceTo(stood[i]) < .004, `${activity} 还没离地脚就动了`)
           dipped = Math.max(dipped, height - point('Hips').y)
         }
         if (p.quiet) for (const name of ['ShinL', 'ShinR']) {
@@ -182,7 +241,7 @@ test('换到坐着的任务：先踩着地屈膝，被浪托起来才离地。�
       assert.ok(planted > 12 && dipped > .04, `${activity} 踩着 ${planted} 帧，屈膝 ${dipped}`)
       if (!leaving) for (const [i, side] of ['L', 'R'].entries()) {
         pose(show.clock, show.frame())
-        assert.ok(point('Foot' + side).distanceTo(stood[i]) < .002)
+        assert.ok(sole(side).toe.distanceTo(stood[i]) < .004)
       }
     }
     show.request({ activity, manual: true })
@@ -196,12 +255,14 @@ test('换到坐着的任务：先踩着地屈膝，被浪托起来才离地。�
   }
 })
 
-test('七个小动作里双手连贯，不翻腕，也没有任何任务道具', () => {
+test('七个小动作从头到做完，双手连贯，不翻腕，也没有任何任务道具', () => {
   for (const name of smallActions) {
+    // 做完以后再看一秒多，接着发呆时手也不跳。
     let t = 0
-    const step = follow(() => name + ' ' + t.toFixed(2))
-    for (; t <= seconds(name); t += 1 / 30) {
-      small(name, t)
+    const step = follow(() => name + ' ' + t.toFixed(2)), end = seconds(name)
+    for (; t <= end + 1.4; t += 1 / 30) {
+      if (t <= end) small(name, t)
+      else pose(28 + t, idleMotion(28 + t, -Infinity, { since: t - end, stand: 28 + t - end, seed: 3, done: { name, t: t - end } }))
       step()
       for (const prop of ['Tablet', '翻译', '睡觉']) assert.equal(part(prop).visible, false, name)
     }
@@ -210,15 +271,19 @@ test('七个小动作里双手连贯，不翻腕，也没有任何任务道具',
 
 test('小动作各有各的样子：伸懒腰举过头，哈欠掩住嘴，屈膝礼低头提裙，张望时手搭额前', () => {
   const start = small('stretch', 0)
-  const head = point('Head'), lap = point('HandL')
+  const head = point('Head')
   small('stretch', 2.85)
   assert.ok(point('HandL').y > head.y + .3 && point('HandR').y > head.y + .3)
   const yawn = small('yawn', 3.2)
   const mouth = part('Head').localToWorld(new Vector3(0, .12, .8))
   assert.ok(yawn.bed.yawn > .9 && point('Middle03L').distanceTo(mouth) < .45)
+  // 先捏住裙边，再往两边提开。
+  small('curtsy', 1.35)
+  const pinched = ['L', 'R'].map(side => point('Index03' + side))
   const bow = small('curtsy', 3.3)
   assert.ok(bow.tiltX > start.tiltX + .2 && point('Head').y < head.y - .05)
-  assert.ok(bow.tugL > .9 && bow.tugR > .9 && point('HandL').x > lap.x + .2 && point('HandL').y < lap.y + .4)
+  assert.ok(bow.tugL > .9 && bow.tugR > .9)
+  assert.ok(point('Index03L').x > pinched[0].x + .15 && point('Index03R').x < pinched[1].x - .1, '裙边没有提开')
   small('look', 2.1)
   assert.ok(point('Middle03L').y > part('Head').localToWorld(new Vector3(0, .3, 0)).y)
   // 眼睛先到，头再跟上。
@@ -236,25 +301,88 @@ function cloth(name) {
   return Array.from({ length: index.length / 3 }, (_, i) => new Triangle(at[index[3 * i]], at[index[3 * i + 1]], at[index[3 * i + 2]]))
 }
 
-test('呼吸、弯腰吹泡泡、转身张望时，叠着的手一直搁在围裙上，不陷进布里', () => {
-  const mesh = part('30__右臂和手'), hand = owners(mesh).flatMap((name, i) => /^(Hand|Thumb|Index|Middle|Ring|Little)/.test(name) ? [i] : [])
-  for (const [name, ...times] of [['ear', 0], ['bubbles', 1, 1.8, 3.4, 4.3, 6.6], ['look', 2.2, 3, 5.5], ['yawn', 1, 3.3, 5.2], ['glance', 1.5]]) {
+// 从身体中轴水平往外看，一只手最靠里的地方在裙子外面多远。陷进裙子就是负数。
+const ray = new Ray(), hit = new Vector3()
+function clearance(side) {
+  const mesh = part(side === 'L' ? '31__左臂和手' : '30__右臂和手'), hip = point('Hips'), rays = []
+  const list = owners(mesh).flatMap((name, i) => i % 20 === 0 && /^(Hand|Thumb|Index|Middle|Ring|Little)/.test(name) ? [i] : [])
+  vertices(mesh.name, v => {
+    const from = new Vector3(hip.x, v.y, hip.z)
+    rays.push({ from, along: v.clone().sub(from).normalize(), far: v.distanceTo(from), cloth: 0 })
+  }, list)
+  for (const { a, b, c } of cloth('02__百褶裙')) for (const r of rays) {
+    if (Math.min(a.y, b.y, c.y) > r.from.y || Math.max(a.y, b.y, c.y) < r.from.y) continue
+    ray.set(r.from, r.along)
+    if (ray.intersectTriangle(a, b, c, false, hit)) r.cloth = Math.max(r.cloth, hit.distanceTo(r.from))
+  }
+  return Math.min(...rays.filter(r => r.cloth).map(r => r.far - r.cloth))
+}
+
+test('垂着的手贴近裙子两侧，换重心、弯腰吹泡泡、转身张望时都不陷进布里', () => {
+  for (const [name, ...times] of [['', 5, 8, 12, 26, 28.3, 31, 47, 52], ['bubbles', 1, 1.8, 4.3, 6.6], ['look', 6.1], ['yawn', 1], ['glance', 1.5], ['ear', 1]]) {
     for (const t of times) {
-      small(name, t)
-      const points = []
-      vertices(mesh.name, v => points.push(v.clone()), hand)
-      let gap = Infinity
-      for (const { a, b, c } of cloth('06__围裙与白腰带')) {
-        const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
-        // 只看朝前的布面。从正面看手指压着哪一片，就量它离这一片多远。
-        if (area < 1e-7) continue
-        for (const v of points) {
-          const u = ((v.x - a.x) * (c.y - a.y) - (c.x - a.x) * (v.y - a.y)) / area
-          const w = ((b.x - a.x) * (v.y - a.y) - (v.x - a.x) * (b.y - a.y)) / area
-          if (u >= 0 && w >= 0 && u + w <= 1) gap = Math.min(gap, v.z - a.z - u * (b.z - a.z) - w * (c.z - a.z))
-        }
+      if (name) small(name, t)
+      else pose(t, idleMotion(t, -Infinity, { seed: 3 }))
+      for (const side of ['L', 'R']) {
+        const gap = clearance(side)
+        assert.ok(gap > .02 && gap < .6, `${name} ${t} ${side} 手离裙子 ${gap}`)
       }
-      assert.ok(gap > 0 && gap < .12, `${name} ${t} 手离围裙 ${gap}`)
+    }
+  }
+})
+
+test('叠手时左手盖在右手上，背手时两手在裙子后面。放上去和放下来的路上都从裙子外面绕，不穿过布', () => {
+  const at = t => pose(t, idleMotion(t, -Infinity, { seed: 14 }))
+  // 种子 14：第 13 秒多叠到身前，21 秒多放下来，33 秒多背到身后，43 秒多放下来。
+  for (const t of [16, 18.5, 21]) {
+    at(t)
+    const [l, r] = ['L', 'R'].map(side => point('Middle01' + side))
+    assert.ok(l.distanceTo(r) < .35 && l.z > r.z, `${t} 两手没有叠好 ${l.toArray()} ${r.toArray()}`)
+    assert.ok(Math.abs((l.x + r.x) / 2 - point('Spine').x) < .2, t + ' 没有叠在身子正中')
+  }
+  for (const t of [36, 39, 42]) {
+    at(t)
+    for (const [side, sign] of [['L', 1], ['R', -1]]) {
+      const hand = point('Hand' + side), elbow = point('Forearm' + side)
+      assert.ok(point('Middle03' + side).z < point('Hips').z && hand.z < elbow.z, `${t} ${side} 手不在身后`)
+      assert.ok(sign * elbow.x > sign * hand.x && sign * elbow.x > .9, `${t} ${side} 肘没有露在外面`)
+    }
+  }
+  for (const t of [13.4, 13.7, 14, 14.4, 18, 21.6, 21.9, 22.3, 33.6, 33.8, 34, 34.3, 34.7, 39, 43.4, 43.6, 43.8, 44.2, 45]) {
+    at(t)
+    for (const side of ['L', 'R']) {
+      const gap = clearance(side)
+      assert.ok(gap > -.01, `${t} ${side} 手陷进裙子 ${gap}`)
+    }
+  }
+})
+
+test('叠着手、背着手时被点到，手不松开，跟着肩膀一提。被叫去做别的，手先放回身侧', () => {
+  for (const [from, name] of [[18, 'clasp'], [39, 'behind']]) {
+    const at = tap => { const p = idleMotion(from, from - tap, { seed: 14 }); pose(from, p); return p }
+    at(-1)
+    const apart = point('HandL').distanceTo(point('HandR')), height = point('HandL').y
+    assert.equal(at(.33)[name + 'L'], 1)
+    assert.ok(point('HandL').y > height + .1, name + ' 手没有跟着提起来')
+    for (let tap = 0; tap < 2.4; tap += .1) {
+      at(tap)
+      assert.ok(Math.abs(point('HandL').distanceTo(point('HandR')) - apart) < .1, `${name} 点按后 ${tap} 秒两手松开了`)
+    }
+    for (const activity of ['confirm', 'celebrate', 'browse', 'translate']) {
+      let n = 0
+      const show = player('idle', { random: () => n++ === 1 ? .0145 : .5 }), label = name + ' ' + activity
+      show.advance(from)
+      assert.equal(show.frame()[name + 'L'], 1)
+      const step = follow(() => label, activity === 'celebrate' ? 1.25 : 1)
+      for (let i = 0; i < 45; i++) {
+        if (i === 2) show.request({ activity, manual: true })
+        show.advance(1 / 30)
+        pose(show.clock, show.frame())
+        step()
+        // 背着的手绕回来之前，不能从裙子中间穿到前面。
+        if (name === 'behind' && i % 3 === 0 && i < 24) for (const side of ['L', 'R']) assert.ok(clearance(side) > -.03, `${label} 第 ${i} 帧 ${side} 手穿过裙子 ${clearance(side)}`)
+      }
+      assert.ok(held(show.frame()) < .01, label + ' 手还没放开')
     }
   }
 })
@@ -316,9 +444,9 @@ test('举过头的手不扎进头发，去捏裙边的手不穿过围裙花边�
   }
 })
 
-test('伸懒腰、手搭额前、举手庆祝时，手掌顺着小臂，手腕不折、不歪', () => {
+test('伸懒腰、手搭额前、收拳蓄力、举手庆祝时，手掌顺着小臂，手腕不折、不歪', () => {
   for (const [name, side, ...times] of [['stretch', 'L', 2.6, 3.2, 3.6], ['stretch', 'R', 2.6, 3.2, 3.6], ['look', 'L', 2, 2.5, 3],
-    ['celebrate', 'L', 1.4, 1.8, 2.2], ['celebrate', 'R', 1.4, 1.8, 2.2]]) {
+    ['celebrate', 'L', .52, 1.4, 1.8, 2.2], ['celebrate', 'R', .56, 1.4, 1.8, 2.2]]) {
     for (const t of times) {
       if (name === 'celebrate') draw(name, t)
       else small(name, t)
@@ -368,6 +496,35 @@ test('小动作做到一半被点到或换任务，双手顺势放下，连着�
       advance(k < plan.length - 1 ? 11 : next === 'idle' ? 80 : 40)
     })
   }
+})
+
+test('被点到时脸上先一惊，身子和两手随后弹开，脚尖不离地，一秒内落回身侧。正蹦着庆祝时不另外吓一跳', () => {
+  const at = tap => {
+    const p = idleMotion(30, 30 - tap, { seed: 3 })
+    pose(30, p)
+    return p
+  }
+  at(0)
+  const rest = ['L', 'R'].map(side => point('Hand' + side)), toes = ['L', 'R'].map(side => sole(side).toe)
+  const ankles = ['L', 'R'].map(side => point('Foot' + side).y)
+  const spread = side => angle('Index01' + side).angleTo(angle('Little01' + side)), folded = ['L', 'R'].map(spread)
+  const first = at(.17)
+  assert.ok(first.start > .95 && first.leap < .5, '脸上没有先反应过来')
+  assert.ok(at(.33).leap > .95)
+  for (const [i, [side, sign]] of [['L', 1], ['R', -1]].entries()) {
+    const hand = point('Hand' + side), far = hand.clone().sub(rest[i])
+    assert.ok(sign * far.x > .05 && far.y > .3 && far.z > .1, `${side} 手没有往外弹开 ${far.toArray()}`)
+    assert.ok(spread(side) > folded[i] + .05, side + ' 手指没有张开')
+    assert.ok(point('Foot' + side).y > ankles[i] + .1, side + ' 脚跟没有弹起来')
+    assert.ok(sole(side).toe.distanceTo(toes[i]) < .02, `${side} 脚尖挪了 ${sole(side).toe.distanceTo(toes[i])}`)
+  }
+  at(.95)
+  for (const [i, side] of ['L', 'R'].entries()) {
+    // 她正转过来看你，手跟着身子转了一点，高低已经回到原处。
+    const far = point('Hand' + side).sub(rest[i])
+    assert.ok(Math.abs(far.y) < .03 && far.length() < .2, `${side} 手没有落回身侧 ${far.toArray()}`)
+  }
+  for (let tap = 0; tap < .8; tap += .1) assert.equal(motion(1.2, 1.2 - tap, 'celebrate').leap, 0)
 })
 
 test('庆祝跳到半空时来了别的事，照常落地，不会在空中停住', () => {
