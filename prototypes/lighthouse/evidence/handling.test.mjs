@@ -25,12 +25,12 @@ async function enter() {
   const bone=name=>actor.root.getObjectByName(name),at=name=>bone(name).getWorldPosition(V())
   const things={tablet:'desk',phone:'pocket'},order={target:null,errand:null}
   let frame=0,state
-  const her={actor,scene,parts,items,things,order,time:()=>frame/hz,
+  const her={actor,scene,parts,items,things,order,time:()=>frame/hz,pose:()=>state,
     step(){state=actor.update({time:++frame/hz,things,...order});scene.updateMatrixWorld(true);return state},
     rest(seconds){for(let i=0;i<seconds*hz;i++)her.step()},
-    walk(to,visit){
+    walk(to,visit,pause=.4){
       order.target=to
-      for(let i=0;i<30*hz;i++)if(her.step(),visit?.(),state.target===to&&!state.moving&&Math.hypot(state.x-to.x,state.z-to.z)<.004)return her.rest(.4)
+      for(let i=0;i<30*hz;i++)if(her.step(),visit?.(),state.target===to&&!state.moving&&Math.hypot(state.x-to.x,state.z-to.z)<.004)return her.rest(pause)
       assert.fail('没有走到')
     },
     // 做一下，每格给 visit 看这一拍走到哪、东西和两手在哪。
@@ -46,7 +46,7 @@ async function enter() {
       her.step()
     },
     look(item) {
-      const thing=items[item],turn=thing.getWorldQuaternion(Q()),back=turn.clone().invert(),p=thing.getWorldPosition(V())
+      const thing=items[item],turn=thing.getWorldQuaternion(Q()).normalize(),back=turn.clone().invert(),p=thing.getWorldPosition(V())
       const hands=Object.fromEntries(['L','R'].map(side=>{
         const [upper,fore,hand]=['UpperArm','Forearm','Hand'].map(n=>at(n+side))
         return [side,{...wrist(bone,side),stretch:upper.distanceTo(hand)/(upper.distanceTo(fore)+fore.distanceTo(hand)),
@@ -159,6 +159,61 @@ test('手机从围裙正中的小兜里掏出来，抬到眼前，再原样揣�
     assert.deepEqual(poked,[],'从兜面戳出来')
   }
   assert.equal(her.items.phone.visible,false)
+})
+
+test('弯腰拿起平板收进怀里，再放下、退开，蓝裙一直在围裙底下，围裙和小兜不从平板里穿过去',async()=>{
+  const her=await enter(),{root}=her.actor,{tablet}=her.items,skins=[],ray=new T.Ray(),met=V(),p=V(),half=[.6225,.4875,.045]
+  root.traverse(o=>{if(o.isSkinnedMesh)skins.push(o)})
+  const cloth=pattern=>skins.filter(o=>pattern.test(o.name)).map(o=>surface(o,o.name)),[blue]=cloth(/^02__/),fronts=cloth(/^06__|小兜$/)
+  // 从她身前略高处看过来，这一点外面七厘米以内还有没有蓝裙，最远的一层离它多远。
+  function covered(point) {
+    const {yaw}=her.pose()
+    let far=0
+    ray.set(point,p.set(Math.sin(yaw)*Math.cos(.3),Math.sin(.3),Math.cos(yaw)*Math.cos(.3)))
+    const seek=node=>{
+      if(!ray.intersectsBox(node.b))return
+      if(!node.ts){seek(node.l);seek(node.r);return}
+      for(const t of node.ts)if(ray.intersectTriangle(t.a,t.b0,t.c,false,met)&&met.distanceTo(point)<.07)far=Math.max(far,met.distanceTo(point))
+    }
+    seek(blue.root)
+    return far
+  }
+  let through=0
+  // 着急、好奇、犯困时头一步抬腿高，裙子顶得最远。
+  for(const [name,style] of [['desk','hurry'],['bed','curious'],['corner','sleepy']]) {
+    her.things.tablet=name
+    her.walk(spotOf(name,'tablet').stand)
+    her.order.style=style
+    for(const s of [blue,...fronts])s.refresh()
+    // 站着时露在外面的那些点，弯下腰也要露着。
+    const shown=fronts.flatMap(s=>s.vs.filter((v,i)=>i%3===0&&s.mesh.geometry.attributes.position.getZ(i)>.3&&!covered(v))),worst={poke:0,sunk:0}
+    let frame=0
+    const look=bent=>{
+      if(frame++%5)return
+      for(const s of [blue,...fronts])s.refresh()
+      let sunk=0
+      for(const v of shown) {
+        if(bent)worst.poke=Math.max(worst.poke,covered(v))
+        tablet.worldToLocal(p.copy(v))
+        sunk=Math.max(sunk,Math.min(...half.map((h,k)=>h-Math.abs(p.getComponent(k))))*root.scale.x)
+      }
+      worst.sunk=Math.max(worst.sunk,sunk)
+      if(sunk>.005)through++
+    }
+    const leave=()=>{her.order.target={x:0,z:.3,yaw:0};for(let i=0;i<1.2*hz;i++){her.step();look()}}
+    her.act('take','tablet',name,look)
+    leave()
+    // 一到跟前就放，步子带起来的裙子还没落稳。
+    her.walk(spotOf(name,'tablet').stand,null,0)
+    her.act('put','tablet',name,look)
+    leave()
+    console.log(name,style,'看了几点',shown.length,'蓝裙顶出围裙 mm',(1000*worst.poke).toFixed(1),'围裙陷进平板 mm',(1000*worst.sunk).toFixed(1),'超过五毫米的有几格',through)
+    assert.ok(shown.length>3000)
+    // 花边最外沿本来就挨着蓝裙的褶子，一厘米出头看不出来。
+    assert.ok(worst.poke<.018,'蓝裙从围裙里顶出来')
+  }
+  // 平板有两厘米厚，偶尔一两格陷进去几毫米看不出来。
+  assert.ok(through<6,'围裙从平板里穿过去')
 })
 
 test('抱着平板从画桌走到床边，左手一直搂在平板外面，右手空着跟着步子摆，平板下沿不陷进小兜',async()=>{

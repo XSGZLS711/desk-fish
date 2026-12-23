@@ -556,7 +556,7 @@ export function settle(rig,layout){
  let last=-Infinity
  return (s,pose,walk)=>{
    // 离开座位的窄道仍由导航接管，界面先留在“返回”。抬腿已开始，裙摆同时跟随。
-   trim(walk.moving||walk.returning||walk.site==='plush',pose.lifeTime,!!pose.visit)
+   trim(walk.moving||walk.returning||walk.site==='plush',pose.lifeTime,!!pose.visit,pose.retreat)
    // 进入/退出窗座后切回自由导航，惯性仍会带着发梢越过靠枕边缘。
    // 用真实髋部离棉垫的距离渐退，不依赖当前是否保留了活动对象。
    const anchor=rig.bones.Hips.getWorldPosition(pelvis.value)

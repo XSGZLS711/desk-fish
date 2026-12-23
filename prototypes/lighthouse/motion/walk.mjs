@@ -92,7 +92,7 @@ function plan(state, target, floorY, changing) {
   }
   const tempo = style === 'hurry' ? .83 : style === 'happy' ? .94 : style === 'sleepy' ? 1.17 : style === 'amble' ? 1.24 : 1
   function step(mark, sign, duration, active, run=0) {
-    const next = { ...last, mark, sign, run, at: last.at + duration * tempo, active, probe: false,
+    const next = { ...last, mark, sign, run, at: last.at + duration * tempo, active, probe: false, back: 0,
       [leg(sign)]: plant(mark, sign, floorY), vx: 0, vz: 0, spin: 0 }
     for (const key of ['x', 'z', 'yaw']) next[key] = (last.mark[key] + mark[key]) / 2
     steps.push(next)
@@ -126,6 +126,8 @@ function plan(state, target, floorY, changing) {
       // 横着挪时 lead 是外侧那只脚，它先迈，里侧的跟上并拢，两脚不交叉。
       const sign = last.active ? -last.sign : to.lead ?? (Math.sign(delta) || 1)
       step({ x: to.x, z: to.z, yaw: from.yaw + delta, track: to.lead ? 0 : .012 }, sign, pace + (last.active ? 0 : .035), to.lead ? .4 : 1)
+      // 从家具跟前退开的半步，身子先往后让，裙子也不往前荡。
+      if (dx * Math.sin(to.yaw) + dz * Math.cos(to.yaw) < -.02) last.back = 1
       if (to.lead) close()
       continue
     }
@@ -295,7 +297,8 @@ function poseAt([a, b = a, c = b], t, mood) {
   p.y += active * (happy * (.010 * rise - .006) - sleepy * (.004 + .009 * rise) + amble * (.018 - .024 * rise))
   p.y -= .005 * load * load
   // 走着时身子略领先两脚中点。小跑更靠前，触地后沉下，再蹬起腾空。
-  p.addScaledVector(new Vector3(Math.sin(yaw), 0, Math.cos(yaw)), .026 * active + .052 * run)
+  const retreat = mix((a.active ? a.back : b.back) ?? 0, b.back ?? 0, w)
+  p.addScaledVector(new Vector3(Math.sin(yaw), 0, Math.cos(yaw)), .026 * active * (1 - 2 * retreat) + .052 * run)
   p.y += run * (-.030 + .026 * Math.cos(2 * Math.PI * (u - .79)) + (.024 - .021 * rise) * active)
   limitHeight(p, L, R, yaw + twist, sway, active)
   // 眼睛先找前方，头随后转，肩膀只跟一小段。转回正前方时不额外甩头。
@@ -304,7 +307,7 @@ function poseAt([a, b = a, c = b], t, mood) {
   const eyes = .53 * Math.tanh(2.3 * lead(t + .24))
   const shoulders = .112 * Math.tanh(.13 * spin + 2.2 * lead(t + .09))
   return { p, L, R, run, mood, ...center(a, b, duration, u), yaw, active, beat, sway, twist, cycle,
-    eyes, look, shoulders, turning:phase(Math.abs(spin),.07,1.07), sit: 0, shift: 0, back: .522 }
+    eyes, look, shoulders, turning:phase(Math.abs(spin),.07,1.07), retreat, sit: 0, shift: 0, back: .522 }
 }
 
 export function walkFrame(walk, now, { floorY = () => 0, planWalk }) {

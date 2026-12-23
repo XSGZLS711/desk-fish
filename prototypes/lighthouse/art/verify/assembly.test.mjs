@@ -112,7 +112,7 @@ test('木架、床沿和桌角托得住平板和手机，不悬空，也不陷�
     const mean=gaps.reduce((a,b)=>a+b)/gaps.length
     const said=spot.name+' '+spot.item+' 离下面 '+gaps.map(g=>(g*1000).toFixed(0)).join(' ')+' 毫米'
     // 被面是软的，有褶子，东西压下去一点。木头上只容得下背面镜头那一小圈。
-    const [low,high,off]=spot.on==='bed'?[-.013,.014,.008]:[-.004,.002,.004]
+    const [low,high,off]=spot.on==='bed'?[-.008,.010,.004]:[-.004,.002,.004]
     assert(Math.min(...gaps)>low&&Math.max(...gaps)<high&&Math.abs(mean)<off,said)
   }
 })

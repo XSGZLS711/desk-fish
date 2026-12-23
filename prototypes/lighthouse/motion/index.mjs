@@ -26,6 +26,7 @@ import { flinch } from './life/poke.mjs'
 import { fitPortrait, attend } from '../portrait/eyes/index.mjs'
 import { attachFringe } from '../portrait/fringe/index.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
+import { hangApron } from '../portrait/apron.mjs'
 import { shadeActor } from './finish.mjs'
 import { deskVisit,applyDesk,study,drawingDuration } from './seat/visit.mjs'
 import { stationery } from './seat/paint.mjs'
@@ -142,6 +143,7 @@ function poseBody(rig,hair,pose,time,a) {
   // 裙摆随转胯甩开，比胯慢半拍。走路和招手点步时，大腿抬到身前就把这一侧往前顶，膝盖不会从裙边里钻出来。
   const stroll=active*(1-run),swish=.13*Math.cos(cycle-.55)*stroll,lean=.06*Math.sin(cycle-.35)*stroll
   const place=name=>rig.root.worldToLocal(rig.bones[name].getWorldPosition(vec()))
+  let hem=0
   for (const side of ['L','R']) {
     const sign=side==='L'?1:-1
     rig.orient('Fin'+side,rotate(0,0,sign*flick).multiply(head))
@@ -149,7 +151,10 @@ function poseBody(rig,hair,pose,time,a) {
     const thigh=place('Shin'+side).sub(place('Thigh'+side)),raise=Math.atan2(thigh.z,-thigh.y)-.33
     const push=-.36*(raise*stroll+Math.max(0,raise)*(a.pointing??0))
     rig.orient('Skirt'+side,rotate(push-.105*sign*beat*run,swish,lean-.042*sway*run))
+    hem+=push/2
   }
+  // 平时围裙跟着髋。弯腰时下半截不跟着往后贴，和蓝裙一样垂着、一样被大腿往前顶。
+  rig.orient('Apron',pose.hips.clone().multiply(rotate(a.apron?hem-a.apron:0,0,0)))
   rig.expression({...a,bed:a,gaze:clamp(7*yaw+a.eyes,-11,11),sit:pose.sit})
 }
 
@@ -199,6 +204,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const chair=seating?deskVisit(layout,painting,papers):null
   const life=restCycle(layout,routines)
   const pouch=sewPouch(model.scene)
+  hangApron(model.scene)
   const rig=createRig(model,.2)
   rig.neck=fitNeck(rig,parts?.neck)
   const loungeLegs=limbAngles(rig)

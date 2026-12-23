@@ -61,16 +61,19 @@ export function carry({rig,social,hosts={},scene,pouch}){
   const spine=()=>root.worldToLocal(rig.bones.Spine.getWorldPosition(V()))
   // 抱着时平板下半截挨着小兜。上身往前倾、裙子往前摆时兜面会顶上来，平板就在手底下跟着斜过去，上沿往怀里靠。
   // 靠到快碰着领结时不再往里，改成整块往外让。斜过去以后慢慢才放回来，不跟着每一步扇，也不一下子顶开。
-  const tall=.49,room=.08
-  let want=0,slant=0
+  // 小步快走、踮着脚探路时头一步抬腿高，兜面来得快，照它眼下的快慢提前 soon 秒让。
+  const tall=.49,room=.08,soon=.10
+  let want=0,slant=0,before=[]
   function against(body,k,dt){
     const back=body.turn.clone().invert()
     want=max(0,want-.12*dt)
-    for(const world of pouch.front()){
-      const {x,y,z}=root.worldToLocal(world).sub(body.at).applyQuaternion(back),deep=z+.075
+    for(const [i,world] of pouch.front().entries()){
+      const {x,y,z}=root.worldToLocal(world).sub(body.at).applyQuaternion(back),near=z+.075
+      const deep=near+(dt&&before[i]<near?(near-before[i])/dt*soon:0)
+      before[i]=near
       if(deep>0&&y<0)want=max(want,min(deep/-y,(deep+room)/(tall-y))*phase(y,-.64,-.46)*(1-phase(Math.abs(x),.60,.72)))
     }
-    slant+=(want-slant)*(1-Math.exp(-dt/.08))
+    slant+=(want-slant)*(1-Math.exp(-dt/(want>slant?.04:.08)))
     body.turn.multiply(rotate(-k*slant,0,0))
     body.at.add(V(0,0,k*max(0,tall*slant-room)).applyQuaternion(body.turn))
     return k*slant
@@ -154,6 +157,7 @@ export function carry({rig,social,hosts={},scene,pouch}){
     }else if(!look.raw)action=null
     aid.toward(spare,dt)
     if(item!=='tablet')clasp.set(0)
+    if(!clasp.raw){want=slant=0;before=[]}
     social.light(item==='tablet'?look.value:0)
     for(const name of names)if(name!==item)settle(name,things[name])
     const beat=errand?beatAt(errand.kind,time-errand.at):null
@@ -205,8 +209,8 @@ export function carry({rig,social,hosts={},scene,pouch}){
     if(clasp){
       // 抱进怀里：平板先贴过来，左手绕过边框搂到外面，搂稳了右手才松开。半路往外让开，拇指从边框外面绕，不从平板里穿。
       const near=phase(clasp,0,.82),chest=along(1,seat?{lift:.4*seat.lift*weight}:{},pose.chest)(embrace)
-      const leaning=against(chest,1-weight,held.dt)
       body=lerp(body,chest,near)
+      const leaning=against(body,(1-weight)*phase(clasp,0,.12),held.dt)
       left=phase(clasp,.08,.72)
       // 平板斜过去时手指跟着往下偏一点，手腕才不往拇指那边折。
       grips.L=lerp(grips.L,lerp({...wrap,turn:rotate(0,0,.45*leaning).multiply(wrap.turn)},over,both),left)

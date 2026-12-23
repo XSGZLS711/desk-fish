@@ -2,23 +2,24 @@
 // on 是搁在哪件家具上，跟着它一起隐藏。only 是那里只放得下一样。坐标以米计。yaw 是她伸手时面朝的方向，lean 是东西往后仰多少：0 竖直，PI/2 平放、屏幕朝上。
 // far 是她站稳以后离东西多远，aside 是东西偏到她左手边多少。bow 是弯腰弯到底时胯沉多少、
 // 往前送多少、胯和腰背各倒多少，按两腕够得着又不把裙子顶进家具来定。rise 是离开和落下时先提高几成，
-// hinge 是平放着的东西要让手转多少，手腕才不折。askew 是随手一搁歪了多少。
+// hinge 是平放着的东西要让手转多少，手腕才不折。askew 是随手一搁歪了多少。tilt 是她左手那边翘起多少。
+// 床单是鼓的，床沿那两样的高低和斜度照布面算过：重心和布的顶力正好平衡，手机压下去两毫米，平板压下去四毫米。
 import {Euler,Quaternion} from 'three'
 import {canStand} from '../navigation.mjs'
 const {sin,cos,hypot,PI}=Math
 
 export const home='desk'
 const table={on:'desk',yaw:-1.711,bow:{drop:.040,lean:.015,hip:.16,back:.43}}
-const edge={on:'bed',yaw:PI/2,lean:PI/2-.03,rise:.6,hinge:.95,bow:{drop:.13,lean:.045,hip:.34,back:.62}}
-const corner={on:'desk',only:true,yaw:-1.471,lean:PI/2,rise:.6,hinge:.95,bow:{drop:.075,lean:.03,hip:.25,back:.54}}
+const edge={on:'bed',yaw:PI/2,rise:.6,hinge:.95,bow:{drop:.13,lean:.045,hip:.34,back:.62}}
+const corner={on:'desk',only:true,yaw:-1.471,lean:PI/2,rise:.6,hinge:.95,bow:{drop:.075,lean:0,hip:.30,back:.58}}
 const spread={
   desk:{
     tablet:{...table,at:[-2.024,.5135,-.895],lean:.384,far:.325,aside:0,rise:1},
     phone:{...table,at:[-2.052,.4876,-.640],lean:.35,far:.300,aside:.045,rise:1},
   },
   bed:{
-    tablet:{...edge,askew:-.09,at:[1.567,.3345,.085],far:.352,aside:0},
-    phone:{...edge,askew:.15,at:[1.530,.3280,-.135],far:.315,aside:.045},
+    tablet:{...edge,askew:-.09,at:[1.590,.3402,.085],lean:PI/2-.014,tilt:.024,far:.375,aside:0,bow:{drop:.13,lean:.045,hip:.37,back:.65}},
+    phone:{...edge,askew:.15,at:[1.560,.3367,-.135],lean:PI/2-.009,tilt:-.068,far:.345,aside:.045},
   },
   corner:{
     tablet:{...corner,askew:.07,at:[-2.043,.4145,.905],far:.322,aside:-.008},
@@ -38,7 +39,7 @@ export const places=Object.fromEntries(Object.entries(spread).map(([name,items])
   Object.fromEntries(Object.entries(items).map(([item,spot])=>[item,{...spot,name,item,stand:approach(spot)}]))]))
 export const spotOf=(name,item)=>places[name]?.[item]
 // 东西放在那儿时朝哪。
-export const restingAt=({lean,yaw,askew=0})=>new Quaternion().setFromEuler(new Euler(lean,yaw+askew,0,'YXZ'))
+export const restingAt=({lean,yaw,askew=0,tilt=0})=>new Quaternion().setFromEuler(new Euler(lean,yaw+askew,tilt,'YZX'))
 export const allSpots=()=>Object.values(places).flatMap(items=>Object.values(items))
 
 // 东西跟前贴着家具，平时的通行图不让走。进去时多迈小半步，出来时先退半步再转身，不让裙摆扫过桌沿。

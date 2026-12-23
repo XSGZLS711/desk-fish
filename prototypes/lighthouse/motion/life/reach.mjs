@@ -12,6 +12,8 @@ export function stoop(a,pose,spot,{bow,look}){
  p.y-=drop*bow
  limitHeight(p,pose.L,pose.R,yaw,0,0)
  a.hipTilt=(a.hipTilt??0)+hip*bow
+ // 胯往前倒多少，围裙下半截就往回垂多少。
+ a.apron=hip*bow
  a.tilt=mix(a.tilt,back,bow)
  const dx=x-p.x,dz=z-p.z,ahead=dx*s+dz*c,side=dx*c-dz*s
  const eye=waist*sin(a.hipTilt)+neck*sin(a.tilt),high=p.y+waist*cos(a.hipTilt)+neck*cos(a.tilt)

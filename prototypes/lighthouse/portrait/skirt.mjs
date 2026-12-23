@@ -154,13 +154,13 @@ if(supportKind==2.&&stepDrape>0.){
   }
  })
  let began=Infinity,last=-Infinity
- return (moving,time,blocked)=>{
+ return (moving,time,blocked,retreat=0)=>{
   if(blocked||time<last){began=Infinity;last=-Infinity}
   if(moving&&!blocked){
    if(time-last>.59)began=time===0?-.103:time
    last=time
   }
-  const amount=smooth(time-began,0,.103)*(1-smooth(time-last,.214,.59))
+  const amount=smooth(time-began,0,.103)*(1-smooth(time-last,.214,.59))*(1-.7*retreat)
   stepDrape.value=amount
   if(amount)gather(time)
   else sampled=-Infinity
