@@ -4,11 +4,11 @@ import * as T from 'three'
 
 const list=o=>Array.isArray(o.material)?o.material:[o.material]
 // 透着光的、着色器自己会动的、不管远近的，先画的那一遍替不了它们。
-export const loose=o=>list(o).some(m=>m.transparent||m.isShaderMaterial||!m.depthWrite||!m.depthTest||m.blending!==T.NormalBlending)
+const loose=o=>list(o).some(m=>m.transparent||m.isShaderMaterial||!m.depthWrite||!m.depthTest||m.blending!==T.NormalBlending)
 // 两遍的着色器不同，算出的位置可能差在最后一位。先画的那一遍往后推一点点，就不会漏出窟窿。
 const behind={colorWrite:false,polygonOffset:true,polygonOffsetFactor:.1,polygonOffsetUnits:8}
 
-// 返回 paint(target)，画相机看得到的图层。影子要先画好，关掉自动更新：先画的那一遍材质都换掉了，不能拿去画影子。
+// 返回一个函数，代替 renderer.render，画到当前的画布上。
 export function depthFirst(renderer,scene,camera) {
   const nothing=new T.MeshBasicMaterial({visible:false}),plain=new Map(),twins=new Map(),swapped=[]
   // 骨骼带着走的还在顶点着色器里让开凳子和被褥，借用原来的顶点着色器，只去掉上色那一半。
@@ -42,18 +42,26 @@ export function depthFirst(renderer,scene,camera) {
     }
     for(const child of o.children)swap(child)
   }
-  return target=>{
-    const {background}=scene,{autoClear}=renderer
-    renderer.setRenderTarget(target)
+  function restore() {
+    for(const [o,m] of swapped)o.material=m
+    swapped.length=0
+  }
+  return ()=>{
+    const {shadowMap,autoClear}=renderer,{render,autoUpdate}=shadowMap,{background,matrixWorldAutoUpdate}=scene
+    // 引擎记下这一遍要画的，才去画影子。这时材质已经可以还回去，影子照原来的材质画。
+    shadowMap.render=(...args)=>{restore();render.apply(shadowMap,args)}
     try{
       swap(scene)
       renderer.render(scene,camera)
+      // 颜色接着画在同一张上：不清空，影子和位置也不用再算。
+      scene.background=null
+      scene.matrixWorldAutoUpdate=renderer.autoClear=shadowMap.autoUpdate=false
+      renderer.render(scene,camera)
     }finally{
-      for(const [o,m] of swapped)o.material=m
-      swapped.length=0
+      restore()
+      Object.assign(shadowMap,{render,autoUpdate})
+      Object.assign(scene,{background,matrixWorldAutoUpdate})
+      renderer.autoClear=autoClear
     }
-    scene.background=null;renderer.autoClear=false
-    try{renderer.render(scene,camera)}
-    finally{scene.background=background;renderer.autoClear=autoClear}
   }
 }

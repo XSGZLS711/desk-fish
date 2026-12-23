@@ -1,10 +1,8 @@
 // 每个视角都是同一空间里的实相机。剖面只移除镜头所在侧墙段，手和布偶不参加裁剪。
 import * as T from 'three'
 import {layout as L} from './layout.mjs'
-import {approach} from './approach.mjs'
 const clamp = T.MathUtils.clamp
 const angle = a => Math.atan2(Math.sin(a),Math.cos(a))
-const TAU = Math.PI*2
 const presets = {
   home:  [-.493,.753,-.218,-.253,.055,3.69,3.22,4.67],
   island:[0,.055,0,-.435,.158,22.49,15.64,19.94],
@@ -203,9 +201,7 @@ export function studioCamera(camera,segments,registrations,island) {
         if(elapsed>=duration) transition=null
       }
     } else {
-      // 方位先换到离现在最近的那一圈，到位以后就是同一个数，不会在最后一位上来回跳。
-      target[3]+=TAU*Math.round((pose[3]-target[3])/TAU)
-      for(let i=0;i<8;i++) pose[i]=approach(pose[i],target[i],blend,2e-5)
+      for(let i=0;i<8;i++) pose[i]+=(i===3?angle(target[i]-pose[i]):target[i]-pose[i])*blend
     }
     const [x,y,z,yaw,pitch,r,h,w]=pose
     const dx=Math.sin(yaw),dz=Math.cos(yaw)

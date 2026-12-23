@@ -47,7 +47,7 @@ function house() {
     setRenderTarget(at){target=at;bound.写=at;if(at&&!pictures.has(at))pictures.set(at,new Set())},
     clear(){pictures.set(target,new Set())},
   }
-  const clear=renderer.clear,still=stillShadows(renderer)
+  const clear=renderer.clear,attach=stillShadows(renderer)
   // 画一帧。返回这一帧画了几件，顺便核对贴图和整屋重画的一样。
   function frame() {
     scene.updateMatrixWorld()
@@ -57,7 +57,7 @@ function house() {
     assert.equal(renderer.clear,clear,'清空画面的办法没有还回去')
     return drawn
   }
-  return {scene,sun,shelf,stool,dust,her,renderer,paint,still,frame}
+  return {scene,sun,shelf,stool,dust,her,renderer,paint,attach,frame}
 }
 
 test('屋里没动静时每帧只重画她，影子和整屋重画的一样',()=>{
@@ -69,8 +69,7 @@ test('屋里没动静时每帧只重画她，影子和整屋重画的一样',()=
 test('挪动、换形状、藏起来、拿出来，影子都马上跟上，停稳以后又不用重画',()=>{
   const {stool,shelf,her,frame}=house()
   frame()
-  // 停了又动的要多等一会儿才收，等够两千帧。
-  const quiet=()=>{let n=0;for(let i=0;i<2000;i++)n=frame();return n}
+  const quiet=()=>{let n=0;for(let i=0;i<200;i++)n=frame();return n}
   for(const change of [
     ()=>{stool.position.x=.4},
     ()=>{stool.geometry.attributes.position.needsUpdate=true},
@@ -98,45 +97,14 @@ test('一直在动的东西每帧只画它自己，不会带着整屋重画',()=
   for(let i=2;i<300;i++){stool.rotation.y=i*.02;assert.equal(frame(),2)}
 })
 
-test('走走停停的东西越等越久，不会每停一次就带着整屋重画两回',()=>{
-  const {stool,frame}=house()
-  frame()
-  // 每四秒半动一下，动十回。头一回停下来还会收进底图，再动又拿出来，后来就一直留在外面。
-  const whole=Array.from({length:10},()=>{
-    let n=0
-    stool.position.x+=.1
-    for(let i=0;i<270;i++)if(frame()===3)n++
-    return n
-  })
-  assert.deepEqual(whole,[2,1,0,0,0,0,0,0,0,0])
-})
-
-test('说了马上收，停着的东西下一帧就进底图，在动的还留在外面',()=>{
-  const {stool,shelf,still,frame}=house()
-  frame()
-  stool.position.x=.4;shelf.rotation.y=.1
-  frame()
-  shelf.rotation.y=.2
-  assert.equal(frame(),3)
-  shelf.rotation.y=.3
-  still.soon()
-  frame()
-  shelf.rotation.y=.4
-  assert.equal(frame(),2)
-  // 只管这一次，后来停下的照旧等停稳了再收。
-  stool.position.x=.5
-  frame();frame()
-  assert.equal(frame(),3)
-})
-
 test('灯挪了位置要整屋重画，显卡还回画面以后也重新接上',()=>{
-  const {sun,renderer,paint,still,frame}=house()
+  const {sun,renderer,paint,attach,frame}=house()
   frame();frame()
   sun.position.x=2
   assert.equal(frame(),3)
   assert.equal(frame(),1)
   renderer.shadowMap={enabled:true,autoUpdate:true,needsUpdate:false,render:paint}
-  still.attach()
+  attach()
   assert.equal(frame(),3)
   assert.equal(frame(),1)
 })

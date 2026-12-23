@@ -3,7 +3,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {T} from '../motion/model-test.mjs'
-import {near} from './near.mjs'
 const load=root=>import(pathToFileURL(root+'/camera.mjs'))
 const {studioCamera}=await load(process.env.SAMPLE_ROOT||fileURLToPath(new URL('..',import.meta.url)))
 const {studioCamera:before}=await import('./fixtures/expressive/camera.mjs')
@@ -30,11 +29,9 @@ for(const [w,h] of [[1120,760],[890,600],[540,360],[390,844],[320,568]]){
  test('画桌 '+w+' × '+h+' 画画、手动绕看和缩放采用相同机位',()=>{
    const a=camera(studioCamera,w,h),b=camera(before,w,h)
    for(const age of [3.5,6.72,10.8,12.1])
-     near(a.run(90,true,age,false).pose,b.run(90,true,age,false).pose)
+     assert.deepEqual(a.run(90,true,age,false).pose,b.run(90,true,age,false).pose)
    for(const obj of [a,b])obj.photo.adjust(-.42,.13,.81)
-   const [now,then]=[a,b].map(q=>q.run(180,true,15,true))
-   near(now.pose,then.pose)
-   near([now.bottom],[then.bottom],.05)
+   assert.deepEqual(a.run(180,true,15,true),b.run(180,true,15,true))
  })
 }
 test('离开、重新坐下、换去别处与暂停的画桌机位连续',()=>{

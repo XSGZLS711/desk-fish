@@ -11,7 +11,6 @@ import {reflect} from './reflection.mjs'
 import {optics} from './optics.mjs'
 import {lighting} from './lighting.mjs'
 import {studioCamera} from './camera.mjs'
-import {approach} from './approach.mjs'
 import {createLantern} from './lantern-state.mjs'
 import {props,keys,routine,labels,manualSite} from './activity/routine.mjs'
 import {reactions} from './activity/reactions.mjs'
@@ -80,7 +79,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   const life=routine(),duty=createDuty(host.report),roam=createRoam()
   light.prepare()
   const reflections=await probe
-  const draw=optics(renderer,scene,camera,light.still())
+  const draw=optics(renderer,scene,camera)
   const penStand=scene.getObjectByName("画桌的铅笔与笔座")
   if(penStand) register(penStand,"desk")
   const photo=studioCamera(camera,walls,registrations,parts.coast.getObjectByName('coast_Island'))
@@ -558,7 +557,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     const delta=paused?0:dt
     time+=delta
     ui.tick(dt)
-    for(const name of day) weather[name]=approach(weather[name],Number(name===sky),1-Math.exp(-dt*3.3))
+    for(const name of day) weather[name]+=(Number(name===sky)-weather[name])*(1-Math.exp(-dt*3.3))
     update(delta)
     const age=gesture && gesture.until===undefined ? time-gesture.at : 0
     const event=lantern.update(time,!pose.busy && !pose.moving && !goal,gesture?.name==='gaze'?age:0)

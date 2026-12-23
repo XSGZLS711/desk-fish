@@ -3,7 +3,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {T} from '../motion/model-test.mjs'
-import {near} from './near.mjs'
 const load=root=>import(pathToFileURL(root+'/camera.mjs'))
 const {studioCamera}=await load(process.env.SAMPLE_ROOT||fileURLToPath(new URL('..',import.meta.url)))
 const {studioCamera:before}=await import('./fixtures/expressive/camera.mjs')
@@ -24,6 +23,6 @@ for(const name of ['bed','window'])for(const [w,h] of [[1120,760],[890,600],[540
  })
  test(name+' '+w+' × '+h+' 进场和用户拖动缩放与旧版一致',()=>{
    for(const args of [[true,true],[false,false],[false,true]])
-     near(shot(studioCamera,name,w,h,...args).params,shot(before,name,w,h,...args).params)
+     assert.deepEqual(shot(studioCamera,name,w,h,...args).params,shot(before,name,w,h,...args).params)
  })
 }

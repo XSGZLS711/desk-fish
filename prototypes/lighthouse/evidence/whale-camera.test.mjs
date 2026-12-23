@@ -2,7 +2,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {T} from '../motion/model-test.mjs'
-import {near} from './near.mjs'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {layout as L} from '../layout.mjs'
 const load=root=>import(pathToFileURL(root+'/camera.mjs'))
@@ -61,8 +60,8 @@ test('相机、墙壁和手动接管按原时间轴运行，绕看退回同一�
    for(let i=0;i<frames;i++){
      current.tick(state);reference.tick(state)
      assert.equal(current.ops.mode,reference.ops.mode)
-     near(current.ops.pose,reference.ops.pose)
-     near(current.camera.matrixWorld.elements,reference.camera.matrixWorld.elements,2e-4)
+     assert.deepEqual(current.ops.pose,reference.ops.pose)
+     assert.deepEqual(current.camera.matrixWorld.elements,reference.camera.matrixWorld.elements)
      assert.deepEqual(current.walls.map(w=>w.object.visible),reference.walls.map(w=>w.object.visible))
    }
  }
