@@ -1,11 +1,11 @@
 // 挡住头发的东西：她自己的身子，还有地板、飘窗、床和画桌。单位米，家具按世界坐标算。
 import * as T from 'three'
 import {VRMSpringBoneCollider as Collider,VRMSpringBoneColliderShapeCapsule as Capsule,VRMSpringBoneColliderShapeSphere as Sphere} from '@desk/spike3d/vendor/three-vrm-springbone.module.js'
-const {hypot,max,min,abs}=Math
+const {hypot,max,abs}=Math
 const smooth=T.MathUtils.smoothstep
 // 身子用几个球和胶囊代替。位置是模型站直时的坐标，和半径一样按模型单位，一个单位合 20 厘米。
 const scale=.2
-const body=[
+const parts=[
   ['Head',[0,1.32,.20],null,1.20],
   ['Head',[0,.78,.30],null,.98],
   ['Spine',[0,.20,.46],[0,-.55,.46],.56],
@@ -17,97 +17,85 @@ const body=[
 ]
 // 陷得再深也按这个速度往外挪，不会一帧弹出去。
 const speed=1.2
-// columns 是每列头发的方位角，正后方为零，往她左手边为正。躺下时左手边靠墙。
-export function obstacles(rig,layout,columns){
-  // 一步里最多往外挪多远。lying 从零到一是躺下的程度，那时靠墙的几列收进被子，身子不推它们，换被子兜住。
-  const reach={always:0,standing:0,lying:0}
-  const gentle=(shape,when='always')=>{
-    const measure=shape.calculateCollision
-    shape.calculateCollision=(...a)=>max(measure.apply(shape,a),-reach[when])
-    return new Collider(shape)
-  }
+// 交给弹簧骨的几样：她的身子，和画桌的边。头发只是蹭着它们垂下去，一节一节滑过去就行。columns 是每列头发的方位角，正后方为零，往她左手边为正。
+export function solids(rig,{desk},columns){
+  let push=0,yielding=0
   const {bones,boneInverses}=rig.root.getObjectByName('03__中分与左鬓角').skeleton
-  const wrap=when=>body.map(([name,from,to,r])=>{
+  const add=(parent,shape,reach)=>{
+    const measure=shape.calculateCollision
+    shape.calculateCollision=(...a)=>max(measure.apply(shape,a),-reach())
+    const collider=new Collider(shape)
+    parent.add(collider)
+    return collider
+  }
+  const body=parts.map(([name,from,to,r])=>{
     const bone=rig.bones[name],inverse=boneInverses[bones.indexOf(bone)]
     const local=p=>new T.Vector3(...p).applyMatrix4(inverse)
-    const shape=to?new Capsule({offset:local(from),tail:local(to),radius:r*scale}):new Sphere({offset:local(from),radius:r*scale})
-    const collider=gentle(shape,when)
-    bone.add(collider)
-    return collider
+    // 躺下、靠下以后头发夹在身子和家具中间，铺成什么样由 resting.mjs 定，身子不再推。
+    return add(bone,to?new Capsule({offset:local(from),tail:local(to),radius:r*scale}):new Sphere({offset:local(from),radius:r*scale}),()=>yielding)
   })
-  const whole=wrap('always'),upright=wrap('standing')
-  // 家具的每个面各算各的，挨着两个面时两边都不会陷进去。返回离面的距离，朝外的方向写进 t。
-  const surface=(distance,when)=>gentle({calculateCollision:(_,p,r,t)=>distance(p.x,p.y,p.z,r,t)},when)
-  const faces=furniture(layout)
-  const [floor,seat,glass,cushions,wall,board,quilt,table,brink]=['floor','seat','glass','cushions','wall','board','quilt','table','brink'].map(k=>surface(faces[k]))
-  const tuck=surface(faces.tuck,'lying')
-  const groups=columns.map(q=>{
-    const inside=q>=0
-    // 靠墙的几列越靠外垫得越高，躺下时一层压着一层，不会互相穿出来。
-    const mattress=surface(faces.mattress(inside?.045*min(1,q/90):0))
-    // 耳下两绺短，够不着桌沿，搭在桌面上就行。其余的滑到桌沿外侧。
-    return [{colliders:inside?upright:whole},{colliders:[floor,seat,glass,cushions,wall,board,inside?tuck:quilt,mattress,abs(q)>100?table:brink]}]
-  })
-  return {groups,ease(dt,lying){
-    reach.always=speed*dt
-    reach.standing=reach.always*(1-lying)
-    reach.lying=reach.always*lying
-  }}
+  // 桌边按世界坐标算，也要挂在她身上：弹簧骨每步只刷新它们共同的上一级，有一个没处挂，身子那几块就全留在原地不跟着走。
+  const front=desk.x+desk.depth/2,at=(p,t,d,x,y)=>{t.set(x,y,0);return d}
+  // 耳下两绺短，够不着桌沿，搭在桌面上就行。其余的不搭在桌面上，沿着一道斜坡滑到桌沿外侧，顺着垂下去。
+  const table=add(rig.root,{calculateCollision(_,p,r,t){
+    if(abs(p.z)>desk.half||p.y<desk.y-.06)return 1
+    return ledge(p.y-r-desk.y,p.x-r-front,(d,out,up)=>at(p,t,d,out,up))
+  }},()=>push)
+  const brink=add(rig.root,{calculateCollision(_,p,r,t){
+    if(abs(p.z)>desk.half)return 1
+    const out=p.x-r-.035-front,up=p.y-r-desk.y
+    return up>.32?1:up>0?at(p,t,.88*out+.47*up,.88,.47):at(p,t,out,1,0)
+  }},()=>push)
+  return {body,groups:columns.map(q=>[{colliders:body},{colliders:[abs(q)>100?table:brink]}]),
+    ease(dt,amount){push=speed*dt;yielding=push*(1-amount)}}
 }
-function furniture({window:win,desk}){
-  const set=(t,d,x,y,z)=>{t.set(x,y,z);return d}
-  // 台面和侧边之间倒个圆角，头发搭在边上时不会在两个方向之间来回跳。x、z 是侧边朝外的方向。
-  const round=.05
-  const ledge=(t,top,edge,x,z)=>{
-    const a=top+round,b=edge+round
-    if(a>0&&b>0){const m=hypot(a,b);return set(t,m-round,b/m*x,a/m,b/m*z)}
-    return top>edge?set(t,top,0,1,0):set(t,edge,x,0,z)
-  }
-  const front=desk.x+desk.depth/2
-  return {
-    floor:(x,y,z,r,t)=>set(t,y-r-.010,0,1,0),
-    seat(x,y,z,r,t){
+// 台面和侧边之间倒个圆角，头发搭在边上时不会在两个方向之间来回跳。top、edge 是离台面、离侧边多远，朝外的方向拆成侧着的和朝上的两份交给 set。
+const round=.05
+function ledge(top,edge,set){
+  const a=top+round,b=edge+round
+  if(a>0&&b>0){const m=hypot(a,b);return set(m-round,b/m,a/m)}
+  return top>edge?set(top,0,1):set(edge,1,0)
+}
+// 头发会搁在上面、靠在上面的几样，由 drape.mjs 让开。每件一个函数：给一点和头发的粗细，返回离面多远，陷进去是负的，朝外的方向写进 t。
+// 挨着两个面时各算各的，两边都不会陷进去。
+export function furniture({window:win}){
+  const set=(t,d,x,y,z)=>{t[0]=x;t[1]=y;t[2]=z;return d}
+  const bed=(x,z)=>x>1.30&&z>-1.02&&z<.82
+  return [
+    // 地板
+    (x,y,z,r,t)=>set(t,y-r-.010,0,1,0),
+    // 飘窗的坐垫
+    (x,y,z,r,t)=>{
       const radius=hypot(x,z)
       if(z>-.9||abs(x)>.79*-z+.1)return 1
-      return ledge(t,y-r-win.y,win.inner-radius-r*.5,-x/radius,-z/radius)
+      return ledge(y-r-win.y,win.inner-radius-r*.5,(d,out,up)=>set(t,d,-x/radius*out,up,-z/radius*out))
     },
-    glass(x,y,z,r,t){
+    // 弧窗的玻璃
+    (x,y,z,r,t)=>{
       const radius=hypot(x,z)
-      if(z>-.9)return 1
-      return set(t,2.43-r*.4-radius,-x/radius,0,-z/radius)
+      return z>-.9?1:set(t,2.43-r*.4-radius,-x/radius,0,-z/radius)
     },
     // 飘窗上的两只靠垫，弧面和 motion/life/cushion.mjs 里用的是同一条。
-    cushions(x,y,z,r,t){
+    (x,y,z,r,t)=>{
       if(z>-1.45||x<-1.25)return 1
       const blue=z+2.178,striped=z+1.807,dy=y-.28
       const b=-.888-.62*blue*blue-.44*dy*dy-.16*smooth(abs(blue),.185,.325)
       const s=-.854-.61*striped*striped-.46*dy*dy-.24*smooth(-striped,.093,.191)
       return set(t,x-r*.5-max(b,s)+.16*smooth(y,.501,.746),1,0,0)
     },
-    mattress:lift=>(x,y,z,r,t)=>{
-      if(x<1.38||z<-.93||z>.82)return 1
-      const u=(x-1.897)/.33,v=(z+.546)/.254
-      const pillow=max(0,1-u*u)*max(0,1-v*v)
-      const height=max(.334,pillow>0?.361+.094*pillow**.46:0)
-      return ledge(t,y-r*.7-height-lift,1.45-x,-1,0)
-    },
+    // 床，连枕头一起
+    (x,y,z,r,t)=>bed(x,z)?ledge(y-r*.7-bedTop(x,z),1.45-x,(d,out,up)=>set(t,d,-out,up,0)):1,
     // 床的里侧是塔墙，床头是一块矮板。
-    wall:(x,y,z,r,t)=>x<1.30||z<-1.02||z>.82?1:set(t,2.50-x-r*.5,-1,0,0),
-    board:(x,y,z,r,t)=>x<1.30||z<-1.02||z>.82?1:set(t,max(z-r*.5+.915,y-.77),0,0,1),
-    // 盖好的被子靠墙那条边，头发从外侧绕过去，高过被面就搭在上头。
-    quilt:(x,y,z,r,t)=>x<2.12||z>.82?1:set(t,max(x-r*.5-2.325,y-.56,-.20-z),1,0,0),
-    // 靠墙那几列收在被子底下。被边越往外越薄，头发拢在里面才盖得住，被口外面留一段喇叭口。
-    tuck(x,y,z,r,t){
-      if(x<1.9||y>.7||z>.82)return 1
-      const m=hypot(1,.45)
-      return set(t,(2.125+.45*max(0,-.17-z)-x-r*.35)/m,-1/m,0,z<-.17?-.45/m:0)
+    (x,y,z,r,t)=>{
+      const radius=hypot(x,z)
+      return bed(x,z)?set(t,2.73-r*.5-radius,-x/radius,0,-z/radius):1
     },
-    table:(x,y,z,r,t)=>abs(z)>desk.half||y<desk.y-.06?1:ledge(t,y-r-desk.y,x-r-front,1,0),
-    // 坐画桌时长发不搭在桌面上，沿着一道斜坡滑到桌沿外侧，顺着垂下去。
-    brink(x,y,z,r,t){
-      if(abs(z)>desk.half)return 1
-      const out=x-r-.035-front,up=y-r-desk.y
-      return up>.32?1:up>0?set(t,.88*out+.47*up,.88,.47,0):set(t,out,1,0,0)
-    },
-  }
+    (x,y,z,r,t)=>bed(x,z)?set(t,max(z-r*.5+.915,y-.77),0,0,1):1,
+  ]
+}
+// 床面，连枕头一起，有多高。枕头四周垫一道斜坡：头发从枕头上搭下来本来就悬着一段，发尾滑上去时也不会一下子跳高。
+export function bedTop(x,z){
+  const u=(x-1.897)/.33,v=(z+.546)/.254,pillow=max(0,1-u*u)*max(0,1-v*v)
+  if(pillow>0)return max(.39,.361+.094*pillow**.46)
+  return .334+.056*smooth(-hypot(max(0,abs(u)-1)*.33,max(0,abs(v)-1)*.254),-.06,0)
 }

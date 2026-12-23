@@ -1,10 +1,10 @@
 // 长发的物理。每列七节骨头用 three-vrm 的弹簧骨推动，虚拟形象的头发通用这一套。
-// 站直不动时重力和弹力正好抵消，头发就是模型捏好的样子。低头、转身、坐下、躺下时自己找位置。
+// 站直不动时重力和弹力正好抵消，头发就是模型捏好的样子。低头、转身时自己找位置，碰到家具以后怎么让见 drape.mjs。
 import * as T from 'three'
 import {VRMSpringBoneJoint as Joint,VRMSpringBoneLimitCone as Cone,VRMSpringBoneManager as Manager} from '@desk/spike3d/vendor/three-vrm-springbone.module.js'
-import {obstacles} from './obstacles.mjs'
-import {parting} from './parting.mjs'
-const {hypot,max,sqrt,sin,cos,exp,abs,ceil}=Math
+import {solids,furniture} from './obstacles.mjs'
+import {drape} from './drape.mjs'
+const {hypot,max,sqrt,sin,cos,exp,abs,ceil,round,PI}=Math
 const smooth=T.MathUtils.smoothstep
 // 下面的弹力、阻力和重力都按六十分之一秒一步给，从后颈到发梢逐节变软，粗细单位是米。
 const step=1/60
@@ -16,26 +16,16 @@ const wind=.14,power=1.9,swirl=.5,lag=.17
 const bob=.9
 // 挨着的几列往一处走，整片头发一起摆，不会各甩各的把中间扯长。
 const link=.3
-// 躺下和起身那一下多加的阻力，压在背后的几束慢慢滑出来，不会弹出来。
-const sticky=.6
-// 平摊着的卷束压到原来的三成厚，用这么多秒压下去。
-const flat=.30,press=.25
+// 贴在布面上的卷束压到原来的一半厚，用这么多秒压下去。
+const flat=.55,press=.25
 // skeleton 的第一根骨头是头，后面按列排，每列从发根到发梢。tips 是最末一节骨头到发尾的位移。
 export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},{columns,rows,tips},layout){
-  const n=bones.length,{groups,ease}=obstacles(rig,layout,columns)
+  const n=bones.length,solid=solids(rig,layout,columns)
   // 惯性只算身子以内的晃动。整个人往前走、转身时的风另外加，走得稳就飘得稳，不会一步一甩。
   const pace=new T.Object3D(),down=new T.Vector3(0,-1,0)
-  // 每节骨头外面套一个不受力的节点，躺下拨开时转它，弹簧仍在里面自己晃。
-  const combs=bones.map(bone=>{
-    const comb=new T.Object3D()
-    comb.position.copy(bone.position);comb.quaternion.copy(bone.quaternion)
-    bone.parent.add(comb);comb.add(bone)
-    bone.position.set(0,0,0);bone.quaternion.identity()
-    return comb
-  })
-  const rests=combs.map(comb=>comb.quaternion.clone())
+  const rests=bones.map(bone=>bone.quaternion.clone())
   const ends=bones.map((bone,i)=>{
-    if((i+1)%rows)return combs[i+1]
+    if((i+1)%rows)return bones[i+1]
     const tip=new T.Object3D()
     tip.position.set(...tips[(i+1)/rows-1])
     bone.add(tip)
@@ -49,8 +39,8 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
     const along=axes[i].dot(down)
     const pull=gravity*along+sqrt(max(0,gravity**2*(along**2-1)+spring**2))
     const aim=axes[i].clone().multiplyScalar(pull).addScaledVector(down,-gravity).normalize()
-    bone.quaternion.setFromUnitVectors(axes[i],aim)
-    const joint=new Joint(bone,ends[i],{hitRadius:thickness[k]},groups[c])
+    bone.quaternion.setFromUnitVectors(axes[i],aim).premultiply(rests[i])
+    const joint=new Joint(bone,ends[i],{hitRadius:thickness[k]},solid.groups[c])
     joint.center=pace
     joint.limit=new Cone({angle:widest})
     joint.spring=spring
@@ -60,15 +50,15 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
   })
   rig.root.updateWorldMatrix(true,true)
   manager.setInitState()
-  const turns=parting(axes,columns,rows)
-  let clock,last=step,spin=0,facing=0,lying=0
+  const lay=drape(joints,{columns,rows,center:pace,head,colliders:solid.body,faces:furniture(layout)})
+  let clock,last=step,spin=0,facing=0,site,amount=0
   const at=new T.Vector3(),was=new T.Vector3(),air=new T.Vector3()
   // 每一节指着哪边，和左右两列的平均差多少。捏好的样子里本来就有的差别按头的朝向记下来，不算在内。
   const heading=new Float32Array(3*n),apart=new Float32Array(3*n),usual=new Float32Array(3*n)
   const half=columns.findIndex(q=>q>=0)*rows
   function compare(){
     // 躺下时头发从中间分开，分缝两边各走各的。
-    const seam=1-lying
+    const seam=1-lay.held
     for(let i=0;i<n;i++){
       const l=i<rows?0:i>=half&&i<half+rows?seam:1,r=i>=n-rows?0:i<half&&i>=half-rows?seam:1
       for(let j=3*i;j<3*i+3;j++)apart[j]=(l&&l*(heading[j-3*rows]-heading[j]))+(r&&r*(heading[j+3*rows]-heading[j]))
@@ -84,16 +74,16 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
   // 一帧一步，步长跟着帧间隔走：力按时间平方缩放，速度按前后两步的比例换算。
   function advance(dt){
     const u=dt/step,v=dt/last
-    ease(dt,lying)
+    solid.ease(dt,amount)
     for(let i=0;i<n;i++){
       const e=bones[i].matrixWorld.elements,{x,y,z}=axes[i]
       const a=e[0]*x+e[4]*y+e[8]*z,b=e[1]*x+e[5]*y+e[9]*z,c=e[2]*x+e[6]*y+e[10]*z,m=hypot(a,b,c)
       heading[3*i]=a/m;heading[3*i+1]=b/m;heading[3*i+2]=c/m
     }
     compare()
-    const h=head.matrixWorld.elements,keep=(1-lying)/hypot(h[0],h[1],h[2]),free=1-4*sticky*lying*(1-lying)
+    const h=head.matrixWorld.elements,keep=(1-lay.held)/hypot(h[0],h[1],h[2]),free=1-lay.held
     for(let i=0;i<n;i++){
-      const {settings,spring,drag}=joints[i],e=bones[i].matrixWorld.elements,j=3*i
+      const {settings,spring,drag,limit}=joints[i],e=bones[i].matrixWorld.elements,j=3*i
       // 每一节自己的风：往前走的速度，加上转身时绕着身子扫过去的速度。
       const x=air.x+swirl*spin*(e[14]-at.z),z=air.z-swirl*spin*(e[12]-at.x),flow=hypot(x,z)
       const gust=flow>1e-4?wind*flow**(power-1):0
@@ -102,19 +92,21 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
         link/2*(apart[j]-h[0]*p-h[4]*q-h[8]*w)-x*gust,
         link/2*(apart[j+1]-h[1]*p-h[5]*q-h[9]*w)-gravity,
         link/2*(apart[j+2]-h[2]*p-h[6]*q-h[10]*w)-z*gust)
-      settings.gravityPower=force.length()*u
+      // 躺下以后不靠弹力和重力，由铺好的样子收着。贴着家具的几列转得开，不受平时的限制。
+      settings.gravityPower=force.length()*u*free
       force.normalize()
-      settings.stiffness=spring*u
-      settings.dragForce=1-((1-drag)*free)**u*v
+      settings.stiffness=spring*u*free
+      settings.dragForce=1-(1-drag)**u*v
+      limit.angle=widest+(PI-widest)*lay.live[(i-i%rows)/rows]
     }
     manager.update(dt)
+    lay.step(dt,site,amount,abs(spin))
     last=dt
   }
-  // 头发平摊在坐垫或床上时，卷束被自己压扁：沿着原来朝外的方向收薄，发尾不会一片片竖起来。走着跑着飘平了不算。
+  // 头发平摊在坐垫或床上时，卷束被自己压扁：沿着原来朝外的方向收薄，发尾不会一片片竖起来。
   const binds=inverses.map(m=>m.clone()),flatness=new Float32Array(n),want=new Float32Array(n),squash=new T.Matrix4()
   function flatten(k){
-    const still=1-smooth(hypot(air.x,air.z)+.2*abs(spin),.08,.35)
-    for(let i=0;i<n;i++)want[i]=still*smooth(hypot(heading[3*i],heading[3*i+2]),.80,.96)
+    for(let i=0;i<n;i++)want[i]=lay.pressed(i)
     for(let i=0;i<n;i++){
       const r=i%rows,to=.25*(r?want[i-1]:0)+.5*want[i]+.25*want[r<rows-1?i+1:i]
       if(abs(to-flatness[i])<1e-4)continue
@@ -132,17 +124,13 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
   function settle(){
     anchor()
     was.copy(at);air.set(0,0,0);last=step;spin=0;facing=rig.root.rotation.y
-    manager.reset()
+    manager.reset();lay.reset()
     for(let i=0;i<150;i++)advance(step)
     flatten(1)
   }
-  const none=new T.Quaternion()
-  function follow(time,recline=0){
-    const lie=smooth(recline,.12,.85)
-    if(lie!==lying){
-      lying=lie
-      combs.forEach((comb,i)=>comb.quaternion.copy(rests[i]).multiply(none.identity().slerp(turns[i],lying)))
-    }
+  function follow(time,seat){
+    // 躺下、靠下的程度。没有坐着，或者坐在画桌前，头发自己垂着。
+    site=seat?.support?.site;amount=seat?.recline||seat?.nestle||0
     const dt=time-clock
     clock=time
     if(!(dt>=0&&dt<=.6)){settle();return}
@@ -151,7 +139,9 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
     // 每秒两米封顶，换场时位置跳一下不会变成一阵大风。
     const x=(at.x-was.x)/dt,z=(at.z-was.z)/dt,fast=max(1,hypot(x,z)/2),k=1-exp(-dt/lag)
     air.x+=(x/fast-air.x)*k;air.z+=(z/fast-air.z)*k
-    spin+=((rig.root.rotation.y-facing)/dt-spin)*k
+    // 朝向从半圈跳到负半圈时只算转过的那一点，不当成一阵大风。
+    const turned=rig.root.rotation.y-facing
+    spin+=((turned-2*PI*round(turned/(2*PI)))/dt-spin)*k
     was.copy(at);facing=rig.root.rotation.y
     const parts=ceil(dt/.034)
     for(let i=0;i<parts;i++)advance(dt/parts)

@@ -1,7 +1,7 @@
 """新头发的骨骼：十一列，每列七节，从后颈一直垂到发梢。跑起来怎么摆，由 springs.mjs 推。"""
 import numpy as np
 
-from head import bearing, hang, smooth
+from head import HIGH, LOW, bearing, hang, smooth, wide
 
 # 每列的方位角，和背后几列各节的高度。最外两列跟着耳下那两绺走。
 ANGLES = np.array([-108, -90, -72, -48, -24, 0, 24, 48, 72, 90, 108.])
@@ -78,15 +78,19 @@ class Bones:
         """只跟着头走。"""
         return np.zeros((len(p), 4), int), np.tile([1., 0, 0, 0], (len(p), 1))
 
-    def half(self, p, sign):
-        """按方位角在挨着的两列之间混合，只用这一边的几列。
+    def half(self, p, sign, inner=0.):
+        """按方位角在挨着的两列之间混合，只用这一边的几列。inner 是有几成算里衬。
 
         躺下时头发从正中偏右分开，往两边铺，跨着两边的面会被扯长。
         """
-        q = np.clip(bearing(p)[0], *((ANGLES[BACK], 90) if sign > 0 else (-90, ANGLES[BACK - 1])))
+        q, y = np.clip(bearing(p)[0], -90, 90), p[:, 1]
+        # 里衬按左右位置归到正后面的几列，再往下也只跟着上面三节。
+        across = np.degrees(np.arcsin(np.clip(p[:, 0] / wide(np.clip(y, LOW, HIGH)), -1, 1)))
+        q, y = q + (across - q) * inner, y + (np.maximum(y, -.12) - y) * inner
+        q = np.clip(q, *((ANGLES[BACK], 90) if sign > 0 else (-90, ANGLES[BACK - 1])))
         c = np.clip(np.searchsorted(ANGLES, q, side='right') - 1, 0, len(ANGLES) - 2)
         u = smooth((q - ANGLES[c]) / (ANGLES[c + 1] - ANGLES[c]), 0, 1)
-        return self.weigh(p[:, 1], [(c, 1 - u), (c + 1, u)])
+        return self.weigh(y, [(c, 1 - u), (c + 1, u)])
 
     def lock(self, p):
         """整束归一边。"""
@@ -94,10 +98,15 @@ class Bones:
         return self.half(p, 1 if np.median(bearing(p[low] if low.any() else p)[0]) > ANGLES[BACK - 1] / 2 else -1)
 
     def sheet(self, p):
-        """左右连着的一片，从正后方分成两半。"""
-        left, joint, weight = bearing(p)[0] < 0, np.zeros((len(p), 4), int), np.zeros((len(p), 4))
+        """左右连着的一片，从正后方分成两半。
+
+        里头横着的一层是里衬，贴着后背，离最外侧的发骨有三十厘米。跟着那一列走的话，发尾一弯，它就像一块布甩到身前。
+        """
+        q, out = bearing(p)
+        left, joint, weight = q < 0, np.zeros((len(p), 4), int), np.zeros((len(p), 4))
+        inner = smooth(-out, .45, .95) * smooth(p[:, 1], -1.15, -.85)
         for sign, m in ((-1, left), (1, ~left)):
-            joint[m], weight[m] = self.half(p[m], sign)
+            joint[m], weight[m] = self.half(p[m], sign, inner[m])
         return joint, weight
 
     def ear(self, p):

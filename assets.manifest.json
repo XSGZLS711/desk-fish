@@ -732,12 +732,12 @@
   {
     "path": "prototypes/lighthouse/studio/models/hair.glb",
     "bytes": 8245312,
-    "sha256": "b7b7b9b96ae0e3b9e4b12f1c7265b19413342891c15b614c589e7f39c47f54b0"
+    "sha256": "0c68d77e9ae1d654553909156abd6877459e1cc477fa797d1bd886d572191330"
   },
   {
     "path": "prototypes/lighthouse/studio/models/hair.json",
     "bytes": 590,
-    "sha256": "7075baac5442a276b1dddc6e0e79b6065ac5f35ba0ec0b101276b35f6b812928"
+    "sha256": "3a9e88a8f419cf0c464b9373389eb9eb7169b5657f406c995becc127c2bb850a"
   },
   {
     "path": "prototypes/lighthouse/studio/models/neck.glb",

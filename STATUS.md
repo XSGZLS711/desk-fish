@@ -19,9 +19,10 @@
 分支 `claude/project-thread-ovp4lo`，PR #54。用户说头发有的地方很碎、有的地方很硬，看过几种效果图后选了半扎。桌面挂件的头发用户觉得好看，没有动。
 
 - 正面还是原来的刘海、鬓角和呆毛。背后头顶往后拢，蝴蝶结扎住，下面是一束束做厚的大卷，反光和刘海一样哑。选了什么、否了什么记在 [DECISIONS.md](docs/DECISIONS.md)。
-- 新头发是单独的 `hair.glb`，由[一组脚本](prototypes/lighthouse/portrait/hair/build/README.md)算出来，改几个数就能重做。走动、坐下、躺下时由弹簧骨推着摆，不陷进身子和家具。
+- 新头发是单独的 `hair.glb`，由[一组脚本](prototypes/lighthouse/portrait/hair/build/README.md)算出来，改几个数就能重做。走动时由弹簧骨推着摆。
+- 用户 12-23 在 Mac 上试过，说头发的样子满意，但坐下、躺下时碰撞很奇怪。查出来四处：挡头发的那几块身子一直留在屋子正中间，没有跟着她走；朝向从正半圈跳到负半圈时，头发一帧里甩出去几十厘米；贴着后背的里衬绑在最外侧两绺上，转身时像一块布甩到身前；躺久了平铺的发束会慢慢翻过来。现在身子跟着她走，碰到家具时整列头发一起让开，躺在床上、坐在飘窗上时照摆好的样子铺（[怎么改](docs/jiujiu-room3d.md#改动作和陈设)）。站着、走着、跑着的样子没有变。
 - 头发排在身子后面画，被挡住的部分不用算光。和 PR #56 合在一起，在 Mac（M4）上每帧 9 到 11 毫秒，比旧头发多约 0.2 毫秒。
-- 画室从这一版起要读 `hair.glb`。合并时私有仓 `desk-fish-assets` 的 main 要跟着快进到 `842d81c`（[ASSETS.md](docs/ASSETS.md)）。
+- 画室从这一版起要读 `hair.glb`。合并时私有仓 `desk-fish-assets` 的 main 要跟着快进到 `f13eb31`（[ASSETS.md](docs/ASSETS.md)）。
 
 ## 2026-12-22：点开啾啾进灯塔画室，删除立体小屋
 分支 `claude/project-thread-bof6cv`。用户发现点开的还是旧的矩形小屋，要的是灯塔里的房间。

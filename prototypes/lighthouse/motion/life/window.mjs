@@ -36,7 +36,7 @@ function release(age,dt){
  const u=k+.083*phase(start,1.75,2.37)*sin(PI*k)**2
  return {duration,leaf:Math.max(0,Math.min(2.37,start*(1-u)+speed*dt*(1-x)**2))}
 }
-function sit(t,l,out){
+function sit(t,l,out,idle,fade){
  const {seat,yaw}=l.contact.window
  const s=sitStart(l.spots.window,route,t,V(seat[0],0,-1.633),seat[1],true,out)
  const a=phase(t,3.52,4.15),b=phase(t,4.14,4.99),c=phase(t,5.15,5.91)
@@ -65,11 +65,13 @@ function sit(t,l,out){
  }
  s.look=.25*pulse(t,.11,.45,1.82,2.52)+.33*pulse(t,3.36,4.53,5.5,6.07)
  s.out=out
+ // 头发收到几成。往里挪、转身时先拢到背后，等撑着的右手抬起来，再落到坐垫上。起身时先拢回背后，手才撑下来。
+ s.nestle=.5*phase(t,3.6,5.2)+.5*phase(t+Math.min(idle,1.8)*fade,5.7,7.7)
  turnOut(s,t,false,out)
  return loadSeat(s,'window')
 }
 function body(t,idle,fade,l,variant,exit,out=0){
- const s=sit(t,l,out)
+ const s=sit(t,l,out,idle,fade)
  const book=l.contact.book
  const touch=phase(t,5.99,6.76)
  const move=phase(t,6.71,8.05)
@@ -132,7 +134,7 @@ function expression(a,s){
 // 大半时间盯着屏幕，隔半分钟抬头望一眼海，再朝屋里笑笑。
 const cycle=31.4
 function lounge(t,idle,fade,l,variant,exit,out=0){
- const s=sit(t,l,out),clock=Math.max(0,idle%cycle-cycle+8.9)
+ const s=sit(t,l,out,idle,fade),clock=Math.max(0,idle%cycle-cycle+8.9)
  const watch=pulse(clock,1.35,3.19,6.59,8.41)*fade
  const hold=phase(t,5.13,5.91)
  return Object.assign(s,{reach:0,move:0,flip:0,hold,watch,clock,relax:hold*(.12+.05*watch),

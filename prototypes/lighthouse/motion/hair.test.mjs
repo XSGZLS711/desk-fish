@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import './alias.mjs'
 const T=await import('three')
-const {layout}=await import('../layout.mjs'),{springs}=await import('../portrait/hair/springs.mjs')
+const {layout}=await import('../layout.mjs'),{springs}=await import('../portrait/hair/springs.mjs'),{lay}=await import('../portrait/hair/resting.mjs')
 const {VRMSpringBoneManager:Manager}=await import('@desk/spike3d/vendor/three-vrm-springbone.module.js')
 const V=(...a)=>new T.Vector3(...a)
 const columns=[-24,0,24],rows=7,length=.46
@@ -37,12 +37,14 @@ function enter({x=0,y=.475,z=0,yaw=0}={}) {
   const {follow}=springs({root,bones},skeleton,{columns,rows,tips},layout)
   const now=()=>chain.slice(1).map(b=>b.getWorldPosition(V()))
   return {root,now,
+    // 每一节外面那一层朝着哪边。
+    faces:()=>chain.slice(1).map((b,i)=>{const a=T.MathUtils.degToRad(columns[Math.floor(i/rows)]);return V(Math.sin(a),0,-Math.cos(a)).transformDirection(b.matrixWorld)}),
     // 离捏好的位置最远多少米，头怎么转就跟着怎么转。
     off:()=>Math.max(...now().map((p,i)=>p.distanceTo(home[i].clone().applyMatrix4(bones.Head.matrixWorld)))),
     step(time,pose={}) {
       root.position.set(pose.x??x,pose.y??y,pose.z??z);root.rotation.y=pose.yaw??yaw
       root.updateMatrixWorld(true)
-      follow(time,pose.recline)
+      follow(time,pose.seat)
     }}
 }
 
@@ -72,6 +74,48 @@ test('转身时发尾拖在后面，停下以后回到原样，各种帧率差�
     assert.ok(end<.004,'没有回到原样')
     rows.forEach((row,i)=>row.forEach((p,k)=>assert.ok(p.distanceTo(runs[1].rows[i][k])<.03,'第 '+i/10+' 秒和六十帧差得多')))
   }
+})
+test('转过半圈，朝向从正数跳到负数时，头发和平常转身一样',()=>{
+  const [plain,across]=[0,Math.PI-.4].map(from=>{
+    const her=enter(),rows=[]
+    for(let i=0;i<=90;i++) {
+      const yaw=from+.8*T.MathUtils.smoothstep(i/60,.2,.8)
+      her.step(i/60,{yaw:yaw>Math.PI?yaw-2*Math.PI:yaw})
+      rows.push(her.now().map(p=>her.root.worldToLocal(p)))
+    }
+    return rows
+  })
+  plain.forEach((row,i)=>row.forEach((p,k)=>assert.ok(p.distanceTo(across[i][k])<1e-6,'第 '+i+' 帧')))
+})
+test('挡头发的身子跟着她走，她在哪就在哪',()=>{
+  const her=enter(),shapes=[],p=V(),q=V()
+  her.root.traverse(o=>{if(o.colliderMatrix&&o.parent.isBone)shapes.push(o)})
+  assert.equal(shapes.length,8)
+  for(let i=0;i<=120;i++) {
+    her.step(i/60,{x:.012*i,z:.006*i,yaw:.02*i})
+    for(const o of shapes)assert.ok(p.copy(o.shape.offset).applyMatrix4(o.parent.matrixWorld).distanceTo(q.setFromMatrixPosition(o.colliderMatrix))<1e-6,o.parent.name)
+  }
+})
+// 站到后脑正好落在枕头上、靠垫前的地方，慢慢躺下、靠下，待上二十秒，起来走回屋子中间。
+for(const [site,how,spot] of [['bed','recline',{x:2.03,y:.1,z:-.21}],['window','nestle',{x:-.627,y:.58,z:-2.02,yaw:1.08}]])test('在 '+site+' 上头发照摆好的样子铺开，待多久都不拧，起来又回到原样',()=>{
+  const her=enter(spot),lines=lay(site,columns),{smoothstep}=T.MathUtils,moments=[]
+  let before,step=0
+  for(let i=0;i<=32*60;i++) {
+    const t=i/60
+    const back=smoothstep(t,24.5,27),{lerp}=T.MathUtils
+    her.step(t,{x:lerp(spot.x,0,back),y:lerp(spot.y,.475,back),z:lerp(spot.z,0,back),seat:{support:{site},[how]:smoothstep(t,1,2.5)*(1-smoothstep(t,24,25.5))}})
+    const now=her.now()
+    if(before)step=Math.max(step,...now.map((p,k)=>p.distanceTo(before[k])))
+    before=now
+    if(t===4||t===23)moments.push([now,her.faces()])
+  }
+  const [[there,facing],[later,still]]=moments,off=there.map((p,i)=>Math.min(...lines[Math.floor(i/rows)].map(q=>p.distanceTo(q))))
+  const turned=facing.map((d,i)=>T.MathUtils.radToDeg(d.angleTo(still[i])))
+  console.log(site,'离摆好的线最远 mm',(Math.max(...off.filter((_,i)=>i%rows>2))*1000).toFixed(0),'十九秒里挪了 mm',(Math.max(...there.map((p,i)=>p.distanceTo(later[i])))*1000).toFixed(1),'拧了几度',Math.max(...turned).toFixed(1),'一帧最多动 mm',(step*1000).toFixed(0),'起来以后差 mm',(her.off()*1000).toFixed(1))
+  assert.ok(off.every((d,i)=>i%rows<3||d<.02),'没有铺到摆好的地方')
+  assert.ok(there.every((p,i)=>p.distanceTo(later[i])<.002)&&turned.every(d=>d<3),'待久了慢慢挪了、拧了')
+  assert.ok(step<.05,'头发弹了一下')
+  assert.ok(her.off()<.004,'没有回到原样')
 })
 test('往前走时发尾往后飘，走得匀就飘得稳',()=>{
   const her=enter(),behind=()=>her.root.position.z-her.now()[2*rows-1].z,seen=[]

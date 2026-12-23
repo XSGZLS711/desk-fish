@@ -306,7 +306,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     rig.hands.apply()
     rig.root.updateMatrixWorld(true)
     cloth(pose)
-    mane?.follow(time,activity?.recline)
+    mane?.follow(time,activity)
     cushion(activity,pose,walk)
     // 手指按本帧床面与身体坐标测量，早一帧的逆矩阵会把上一帧的速度再叠给指尖。
     if(activity?.finishHands){
