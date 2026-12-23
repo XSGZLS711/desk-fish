@@ -33,7 +33,7 @@ const poised={desk:8.7,bed:9.6,window:7.4,device:1.1}
 // assets(名字) 给出模型的 ArrayBuffer。单页不传 host，行为和原来一样。
 // 挂件传 host：canvas 画布、parent 控件挂在哪、still 减弱动态、social 手机和平板的姿势、
 // report 动作做到哪一步、mood 当下的走姿、above 头顶在画布的哪里、poke 戳她、growth 成长、laptop 笔记本、lamp 按了灯、fail 画面坏了，
-// keep 你自己挑的走姿、自主生活、灯和天色，还有平板和手机放在哪。窗口藏久了会收回画面，重开时照着它接着用。
+// keep 你自己挑的走姿、自主生活、灯和天色，还有平板和手机放在哪、桌上的译稿写到哪。窗口藏久了会收回画面，重开时照着它接着用。
 export async function start(assets,host={}) {
   const canvas=host.canvas??document.querySelector('#stage')
   const renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'high-performance'})
@@ -75,7 +75,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   const {plush}=art
   const keep=host.keep??{}
   const objects=livingObjects(scene,registrations,lamps=>{keep.lamps=lamps;host.lamp?.()})
-  const actor=createMotion({scene,parts,fringeInertia:true,model:actorModel,layout,planWalk,floorY,plush,response:reactions(objects),social:host.social})
+  const actor=createMotion({scene,parts,fringeInertia:true,model:actorModel,layout,planWalk,floorY,plush,response:reactions(objects),social:host.social,keep})
   owned.push(()=>actor.dispose())
   const life=routine(),duty=createDuty(host.report),roam=createRoam()
   const belongings=host.social?createBelongings(keep,{clock:host.clock}):null

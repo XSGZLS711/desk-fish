@@ -28,6 +28,7 @@ import { attachFringe } from '../portrait/fringe/index.mjs'
 import { shadeActor } from './finish.mjs'
 import { deskVisit,applyDesk,study,drawingDuration } from './seat/visit.mjs'
 import { stationery } from './seat/paint.mjs'
+import { onDesk } from './seat/draft.mjs'
 import { lapHands,turnHair } from './seat/move.mjs'
 
 export const gestureDurations = { plush: 5.75, wave: 3.25, notice:4.4, gaze: 7, window: 7, bed: 4, desk: drawingDuration, device: Infinity }
@@ -190,10 +191,11 @@ const pack=(o,keep)=>{
   o.traverse(c=>{if(c.isMesh&&keep(c.name))c.userData.keep=true})
   staticSet(o)
 }
-// social 给出手机和平板拿着看的姿势，没有就没有这两样东西。
-export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=true,painting=true,response,parts,fringeInertia=false,social}) {
-  const pen=seating&&painting?stationery(scene,layout,parts?.desk):null
-  const chair=seating?deskVisit(layout,painting):null
+// social 给出手机和平板拿着看的姿势，没有就没有这两样东西。keep 由外面保管，画面收回再打开，桌上的稿纸还是她走时那样。
+export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=true,painting=true,response,parts,fringeInertia=false,social,keep={}}) {
+  const papers=keep.papers??=onDesk()
+  const pen=seating&&painting?stationery(scene,layout,parts?.desk,papers):null
+  const chair=seating?deskVisit(layout,painting,papers):null
   const life=restCycle(layout,routines)
   const rig=createRig(model,.2)
   rig.neck=fitNeck(rig,parts?.neck)
@@ -300,7 +302,6 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     }
     if(seat) lapHands(rig,pose)
     if(seat?.draw)pen.paint(rig,seat.draw)
-    pen?.tidy(time,seat)
     if(a.fish)support(a.fish.crouch,a.fish.reach)
     if(seat?.lift)support(seat.lift,seat.lift)
     if(seat?.lift)for(const m of sleeves){

@@ -1,6 +1,9 @@
 // 同一张低频接触影覆盖不移动的小物，按桌面弧度裁边，避开灯光投射与点选。
 import * as T from 'three'
 import {PI,TAU,sin,cos,draw,flat,mesh} from '../kit.mjs'
+import {papers,nib} from './papers.mjs'
+// 这张影子按桌子自己的坐标画，和 papers.mjs 里的差一个平移，前后也相反。
+const onBench=({x,z})=>[x+.06,.304-z]
 export function tableContact(g,h){
   const map=draw(2048,768,(c,w,d)=>{
     const s=w/2.128
@@ -25,7 +28,7 @@ export function tableContact(g,h){
     }
     disc(-.76,-.225,.139)
     disc(.485,-.265,.046);disc(.731,-.265,.039)
-    disc(.964,-.177,.045);disc(-.133,-.050,.029,.6)
+    disc(.964,-.177,.045);disc(...onBench(nib),.029,.6)
     for(const [blur,alpha] of [[.008,.36],[.002,.45]]){
       ink(-.379,-.285,.19,blur,alpha,()=>c.roundRect(-.149*s,-.103*s,.298*s,.206*s,.011*s))
       ink(.603,-.028,0,blur,alpha,()=>{
@@ -37,8 +40,8 @@ export function tableContact(g,h){
       })
     }
     ink(.397,-.031,-.942,.0037,.42,()=>c.roundRect(-.113*s,-.0051*s,.226*s,.0102*s,4))
-    for(const [b,a] of [[.006,.35],[.0017,.44]]){
-      ink(.078,-.185,.097,b,a,()=>c.rect(-.22*s,-.1755*s,.440*s,.351*s))
+    for(const p of Object.values(papers))for(const [b,a] of [[.006,.35],[.0017,.44]]){
+      ink(...onBench(p),-p.yaw,b,a,()=>c.rect(-p.w/2*s,-p.d/2*s,p.w*s,p.d*s))
     }
   })
   const m=flat(0xffffff,{map,transparent:true,depthWrite:false})
@@ -54,10 +57,10 @@ export function contactGeometry(){
   const outline=new T.Shape()
   outline.moveTo(-1.064,.630);outline.lineTo(-1.064,-.168)
   outline.lineTo(1.064,-.168);outline.lineTo(1.064,.630);outline.closePath()
-  const paper=new T.Path()
+  const paper=new T.Path(),{whale}=papers,[mx,mz]=onBench(whale),turn=[cos(whale.yaw),sin(whale.yaw)]
   for(const [i,[u,v]] of [[-1,-1],[1,-1],[1,1],[-1,1]].entries()){
-    const x=u*.2203,z=v*.1758
-    paper[i===0?'moveTo':'lineTo'](.077+x*cos(.097)+z*sin(.097),.186+x*sin(.097)-z*cos(.097))
+    const x=u*(whale.w/2+.0003),z=v*(whale.d/2+.0003)
+    paper[i===0?'moveTo':'lineTo'](mx+x*turn[0]-z*turn[1],-mz-x*turn[1]-z*turn[0])
   }
   paper.closePath();outline.holes.push(paper)
   const geo=new T.ShapeGeometry(outline)

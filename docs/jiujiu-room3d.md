@@ -8,7 +8,7 @@
 
 | 已有活动 | 在画室里 | 何时切换 |
 | --- | --- | --- |
-| 翻译 PDF（便携式文档） | 到画桌坐下，从笔座取笔，一行行写译稿。隔几行看一眼原稿，卡住了抬头想一想，写满就换页。完成后写完手上这一行，把稿子转过来双手举给你看，再放到写好的那叠上 | 在菜单栏点「翻译 PDF…」并选择文件。打开房间时已经在翻，她就已经在写，省去接稿 |
+| 翻译 PDF（便携式文档） | 到画桌坐下，从笔座取笔，在面前的稿纸本子上一行行写译稿。隔几行看一眼左手边的原稿，卡住了抬头想一想，写满就换页。完成后写完手上这一行，把稿子转过来双手举给你看，再推到写好的那一摞上 | 在菜单栏点「翻译 PDF…」并选择文件。打开房间时已经在翻，她就已经在写，省去接稿 |
 | 新留言和回复 | 先[把手机拿到手里](#平板和手机放在哪)，站在屋子中间读信、打字、等待，再抬眼回应 | 只有对应的非空回复写进记录才显示「已写下回复」。读信后去查视频时先收起手机 |
 | 视频、字幕和评论 | 先去把平板拿来，再挑视频、看视频、读字幕、翻评论、写草稿或评论。看久了会[换地方](#看视频时换着地方看) | 按已有工具状态区分。写评论的动作不能证明已发送 |
 | 新分享 | 把平板转向你 | 只认明确标记、时间有效、视频编号和原话齐全的新分享。普通聊天里的链接不会触发 |
@@ -37,6 +37,14 @@
 - 打开房间时她已经在看视频，平板就在手里。东西放在哪一直记到退出挂件，再打开时都在木架上。
 
 你点地板让她走走，或者跟她打招呼，她就一直带在手上，闲下来再去放。
+
+### 桌上的稿纸
+
+画桌上一直摆着一本稿纸、两张原稿和画着鲸鱼的那张画，开始翻译时不会凭空多出几张纸来。闲着时她在稿纸上画一颗四芒星，有译稿时就在同一页上写。
+
+- **没写完的那一页留着**：她被叫走，或者翻译取消了，字都还在本子上。回来还是同一份就接着写，换了一份才先把旧的那页翻过去。
+- **写好的收成一摞**：放在桌子里侧，画和笔记本中间，摞到六张厚就不再长高。
+- 关掉房间再打开，桌上还是原来的样子。退出挂件才重新开始。
 
 ### 看视频时换着地方看
 
@@ -102,7 +110,8 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 
 ## 改动作和陈设
 
-- **写译稿**的节奏、每行长短、抬笔和举稿时间在 [draft.mjs](../prototypes/lighthouse/motion/seat/draft.mjs)，手机和平板的拿放在 [device.mjs](../prototypes/lighthouse/motion/device.mjs)，戳她的反应在 [poke.mjs](../prototypes/lighthouse/motion/life/poke.mjs)。
+- **写译稿**的节奏、每行长短、抬笔和举稿时间在 [draft.mjs](../prototypes/lighthouse/motion/seat/draft.mjs)，几张纸和笔座摆在哪在 [papers.mjs](../prototypes/lighthouse/art/workbench/papers.mjs)。她手短，右手伸直只到桌沿往里十来厘米，要写字的地方只能在那一条里。挪了东西跑 [papers.test.mjs](../prototypes/lighthouse/evidence/papers.test.mjs)，它用真桌子和真手查纸有没有叠着、伸出桌沿，写字时碰不碰笔座。
+- **手机和平板**拿到手以后怎么举、怎么收在 [device.mjs](../prototypes/lighthouse/motion/device.mjs)，戳她的反应在 [poke.mjs](../prototypes/lighthouse/motion/life/poke.mjs)。
 - **坐着、躺着看平板**的身子和被子在 [window.mjs](../prototypes/lighthouse/motion/life/window.mjs) 的 `windowView` 和 [bed.mjs](../prototypes/lighthouse/motion/life/bed.mjs) 的 `view`。平板放哪由里面的 `desk` 定，`tilt` 是放平多少，`lift` 是抬高，`out` 是离身子多远。手从撑着的地方送到平板边上走 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs) 的 `handover`。改完跑 [roam.test.mjs](../prototypes/lighthouse/evidence/gait/roam.test.mjs)，它查平板拿没拿稳、手臂绷没绷直、有没有穿衣服和被子、半路叫走时关节跳不跳。
 - **走路和小跑**分五处。落脚点、步长和身子起伏在 [walk.mjs](../prototypes/lighthouse/motion/walk.mjs)，脚跟先着地再滚到前掌在 [stride.mjs](../prototypes/lighthouse/motion/stride.mjs)，手臂在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)，后发跟着步子荡在 [fringe/stride.mjs](../prototypes/lighthouse/portrait/fringe/stride.mjs)，胯、肩和裙摆在 [index.mjs](../prototypes/lighthouse/motion/index.mjs)。捧着平板走用 `amble`，步子小，身子放稳。手臂摆动的节奏在 [gait.mjs](../prototypes/lighthouse/motion/gait.mjs)，取自 Quaternius 的 [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)（CC0），她的短臂和大裙摆另定了平均位置。
 - **手指怎么弯、怎么握东西**在 [apps/widget/hands/](../apps/widget/hands/shapes.mjs) 的手势表里，和桌面版共用，用[调手势的页面](blender/tripo/hands/README.md)改。

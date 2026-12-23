@@ -4,12 +4,13 @@ import { phase } from '@desk/room3d/actor/steps.mjs'
 import { hairMotion } from '@desk/room3d/actor/hair.mjs'
 import {interruptStep,settleStep,handoff,releaseTime,atSeat,resumeSeat} from '../depart.mjs'
 import { seatFrame, enterTime, landings } from './move.mjs'
-import { writer } from './draft.mjs'
+import { writer,onDesk,doodle } from './draft.mjs'
 const pulse=(t,a,b,c,d)=>phase(t,a,b)*(1-phase(t,c,d))
 export const deskDuration=2*enterTime+2.80
 export const drawingDuration=2*enterTime+paintDuration
 
-export function deskVisit(layout,drawing=false) {
+// desk 是桌上几张纸的样子。离座以后还是她走时那样，下回接着用。
+export function deskVisit(layout,drawing=false,desk=onDesk()) {
   const pause=drawing?paintDuration:2.80
   const mark=layout.spots.desk
   let play
@@ -65,7 +66,7 @@ export function deskVisit(layout,drawing=false) {
     const t=time-play.at
     if(t<0){play=null;return null}
     const mine=!!gesture&&gesture.at===play.at&&!(gesture.until<=time)
-    if(drawing&&mine&&gesture.job&&play.cut==null)play.work??=writer()
+    if(drawing&&mine&&gesture.job&&play.cut==null)play.work??=writer(desk)
     if(play.cut==null&&!mine){
       play.cut=gesture?.at===play.at?Math.max(0,gesture.until-play.at):t
       if(!play.used){
@@ -87,12 +88,12 @@ export function deskVisit(layout,drawing=false) {
     const cut=play.cut??Infinity, wait=Math.min(enterTime+pause,cut+.35)
     const draw=drawing?play.used?{age:work.age,ink:work.ink}:paperTime(t-enterTime,cut-enterTime):null
     if(work)draw.work=work
+    if(draw)draw.star=desk.star=Math.max(desk.star,draw.ink)
     const look=work?.busy?Math.max(phase(draw.age,0,1.15),work.hold.left)*(1-.9*work.hold.up):
       draw?phase(draw.age,0,1.15):pulse(Math.min(t,cut),enterTime,enterTime+.67,enterTime+2,enterTime+pause)*
       (1-phase(t,Math.min(cut,enterTime+pause),wait+.001))
     return {...frame,draw,look,turn:Math.min(t,work?.busy?t:cut)-enterTime, strands:play.strands,
-      told:work,papers:!!work&&t>3.1&&!(t>=limit()),
-      returning:t>=Math.min(cut,limit()),time:t}
+      told:work,returning:t>=Math.min(cut,limit()),time:t}
   }
   return {start,update}
 }
@@ -110,9 +111,9 @@ export function applyDesk(pose,walk,seat) {
 }
 
 // 写译稿时眼睛跟着笔走，隔两行看一眼原稿，卡住了就抬头想。递稿时把头抬起来看着你。
-function translate(a,{page,offer,turn,hold},look,cameraYaw) {
+function translate(a,{page,offer,turn,hold,mix},look,cameraYaw) {
   const {u,next,think,check}=page
-  const along=(u*(1-next))*look*(1-check)
+  const along=(u*(1-next))*mix*look*(1-check)
   a.yaw+=-.25*along+.35*check
   a.eyes+=-2.1*along+2.2*check-3.1*think
   a.pitch+=-.10*check-.24*think
@@ -150,13 +151,17 @@ export function study(a,{visit:s},cameraYaw=0) {
   a.notice+=.29*look
   a.twitch+=.08*look
   if(s.draw){
-    const transfer=phase(s.draw.age,1.48,2.57)
+    const {age,work}=s.draw,transfer=phase(age,1.48,2.57)
     a.tilt+=.20*look
     a.pitch+=.045*look
     a.roll-=.16*look
     a.yaw-=.14*look*Math.sin(turn*2.65-.75)+look*(.31-.235*transfer)
     a.shoulders+=.15*look
     a.sweep=.84*look
-    if(s.draw.work?.busy)translate(a,s.draw.work,look,cameraYaw)
+    // 画星星时眼睛落在段末那颗星上。
+    const star=doodle.u*transfer*look*(work?.busy?1-work.mix:1)
+    a.yaw-=.25*star
+    a.eyes-=2.1*star
+    if(work?.busy)translate(a,work,look,cameraYaw)
   }
 }
