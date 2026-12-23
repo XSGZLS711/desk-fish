@@ -266,7 +266,7 @@ export function seated(gltf, models) {
     }
     turn(hand, palm)
   }
-  return (t, p) => {
+  const pose = (t, p) => {
     const { look, kick, breath, flick, sleep, snuggle, script, bed, travel } = p
     // 待机小动作的量，见 quiet.mjs 的 still。其余活动没有这些键。
     const { calm = 0, lean = 0, twist = 0, bend = 0, hairX = 0, hairY = 0, hairZ = 0,
@@ -546,4 +546,7 @@ export function seated(gltf, models) {
     froth(p)
     emblems(p)
   }
+  // 她不动、只有符号在飘时单独用。
+  pose.emblems = emblems
+  return pose
 }
