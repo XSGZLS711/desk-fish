@@ -5,7 +5,7 @@
  * - 空闲每 5 秒、思考和读写时每秒 GET http://127.0.0.1:57544/desk-fish/status（桥插件，带 X-Desk-Fish-Key），
  *   用 lib/state.mjs 的 mapStatus 翻成表情推给渲染层。
  * - 拖 PDF 到鱼身上 → packages/pdf-translate 的 translatePdf；模块还没合并时用 3 秒的假实现。
- * - `--smoke`：渲染层报 ready（人物 sprite 解码完）就打印 smoke ok 退出 0；10 秒没报打印 smoke timeout 退出 1。
+ * - `--smoke`：渲染层和房间页都报 ready，有三维素材时再等桌面画出第一帧，就打印 smoke ok 退出 0；10 秒没等到打印 smoke timeout 退出 1。
  * - 其它开关：`--skip-translation`（或 DESK_FISH_SKIP_TRANSLATION=1）离线翻译；`--state=<状态>` 启动即锁定某个状态；
  *   `--translate=<pdf>` 启动后直接翻这个文件（等同拖进来）；`--capture=<目录>` 把每个状态截成 PNG 后退出。
  * - 啾啾的小屋：点她 openRoom() 开一个普通的、可缩放的窗口加载 room/index.html（灯塔画室，代码和模型在 prototypes/lighthouse），
@@ -92,10 +92,10 @@ let rendererReady = false
 const desk = widgetDesk()
 const roomSignal = roomSignals()
 let translationSerial = 0, roomJobId = null
-// 没有私有素材时打出来的包只有经典原画。用户选过的形象照旧保留，换回三维版就恢复。
+// 公开检出没有私有素材，三维画面和房间都打不开。打包时会先查，缺了不给打。
 const missing3d = app.isPackaged ? missingModels(HERE, 'packaged') : missingModels(path.resolve(HERE, '..', '..'), 'source')
-const has3d = !app.isPackaged || !missing3d.length
-let useDesk = true, deskHidden = false, deskFailed = false
+const has3d = !missing3d.length
+let deskHidden = false, deskFailed = false
 let pollDelay = 0
 let pollTimer = null
 let polling = false
@@ -223,7 +223,6 @@ function pushDesk(json, force = false) {
   if (!win || win.isDestroyed() || !rendererReady) return
   const update = desk.update({
     json, force, hidden: deskHidden || suspended,
-    enabled: has3d && useDesk && !deskFailed && !CHAT_DEMO && !CAPTURE_DIR,
     packaged: Boolean(app.isPackaged), debug: fish.debugState, activity: fish.activity,
     delivering: fish.activity === 'happy' && !celebrating,
   })
@@ -832,15 +831,10 @@ async function translate(filePath) {
   let running = true
   try {
     const { translatePdf, fake } = await loadTranslator()
-    let writingStage = null
     const options = { onProgress: (p) => {
       if (!running) return // 已结束的任务不能再让下一份稿子翻页
       const progress = normalizeProgress(p)
       send('fish:progress', progress) // preserve the existing IPC contract
-      if (progress.stage !== writingStage) {
-        writingStage = progress.stage
-        send('fish:writing-phase', { stage: writingStage })
-      }
     } }
     if (skip) options.skipTranslation = true
     if (!fake && !skip) {
@@ -869,8 +863,7 @@ async function translate(filePath) {
     } else {
       setActivity('happy', finished)
       send('fish:translate-done')
-      // 两个页面收到递稿后会自行切换姿势，下一次仍要同步主进程的实际状态（含调试锁定）。
-      sentState.delete(win)
+      // 房间页收到递稿后会自行切换姿势，下一次仍要同步主进程的实际状态（含调试锁定）。
       sentState.delete(roomWin)
       bubble('翻好了', HANDOFF_MS)
       activityTimer = setTimeout(() => {
@@ -918,12 +911,11 @@ function onSomeDisplay(x, y) {
 /**
  * 读 ~/.desk-fish/widget.json：{ x, y, room, growth }。x/y 是挂件窗口的位置，room 是房间窗口的大小位置，
  * growth 是庆祝过的等级和称号（{ level, titles: [id] }）。
- * 旧版本还写过 mode 字段（另外两种挂件模式已删掉），现在只有紧凑模式：读到什么值都当紧凑，下次保存时不再写它。
+ * 旧版本还写过 mode（另外两种挂件模式）和 appearance（换回 2D 原画），都已删掉：读到什么值都不管，下次保存时不再写。
  */
 function initialPosition() {
   try {
     const saved = JSON.parse(fs.readFileSync(POSITION_FILE, 'utf8'))
-    if (!SMOKE && !CAPTURE_DIR) useDesk = saved?.appearance !== 'classic'
     growthSeen = normalizeGrowthRecord(saved?.growth)
     soundEnabled = saved?.sound?.enabled !== false // 没写过就是开
     interactPending = normalizeInteractions(saved?.interact)
@@ -943,7 +935,6 @@ function saveWidgetState() {
   try {
     fs.mkdirSync(DESK_FISH_HOME, { recursive: true })
     const saved = { x: floating.x, y: floating.y }
-    if (!useDesk) saved.appearance = 'classic'
     if (roomBounds) saved.room = { x: roomBounds.x, y: roomBounds.y, width: roomBounds.width, height: roomBounds.height }
     if (growthSeen) saved.growth = { level: growthSeen.level, titles: [...growthSeen.titles] }
     saved.sound = { enabled: soundEnabled }
@@ -1122,7 +1113,7 @@ function menuLines(video) {
     if (desk.video() !== video) return
     if (!await openSharedVideo(video.bv)) bubble('暂时打不开这条分享')
   } })
-  if (deskFailed && useDesk) lines.push({ label: '三维加载失败，已用原画', enabled: false })
+  if (deskFailed) lines.push({ label: has3d ? '三维画面中断了，正在重试' : '没有三维素材，见 docs/ASSETS.md', enabled: false })
   if (state === 'sleep' && fish.night?.nextWakeText) lines.push({ label: `下次醒来：${fish.night.nextWakeText}`, enabled: false })
   if (fish.live) lines.push({ label: `现在：${fish.live.detail ?? LIVE_LABELS[fish.live.phase] ?? fish.live.phase}`, enabled: false })
   for (const label of [lifeText(), growthText()]) if (label) lines.push({ label, enabled: false })
@@ -1136,16 +1127,6 @@ function buildMenu(lines = menuLines(desk.video())) {
     { label: win?.isVisible() ? '隐藏啾啾' : '显示啾啾', click: toggleWindow },
     { label: '跟她说话…', click: openChat },
     { label: '打开房间', click: () => openRoom() },
-    { label: '桌面形象', submenu: [has3d ? '三维啾啾' : '三维啾啾（这个版本没有）', '经典原画'].map((label, index) => ({
-      label, type: 'radio', checked: (has3d && useDesk) === (index === 0), enabled: has3d,
-      click: () => {
-        useDesk = index === 0
-        deskFailed = false
-        saveWidgetState()
-        pushDesk(undefined, true)
-        refreshTray()
-      },
-    })) },
     { label: '房间音效', type: 'checkbox', checked: soundEnabled, click: (item) => setRoomSound(item.checked) },
     { type: 'separator' },
     { label: '打开 DSH', click: openDsh },
@@ -1188,7 +1169,7 @@ function refreshTray() {
   const lines = menuLines(video)
   // 两条分享的显示文字一样，点击时绑定的记录却不同。把本次分享序号也纳入比较。
   const key = JSON.stringify([lines.map(line => line.label), video?.id, win?.isVisible(),
-    useDesk, soundEnabled, fish.debugState, skipTranslation])
+    soundEnabled, fish.debugState, skipTranslation])
   if (key === trayKey) return
   tray.setToolTip(lines[0].label)
   tray.setContextMenu(buildMenu(lines))
@@ -1226,8 +1207,7 @@ ipcMain.on('fish:ready', () => {
 ipcMain.on('fish:desk-ready', (event, ok) => {
   if (event.sender !== win?.webContents) return
   deskFailed = ok !== true
-  if (deskFailed) pushDesk()
-  console.log(deskFailed ? '[桌边] 加载失败，已保留原画' : '[桌边] 三维首帧就绪')
+  console.log(deskFailed ? '[桌边] 三维画面中断，等一会儿重试' : '[桌边] 三维首帧就绪')
   refreshTray()
 })
 ipcMain.handle('fish:say', (_event, text) => say(text))
@@ -1288,27 +1268,21 @@ async function captureAllStates(dir) {
   const shots = [
     ...STATES.map((s) => ({ name: s, state: s })),
     { name: 'idle-bubble', state: 'idle', bubble: '翻好了～在 Finder 里给你摆好啦' },
-    { name: 'translate-writing', state: 'translate', phase: 'Translate' },
-    { name: 'translate-done', state: 'happy', done: true },
+    { name: 'translate-done', activity: 'happy', bubble: '翻好了' },
     { name: 'sleep-wait', state: 'sleep', badge: true },
     { name: 'chat-reply', state: 'idle', reply: true },
     { name: 'chat-input', state: 'idle', input: true },
   ]
   for (const shot of shots) {
-    fish.debugState = null
-    fish.activity = null
-    fish.polled = { state: shot.state, badge: Boolean(shot.badge), bubble: null }
-    if (shot.state === 'wait') fish.debugState = 'wait'
+    fish.debugState = shot.state ?? null
+    fish.activity = shot.activity ?? null
     pushState()
+    if (shot.badge) win.webContents.send('fish:state', { state: shot.state, badge: true })
+    await wait(4000) // 收好上一件道具，再拿起这一件
     if (shot.reply) chatReply({ fish: '收到啦！我就在桌上陪你，今天也一起慢慢来吧。' })
     if (shot.input) send('fish:open-chat')
-    if (shot.phase) send('fish:writing-phase', { stage: shot.phase })
-    if (shot.done) {
-      send('fish:translate-done')
-      bubble('翻好了', HANDOFF_MS)
-    }
     if (shot.bubble) bubble(shot.bubble, 10_000)
-    await wait(shot.done ? 1450 : shot.phase ? 2300 : 1150)
+    await wait(500)
     const image = await win.webContents.capturePage()
     const file = path.join(dir, `widget-${shot.name}.png`)
     fs.writeFileSync(file, image.toPNG())
@@ -1343,16 +1317,15 @@ async function captureRoom(dir) {
 // ───────────────────────── 启动 ─────────────────────────
 
 if (CAPTURE_DIR) {
-  ipcMain.once('fish:ready', () => {
-    setTimeout(async () => {
-      try {
-        await captureAllStates(path.resolve(CAPTURE_DIR))
-        app.exit(0)
-      } catch (err) {
-        console.error(`[capture] 截图失败：${err?.message || err}`)
-        app.exit(1)
-      }
-    }, 800)
+  ipcMain.once('fish:desk-ready', async (_event, ok) => {
+    try {
+      if (!ok) throw new Error('三维画面没打开')
+      await captureAllStates(path.resolve(CAPTURE_DIR))
+      app.exit(0)
+    } catch (err) {
+      console.error(`[capture] 截图失败：${err?.message || err}`)
+      app.exit(1)
+    }
   })
 }
 
@@ -1362,13 +1335,7 @@ if (SMOKE) {
     console.log('smoke timeout')
     app.exit(1)
   }, SMOKE_TIMEOUT_MS)
-  ipcMain.once('fish:ready', async (_event, info) => {
-    if (!info?.hasFish) {
-      clearTimeout(timer)
-      console.log('smoke fail: 渲染层没画出鱼（sprite 没加载出来）')
-      app.exit(1)
-      return
-    }
+  ipcMain.once('fish:ready', async () => {
     // 房间窗口也要能加载：藏着开一个，等它报 room:ready（藏着时不载入模型）
     openRoom({ show: false })
     try { await whenRoomReady() } catch (err) {
@@ -1377,7 +1344,7 @@ if (SMOKE) {
       app.exit(1)
       return
     }
-    if (has3d && info.expectsDesk && !(await firstFrame)) {
+    if (has3d && !(await firstFrame)) {
       clearTimeout(timer)
       console.log('smoke fail: 三维画面未就绪')
       app.exit(1)

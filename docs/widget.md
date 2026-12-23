@@ -1,17 +1,13 @@
 # 桌面挂件（apps/widget）
 
-2026-12-22 更新。正式挂件默认使用三维啾啾。[查看实机结果和 68 秒回放](jiujiu-live-widget.md)。轻点头部回应，点身体打开小屋。右键或菜单栏选「桌面形象 → 经典原画」可切回原版。选择保存在 `widget.json` 的 `appearance` 字段中，只有经典原画会写入 `classic`。启用系统「减少动态效果」或三维加载失败时保留原画。
+2026-12-23 更新。桌面上只有三维啾啾，没有 2D 画面可以退回。[查看实机结果和 68 秒回放](jiujiu-live-widget.md)。轻点头部回应，点身体打开房间。
 
 挂件分两块：**挂件 = 紧凑版的她**（250×310 透明置顶小窗，只有人物、状态、气泡、说话），**房间 = [灯塔画室](jiujiu-room3d.md)**（点身体打开一个普通窗口，她在灯塔里走动、写译稿、看手机，见下文「房间」）。两边共用主进程推的状态。
 
 挂件只有紧凑模式。挂件窗口的位置、房间窗口的大小位置、庆祝过的等级和称号、房间音效开关、还没报给桥的互动保存在 `~/.desk-fish/widget.json`（`{ x, y, room: { x, y, width, height }, growth: { level, titles }, sound: { enabled }, interact?: { poke: 3, … } }`，`growth` 见下文「养成状态条」，`sound` / `interact` 见「戳她、灯和笔记本」）。
-旧版本还在里面写过 `mode` 字段（紧凑、SVG 小屋、壁纸三种模式的名字）：2026-11-06 删掉小屋模式、壁纸模式和房间 v1 之后，读到任何 `mode` 都当紧凑模式，下次保存时不再写这个字段；只有 `{ x, y }` 的更老的文件照样能读。
+旧版本还在里面写过 `mode`（紧凑、SVG 小屋、壁纸三种模式）和 `appearance`（换回 2D 原画）。读到什么值都不管，下次保存时不再写；只有 `{ x, y }` 的更老的文件照样能读。
 
-经典原画使用 8 张 PNG sprite（透明角色图）（`apps/widget/assets/sprites-v2/`，透明底，约 330×410），按状态换图；气泡、zzz、角标、断线插头这些叠加层是 Inline SVG（内联矢量图）和 CSS animation（样式动画），没有远程图片或新增依赖。
-
-![紧凑挂件各状态（Electron 截图）](img/widget-states.png)
-
-上图是 Mac 上 `npx electron . --capture=…` 截的紧凑挂件 `widget-*.png` 拼图：七种状态、写字换纸、递文件、睡觉带角标、气泡、回话、输入框。
+气泡、角标、断线插头是盖在三维画面上的 HTML 和内联 SVG（矢量图）。zzz、星星这些漫画符号画在三维画面里。没有远程图片或新增依赖。
 
 ## 运行
 
@@ -26,41 +22,32 @@ npx electron . --capture=/tmp/shots
 npx electron . --translate=/path/a.pdf --skip-translation
 ```
 
-- `--smoke` 等挂件的 sprite 解码完（`fish:ready` 的 `hasFish`）后藏着开一个房间窗口，等房间页报 `room:ready`，都过了打印 `smoke ok`，10 秒未收到就失败退出。日志里写明有没有房间模型。小屋的首帧另用 `npm run preview-room -- --smoke` 检查。
+- `--smoke` 等挂件和藏着的房间窗口都报就绪，有三维素材时再等桌面画出第一帧，都过了打印 `smoke ok`，10 秒未收到就失败退出。没有素材的检出只查页面能不能加载，日志里写明素材全不全。画室的首帧另用 `npm run preview-room -- --smoke` 检查。
 - `--state=<state>` 锁定 idle / sleep / watch / translate / wait / happy / offline；在托盘的调试菜单中恢复自动。
 - `--translate=<pdf>` 启动后直接翻译。`--skip-translation`、`DESK_FISH_SKIP_TRANSLATION=1` 和托盘里的离线翻译开关仍有效。
 - `--chat-demo` 在启动 1.2 秒后模拟消息，3 秒后模拟回复，分别记录 `[chat-incoming]` 与 `[chat-reply]`。演示锁定 idle，不发送网络留言，也不覆盖保存的窗口偏好；正常状态轮询仍可运行。
-- `--capture=<目录>` 通过真正的 `capturePage`（页面截图）生成 PNG 后退出，不需要系统屏幕录制权限。先截挂件：七种状态、`idle-bubble`、`translate-writing`、`translate-done`、`sleep-wait`、`chat-reply`、`chat-input`；再打开房间窗口截 `room` 和 `room-growth`（假的成长数据，状态条亮着），没有房间模型时跳过这两张。文件名为 `widget-<名称>.png`，截图不会覆盖保存的位置。
+- `--capture=<目录>` 通过真正的 `capturePage`（页面截图）生成 PNG 后退出，不需要系统屏幕录制权限。等三维画出第一帧后先截挂件：七种状态、`idle-bubble`、`translate-done`、`sleep-wait`、`chat-reply`、`chat-input`；再打开房间窗口截 `room` 和 `room-growth`（假的成长数据，状态条亮着），没有房间模型时跳过这两张。文件名为 `widget-<名称>.png`，截图不会覆盖保存的位置。
 
 正常启动仍只允许一个实例；再次启动会提示已有啾啾。smoke、capture、chat-demo 独立运行。
 
 桥插件默认地址为 `http://127.0.0.1:57544/`。测试时可用 `DESK_FISH_DSH_URL` 指向本机测试桥。钥匙从 `~/.desk-fish/bridge.key` 读取，不进入渲染层或日志。状态请求在钥匙存在时携带 `X-Desk-Fish-Key`；发送留言必须有钥匙。
 
-## 经典原画与后备显示
+## 三维画面怎么出来、断了怎么办
 
-人物是 `index.html` 里唯一的一张 `<img id="sprite">`，`renderer.js` 在状态、递文件、看手机、刚收到消息这几个量变化时调 `refreshSprite()`，
-按 `lib/sprites.mjs` 的纯函数 `spriteFor({ state, handoff, surprised, reading })` 换 `src`（路径相对 `index.html`）。启动时预加载全部 8 张，切换不闪白。
+她只画在 `index.html` 的 `<canvas id="desk">` 里，由 `desktop3d/embed.mjs` 管载入、暂停和重来。动作见[桌边预览](../apps/widget/desktop3d/README.md)。
 
-| 情况 | 图 | 叠加的 CSS/SVG |
-|---|---|---|
-| `idle` | `idle.png` | 呼吸（底部为轴的小幅 `scaleY`） |
-| `sleep` | `sleep.png` | 慢呼吸、zzz |
-| `watch` | `watch.png` | 呼吸 |
-| `translate` | `write.png` | 换纸阶段（`fish:writing-phase`）轻轻顿一下；图里自带桌子 |
-| 翻译完成递文件（`body.handoff`） | `done.png` | 从右侧轻轻滑进来、停住、2.3 秒后淡出 |
-| `happy` | `happy.png` | 小幅跃动、小星星 |
-| `offline` | `idle.png` | `#sprite.gray`（灰度 + 半透明）、断线插头 |
-| `wait` | 底图照旧 | 头顶红色"!"角标 |
-| 看手机（`body.reading`） | `phone.png` | 从右下拿起来的小位移 |
-| 刚收到消息的第一秒（`fish:chat-incoming` 刚到） | `surprised.png` | 轻轻一跳；`SURPRISED_MS = 1000` |
+| 情况 | 桌面上看到什么 |
+|---|---|
+| 刚打开，还没画出第一帧 | 先空着，角标和插头也不出来，画好了一起出现 |
+| 藏起不到 30 秒又出来 | 原样接着动 |
+| 藏起满 30 秒（点她进房间、点「隐藏啾啾」、电脑睡眠），模型已经释放 | 留着她上一帧（`<canvas id="still">`，每 10 秒抄一次），新画面好了再换上 |
+| 显卡重置等原因画面中断 | 同样留着上一帧，1、5、15、60 秒后各重试一次，以后每分钟一次。菜单里写「三维画面中断了，正在重试」。稳住一分钟后重新从 1 秒算起 |
+| 一次都没画出来过 | 显示「三维画面没打开，过一会儿再试」，照上面的间隔重试 |
 
-优先级：递文件 > 刚收到消息 > 看手机 > 状态。
+- **减少动态效果**：系统开着时，隔两秒换一张站定的画面，换道具的过程不画。
+- **断线**（`offline`）：画面变灰，左上角出现断线插头。**等确认**（`wait`）：头顶红色「!」。
 
-- **尺寸**：`#fish` 240×270，人物高约 250 px，贴底居中（`object-fit: contain`）。
-- **换图**：直接覆盖 `assets/sprites-v2/<名字>.png`（保持透明底、人物贴底、比例接近 4:5）就行；改映射只动 `lib/sprites.mjs`，`test/sprites.test.mjs` 会检查每个状态都落到存在的文件。
-  头小一点的第一版已删，原图还在 `docs/img/sprite-sheet-1.png`。
-- **动画**：呼吸、递文件位移、看手机位移都作用于整张图的 `transform`。
-- **smoke**：`fish:ready` 要等 `idle.png` 解码完（或 3 秒超时）再发，`hasFish` 是 `naturalWidth > 0`，`--smoke` 要它为真。
+以前三维没画好时会露出 2D 原画，2026-12-23 按用户的要求整个拿掉。原画和两段动画留在 [img/classic/](img/classic) 作资料。
 
 ## 房间（apps/widget/room/、room3d/ 和 prototypes/lighthouse/）
 
@@ -79,7 +66,7 @@ npx electron . --translate=/path/a.pdf --skip-translation
 
 - `openRoom()` 打开普通窗口（默认 960×640，`minWidth` 320）加载 `room/index.html`，和挂件用同一份 `preload.cjs`。关闭只是隐藏，退出时才真关。大小和位置存进 `widget.json` 的 `room`。
 - 点挂件里的她或托盘「打开房间」都会打开它，「打开 DSH」留在托盘。
-- 画室随窗口打开自动载入，窗口藏满 30 秒后释放。模型读取失败或绘图环境丢失时显示「小屋暂时打不开。」和「重试」，挂件和气泡照常。公开检出和经典原画版没有房间模型，窗口里会写明「这个版本没有带小屋的三维素材。」，不再有平面房间可退。
+- 画室随窗口打开自动载入，窗口藏满 30 秒后释放。模型读取失败或绘图环境丢失时显示「小屋暂时打不开。」和「重试」，挂件和气泡照常。公开检出没有房间模型，窗口里会写明「这个版本没有带小屋的三维素材。」，不再有平面房间可退。
 - 房间页就绪后报 `room:ready`，主进程随即推一次状态、音效开关、活动、成长和作息。
 
 ### 她的作息（`fish:life`）
@@ -121,7 +108,7 @@ npx electron . --translate=/path/a.pdf --skip-translation
 
 发送路径：`renderer.js` → `window.fish.say(text)` → `ipcMain.handle('fish:say')` → `POST /desk-fish/say`，请求体为 `{ text }`。主进程验证文本类型、空白和 2000 字符上限，携带钥匙；HTTP 错误、`ok: false`、无效响应、超时或网络错误都返回错误提示。
 
-收到 `{ ok: true, sessionId }` 后，主进程立即发 `fish:chat-incoming`。经典原画先惊讶一秒、再低头看手机。三维啾啾沿用同一次状态读取，读信后查资料可暂时收起手机，写回信后才笑，小屋里她拿起手机读信。满 60 秒还没回复就收起。成功发送后的下一次状态轮询不会重复启动同一阅读动作。
+收到 `{ ok: true, sessionId }` 后，主进程立即发 `fish:chat-incoming`，挂件收起正显示的气泡，画室里她拿起手机读信。桌面上的三维啾啾沿用同一次状态读取，读信后查资料可暂时收起手机，写回信后才笑。满 60 秒还没回复就收起。成功发送后的下一次状态轮询不会重复启动同一阅读动作。
 
 桥插件带 `fish.live` 时，她**开始回话**（`phase: 'replying'`：读挂件来信 `inbox/<id>.json`、写 `聊天原文.md`）也会接上这段看手机：没在演看手机就发一次 `fish:chat-incoming`，同一次回话（同一个 `since`）只接一次；正在演（刚发出去、或 B 站私信刚到）就不重复。她的回复照旧从下面的 `chat.latest` 来。
 
@@ -152,12 +139,12 @@ npx electron . --translate=/path/a.pdf --skip-translation
 
 ## 原有交互与翻译
 
-- 轻点三维啾啾的头部让她回应，点身体或经典原画打开房间。移动超过 4 像素算拖动，也可拖动窗口里的空白处。
+- 轻点三维啾啾的头部让她回应，点身体打开房间。移动超过 4 像素算拖动，也可拖动窗口里的空白处。
 - 右键或托盘打开菜单：显示/隐藏、跟她说话、打开房间、打开 DSH、翻译 PDF、立即刷新状态、调试和退出。
 - 房间窗口显示着的时候挂件自动藏起来（她在房间里，桌上就不再站一个），关掉房间（其实是藏起来）再回来；自己点过「隐藏啾啾」藏掉的不碰，房间开着时点「显示啾啾」也能提前叫回来（2026-11-10）。
 - 将 PDF 放到角色身上，或通过菜单选 PDF，调用 `packages/pdf-translate`。一次只翻一份。
-- 翻译时换成 `write.png`（坐在小桌前写字），阶段改变时轻轻顿一下。渲染层不订阅 `fish:progress`，不显示进度条或数字；原有 `onProgress` 保留兼容。
-- 真正成功时通过 `fish:translate-done` 换成 `done.png` 递出文件，同时显示「翻好了」，整个动作 2.6 秒。随后回 idle，下一次轮询恢复桥插件状态，并在 Finder 里选中结果。
+- 翻译时她坐到小桌前写字。渲染层不订阅 `fish:progress`，不显示进度条或数字；原有 `onProgress` 保留兼容。
+- 真正成功时她双手递出译稿，同时显示「翻好了」，并在 Finder 里选中结果。2.6 秒后主进程回 idle，递稿的动作会演完，下一次轮询恢复桥插件状态。
 - 翻译模块加载失败时仍用三秒假实现，明确提示「翻译模块还没接上」；假实现或失败不会递文件。错误以气泡显示。
 
 ## 文件与进程通信
@@ -170,11 +157,11 @@ npx electron . --translate=/path/a.pdf --skip-translation
 - 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:open-room` / `openRoom()` 打开房间窗口；`fish:room-config` / `roomConfig()` 返回 `{ packaged, has3d }`（是不是打包版、有没有房间模型）；`room:ready` / `roomReady()` 房间页的握手；`room:interact` / `interact(kind)` 房间里的一次互动（主进程去抖后上报桥插件）。
 - 主 → 房间页：`room:activity` / `onRoomActivity(cb)` 当前活动（只有状态、阶段和编号）；`fish:life` / `onLife(cb)` 作息；`fish:growth` / `onGrowth(cb)` 成长；`fish:room-sound` / `onRoomSound(cb)` 音效开关 `{ enabled }`。
 
-原有的 `fish:state`、`fish:bubble`、`fish:progress`、`fish:writing-phase`、`fish:translate-done`、打开 DSH、放 PDF、菜单、调试和拖动接口保留。状态仍由调试锁定 > 本地翻译临时状态 > 桥轮询结果决定。
+原有的 `fish:state`、`fish:bubble`、`fish:progress`、`fish:translate-done`（只有房间页用）、打开 DSH、放 PDF、菜单、调试和拖动接口保留。状态仍由调试锁定 > 本地翻译临时状态 > 桥轮询结果决定。
 
-`lib/room.mjs` 不依赖 Electron，负责消息时间戳判断、气泡截断、`fish.live` 的规整、新鲜度（`normalizeLive` / `activeLive`），以及养成的规整、状态条文字和「同一个里程碑只庆祝一次」（`normalizeGrowth` / `growthNews` / `celebrationText`）；`lib/life.mjs` 负责作息的规整和睡没睡的判断。`test/room.test.mjs`、`test/sprites.test.mjs`、`test/life.test.mjs`、`test/interact.test.mjs` 测试这些边界；`test/animation.test.mjs` 和 `test/room3d-*.test.mjs` 使用 Test double（测试替身，在 `test/harness.mjs` 里：可控时钟、假 DOM、`BrowserWindow` 替身）执行实际主进程、挂件渲染层和房间页代码，覆盖翻译、消息生命周期、发送错误、`widget.json` 兼容、演示、房间窗口和多窗口推送；`test/live.test.mjs` 覆盖 `fish.live`（轮询、气泡去重、接上看手机、推给房间页）。`test/growth.test.mjs` 覆盖养成（轮询、第一次只记不庆祝、同一个只庆祝一次、重启后不重复、状态条的内容和显示收起）。`lib/tray-icon.mjs` 保留原有托盘模板图标。
+`lib/room.mjs` 不依赖 Electron，负责消息时间戳判断、气泡截断、`fish.live` 的规整、新鲜度（`normalizeLive` / `activeLive`），以及养成的规整、状态条文字和「同一个里程碑只庆祝一次」（`normalizeGrowth` / `growthNews` / `celebrationText`）；`lib/life.mjs` 负责作息的规整和睡没睡的判断。`test/room.test.mjs`、`test/life.test.mjs`、`test/interact.test.mjs` 测试这些边界；`test/animation.test.mjs` 和 `test/room3d-*.test.mjs` 使用 Test double（测试替身，在 `test/harness.mjs` 里：可控时钟、假 DOM、`BrowserWindow` 替身）执行实际主进程、挂件渲染层和房间页代码，覆盖翻译、消息生命周期、发送错误、`widget.json` 兼容、演示、房间窗口和多窗口推送；`test/live.test.mjs` 覆盖 `fish.live`（轮询、气泡去重、接上看手机、推给房间页）。`test/growth.test.mjs` 覆盖养成（轮询、第一次只记不庆祝、同一个只庆祝一次、重启后不重复、状态条的内容和显示收起）。`lib/tray-icon.mjs` 保留原有托盘模板图标。
 
-开发者工具里可调用 `showBubble('…')`、`hideBubble()`、`setFishState('sleep')`、`roomDemo.incoming()`、`roomDemo.reply({ fish: '收到啦' })`。
+开发者工具里可调用 `showBubble('…')`、`hideBubble()`、`setFishState('sleep')`。
 
 ## 状态表
 
@@ -187,14 +174,14 @@ npx electron . --translate=/path/a.pdf --skip-translation
 | `fish.live` 是 replying | `idle` | 看手机由 `fish:chat-incoming` 接上（见「跟她说话」） |
 | `fish.live` 是 waiting | `idle` + 角标 | 头顶"!"：在等你批准 / 回答 |
 | `fish.live` 是 error | `idle` | 气泡说一句「这一轮出错了」 |
-| `fish.state === 'sleep'` | `sleep` | 闭眼、慢呼吸、zzz 往上飘 |
+| `fish.state === 'sleep'` | `sleep` | 抱着小鲸鱼睡、zzz 往上飘 |
 | `fish.state` 是 `watching` 或 `busy` | `watch` | 抱着平板 |
-| `fish.state === 'awake'`（以及不认识的状态） | `idle` | 站着微笑、轻微呼吸 |
+| `fish.state === 'awake'`（以及不认识的状态） | `idle` | 站着，身子轻轻地摇 |
 | `plans` 里有 `status: 'pending'` | 叠加 `wait` | 头顶红色"!"角标一跳一跳 |
 | `fish.lastLog.note` 和上次弹过的不同（首尾空白不算） | 弹气泡 | 少女上方的白色气泡，6 秒后淡出 |
-| 主进程：翻译中 | `translate` | 坐在小桌前写字，换纸阶段轻轻顿一下 |
-| 调试菜单切到开心 | `happy` | 举手欢呼、小幅跃动、小星星 |
-| 主进程：翻译成功 | `happy` + 临时递文件姿势 | 举着打勾的译稿递出来、气泡"翻好了"；2.6 秒后回到 `idle`，下一次轮询恢复 DSH 状态 |
+| 主进程：翻译中 | `translate` | 坐在小桌前写字 |
+| 调试菜单切到开心 | `happy` | 举手欢呼 |
+| 主进程：翻译成功 | `happy` | 双手递出译稿、气泡"翻好了"；2.6 秒后回到 `idle`，下一次轮询恢复 DSH 状态 |
 
 ### 她此刻在干什么（`fish.live`）
 
@@ -235,13 +222,7 @@ npm run dist -- --arch=x64      # 或 --arch=arm64
 open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼托盘图标、桌面出现啾啾，Dock 里没有图标
 ```
 
-打出哪种包由三维素材决定。素材在私有仓，还原办法见 [ASSETS.md](ASSETS.md)。
-
-| 15 件运行素材（清单在 `lib/models.mjs`：`docs/blender/tripo/` 三个模型，`prototypes/lighthouse/` 九个模型、两张贴图和一份倒影数据） | 结果 |
-|---|---|
-| 都在 | 三维版。打完逐个核对，包里少一个就报错 |
-| 都没有（公开检出） | 开头和结尾各警告一次，打只用经典原画的版本：没有三维啾啾，打开房间只显示说明，其余功能照常 |
-| 只有一部分 | 报错退出并列出缺的文件，不打降级的包 |
+打包要用到私有仓里的三维素材，还原办法见 [ASSETS.md](ASSETS.md)。运行时用 15 件（清单在 `lib/models.mjs`：`docs/blender/tripo/` 三个模型，`prototypes/lighthouse/` 九个模型、两张贴图和一份倒影数据），缺一件就报错退出并列出缺的文件，打完再逐个核对包里都在。
 
 `scripts/dist.mjs` 做三件事：
 
@@ -249,15 +230,15 @@ open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼
    `main.mjs` 用 `lib/translator-path.mjs` 找翻译模块：`vendor/pdf-translate/index.mjs` 存在就用它（打包后），否则回退到 `../../packages/pdf-translate/index.mjs`（仓库里跑）。
 2. 调 `@electron/packager` 打到 `dist/啾啾-darwin-<arch>/啾啾.app`：`name` 啾啾、`appBundleId` `com.lucian.desk-fish.widget`、`asar: false`（打完要逐个核对包里的文件）、
    `Info.plist` 加 `LSUIElement=true`（没有 Dock 图标）；`test/`、`scripts/`、`dist/`、`node_modules/`、`*.md`、`package-lock.json` 不进包。
-3. 三维版再放进运行素材和灯塔画室的代码。画室在挂件目录外面，脚本从 `prototypes/lighthouse/main.mjs` 顺着 `import` 找，测试、造型脚本和单页构建不进包。
+3. 放进运行素材和灯塔画室的代码。画室在挂件目录外面，脚本从 `prototypes/lighthouse/main.mjs` 顺着 `import` 找，测试、造型脚本和单页构建不进包。
 
 包里的布局：
 
 | 包内路径 | 内容 |
 |---|---|
 | `啾啾.app/Contents/MacOS/啾啾` | 可执行文件（launchd 指向这里） |
-| `啾啾.app/Contents/Resources/app/` | `main.mjs`、`preload.cjs`、`index.html`、`fish.css`、`renderer.js`、`lib/`、`room/`、`room3d/`、`assets/`（sprite 和挂件动画），三维版另有模型 |
-| `啾啾.app/Contents/Resources/app/lighthouse/` | 灯塔画室的代码、九个模型、贴图和倒影数据，只有三维版才有 |
+| `啾啾.app/Contents/Resources/app/` | `main.mjs`、`preload.cjs`、`index.html`、`fish.css`、`renderer.js`、`lib/`、`room/`、`room3d/`、`desktop3d/`（动作、三维画面和模型）、`hands/` |
+| `啾啾.app/Contents/Resources/app/lighthouse/` | 灯塔画室的代码、九个模型、贴图和倒影数据 |
 | `啾啾.app/Contents/Resources/app/vendor/pdf-translate/` | 翻译模块副本 |
 
 **BabelDOC 不进包**：翻译模块仍然是到本机 `~/Projects/Large_Projects/BabelDOC` 仓库里 `uv run babeldoc`（见 [pdf-translate.md](pdf-translate.md)），
@@ -272,7 +253,7 @@ launchctl list | grep desk-fish       # 应看到 com.lucian.desk-fish.widget.ap
 tail -f ~/.desk-fish/logs/widget.log
 ```
 
-**已经装着三维版时**，别在没有素材的检出里直接跑安装脚本：它会打出经典原画版并替换掉现有的 .app。先还原素材。选过的形象存在 `~/.desk-fish/widget.json`，换回三维版后照旧生效。
+没有素材的检出打不了包，安装脚本会在这一步停下，不动现有的 .app。
 
 脚本做的事（可重复运行，每次整个替换）：
 
@@ -296,6 +277,6 @@ bash mac/uninstall-widget.sh   # bootout、删 plist、删 ~/Applications/啾啾
 ### 已知问题
 
 - **没有签名、没有公证**。自己在本机打的包直接 `open` 没问题；如果 .app 是从别处拷来的（带 `com.apple.quarantine` 属性），第一次打开会被 Gatekeeper 拦：右键 → 打开，或者 `xattr -dr com.apple.quarantine ~/Applications/啾啾.app`（安装脚本已经顺手做了）。
-- **图标是 Electron 默认的**：仓库里没有 `.icns`（`assets/sprites*/` 是 PNG）。想要自定义图标，把 `apps/widget/assets/icon.icns` 放进去再 `npm run dist` 就会被用上（从 PNG 做 icns：`iconutil -c icns <name>.iconset`）。
+- **图标是 Electron 默认的**：仓库里没有 `.icns`。想要自定义图标，把 `apps/widget/assets/icon.icns` 放进去再 `npm run dist` 就会被用上（从 PNG 做 icns：`iconutil -c icns <name>.iconset`）。
 - **云端（Linux）能跨平台打出 darwin 包但跑不了**，托盘、窗口、launchd 的真实验证要在 Mac 上做。
 - 升级 = 重新 `bash mac/install-widget.sh`（窗口位置、钥匙都在 `~/.desk-fish/`，不受影响）。

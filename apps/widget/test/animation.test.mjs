@@ -1,48 +1,38 @@
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import test from 'node:test'
-import * as sprites from '../lib/sprites.mjs'
 import { read, renderer, main } from './harness.mjs'
 
-test('seven states and wait overlay remain independent of writing phases', () => {
+test('七种状态只改断线变灰和角标，等确认时底下照旧', () => {
   const ui = renderer()
+  const on = name => ui.body.classList.contains(name)
   for (const state of ['idle', 'sleep', 'watch', 'translate', 'wait', 'happy', 'offline']) {
     ui.send('fish:state', { state })
     assert.equal(ui.body.dataset.state, state === 'wait' ? 'idle' : state)
+    assert.equal(on('offline'), state === 'offline')
+    assert.equal(on('wait'), state === 'wait')
   }
-  ui.send('fish:state', { state: 'translate', badge: true })
-  ui.send('fish:writing-phase', { stage: 'Typesetting' })
-  assert.ok(ui.body.classList.contains('new-sheet'))
-  assert.ok(ui.body.classList.contains('wait'))
-  assert.equal(ui.text.textContent, '')
-  ui.time.advance(550)
-  assert.ok(!ui.body.classList.contains('new-sheet'))
   ui.send('fish:state', { state: 'sleep', badge: true })
-  ui.send('fish:writing-phase', { stage: 'Save PDF' })
-  assert.ok(!ui.body.classList.contains('new-sheet'))
-  assert.ok(ui.body.classList.contains('wait'))
+  assert.ok(on('wait'))
+  ui.send('fish:state', { state: 'dancing' })
+  assert.equal(ui.body.dataset.state, 'idle')
+  assert.ok(!on('wait'))
 })
 
-test('translation completes with a held handoff, completion bubble, then idle', async () => {
+test('翻译成功后说一声「翻好了」，2.6 秒后回到发呆', async () => {
   const ui = renderer(), app = main(ui)
-  const phases = []
-  const cue = ui.callbacks['fish:writing-phase']
-  ui.callbacks['fish:writing-phase'] = (p) => { phases.push(p); cue(p) }
   const translating = app.run("translate('/tmp/sample-en.pdf')")
   await new Promise(setImmediate)
   assert.equal(ui.body.dataset.state, 'translate')
-  assert.equal(phases.length, 1, 'Only a changed stage should move the paper')
-  assert.deepEqual(Object.keys(phases[0]), ['stage'])
   app.run("resolveTranslation({ outputPath: '/tmp/translated.pdf' })")
   await translating
   assert.ok(app.logs.includes('[bubble] 翻好了'))
   assert.equal(ui.text.textContent, '翻好了')
-  assert.ok(ui.body.classList.contains('handoff'))
-  ui.time.advance(2000)
-  assert.ok(ui.body.classList.contains('handoff'))
-  ui.time.advance(600)
+  assert.equal(ui.body.dataset.state, 'happy')
+  ui.time.advance(2599)
+  assert.equal(ui.body.dataset.state, 'happy')
+  ui.time.advance(1)
   assert.equal(ui.body.dataset.state, 'idle')
-  assert.ok(!ui.body.classList.contains('handoff'))
 })
 
 test('a new translation cancels old completion timers and failures never hand out', async () => {
@@ -56,10 +46,9 @@ test('a new translation cancels old completion timers and failures never hand ou
   await new Promise(setImmediate)
   ui.time.advance(2000)
   assert.equal(ui.body.dataset.state, 'translate')
-  assert.ok(!ui.body.classList.contains('handoff'))
   app.run("rejectTranslation(new Error('test failure'))")
   await task
-  assert.ok(!ui.body.classList.contains('handoff'))
+  assert.equal(ui.body.dataset.state, 'offline', '回到最近一次读到的状态')
   assert.match(ui.text.textContent, /翻译失败/)
 })
 
@@ -71,7 +60,7 @@ test('preload preserves existing progress API and exposes unsubscribable animati
     require: () => ({ contextBridge: { exposeInMainWorld: (_name, value) => { api = value } }, ipcRenderer: ipc }),
   })
   assert.equal(typeof api.onProgress, 'function')
-  for (const [method, channel] of [['onWritingPhase', 'fish:writing-phase'], ['onTranslateDone', 'fish:translate-done'], ['onChatIncoming', 'fish:chat-incoming'], ['onChatReply', 'fish:chat-reply'], ['onOpenChat', 'fish:open-chat']]) {
+  for (const [method, channel] of [['onTranslateDone', 'fish:translate-done'], ['onChatIncoming', 'fish:chat-incoming'], ['onChatReply', 'fish:chat-reply'], ['onOpenChat', 'fish:open-chat']]) {
     let seen = false
     const off = api[method](() => { seen = true })
     listeners.get(channel)({}, { stage: 'Typesetting' })
@@ -83,20 +72,12 @@ test('preload preserves existing progress API and exposes unsubscribable animati
   assert.doesNotMatch(read('renderer.js'), /onProgress|fish:progress|p\.percent/)
 })
 
-test('phone interrupts idle, keeps reading across polls, times out, and reply lasts eight seconds', () => {
+test('来信时收起气泡，回复最多显示六十个字，停八秒', () => {
   const ui = renderer()
-  ui.send('fish:state', { state: 'idle' })
+  ui.send('fish:bubble', { text: '在看视频', ms: 6000 })
   ui.callbacks.ChatIncoming()
-  assert.ok(ui.body.classList.contains('reading'))
-  ui.time.advance(30_000)
-  ui.send('fish:state', { state: 'watch', badge: true })
-  assert.ok(ui.body.classList.contains('reading'), '轮询不打断看手机')
-  ui.time.advance(30_000)
-  assert.ok(!ui.body.classList.contains('reading'), '一分钟没回复就放下手机')
-  assert.equal(ui.body.dataset.state, 'watch')
-  ui.callbacks.ChatIncoming()
+  assert.ok(!ui.bubble.classList.contains('show'))
   ui.callbacks.ChatReply({ fish: '🐳'.repeat(61) })
-  assert.ok(!ui.body.classList.contains('reading'))
   assert.equal(ui.text.textContent, '🐳'.repeat(60) + '…')
   ui.time.advance(7999)
   assert.ok(ui.bubble.classList.contains('show'))
@@ -131,20 +112,20 @@ test('chat input sends trimmed text, keeps failed drafts and closes with Escape'
 
 test('poll chat flow emits each event once and does not use an old reply for a new message', () => {
   const ui = renderer(), app = main(ui)
+  const incoming = () => app.logs.filter(s => s.startsWith('[chat-incoming]')).length
   // 启动后第一次拿到 chat 只记住，不演启动前的旧消息
   app.run(`processChat({ lastIncomingAt: '2026-11-05T03:00:00Z', latest: { at: '2026-11-05T03:00:00Z', fish: '昨天的回复' } })`)
-  assert.ok(!ui.body.classList.contains('reading'))
+  assert.equal(incoming(), 0)
   assert.equal(ui.text.textContent, '')
   app.run(`processChat({ lastIncomingAt: '2026-11-05T04:00:01Z', latest: { at: '2026-11-05T03:00:00Z', fish: '昨天的回复' } })`)
-  assert.ok(ui.body.classList.contains('reading'))
+  assert.equal(incoming(), 1)
   app.run(`processChat({ lastIncomingAt: '2026-11-05T04:00:01Z', latest: { at: '2026-11-05T04:00:02Z', fish: '收到啦' } })`)
   assert.equal(ui.text.textContent, '收到啦')
-  assert.ok(!ui.body.classList.contains('reading'))
   app.run(`processChat({ lastIncomingAt: '2026-11-05T04:00:01Z', latest: { at: '2026-11-05T04:00:02Z', fish: '收到啦' } })`)
-  assert.equal(app.logs.filter(s => s.startsWith('[chat-incoming]')).length, 1)
+  assert.equal(incoming(), 1)
   assert.equal(app.logs.filter(s => s.startsWith('[chat-reply]')).length, 1)
   app.run(`processChat({ lastIncomingAt: '2026-11-05T04:05:00Z', latest: { at: '2026-11-05T04:00:02Z', fish: '旧消息的回复' } })`)
-  assert.ok(ui.body.classList.contains('reading'))
+  assert.equal(incoming(), 2)
   assert.equal(app.logs.filter(s => s.startsWith('[chat-reply]')).length, 1)
   // 同一分钟里她又回了一句：at 相同、内容不同，也要显示
   app.run(`processChat({ lastIncomingAt: '2026-11-05T04:05:00Z', latest: { at: '2026-11-05T04:05:00Z', fish: '第一句' } })`)
@@ -167,14 +148,12 @@ test('say POST uses key and text, reads immediately on success and reports HTTP/
   assert.equal(app.run('request.options.method'), 'POST')
   assert.equal(app.run("request.options.headers['X-Desk-Fish-Key']"), 'test-only-key')
   assert.equal(app.run('request.options.body'), '{"text":"你好"}')
-  assert.ok(ui.body.classList.contains('reading'))
   app.run(`chatSeeded = true`)
   app.run(`processChat({ lastIncomingAt: new Date().toISOString(), latest: null })`)
   assert.equal(app.logs.filter(s => s.startsWith('[chat-incoming]')).length, 1, 'Polling a local send must not restart reading')
   ui.callbacks.ChatReply({ fish: '完成' })
   app.run(`fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: '暂时不可用' }) })`)
   assert.equal((await app.handlers['fish:say']({}, '测试')).error, '暂时不可用')
-  assert.ok(!ui.body.classList.contains('reading'))
   app.run(`fetch = async () => { throw new Error('network down') }`)
   assert.equal((await app.handlers['fish:say']({}, '测试')).error, 'network down')
   app.run('readBridgeKey = () => null')
@@ -189,12 +168,10 @@ test('chat-demo drives the main-process incoming/reply logs three seconds apart'
   app.handlers['fish:ready']()
   ui.time.advance(1200)
   assert.ok(app.logs.some(s => s.startsWith('[chat-incoming]')))
-  assert.ok(ui.body.classList.contains('reading'))
   ui.time.advance(2999)
   assert.ok(!app.logs.some(s => s.startsWith('[chat-reply]')))
   ui.time.advance(1)
   assert.ok(app.logs.some(s => s.startsWith('[chat-reply]')))
-  assert.ok(!ui.body.classList.contains('reading'))
   assert.match(ui.text.textContent, /收到啦/)
 })
 
@@ -230,71 +207,26 @@ test('widget.json: an old saved mode (room / wallpaper) is ignored, the window i
   assert.doesNotMatch(read('main.mjs'), /setMode|--mode=|fish:mode/)
 })
 
-test('sprite src follows state, handoff and incoming message; offline adds the gray marker', () => {
-  const ui = renderer()
-  const src = () => ui.sprite.src
-  ui.send('fish:state', { state: 'idle' })
-  assert.equal(src(), 'assets/sprites-v2/idle.png')
-  ui.send('fish:state', { state: 'sleep' })
-  assert.equal(src(), 'assets/sprites-v2/sleep.png')
-  ui.send('fish:state', { state: 'watch' })
-  assert.equal(src(), 'assets/sprites-v2/watch.png')
-  ui.send('fish:state', { state: 'translate' })
-  assert.equal(src(), 'assets/sprites-v2/write.png')
-  ui.send('fish:state', { state: 'wait' })
-  assert.equal(ui.sprite.dataset.sprite, 'idle')
-  assert.ok(!ui.sprite.classList.contains('gray'))
-  ui.send('fish:state', { state: 'offline' })
-  assert.equal(ui.sprite.dataset.sprite, 'idle')
-  assert.ok(ui.sprite.classList.contains('gray'))
-  ui.send('fish:state', { state: 'happy' })
-  assert.ok(!ui.sprite.classList.contains('gray'))
-  assert.equal(src(), 'assets/sprites-v2/happy.png')
-  ui.callbacks['fish:translate-done']()
-  assert.equal(src(), 'assets/sprites-v2/done.png')
-  ui.time.advance(2599)
-  assert.equal(src(), 'assets/sprites-v2/done.png')
-  ui.time.advance(1)
-  assert.equal(src(), 'assets/sprites-v2/idle.png')
-  assert.equal(ui.body.dataset.state, 'idle')
-  ui.callbacks.ChatIncoming()
-  assert.equal(src(), 'assets/sprites-v2/surprised.png', 'first second after a message')
-  ui.time.advance(sprites.SURPRISED_MS - 1)
-  assert.equal(src(), 'assets/sprites-v2/surprised.png')
-  ui.time.advance(1)
-  assert.equal(src(), 'assets/sprites-v2/phone.png')
-  assert.ok(!ui.body.classList.contains('surprised'))
-  ui.send('fish:state', { state: 'watch', badge: true })
-  assert.equal(src(), 'assets/sprites-v2/phone.png', 'reading survives polls')
-  ui.callbacks.ChatReply({ fish: '好' })
-  assert.equal(src(), 'assets/sprites-v2/watch.png')
-  assert.deepEqual(ui.created.map(el => el.src), sprites.spriteSources(), 'all eight sprites are preloaded once')
-})
-
-test('ready waits for the sprite to decode and reports hasFish from naturalWidth', async () => {
-  const ui = renderer({ readyState: 'complete' })
-  await new Promise(setImmediate)
-  const plain = (list) => list.map((info) => ({ ...info })) // objects come from the vm realm
-  assert.deepEqual(plain(ui.readyInfo), [{ hasFish: true }])
-  assert.equal(ui.sprite.src, 'assets/sprites-v2/idle.png')
-  const broken = renderer({ readyState: 'complete', naturalWidth: 0 })
-  broken.sprite.complete = false
-  assert.equal(broken.readyInfo.length, 0, 'not ready before load/error/timeout')
-  broken.sprite.listeners.error()
-  await new Promise(setImmediate)
-  assert.deepEqual(plain(broken.readyInfo), [{ hasFish: false }])
-  const slow = renderer({ readyState: 'complete', naturalWidth: 0 })
-  slow.sprite.complete = false
-  slow.time.advance(3000)
-  await new Promise(setImmediate)
-  assert.equal(slow.readyInfo.length, 1, 'a 3 second cap keeps smoke inside its 10 second timeout')
-})
-
-test('index.html uses one sprite image, no inline character SVG and no cottage scene', () => {
+test('挂件只有三维这一种画面：旧的 2D 选择不起作用，下次保存时去掉，菜单里也没有', () => {
+  const ui = renderer(), app = main(ui)
+  app.run(`
+    let stored = { x: 60, y: 20, appearance: 'classic' }
+    fs.readFileSync = () => JSON.stringify(stored)
+    fs.mkdirSync = () => {}
+    fs.writeFileSync = (_file, data) => { stored = JSON.parse(data) }
+    screen.getAllDisplays = () => [{ workArea: { x: 0, y: 0, width: 1280, height: 800 } }]
+    Menu = { buildFromTemplate: items => items }
+    createWindow()
+    win.showInactive()
+    pushState()
+    saveWidgetState()
+  `)
+  const [, desk] = app.windows[0].sent.find(([channel]) => channel === 'fish:desk')
+  assert.equal(desk.command.activity, 'idle')
+  assert.equal(app.run("'appearance' in stored"), false)
+  assert.equal(app.run('stored.x'), 60)
+  assert.ok(!app.run('buildMenu()').some(item => /形象|原画/.test(item.label)))
   const html = read('index.html')
-  assert.match(html, /<img id="sprite" src="assets\/sprites-v2\/idle\.png"/)
-  assert.doesNotMatch(html, /class="(head|rest-arms|standing-legs|sitting-legs|handoff-arm|reading-arm)"/)
-  assert.doesNotMatch(html, /id="(room|blanket|room-desk|phone|phone-hotspot)"/, '小屋 SVG、电话按钮、壁纸热区都删了')
-  assert.doesNotMatch(read('renderer.js'), /cloneNode|querySelector\('#whale/)
-  assert.doesNotMatch(read('fish.css'), /\.(head|rest-arms|sitting-legs|standing-legs|eyes-open|tail-clip)\b/)
+  assert.doesNotMatch(html, /<img|<video|\.png|\.webm/)
+  assert.doesNotMatch(read('fish.css') + read('renderer.js'), /sprite|\.png|\.webm/)
 })

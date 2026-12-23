@@ -15,7 +15,7 @@
 
 ## 装
 
-`node windows\install.mjs` 会把 `tools\draw.mjs` 和形象参考图（`apps\widget\assets\sprites-v2\idle.png` → `draw-ref.png`）复制到 `%USERPROFILE%\.desk-fish\tools\`，并把 [persona-draw.md](persona-draw.md) 追加进 persona。剩下的就是选一个后端、把 key 放好。
+`node windows\install.mjs` 会把 `tools\draw.mjs` 和形象参考图（`docs\img\classic\sprites-v2\idle.png` → `draw-ref.png`）复制到 `%USERPROFILE%\.desk-fish\tools\`，并把 [persona-draw.md](persona-draw.md) 追加进 persona。剩下的就是选一个后端、把 key 放好。
 
 ### 火山方舟 Seedream（推荐）
 

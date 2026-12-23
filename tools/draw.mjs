@@ -47,7 +47,7 @@ const PROVIDERS = ['gemini', 'seedream', 'openai']
 const REF_MODES = ['edits', 'none']
 // /images/edits 回这些状态码，就当这个接口不支持带图编辑，退回纯文字
 const EDITS_UNSUPPORTED = new Set([400, 404, 405, 415, 422, 501])
-// 她的形象参考图：装到脚本旁边的 draw-ref.png（install.mjs 从 apps/widget/assets/sprites-v2/idle.png 复制）
+// 她的形象参考图：装到脚本旁边的 draw-ref.png（install.mjs 从 docs/img/classic/sprites-v2/idle.png 复制）
 const DEFAULT_REF = path.join(path.dirname(fileURLToPath(import.meta.url)), 'draw-ref.png')
 
 function isArk(u) { try { return /(^|\.)volces\.com$/i.test(new URL(u).hostname) } catch { return false } }

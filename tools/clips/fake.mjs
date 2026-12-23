@@ -9,10 +9,10 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { SPRITE_DIR, SPRITE_NAMES, animSpec } from '../../apps/widget/lib/sprites.mjs'
+import { SPRITE_DIR, SPRITE_NAMES, animSpec } from './lib/sprites.mjs'
 import { requireFfmpeg, run, pngSize } from './lib/media.mjs'
 import { GREEN, poseInGreen, scaleRgba } from './lib/anim-canvas.mjs'
-import { WIDGET_DIR, parse, number, rel, runMain, say as sayFor } from './lib/cli.mjs'
+import { REPO_ROOT, parse, number, rel, runMain, say as sayFor } from './lib/cli.mjs'
 
 const say = sayFor('fake')
 const FPS = 24
@@ -58,7 +58,7 @@ function cmdAnim(args) {
   const { dx, dy } = parseShift(values.shift)
   const zoom = number(values.zoom, '--zoom', { min: 0.5, max: 2, fallback: 1 })
   const tools = requireFfmpeg()
-  const png = (pose) => path.join(WIDGET_DIR, SPRITE_DIR, `${pose}.png`)
+  const png = (pose) => path.join(REPO_ROOT, SPRITE_DIR, `${pose}.png`)
   const place = (pose) => poseInGreen(...Object.values(pngSize(png(pose))))
   const s0 = place(spec.start), s1 = place(endPose)
   const mid = `between(t,0.5,${T - 0.5})`

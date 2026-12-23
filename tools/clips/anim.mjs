@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * 挂件动画工具：AI 拍的 16:9 绿幕视频 → 抠像 → VP9 带透明通道的 WebM（480×600，无音轨）→ apps/widget/assets/anim/<名>.webm。
- * 挂件（renderer.js）有这个文件就播，没有就用 sprite；名字和首尾帧约定见 apps/widget/lib/sprites.mjs。只用 Node 标准库 + ffmpeg。
+ * 挂件动画工具：AI 拍的 16:9 绿幕视频 → 抠像 → VP9 带透明通道的 WebM（480×600，无音轨）→ docs/img/classic/anim/<名>.webm。
+ * 挂件现在只用三维，不播这些；名字和首尾帧约定见 lib/sprites.mjs。只用 Node 标准库 + ffmpeg。
  *
  *   node tools/clips/anim.mjs list                     每个动画名：首尾帧是哪个姿势、有没有文件
  *   node tools/clips/anim.mjs prep <名>                画首帧/尾帧绿幕图（她按挂件上的样子站好）+ 提示词，到 tools/clips/work/anim-<名>/
  *   node tools/clips/anim.mjs import <视频> <名>        抠绿幕 → 对齐到首帧图 → 核对首尾帧 → 头尾渐变到姿势图 → VP9 alpha
  *        [--min-ssim 0.85] [--min-psnr 20] [--ease 0.25] [--hue 70-170] [--fast] [--out <webm>] [--work <目录>]
- *   node tools/clips/anim.mjs remove <名>              删掉这段动画（挂件回到 sprite）
+ *   node tools/clips/anim.mjs remove <名>              删掉这段动画
  *
  * 抠像改写自 PC2005-cloud/dsh-pet（MIT）的 scripts/chroma_step02.py（HSV 色相判背景），对齐的做法参考它的 normalize_step03.py
  * （按身高缩放、脚底和水平中位数对齐），透明通道检查参考 check_alpha.py。dsh-pet 用 numpy，这里用 JS 逐像素算，不要额外依赖。
@@ -15,12 +15,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ANIM_CANVAS, ANIM_DIR, SPRITE_DIR, animSpec, animNames } from '../../apps/widget/lib/sprites.mjs'
+import { ANIM_CANVAS, ANIM_DIR, SPRITE_DIR, animSpec, animNames } from './lib/sprites.mjs'
 import { requireFfmpeg, probe, run, readRaw, writePng, pngSize, compareRaw, edgeFrames, streamFrames, vp9Args } from './lib/media.mjs'
 import { chromaKey, chromaKeyFrame, sampleBackground, KEY_DEFAULTS, alphaBox, touchedEdges, overBackground, toGray, searchRect, rectCost, mix, easeWeights, sideBySide, cropPixels, unionBox, frameRanges } from './lib/frames.mjs'
 import { GREEN, CANVAS_IN_GREEN, canvasCrop, correctCrop, pasteRgba, greenArgs, poseRawArgs, animDecodeFilter } from './lib/anim-canvas.mjs'
 import { animPrompt } from './lib/prompts.mjs'
-import { WIDGET_DIR, WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
+import { REPO_ROOT, WORK_DIR, parse, number, rel, runMain, say as sayFor, fmt } from './lib/cli.mjs'
 
 const say = sayFor('anim')
 export const DEFAULTS = Object.freeze({ minSsim: 0.85, minPsnr: 20, ease: 0.25, maxFps: 30, minGreen: 0.9 })
@@ -40,8 +40,8 @@ const USAGE = `用法：
   node tools/clips/anim.mjs remove <名>
 名字：${animNames().join(' / ')}`
 
-const spritePng = (pose) => path.join(WIDGET_DIR, SPRITE_DIR, `${pose}.png`)
-const animFile = (name) => path.join(WIDGET_DIR, ANIM_DIR, `${name}.webm`)
+const spritePng = (pose) => path.join(REPO_ROOT, SPRITE_DIR, `${pose}.png`)
+const animFile = (name) => path.join(REPO_ROOT, ANIM_DIR, `${name}.webm`)
 
 /** 姿势在画布里的样子（rgba 480×600，和挂件上一样）。 */
 export function canvasRef(tools, pose) {
@@ -232,7 +232,7 @@ function cmdRemove(args) {
   const file = animFile(animSpec(name).name)
   if (!fs.existsSync(file)) throw new Error(`没有 ${rel(file)}`)
   fs.rmSync(file)
-  say(`删掉了 ${rel(file)}，挂件这个姿势回到 sprite`)
+  say(`删掉了 ${rel(file)}`)
   return 0
 }
 

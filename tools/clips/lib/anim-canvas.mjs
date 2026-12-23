@@ -1,8 +1,8 @@
 /**
- * 挂件动画的几何：动画画布（480×600，见 apps/widget/lib/sprites.mjs 的 ANIM_CANVAS）放在 16:9 绿幕图里的哪、
+ * 挂件动画的几何：动画画布（480×600，见 sprites.mjs 的 ANIM_CANVAS）放在 16:9 绿幕图里的哪、
  * 姿势图怎么按挂件上的样子放进画布、AI 视频的首帧和参考图差了多少要怎么纠正裁切框。纯函数，tests/clips.test.mjs 直接测。
  */
-import { ANIM_CANVAS, poseRect } from '../../../apps/widget/lib/sprites.mjs'
+import { ANIM_CANVAS, poseRect } from './sprites.mjs'
 
 /** 绿幕图（给视频模型的首尾帧）1920×1080；画布放大 1.4 倍放在中间偏下：脚底约在 84%、头顶约 21%，左右 32.5%~67.5%。 */
 export const GREEN = Object.freeze({ width: 1920, height: 1080, color: '0x00FF00' })

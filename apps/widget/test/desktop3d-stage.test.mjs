@@ -1,6 +1,6 @@
 /**
  * 用可控时钟跑真正的动作时间线、灯光和舞台。图形设备和模型读取换成替身，
- * 计数绘制和各类资源的释放，另外在挂件页检查隐藏时原画视频不会接管播放。
+ * 计数绘制和各类资源的释放，另外在挂件页检查藏起、释放和出错重来时，桌面上留着的是她上一帧。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -204,23 +204,61 @@ test('页面隐藏、暂停或已销毁时不绘制，恢复后不追赶数小�
   assert.deepEqual(freed.sort(), ['几何体', '材质', '贴图', '像素', '深度缓冲', '深度材质', '绘制器', '绘制上下文'].sort())
 })
 
-function widget() {
-  const time = clock(), created = [], disposed = [], reset = []
-  const embed = vm.runInNewContext(read('desktop3d/embed.mjs').replace(/^export /gm, '') + '\nembedDesk', { ...time, console })
-  const canvas = () => ({ cloneNode: canvas, replaceWith() {} })
-  const ui = renderer({ withClip: true, deskFactory: options => embed({
-    ...options, canvas: canvas(),
+test('系统开了减少动态效果，隔两秒换一张站定的画面，换道具的过程不画，时间照常走', async () => {
+  const { start, time, frames } = stageLab()
+  const calm = { matches: true }
+  const stage = await start({ initial: 'browse', calm })
+  time.advance(100)
+  const before = frames.length
+  time.advance(20_000)
+  assert.equal(frames.length - before, 10)
+  assert.ok(Math.abs(frames.at(-1).elapsed - 20) < 2.1, '动作的时钟没有变慢')
+  stage.change({ activity: 'sleep' })
+  let last = frames.length
+  time.advance(1000)
+  assert.equal(frames.length, last, '收平板、抱鲸鱼的路上不画')
+  time.advance(8000)
+  assert.ok(frames.length > last)
+  calm.matches = false
+  time.advance(2000)
+  last = frames.length
+  time.advance(1000)
+  assert.ok(frames.length - last >= 5, '关掉后恢复原来的速度')
+  stage.dispose()
+})
+
+// 画布替身记下自己是第几张，still 记下抄的是哪一张。broken 里的那几次载入会失败。
+function widget({ broken = [] } = {}) {
+  const time = clock(), created = [], disposed = [], reset = [], ready = [], kept = []
+  const warnings = []
+  const embed = vm.runInNewContext(read('desktop3d/embed.mjs').replace(/^export /gm, '') + '\nembedDesk', {
+    ...time, Date: { now: time.now }, console: { warn: (...words) => warnings.push(words.join(' ')) },
+  })
+  const canvas = () => ({ cloneNode: canvas, replaceWith() {}, width: 500, height: 556 })
+  let options
+  const ui = renderer({ deskFactory: given => embed({
+    ...given, canvas: canvas(),
+    still: { getContext: () => ({ drawImage: source => kept.push(source) }) },
     load: async () => ({
-      createStage(target) {
+      async createStage(target, given) {
         created.push(target)
-        return { change() {}, reset: command => reset.push(command.activity), dispose: () => disposed.push(target) }
+        if (broken.includes(created.length)) throw new Error('模拟载入失败')
+        options = given
+        return {
+          change() {}, dispose: () => disposed.push(target),
+          reset(command) { reset.push(command.activity); given.onPaint() },
+        }
       },
     }),
   }) })
-  const desk = activity => ui.send('fish:desk', { enabled: true, command: { activity } })
-  const hide = () => ui.send('fish:desk', { enabled: false, hidden: true })
-  const classic = () => ui.send('fish:desk', { enabled: false })
-  return { ui, clip: ui.extra.anim, desk, hide, classic, created, disposed, reset, time }
+  ui.api.deskReady = ok => ready.push(ok)
+  const settle = () => new Promise(setImmediate)
+  const desk = activity => ui.send('fish:desk', { command: { activity } })
+  const hide = () => ui.send('fish:desk', { hidden: true })
+  const live = () => ui.body.classList.contains('desk')
+  const stuck = () => !ui.extra.stuck.hidden
+  const lose = () => options.onFailure(new Error('模拟丢失图形上下文'))
+  return { ui, desk, hide, live, stuck, lose, settle, created, disposed, reset, ready, kept, warnings, time, paint: () => options.onPaint() }
 }
 
 test('短暂隐藏反复复用舞台，持续隐藏后按时释放，回来仅加载最新动作', async () => {
@@ -247,31 +285,73 @@ test('短暂隐藏反复复用舞台，持续隐藏后按时释放，回来仅�
   assert.equal(reset.at(-1), 'comments')
 })
 
-test('经典原画隐藏或切回三维都要停播，迟到的视频事件和状态更新不得重启播放', async () => {
-  const { ui, clip, desk, hide, classic } = widget()
-  ui.send('fish:state', { state: 'sleep' })
-  clip.fire('canplay')
-  clip.fire('playing')
-  assert.equal(clip.paused, false)
+test('在房间里待久了再回桌面，重新载入时留着的是她上一帧', async () => {
+  const { desk, hide, live, stuck, created, disposed, kept, paint, time } = widget()
+  const first = desk('browse')
+  assert.ok(!live() && !stuck(), '头一次载入，桌上先空着')
+  await first
+  assert.ok(live())
+  assert.deepEqual(kept, [created[0]])
+  time.advance(3000)
+  paint()
+  assert.equal(kept.length, 1, '不必每一帧都抄')
+  time.advance(8000)
+  paint()
+  assert.equal(kept.length, 2)
   await hide()
-  const before = clip.sources.length
-  assert.equal(clip.paused, true)
-  assert.equal(clip.src, '')
-  clip.fire('canplay')
-  clip.fire('playing')
-  ui.send('fish:state', { state: 'watch' })
-  ui.time.advance(600_000)
-  assert.equal(clip.plays, 1)
-  assert.equal(clip.sources.length, before)
-  await classic()
-  assert.match(clip.src, /watch\.webm$/)
-  clip.fire('canplay')
-  clip.fire('playing')
-  await desk('browse')
-  assert.equal(clip.paused, true)
-  assert.equal(clip.src, '')
-  ui.send('fish:state', { state: 'sleep' })
-  assert.equal(clip.sources.length, before + 1)
-  await classic()
-  assert.match(clip.src, /sleep\.webm$/)
+  time.advance(60_000)
+  assert.deepEqual(disposed, [created[0]])
+  const back = desk('idle')
+  assert.ok(!live() && !stuck(), '三维画好以前露出来的是上一帧')
+  await back
+  assert.ok(live())
+  assert.equal(kept.at(-1), created[1])
+})
+
+test('画面中断后自己重来，接连失败越等越久，稳住一分钟后重新算', async () => {
+  const { desk, lose, live, stuck, settle, created, ready, time } = widget({ broken: [2, 3] })
+  await desk('idle')
+  lose()
+  assert.ok(!live() && !stuck(), '有上一帧可留，不必出文字')
+  assert.deepEqual(ready, [true, false])
+  for (const [wait, count] of [[1000, 2], [5000, 3], [15_000, 4]]) {
+    time.advance(wait - 1)
+    await desk('browse')
+    assert.equal(created.length, count - 1, '还没到点，来了新动作也不抢着重来')
+    time.advance(1)
+    await settle()
+    assert.equal(created.length, count)
+  }
+  assert.ok(live())
+  assert.equal(ready.at(-1), true)
+  lose()
+  time.advance(15_000)
+  await settle()
+  assert.equal(created.length, 4, '刚画好又断，接着往后等')
+  time.advance(45_000)
+  await settle()
+  assert.equal(created.length, 5)
+  time.advance(60_000)
+  lose()
+  time.advance(1000)
+  await settle()
+  assert.equal(created.length, 6)
+})
+
+test('一次都没画出来时用文字说明，藏起时不重试，叫回来马上再试', async () => {
+  const { desk, hide, live, stuck, settle, created, warnings, time } = widget({ broken: [1, 2] })
+  await desk('idle')
+  assert.ok(!live() && stuck())
+  assert.match(warnings[0], /1 秒后重试/)
+  await hide()
+  assert.ok(!stuck())
+  time.advance(3600_000)
+  await settle()
+  assert.equal(created.length, 1)
+  await desk('idle')
+  assert.equal(created.length, 2)
+  assert.ok(stuck())
+  time.advance(5000)
+  await settle()
+  assert.ok(live() && !stuck())
 })

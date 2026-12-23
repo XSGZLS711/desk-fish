@@ -8,87 +8,34 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 #bubble .text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 #bubble::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px; background: #fff; border-right: 1.5px solid #92bed5; border-bottom: 1.5px solid #92bed5; transform: rotate(45deg); }
 
-/* ───────── 人物：一张 sprite（assets/sprites-v2/*.png）+ 盖在上面的动画（assets/anim/*.webm，有就播），哪个状态用哪张/哪段见 lib/sprites.mjs ───────── */
-/* 紧凑模式（挂件唯一的模式）：#fish 240×270，人物贴底、高约 250px。 */
+/* ───────── 人物：三维画面，见 desktop3d/embed.mjs ───────── */
 #fish { position: absolute; width: 240px; height: 270px; left: 5px; bottom: 7px; cursor: pointer; -webkit-app-region: no-drag; transition: filter .2s; }
 #fish.dragging { cursor: grabbing; }
-/* 保留原来的紧凑窗口和气泡，三维画面真的画出第一帧后才换掉原画。 */
-#desk { position: absolute; width: 250px; height: 278px; bottom: -7px; left: -5px; visibility: hidden; transform-origin: center bottom; transition: transform .25s; }
-body.desk #desk { visibility: visible; }
-body.desk #whale-wrap, body.desk #overlay .zzz, body.desk #overlay .sparkles { display: none; }
-/* 窗口藏起时卸下原画和角标的循环动画，保留画布尺寸，以便恢复时立即画出第一帧。 */
-body.desk-hidden #whale-wrap, body.desk-hidden #overlay { display: none; }
-body.desk #whale, body.desk #sprite, body.desk .zzz text, body.desk .sparkles,
-body.desk-hidden #fish * { animation: none !important; }
-body.desk #chat-form:not([hidden]) ~ #fish #desk { transform: translateY(-49px) scale(.86); }
-body.desk.offline #desk { filter: grayscale(.75); opacity: .8; }
+/* 三维画面真的画出一帧才换上来，在那以前露出来的是她上一帧（#still）。 */
+#desk, #still { position: absolute; width: 250px; height: 278px; bottom: -7px; left: -5px; transform-origin: center bottom; transition: transform .25s; }
+body:not(.desk) #desk, body.desk #still { visibility: hidden; }
+#chat-form:not([hidden]) ~ #fish :is(#desk, #still) { transform: translateY(-49px) scale(.86); }
+body.offline :is(#desk, #still) { filter: grayscale(.75); opacity: .8; }
 body.drop-hover #fish { filter: drop-shadow(0 0 8px #90d7ff); }
-#whale-wrap, #whale, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
-#overlay { pointer-events: none; }
-#whale-wrap { transition: filter .5s, opacity .5s; }
-body.compact #whale { top: 20px; height: auto; }
-/* 位移类的一下子动作（换纸、递文件、拿手机、惊讶）作用在 #whale 上，sprite 和动画一起动。 */
-#whale { transform-origin: 50% 100%; }
-#sprite, #anim { position: absolute; left: 0; bottom: 0; display: block; width: 100%; object-fit: contain; object-position: 50% 100%; pointer-events: none; transform-origin: 50% 100%; filter: drop-shadow(0 3px 2px #41647c2e); }
-#sprite { height: 100%; image-rendering: auto; }
-/* B 站活动复用原版坐姿。画好第一帧才隐藏底图，加载失败时仍能看见她。 */
-#tablet { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: drop-shadow(0 3px 2px #1b2c572b); }
-body.tablet #sprite, body.tablet #anim { display: none; }
-/* 动画画布 480×600 = #whale（240×250）往上多留 50px（举手、跳起来不出画）：高 120%、贴底；平时透明，视频真出画面了才换上来。 */
-#anim { height: 120%; opacity: 0; }
-body.anim #anim { opacity: 1; }
-body.anim #sprite { opacity: 0; }
-/* offline：idle 加灰度（renderer 按 spriteFor().gray 加 .gray）。 */
-#sprite.gray, #anim.gray { filter: grayscale(1) drop-shadow(0 3px 2px #41647c2e); }
-#sprite.gray, body.anim #anim.gray { opacity: .65; }
-body.anim #sprite.gray { opacity: 0; }
-/* 呼吸：底部为轴的小幅纵向缩放，只给静态的 sprite（动画自己会动）。 */
-body.idle #sprite, body.watch #sprite { animation: breathe 3.6s ease-in-out infinite; }
-body.sleep #sprite { animation: breathe 5s ease-in-out infinite; }
-/* watch：watch.png（抱平板）。translate：write.png（坐在自己的小桌前写字）；换纸阶段轻轻顿一下。 */
-body.translate.new-sheet #whale { animation: new-sheet .5s ease-out; }
-/* happy：happy.png 小幅跃动 + 叠加小星星。 */
-body.happy:not(.handoff) #sprite { animation: joy 1s ease-in-out infinite; }
-body.happy .sparkles { display: inline; animation: twinkle 1.4s ease-in-out infinite; }
-/* 递文件（翻译成功后的临时姿势，不是第八个状态）：done 从右侧轻轻滑进来、停住、淡出。 */
-body.handoff #whale { animation: hand-out 2.3s ease-in-out both; }
-body.handoff .sparkles { display: none; }
-/* 看手机：phone 从右下拿起来；刚收到消息的第一秒是 surprised。这时 sprite 不呼吸。 */
-body.reading:not(.surprised) #whale { animation: pick-phone .4s ease-out both; }
-body.surprised #whale { animation: startle .5s ease-out; }
-body.reading #sprite, body.surprised #sprite { animation: none; }
+#stuck { position: absolute; left: 20px; right: 20px; bottom: 24px; margin: 0; padding: 8px 12px; border: 1.5px solid #92bed5; border-radius: 14px; background: #fff; color: var(--ink); font-size: 12px; line-height: 1.45; text-align: center; }
+#stuck[hidden] { display: none; }
 
-/* ───────── 叠加层（和人物无关的 SVG）：zzz、角标、小星星、断线插头 ───────── */
-.zzz text { fill: #6b9fbf; font: 700 14px var(--font); }
-.sparkles { fill: #edc56f; stroke: #fff; stroke-width: 1; }
+/* ───────── 叠加层（SVG）：角标、断线插头 ───────── */
+#overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .badge circle { fill: #ec6471; stroke: #fff; stroke-width: 2; }
 .badge text { fill: #fff; font: 800 14px var(--font); text-anchor: middle; }
 .ring { fill: #fff; stroke: #a6b1bb; stroke-width: 1.5; }
 .plug { fill: #8998a6; }
 .disconnect { fill: none; stroke: #a6b1bb; stroke-width: 1.5; }
-.zzz, .sparkles, .badge, .unplugged { display: none; }
-body.sleep .zzz { display: inline; }
-body.sleep .zzz text { animation: zzz 3s ease-in-out infinite; }
-body.sleep .zzz text:nth-child(2) { animation-delay: -.8s; }
-body.sleep .zzz text:nth-child(3) { animation-delay: -1.6s; }
-body.reading .zzz { display: none; }
+.badge, .unplugged { display: none; }
 /* 刚冒出来时晃几下就停。一直晃的话，窗口每秒要重画六十次，比她睡着时整个人还费电。 */
 body.wait .badge { display: inline; transform-origin: 121px 21px; animation: badge 1.6s ease-in-out 4; }
 body.offline .unplugged { display: inline; }
-@keyframes breathe { 50% { transform: scaleY(1.015); } }
-@keyframes zzz { 0%, 100% { opacity: .25; transform: translateY(2px); } 50% { opacity: 1; transform: translateY(-4px); } }
-@keyframes new-sheet { 30% { transform: translateY(-3px); } }
+/* 刚打开、她还没画出来时，不让插头和角标孤零零地先出现。窗口藏起时停下角标的循环动画。 */
+body:not(.drawn) #overlay, body.desk-hidden #overlay { display: none; }
 @keyframes badge { 50% { transform: translateY(-2px); } }
-@keyframes joy { 50% { transform: translateY(-4px); } }
-@keyframes twinkle { 50% { opacity: .45; } }
-@keyframes hand-out { 0% { transform: translateX(10px); opacity: 0; } 18%, 90% { transform: translateX(0); opacity: 1; } 100% { transform: translateX(0); opacity: 0; } }
-@keyframes pick-phone { from { transform: translate(6px, 6px); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes startle { 30% { transform: translateY(-5px); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
-  body.handoff #whale { animation: none !important; opacity: 1; transform: none; }
-  body.reading #whale { animation: none !important; opacity: 1; transform: none; }
-  #anim { display: none; }
 }
 
 /* ───────── 输入框：窗口底部 ───────── */
@@ -99,4 +46,3 @@ body.offline .unplugged { display: inline; }
 #chat-form button { border: 0; border-radius: 6px; padding: 4px 7px; background: #d5eaf4; color: var(--ink); font: 12px var(--font); cursor: pointer; }
 #chat-form button:disabled { opacity: .5; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-body.reading .sparkles { display: none; }
