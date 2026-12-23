@@ -75,5 +75,13 @@ test('退出来先朝后让半步再转身，拿完一样接着拿旁边那样�
     assert.ok((dx*Math.sin(stand.yaw)+dz*Math.cos(stand.yaw))/length<-.999,named(spot)+' 没有朝正后方退')
     assert.ok(first.tread&&first.yaw===stand.yaw,'后退时身子还朝着家具')
   }
-  for(const a of allSpots())for(const b of allSpots())if(a!==b)assert.ok(walk(a.stand,b.stand),named(a)+' 到 '+named(b))
+  for(const a of allSpots())for(const b of allSpots())if(a!==b) {
+    const way=walk(a.stand,b.stand)
+    assert.ok(way,named(a)+' 到 '+named(b))
+    assert.deepEqual([way.at(-1).x,way.at(-1).z],[b.stand.x,b.stand.z])
+    if(a.name!==b.name)continue
+    // 同一处的另一样只差一两步，脸朝着家具横着挪，外侧的脚先迈。
+    const {yaw}=a.stand,left=(b.stand.x-a.stand.x)*Math.cos(yaw)-(b.stand.z-a.stand.z)*Math.sin(yaw)
+    assert.ok(way.length<4&&way.slice(1).every(p=>p.tread&&Math.abs(p.yaw-yaw)<.3&&p.lead===Math.sign(left)),named(a)+' 到 '+named(b)+' 不该转身')
+  }
 })

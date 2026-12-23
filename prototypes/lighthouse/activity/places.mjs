@@ -57,6 +57,18 @@ export function reachWalk(plan){
     }
     return best
   }
+  // 旁边那样只差一两步，脸朝着家具横着挪过去，不用退出来转一圈。
+  function beside(from,to) {
+    const here=allSpots().find(({stand})=>stand!==to&&near(from,stand))?.stand
+    if(!here)return null
+    const dx=to.x-here.x,dz=to.z-here.z,length=hypot(dx,dz),turn=to.yaw-here.yaw
+    if(length>.3||Math.abs(turn)>.3)return null
+    const lead=dx*cos(here.yaw)>dz*sin(here.yaw)?1:-1,count=Math.ceil(length/.13)
+    return [from,...Array.from({length:count},(_,i)=>{
+      const u=(i+1)/count
+      return {x:here.x+u*dx,z:here.z+u*dz,yaw:here.yaw+u*turn,tread:true,lead}
+    })]
+  }
   function out(from,to) {
     const direct=plan(from,to),nook=!direct&&!canStand(from)&&inside(from)
     if(!nook)return direct
@@ -70,6 +82,8 @@ export function reachWalk(plan){
     const spot=allSpots().find(s=>s.stand===to)
     if(!spot)return out(from,to)
     if(near(from,to))return [from]
+    const step=beside(from,to)
+    if(step)return step
     const {back}=to,way=out(from,back)
     return way&&[...way,{x:to.x,z:to.z}]
   }

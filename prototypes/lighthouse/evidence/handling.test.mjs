@@ -1,5 +1,5 @@
 // 走到架子前、床边、桌角，把平板和手机拿起来再放回去，手机还要从口袋里掏出来、揣回去。用真实骨架、家具和东西从头演一遍，逐格量。
-// 东西只在手指捏住以后才动，拿起放下的那一刻不跳。手腕往拇指那边只能歪一点，手臂不绷直。
+// 东西只在手指捏住以后才动，拿起放下的那一刻不跳。手腕往拇指那边只能歪一点，手臂不绷直。旁边那样横着挪一步就到。
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {glb,T} from '../motion/model-test.mjs'
@@ -149,4 +149,19 @@ test('抱着平板从画桌走到床边，左手一直搂在平板外面，右�
   const {bend,lean,stretch}=hold.r
   assert.ok(bend[0]>30&&bend[1]<56&&lean[0]>-10&&lean[1]<20&&stretch[1]<.94,'搂着的手不顺 '+hold.text())
   assert.ok(free.r.lean[0]>-25&&free.r.lean[1]<20,'空着的手不顺 '+free.text())
+})
+
+test('放好平板接着放手机，脸朝着画桌横着挪两小步，不转圈，两脚不交叉',async()=>{
+  const her=await enter(),{root}=her.actor,joint=name=>root.getObjectByName(name).getWorldPosition(V())
+  her.walk(spotOf('desk','tablet').stand)
+  for(const item of ['phone','tablet']) {
+    const start=her.time(),yaw=root.rotation.y
+    let turned=0,feet=9
+    her.walk(spotOf('desk',item).stand,()=>{
+      turned=Math.max(turned,Math.abs(root.rotation.y-yaw))
+      feet=Math.min(feet,joint('FootL').distanceTo(joint('FootR')))
+    })
+    console.log('挪到',item,(her.time()-start).toFixed(2),'秒 转了',turned.toFixed(2),'两脚最近',feet.toFixed(3))
+    assert.ok(her.time()-start<2.4&&turned<.1&&feet>.12)
+  }
 })

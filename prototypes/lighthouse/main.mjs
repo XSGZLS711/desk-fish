@@ -515,7 +515,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     if(!paused)serve()
     const auto=(goal&&(intent?.job?gaitOf(intent.job.activity):travel))||host.mood?.()||defaultStyle[focus]||'daily'
     chores()
-    const blocked=paused||ui.panel||photo.outside||photo.mode==='map'||!!errand||!!belongings?.held||!!gesture||!!goal||pose.busy||pose.moving||stars===2||(stars===3&&!lantern.visible)||
+    const blocked=paused||ui.panel||photo.outside||photo.mode==='map'||!!errand||!!belongings?.held||!!belongings?.untidy||!!gesture||!!goal||pose.busy||pose.moving||stars===2||(stars===3&&!lantern.visible)||
       !!duty.job||rest.asleep||rest.offline||rest.suspended
     // 捧着平板走时步子放慢，你挑的走姿等她放下再用。
     const ambling=gesture?.name==='device'&&gesture.until===undefined&&(lap||intent?.carry)

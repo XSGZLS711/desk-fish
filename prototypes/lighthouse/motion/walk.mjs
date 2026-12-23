@@ -123,8 +123,10 @@ function plan(state, target, floorY, changing) {
     if (to.tread) {
       // 闲逛的路线一点就是一步，转弯摊在每一步里，中途不收脚。
       const pace = .37 + .115 * phase(distance, .045, .23)
-      step({ x: to.x, z: to.z, yaw: from.yaw + delta, track: .012 },
-        last.active ? -last.sign : Math.sign(delta) || 1, pace + (last.active ? 0 : .035), 1)
+      // 横着挪时 lead 是外侧那只脚，它先迈，里侧的跟上并拢，两脚不交叉。
+      const sign = last.active ? -last.sign : to.lead ?? (Math.sign(delta) || 1)
+      step({ x: to.x, z: to.z, yaw: from.yaw + delta, track: to.lead ? 0 : .012 }, sign, pace + (last.active ? 0 : .035), to.lead ? .4 : 1)
+      if (to.lead) close()
       continue
     }
     // 在正后方约两度内，以当前支撑脚确定转向，微小的点选误差不让她反复换边。

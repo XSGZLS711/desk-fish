@@ -108,14 +108,14 @@ test('看完先愣一会儿再收。平时会放回去，也常常随手搁在�
 test('早上闲下来先收拾一遍，全放回架子，一天只收拾一次',()=>{
   const keep={things:{tablet:'bed',phone:'pocket'},tidied:new Date(2026,11,22).toDateString()},her=room(keep,{hour:4})
   her.run(30)
-  assert.deepEqual([her.did,her.belongings.cleaning],[[],false],'天还没亮')
+  assert.deepEqual([her.did,her.belongings.cleaning,her.belongings.untidy],[[],false,false],'天还没亮')
   her.clock.hour=8
   her.run(1)
-  assert.equal(her.belongings.cleaning,true)
+  assert.deepEqual([her.belongings.cleaning,her.belongings.untidy],[true,true],'收拾完再去找别的消遣')
   her.run(40)
   assert.deepEqual(her.things,{tablet:home,phone:home})
   assert.deepEqual(her.did,['take tablet bed','put tablet '+home,'draw phone','put phone '+home])
-  assert.deepEqual([her.belongings.cleaning,keep.tidied],[false,tidied])
+  assert.deepEqual([her.belongings.cleaning,her.belongings.untidy,keep.tidied],[false,false,tidied])
   her.things.tablet='bed'
   her.run(40)
   assert.equal(her.did.length,4,'今天已经收拾过了')
@@ -158,7 +158,7 @@ test('腾不开手就等着，走不到就先算了，过一阵再试',()=>{
   stuck.run(.5,{need:'tablet'})
   stuck.belongings.giveUp(.5)
   stuck.run(11,{need:'tablet'})
-  assert.equal(stuck.belongings.busy,false)
+  assert.deepEqual([stuck.belongings.busy,stuck.belongings.untidy],[false,false])
   stuck.run(8,{need:'tablet'})
   assert.equal(stuck.things.tablet,'hand')
 })

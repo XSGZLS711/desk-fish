@@ -19,7 +19,7 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export function createBelongings(keep={},{clock=()=>new Date(),measure=distance}={}) {
   const things=keep.things??={tablet:home,phone:home}
   keep.uses??=0
-  let trip=null,idleAt=null,cleaning=false,blockedUntil=-Infinity
+  let trip=null,idleAt=null,cleaning=false,untidy=false,blockedUntil=-Infinity
   const held=()=>names.find(name=>things[name]==='hand')??null
   const today=()=>clock().toDateString()
   const astray=()=>names.filter(name=>things[name]!==home)
@@ -77,6 +77,8 @@ export function createBelongings(keep={},{clock=()=>new Date(),measure=distance}
     get busy(){return !!trip},
     get acting(){return trip?.at!=null},
     get cleaning(){return cleaning},
+    // 今天早上还没收拾，屋里又有没归位的。这时先不去找别的消遣。
+    get untidy(){return untidy},
     // 不挪地方就能用上它：已经拿在手里，或者两手空着、手机就在口袋里。
     handy(name){return !name||things[name]==='hand'||(things[name]==='pocket'&&!held())},
     // 每帧问一次。返回这一刻在拿、在放还是在路上，没事就是 null。
@@ -89,6 +91,7 @@ export function createBelongings(keep={},{clock=()=>new Date(),measure=distance}
       }
       if(!free)idleAt=null
       else idleAt??=time
+      untidy=time>=blockedUntil&&due()&&astray().length>0
       if(time<blockedUntil)return null
       const plan=decide({need,goal,idle:idleAt===null?null:time-idleAt,alone})
       if(!plan){trip=null;return null}
