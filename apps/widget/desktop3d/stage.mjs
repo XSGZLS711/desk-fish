@@ -83,7 +83,7 @@ export async function createStage(canvas, {
       lastMask = elapsed
     }
   }
-  // 睡着时一帧约 167 毫秒。用实际间隔推进整条时间线，卡顿或切到后台时不追赶积压帧。
+  // 用实际间隔推进整条时间线，卡顿或切到后台时不追赶积压帧。
   function advance(ms) {
     if (ms <= last) return
     const step = Math.min((ms - last) / 1000, .25)
@@ -93,21 +93,21 @@ export async function createStage(canvas, {
   }
   function schedule() {
     const wait = due - performance.now()
-    // 安静时等到临近下一帧才请求屏幕刷新，避免在高刷屏上每秒空跑上百次回调。
-    if (wait > 34) timer = setTimeout(() => { next = requestAnimationFrame(frame) }, wait - 18)
+    // 等到临近下一张才请求屏幕刷新，免得每秒空跑几十次。
+    if (wait > 20) timer = setTimeout(() => { next = requestAnimationFrame(frame) }, wait - 12)
     else next = requestAnimationFrame(frame)
   }
   function frame(ms) {
     if (paused || document.hidden || disposed) return
-    if (ms < due - 1) { schedule(); return }
+    // 屏幕刷新的时刻会早晚差两毫秒。早到的那次也要画，跳过它就得再等一次刷新，画面会顿一下。
+    if (ms < due - 5) { schedule(); return }
     try {
       advance(ms)
       paint()
     } catch (error) { fail(error); return }
     if (!started) started = ms
     if (++frames === 60) onPlaying?.(Math.round(59000 / (ms - started)))
-    const interval = 1000 / show.fps
-    due = (ms - due >= interval ? ms : due) + interval
+    due = ms + 1000 / show.fps
     schedule()
   }
   function cancel() {

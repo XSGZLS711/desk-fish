@@ -13,8 +13,8 @@ import { weld } from '../desktop3d/weld.mjs'
 import { clock, read, renderer } from './harness.mjs'
 
 // 只替换图形设备、输入素材和骨骼摆放。两个网格故意共用几何体和贴图，模拟模型与描边。
-// seed 决定站着时什么时候换重心、手放哪，每次跑都一样。
-function stageLab(seed = 14) {
+// seed 决定站着时什么时候换重心、手放哪，每次跑都一样。shift 是第几次屏幕刷新早到或晚到几毫秒。
+function stageLab(seed = 14, shift = () => 0) {
   const time = clock(), window = new EventTarget(), document = new EventTarget()
   // frames 是真画的，shown 是换到画布上的，zzz 是单独挪符号的那几次。
   const frames = [], shown = [], zzz = [], freed = [], failures = []
@@ -61,7 +61,11 @@ function stageLab(seed = 14) {
     .replaceAll('import.meta.url', JSON.stringify(import.meta.url))
   const create = vm.runInNewContext(source + '\ncreateStage', {
     ...time, URL, window, document, devicePixelRatio: 2, performance: { now: time.now },
-    requestAnimationFrame: fn => time.requestAnimationFrame(fn),
+    requestAnimationFrame(fn) {
+      let tick = Math.floor(time.now() * .06)
+      while (tick / .06 + shift(tick) <= time.now()) tick++
+      return time.setTimeout(() => fn(time.now()), tick / .06 + shift(tick) - time.now())
+    },
     T: { ...three, WebGLRenderer }, GLTFLoader, inbetween, lightDesk, weld,
     player: initial => { let n = 0; return player(initial, { random: () => n++ === 1 ? (seed + .5) / 1000 : .5 }) },
     paintPortrait: () => () => {},
@@ -125,6 +129,19 @@ test('睡着时每秒换三十张，她只有呼吸时大半是叠出来的，�
   // 稍后的那一张画的是稍后的姿势，不是眼前的。
   assert.ok(frames.some(({ elapsed }, i) => i && elapsed - frames[i - 1].elapsed > .3))
   stage.dispose()
+})
+
+test('屏幕刷新早晚差两毫秒，画面照样隔两次刷新换一张，不会一张多停、一张少停', async () => {
+  for (const order of [0, 1, 2, 3, 4]) for (const start of [0, 3, 8, 13]) {
+    const lab = stageLab(14, tick => tick * order % 5 - 2)
+    lab.time.advance(start)
+    const stage = await lab.start({ initial: 'sleep' })
+    lab.time.advance(8000)
+    const ticks = lab.shown.slice(2).map(at => Math.round(at * .06))
+    assert.ok(ticks.length > 230)
+    assert.deepEqual(new Set(ticks.slice(1).map((tick, i) => tick - ticks[i])), new Set([2]))
+    stage.dispose()
+  }
 })
 
 test('站着时轻轻地摇每秒十二帧，挪重心二十帧，换手三十帧，手一放好就回落', async () => {
