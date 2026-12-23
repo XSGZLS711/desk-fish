@@ -11,7 +11,8 @@ import { player } from '../desktop3d/player.mjs'
 import { clock, read, renderer } from './harness.mjs'
 
 // 只替换图形设备、输入素材和骨骼摆放。两个网格故意共用几何体和贴图，模拟模型与描边。
-function stageLab() {
+// seed 决定站着时什么时候换重心、手放哪，每次跑都一样。
+function stageLab(seed = 14) {
   const time = clock(), window = new EventTarget(), document = new EventTarget()
   const frames = [], freed = [], failures = []
   const canvas = Object.assign(new EventTarget(), { clientWidth: 240, clientHeight: 280 })
@@ -38,6 +39,7 @@ function stageLab() {
     setClearColor() {}
     setSize() {}
     setPixelRatio() {}
+    setOpaqueSort() {}
     render(scene) {
       if (!this.target || this.observed) return
       this.observed = true
@@ -53,7 +55,8 @@ function stageLab() {
   const create = vm.runInNewContext(source + '\ncreateStage', {
     ...time, URL, window, document, devicePixelRatio: 2, performance: { now: time.now },
     requestAnimationFrame: fn => time.requestAnimationFrame(fn),
-    T: { ...three, WebGLRenderer }, GLTFLoader, lightDesk, player,
+    T: { ...three, WebGLRenderer }, GLTFLoader, lightDesk,
+    player: initial => { let n = 0; return player(initial, { random: () => n++ === 1 ? (seed + .5) / 1000 : .5 }) },
     paintPortrait: () => () => {},
     seated: () => (elapsed, pose) => frames.push({ elapsed, pose }),
   })
@@ -86,10 +89,27 @@ test('睡眠、发呆和浏览减少绘制且保持原节奏，摸头和换道�
   time.advance(5000)
   const browse = count(4000)
   assert.ok(browse >= 58 && browse <= 62)
-  stage.reset({ activity: 'idle' })
-  const idle = count(4000)
-  assert.ok(idle >= 46 && idle <= 50)
   stage.dispose()
+})
+
+test('站着时轻轻地摇每秒十二帧，挪重心二十帧，换手三十帧，手一放好就回落', async () => {
+  const pace = async (seed, spans) => {
+    const { start, time, frames } = stageLab(seed), stage = await start({ initial: 'idle' })
+    let now = 0
+    for (const [from, to, fps, what] of spans) {
+      time.advance(1000 * (from - now))
+      const before = frames.length
+      time.advance(1000 * (to - from))
+      now = to
+      const drawn = (frames.length - before) / (to - from)
+      assert.ok(Math.abs(drawn - fps) < 1.2, `${what}，每秒画了 ${drawn.toFixed(1)} 帧`)
+    }
+    stage.dispose()
+  }
+  // 第 12.3 秒叠手，第 21.2 秒放下来。
+  await pace(14, [[4, 12, 12, '手垂着轻轻地摇'], [12.6, 14.1, 30, '手叠上去'], [14.6, 20.8, 12, '叠着手轻轻地摇'], [21.5, 23, 30, '手放下来']])
+  // 第 10.5 秒只挪重心，手不动。
+  await pace(28, [[10.7, 12, 20, '只挪重心'], [12.4, 22, 12, '挪完回落']])
 })
 
 test('页面隐藏、暂停或已销毁时不绘制，恢复后不追赶数小时的帧，图形资源只释放一次', async () => {

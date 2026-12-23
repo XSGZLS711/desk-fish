@@ -13,10 +13,10 @@ export const footing = Object.freeze({
   stepLX: 0, stepLY: 0, stepLZ: 0, heelL: 0, turnL: 0, stepRX: 0, stepRY: 0, stepRZ: 0, heelR: 0, turnR: 0,
 })
 
-// 两脚站的位置和脚尖朝向。右脚略靠后、朝外，不像立正。
+// 两脚站的位置和脚尖朝向。两脚并得近，右脚略靠后，脚尖微微朝外。
 export const stance = {
-  L: { x: .3, z: .36, turn: .05 },
-  R: { x: -.31, z: .22, turn: -.3 },
+  L: { x: .33, z: .36, turn: .1 },
+  R: { x: -.35, z: .26, turn: -.16 },
 }
 // 屈膝礼时捏住裙子两侧的哪一点，往外提多远。按左侧写，用建模时站着的坐标，裙布和手指共用。
 export const nip = { at: [1.05, -1.25, .62], pull: [.29, .35, .02] }
@@ -102,5 +102,5 @@ export function standing(bones, rest) {
     const swung = v.clone().sub(p).applyQuaternion(bone.getWorldQuaternion(new Quaternion()).multiply(q.clone().invert()))
     return waist(v).lerp(swung.add(bone.getWorldPosition(new Vector3())), .5)
   }
-  return { pelvis, leg, waist, skirt, hips: seat.q }
+  return { pelvis, leg, skirt, hips: seat.q }
 }

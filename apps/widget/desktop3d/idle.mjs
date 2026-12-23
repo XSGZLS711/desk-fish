@@ -1,8 +1,9 @@
-// 待机。平时只有呼吸、眨眼和偶尔挪一下目光，隔一到三分钟来一个小动作。
+// 待机。平时站着轻轻地摇，隔十来秒换条腿站，手多半垂着，有时叠到身前、背到身后。隔一到三分钟来一个小动作。
 // 大动作（画画、睡觉、刷平板等）只表示她正在做的任务，不能放进这里。见 docs/DECISIONS.md。
 import { motion, smooth } from './motion.mjs'
 import { home } from './quiet.mjs'
 import { smallActions } from './routine.mjs'
+import { swaying } from './sway.mjs'
 import { track } from './track.mjs'
 import { idleActionDelay } from '../lib/sprites.mjs'
 
@@ -16,12 +17,12 @@ const [left, right] = [home.L.wrist, home.R.wrist]
 const tables = {
   stretch: {
     seconds: 8.4,
-    left: [[.2, ...left], [.62, .72, -.45, 1.3], [1.1, 1.05, -.04, 1.1], [1.52, 1.25, .34, 1.12], [2.07, 1.4, .8, 1],
-      [2.77, 1.42, 1.02, .87], [3.67, 1.56, .94, .82], [4.22, 1.7, .72, .8], [4.74, 1.78, .34, .8], [5.22, 1.66, -.13, .88],
-      [5.7, 1.22, -.49, 1.08], [6.2, .72, -.6, 1.31], [6.72, ...left]],
-    right: [[.3, ...right], [.72, .72, -.47, 1.24], [1.2, 1.05, -.02, 1.08], [1.62, 1.24, .38, 1.14], [2.17, 1.42, .87, 1.08],
-      [2.92, 1.52, 1.12, 1.02], [3.77, 1.57, 1.06, .94], [4.34, 1.62, .85, .84], [4.86, 1.75, .44, .82], [5.32, 1.66, -.07, .89],
-      [5.77, 1.2, -.49, 1.06], [6.2, .7, -.64, 1.2], [6.6, ...right]],
+    left: [[.2, ...left], [.62, 1.27, -.62, 1.03], [1.1, 1.2, -.1, 1.2], [1.52, 1.27, .34, 1.15], [2.07, 1.4, .8, 1],
+      [2.77, 1.42, 1.02, .87], [3.67, 1.56, .94, .82], [4.22, 1.7, .72, .8], [4.74, 1.78, .34, .8], [5.22, 1.77, -.13, .78],
+      [5.7, 1.6, -.58, .72], [6.3, ...left]],
+    right: [[.3, ...right], [.72, 1.27, -.64, 1], [1.2, 1.2, -.08, 1.18], [1.62, 1.26, .38, 1.16], [2.17, 1.42, .87, 1.08],
+      [2.92, 1.52, 1.12, 1.02], [3.77, 1.57, 1.06, .94], [4.34, 1.62, .85, .84], [4.86, 1.75, .44, .82], [5.32, 1.77, -.07, .79],
+      [5.8, 1.6, -.55, .72], [6.4, ...right]],
     riseL: [[.5, 0], [1.45, 1], [4.5, 1], [5.7, 0]],
     riseR: [[.58, 0], [1.55, 1], [4.6, 1], [5.8, 0]],
     trailL: [[3.7, 0], [4.8, .9], [6.1, 0]],
@@ -94,7 +95,7 @@ const tables = {
     // 重心先移到左脚，右脚贴着地往左后方划，脚尖点地，再屈膝往下沉。站直以后右脚才收回来。
     shift: [[.9, 0], [1.6, .1], [2.7, .13], [4.2, .1], [5.3, 0]],
     stepRX: [[1.3, 0], [2.15, .34], [4.45, .34], [5.25, 0]],
-    stepRY: [[1.3, 0], [1.66, .055], [2.2, .004], [4.4, .004], [4.85, .06], [5.25, 0]],
+    stepRY: [[1.3, 0], [1.66, .055], [2.2, .008], [4.4, .008], [4.85, .06], [5.25, 0]],
     stepRZ: [[1.3, 0], [2.15, -.52], [4.45, -.52], [5.25, 0]],
     heelR: [[1.25, 0], [1.75, .34], [2.7, .62], [3.6, .6], [4.45, .38], [5.2, 0]],
     turnR: [[1.3, 0], [2.15, -.12], [4.45, -.12], [5.25, 0]],
@@ -131,6 +132,7 @@ const tables = {
     smile: [[0, 0], [.4, .1], [.8, 0], [4.7, 0], [5.6, .2], [6.7, .2], [7.3, .62], [8.1, .5], [9, 0]],
     laugh: [[7.2, 0], [7.5, .32], [7.95, .26], [8.3, 0]],
     notice: [[.05, 0], [.28, .42], [.7, .3], [4.5, .3], [5.4, .42], [6.6, .4], [6.74, .8], [7.1, .3], [7.8, 0]],
+    start: [[6.64, 0], [6.96, .46], [7.08, .42], [7.5, 0]], // 大泡泡破了，吓一小跳
     tiltX: [[.1, 0], [.5, -.07], [.98, .05], [2.4, .045], [2.74, -.05], [3.1, .05], [4.3, .06], [4.85, -.07], [5.7, -.2], [6.6, -.24], [6.82, -.19], [7.4, .03], [7.62, -.02], [7.84, .03], [8.7, 0]],
     tiltY: [[1.4, 0], [1.85, -.03], [3.1, 0], [4.3, 0], [5.6, -.13], [6.7, -.17], [7.4, .1], [8, .1], [9, 0]],
     tiltZ: [[.4, 0], [1, -.03], [2.4, -.025], [2.8, .02], [3.2, .035], [4.3, .03], [5.6, .07], [6.6, .08], [7.4, -.05], [8.1, -.04], [9, 0]],
@@ -153,6 +155,7 @@ const tables = {
     gaze: [[.18, 0], [.33, 9.6], [.9, 7.6], [1.7, 4.6], [2.05, 8.4], [2.5, 7.8], [2.68, 2], [3.05, 2.4], [3.22, 7], [3.44, 6.4], [3.68, 0],
       [4.24, 0], [4.42, -9.6], [5, -7.8], [5.5, -4.4], [5.68, -8.8], [6.2, -8], [6.52, 0]],
     down: [[.1, 0], [.3, -.26], [3.3, -.22], [3.8, .05], [4.3, 0], [4.5, -.24], [6.2, -.2], [7, 0]],
+    start: [[.04, 0], [.24, .42], [.38, .36], [.76, 0]],
     notice: [[.06, 0], [.26, .8], [.8, .42], [2.2, .3], [3.1, .2], [3.7, .52], [4.2, .3], [4.5, .62], [5.2, .34], [6.2, .2], [6.8, .3], [7.6, 0]],
     // 眼睛先到，头跟上，胸口和胯依次转过去。看左边时重心移到左脚，右脚跟离地，看右边反过来，手搭额前时还踮一踮脚。
     tiltY: [[.32, 0], [.92, .38], [1.5, .42], [2.1, .5], [2.5, .48], [3, .34], [3.4, .3], [3.98, -.02], [4.34, -.06], [4.98, -.5], [5.5, -.48], [6.05, -.57], [6.35, -.53], [7.2, 0]],
@@ -248,23 +251,22 @@ const shared = ['hand', 'cover', 'scrub', 'yawn']
 
 export const seconds = name => tables[name].seconds
 
-// 呆毛、耳尖和发梢像拴在头上的小弹簧，晚一拍跟上，停下后再晃一两下。
-// 只由前一秒多的转头算出来，暂停、跳转和逐帧回看都不会错位。
+// 呆毛、耳尖、发梢和垂着的手臂像拴在身上的小弹簧，晚一拍跟上，停下后再晃一两下。
+// 只由前一秒多的动作算出来，暂停、跳转和逐帧回看都不会错位。
+// ago 是往前回看的各个时刻，第 0 个是此刻。curve 给出第 i 个时刻的值。
+const ago = [0, ...Array.from({ length: 40 }, (_, i) => (i + .5) * .035)]
 function spring(hertz, damping) {
-  const step = .035, w = 2 * PI * hertz, d = w * sqrt(1 - damping ** 2)
-  const weights = Array.from({ length: 40 }, (_, i) => {
-    const s = (i + .5) * step
-    return exp(-damping * w * s) * (2 * damping * w * cos(d * s) + w * w * (1 - 2 * damping ** 2) / d * sin(d * s))
-  })
+  const w = 2 * PI * hertz, d = w * sqrt(1 - damping ** 2)
+  const weights = ago.map((s, i) => i && exp(-damping * w * s) * (2 * damping * w * cos(d * s) + w * w * (1 - 2 * damping ** 2) / d * sin(d * s)))
   const total = weights.reduce((a, b) => a + b, 0)
-  return (curve, t) => weights.reduce((sum, weight, i) => sum + weight * curve(t - (i + .5) * step), 0) / total
+  return curve => weights.reduce((sum, weight, i) => i ? sum + weight * curve(i) : sum, 0) / total
 }
-const tuft = spring(2.1, .23), tail = spring(1.25, .46), fin = spring(2.9, .34), cloth = spring(1.7, .32)
+const tuft = spring(2.1, .23), tail = spring(1.25, .46), fin = spring(2.9, .34), cloth = spring(1.7, .32), arm = spring(.72, .34)
 
 // 同一个序号总得到同一个数，看起来没有规律。
 const noise = n => { const x = sin(n * 127.1 + 311.7) * 43758.5453; return x - floor(x) }
 
-// 吸得快、呼得慢，呼完停一拍，深浅每次不同。六次里约有一次停住不吸，那几秒她完全不动。
+// 吸得快、呼得慢，呼完停一拍，深浅每次不同。六次里约有一次停住不吸，那几秒只剩身子在轻轻地摇。
 function breathing(t, seed) {
   const n = floor(t / 4.7), s = t - 4.7 * n - .34 * noise(n + seed)
   const held = i => noise(i + seed + .37) < .17
@@ -288,33 +290,96 @@ function blinking(t, seed, since, acting) {
   return close
 }
 
-// 站久了换一换视线、头的角度，每两次顺带把重心挪到另一只脚。换的时候一两秒，随后停住，不是一直在晃。
-function settling(t, seed) {
-  // 每隔 every 秒换到新的一处，用 seconds 秒走过去。
-  const at = (key, every, seconds) => {
-    const n = floor(t / every)
-    const a = n ? noise(n - 1 + seed + key) - .5 : 0, b = noise(n + seed + key) - .5
-    return a + (b - a) * smooth((t - every * n) / seconds)
+// 站久了换换重心：胯先移到一只脚上，另一只脚跟松一松，上身和头随后找平衡，手也换个地方。
+// 每次隔七到十三秒，幅度和先后都不一样。换的时候一两秒，两次之间只剩轻轻的摇摆，见 sway.mjs。
+const every = 10.4
+const changeAt = (n, seed) => every * (n + .3 * noise(n + seed + .11))
+// 第 n 次换到哪一边。正数是她的左脚。多半左右轮流，隔几次在中间站一会儿。
+const leaning = (n, seed) => n < 0 ? 0 : noise(n + seed + .67) < .22 ? .12 : ((n + seed) % 2 ? 1 : -1) * (.62 + .38 * noise(n + seed + .31))
+// 第 n 次换重心时手放哪。平时垂着，隔一次有时叠到身前，有时背到身后，下一次再放回来。
+const holding = (n, seed) => {
+  if (n < 1 || n % 2 === 0) return ''
+  const pick = noise(n + seed + .47)
+  return pick < .2 ? '' : pick < .62 ? 'clasp' : 'behind'
+}
+// 站到第 t 秒时最近一次换重心是第几次。
+const latest = (t, seed) => { const n = floor(t / every); return t >= changeAt(n, seed) ? n : n - 1 }
+// 只算身子时 hands 给 false，弹簧往前回看一秒多要用很多次。
+function settling(t, seed, hands = true) {
+  const last = latest(t, seed), s = t - changeAt(last, seed)
+  const go = (value, wait, seconds) => { const a = last > 0 ? value(last - 1) : 0; return last < 0 ? 0 : a + (value(last) - a) * smooth((s - wait) / seconds) }
+  const side = i => leaning(i, seed), odd = key => i => noise(i + seed + key) - .5
+  const weight = go(side, 0, 1.5), chest = go(side, .14, 1.6), head = go(side, .3, 1.5)
+  const out = {
+    shift: .1 * weight, push: .02 * go(odd(.43), 0, 1.6),
+    twist: .05 * chest + .05 * go(odd(.57), .2, 1.7), bend: .012 * chest,
+    tiltX: .03 * go(odd(.31), .34, 1.3), tiltY: -.05 * head + .07 * go(odd(.53), .24, 1.4), tiltZ: .055 * head,
   }
-  return { gaze: 7 * at(.21, 11.3, .21), down: .13 * at(.47, 11.3, .21), shift: .17 * at(.67, 22.6, 2.2),
-    tiltX: .026 * at(.31, 11.3, 1.7), tiltY: .05 * at(.53, 11.3, 1.7), tiltZ: .03 * at(.91, 11.3, 1.7) }
+  if (!hands) return out
+  Object.assign(out, {
+    heelL: .13 * max(0, -weight), heelR: .13 * max(0, weight),
+    gaze: 6 * go(odd(.21), 0, .21), down: .1 * go(odd(.47), 0, .21),
+    hangLX: .04 * head + .07 * go(odd(.71), .5, 1.2), hangLY: .05 * go(odd(.77), .5, 1.2), hangLZ: .16 * go(odd(.83), .5, 1.3),
+    hangRX: -.04 * head + .07 * go(odd(.89), .8, 1.2), hangRY: .05 * go(odd(.93), .8, 1.2), hangRZ: .16 * go(odd(.97), .8, 1.3),
+    fistL: .08 + .16 * go(odd(.37), .6, .9), fistR: .08 + .16 * go(odd(.61), .95, .9),
+  })
+  // 叠手时右手先到、左手盖上去，放开时左手先走。背手时两手错开一点。
+  const now = holding(last, seed), before = holding(last - 1, seed)
+  for (const place of ['clasp', 'behind']) {
+    const at = i => +(holding(i, seed) === place)
+    out[place + 'L'] = go(at, now === place ? .52 : .3, 1.25)
+    out[place + 'R'] = go(at, now === place ? .3 : before === place ? .52 : .3, 1.25)
+  }
+  return out
+}
+// 换重心、换站姿要多久才全部停稳。
+const settled = 2.2
+// 小动作要不要用手。手叠着或背着的时候只做不用手的，手就留在原处。
+const handy = Object.fromEntries(Object.entries(tables).map(([name, table]) =>
+  [name, ['leftX', 'rightX', 'pinchL', 'pinchR', 'visor', 'hand'].some(key => key in table)]))
+// 手此刻有没有叠着或背着，正要放下来的也算。
+const occupied = (t, seed) => {
+  const n = latest(t, seed)
+  return !!(holding(n, seed) || (t - changeAt(n, seed) < settled && holding(n - 1, seed)))
+}
+// 做小动作时站姿停在原处。开始时正换到一半，就换完再停。
+function paused(stand, t, seed) {
+  const end = changeAt(latest(stand, seed), seed) + settled
+  return stand < end ? min(stand + t, end) : stand
 }
 
 // act 是正在演的小动作和它的第几秒，since 是这一段（发呆或小动作）已经持续的时间。
+// stand 是站着没做小动作的时间，换重心、换站姿只看它。做小动作时停在开始的那一刻，做完还是原来那个站姿。
+// done 是刚做完的那个小动作和做完后的第几秒，手臂和发梢的余波靠它接着晃完。
 // ahead 是从这一刻再往后几秒，被打断的动作靠它多走一小段。
-export function idleMotion(t, touched = -Infinity, { act = null, since = t, seed = 0 } = {}, ahead = 0) {
+export function idleMotion(t, touched = -Infinity, { act = null, since = t, stand = t - (act?.t ?? 0), seed = 0, done = null } = {}, ahead = 0) {
   t += ahead
   since += ahead
+  if (!act) stand += ahead
   // motion.mjs 里的待机每 14.8 秒重复挑眉和开口，那份文件由灯塔画室锁定。
   // 固定取它的第一帧，只用站姿和点按后的回应。
   const p = motion(0, touched - t, 'idle')
   const free = 1 - p.look, settle = smooth(t / 1.4)
-  const rest = settling(t, seed)
-  for (const key in rest) p[key] += rest[key] * settle * free
+  const table = tables[(act ?? done)?.name] ?? {}
+  const s = act ? min(table.seconds, act.t + ahead) : done ? table.seconds + done.t + ahead : 0
+  // d 秒以前的站姿和摇晃。
+  const clock = d => act ? (d < s ? paused(stand, s - d, seed) : stand - (d - s)) : stand - (done ? min(d, done.t + ahead) : d)
+  const posed = (d, hands) => {
+    const out = settling(clock(d), seed, hands), drift = swaying(t - d, seed, hands)
+    for (const key in drift) out[key] = (out[key] ?? 0) + drift[key]
+    return out
+  }
+  const rest = posed(0)
+  // 小动作有自己的站法和手的路，开始时先回到正中，做完再换回刚才那一边。视线和头的角度不用收，不用手的小动作连手也不收。
+  const loose = d => table.seconds ? 1 - smooth((s - d) / .6) * (1 - smooth((s - d - table.seconds + .8) / .8)) : 1
+  const stays = handy[(act ?? done)?.name] ? /^(gaze|down|tilt)/ : /^(gaze|down|tilt|clasp|behind|hang|fist)/
+  // 被点到时抬头看过来，重心回到正中。手叠着就还叠着，背着就还背着。
+  for (const key in rest) p[key] += rest[key] * settle * (/^(clasp|behind)/.test(key) ? 1 : free) * (stays.test(key) ? 1 : loose(0))
   p.breath = settle * breathing(t, seed)
+  // 吸气时肩膀也跟着抬一点，不然只有手在动。
+  p.shrugL += .09 * p.breath * free
+  p.shrugR += .09 * p.breath * free
   p.close = max(p.close, (1 - max(p.look, p.delight)) * blinking(t, seed, since, !!act))
-  if (!act) return p
-  const table = tables[act.name], s = min(table.seconds, act.t + ahead)
   for (const key in table) {
     if (key === 'seconds') continue
     const value = table[key](s)
@@ -322,29 +387,42 @@ export function idleMotion(t, touched = -Infinity, { act = null, since = t, seed
     else if (key === 'close') p.close = max(p.close, value)
     else p[key] = (p[key] ?? 0) + value
   }
-  if (act.name === 'bubbles') p.foam = foamAt(s)
-  const read = key => table[key] ?? (() => 0)
-  const pitch = x => read('tiltX')(x) + .8 * read('lean')(x), yaw = read('tiltY')
-  const roll = x => read('tiltZ')(x) + .8 * read('bend')(x)
+  if (act?.name === 'bubbles') p.foam = foamAt(s)
+  // 每个量在各个时刻的值，几根弹簧都要用，只算一次。
+  const past = ago.map((d, i) => i ? posed(d, false) : rest), eased = ago.map(loose), values = {}
+  const read = key => values[key] ??= ago.map((d, i) =>
+    (table[key]?.(s - d) ?? 0) + settle * (stays.test(key) ? 1 : eased[i]) * (past[i][key] ?? 0))
+  const pitch = i => read('tiltX')[i] + .8 * read('lean')[i], yaw = i => read('tiltY')[i]
+  const roll = i => read('tiltZ')[i] + .8 * read('bend')[i]
   // 呆毛和鳍耳跟着头走，只加上落后的那一点。长发搭在肩背上，本来就只跟头转两成。
-  const late = (follow, curve) => follow(curve, s) - curve(s)
+  const late = (follow, curve) => follow(curve) - curve(0)
   p.tuftX += late(tuft, pitch)
   p.tuftZ += late(tuft, roll) - .5 * late(tuft, yaw)
   p.finL += .8 * late(fin, roll) + .5 * late(fin, pitch)
   p.finR += -.8 * late(fin, roll) + .5 * late(fin, pitch)
-  p.hairX += .15 * tail(pitch, s)
-  p.hairY += .21 * tail(yaw, s)
-  p.hairZ += .3 * tail(roll, s)
+  p.hairX += .15 * tail(pitch)
+  p.hairY += .21 * tail(yaw)
+  p.hairZ += .3 * tail(roll)
   p.tipX += .2 * late(tail, pitch)
   p.tipY += .22 * late(tail, yaw)
   p.tipZ += .3 * late(tail, roll)
   // 胯移开、转身时裙摆晚一点跟上，往下蹲时裙边鼓起来一点。
-  p.skirtX -= .7 * late(cloth, read('push'))
-  p.skirtY += .8 * late(cloth, read('hipY'))
-  p.skirtZ += .8 * late(cloth, read('shift'))
-  p.flare -= .8 * late(cloth, read('squat'))
+  p.skirtX -= .7 * late(cloth, i => read('push')[i])
+  p.skirtY += .8 * late(cloth, i => read('hipY')[i])
+  p.skirtZ += .8 * late(cloth, i => read('shift')[i])
+  p.flare -= .8 * late(cloth, i => read('squat')[i])
+  // 垂着的手臂挂在肩上：肩往哪边走，手先落在后面，再荡过去。幅度比真人大一点，挂件那么小也看得出来。
+  const swing = (gain, curve) => gain * late(arm, i => curve(key => read(key)[i]))
+  p.swayX += swing(2, at => 1.27 * at('shift') - .9 * at('bend'))
+  p.swayZ += swing(2, at => at('push') + .9 * at('lean'))
+  p.swayY += swing(-1.2, at => at('squat'))
+  p.turning += swing(2, at => at('twist') + at('hipY'))
+  // 吓一跳的同时嘴就张圆，不等头转过来。两手跟着弹开。
+  p.leap += table.start?.(s) ?? 0
+  p.round = max(p.round, p.start)
+  p.parted = max(p.parted, .87 * p.start)
   p.notice = min(1, max(p.notice, .85 * p.round))
-  p.smile = min(1, max(0, p.smile))
+  p.smile = min(1, max(0, p.smile * (1 - .83 * p.start)))
   return p
 }
 
@@ -360,31 +438,49 @@ export function idlingDemo() {
 }
 
 // 闲下来一到三分钟后来一个小动作。换了活动、被点到或刚做完一个，都重新等，不会连着来两次同样的。
+// 手垂着时做要用手的，叠着或背着时做不用手的，手不用为了一个小动作放下来又收回去。
 export function idler(random = Math.random) {
   const delay = () => idleActionDelay(random) / 1000
-  let act = null, since = 0, last, wait = delay()
+  let act = null, done = null, since = 0, stand = 0, last, wait = delay()
   const seed = floor(random() * 1000)
   function start(name) {
     act = { name, t: 0 }
+    done = null
     last = name
     since = 0
   }
   function stop() {
-    if (act) since = 0
-    act = null
+    if (act) {
+      since = 0
+      stand = paused(stand, act.t, seed)
+    }
+    act = done = null
     wait = delay()
   }
   return {
     start, stop,
+    // 从别的活动回来，重新从手垂着站起。
+    reset() { stop(); stand = 0 },
+    // 点按只让下一个小动作重新等，刚做完的那个还在晃的余波接着晃完。
+    later() { wait = delay() },
     get act() { return act?.name },
-    get now() { return { act: act && { ...act }, since, seed } },
+    get now() { return { act: act && { ...act }, since, stand, seed, done: done && since < 1.5 ? { name: done, t: since } : null } },
+    // 每秒画几帧才看得出连贯。换手时指尖走得快，要三十帧；只挪重心时二十帧；其余时间轻轻地摇，十二帧就够。
+    get pace() {
+      const n = latest(stand, seed), s = stand - changeAt(n, seed)
+      if (holding(n, seed) !== holding(n - 1, seed)) return s > .2 && s < 1.95 ? 30 : 12
+      return s < 1.6 ? 20 : 12
+    },
     advance(dt, waiting) {
       since += dt
       if (act) {
         act.t += dt
-        if (act.t >= tables[act.name].seconds) stop()
-      } else if (waiting && (wait -= dt) <= 0) {
-        const others = smallActions.filter(name => name !== last)
+        if (act.t >= tables[act.name].seconds) { stop(); done = last }
+        return
+      }
+      stand += dt
+      if (waiting && (wait -= dt) <= 0) {
+        const busy = occupied(stand, seed), others = smallActions.filter(name => name !== last && handy[name] !== busy)
         start(others[min(others.length - 1, floor(random() * others.length))])
       }
     },

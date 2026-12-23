@@ -25,7 +25,14 @@ export function between(a, b, k, paper = k) {
     // 掩嘴时被打断，先沿原手势落下。腕部不必在半空同时反转回揉眼姿势。
     if (!b.bed?.hand) p.bed.cover = a.bed?.cover ?? 0
   }
-  if (a.foam && !b.foam) p.foam = popped(a.foam, min(1, 3 * k))
+  if (a.foam && !b.foam && 4.5 * k < 1) p.foam = popped(a.foam, 4.5 * k)
+  // 做到一半被点到，先睁开眼一惊、看过来，不等手放下。
+  if (p.quiet) {
+    for (const key of ['look', 'notice', 'joy', 'start']) p[key] = Math.max(p[key], b[key])
+    p.close = mix(p.close, b.close, b.look)
+  }
+  // 叠着或背着的手先放回身侧，再去做别的。背着的手直接往身前走会从裙子里穿过去。
+  if (p.quiet) for (const key of held) if (a[key] > b[key]) p[key] = mix(a[key], b[key], smooth(min(1, 1.15 * k)))
   // 站着的脚要换地方时，先抬起来再落下，不贴着地面滑过去。
   if (p.quiet) for (const foot of ['stepL', 'stepR']) {
     const far = Math.hypot((a[foot + 'X'] ?? 0) - b[foot + 'X'], (a[foot + 'Z'] ?? 0) - b[foot + 'Z'])
@@ -33,6 +40,8 @@ export function between(a, b, k, paper = k) {
   }
   return p
 }
+
+const held = ['claspL', 'claspR', 'behindL', 'behindR']
 
 // 吹泡泡时被打断，飘着的几个一起破掉，不会凭空消失。
 const popped = (foam, k) => foam.map(bubble => ({ ...bubble, burst: Math.max(bubble.burst, k) }))
@@ -46,8 +55,9 @@ export function passage(activity, start = motion(0, -Infinity, activity)) {
   const endpoint = leaving(0)
   const prepare = kind === 'sleep' ? 1.12 - .82 * (endpoint.bed?.rise ?? 0)
     + .53 * Math.max(endpoint.bed?.hand ?? 0, endpoint.bed?.stretch ?? 0, endpoint.bed?.brush ?? 0) : 0
-  // 伸懒腰、搭额头或掩嘴时手举得高，提着裙边时手离得远，换场慢一点，免得两臂一下子甩过来。
-  const raised = kind === 'quiet' ? Math.max(endpoint.riseL, endpoint.riseR, endpoint.visor, endpoint.bed?.hand ?? 0,
+  // 伸懒腰、搭额头或掩嘴时手举得高，提着裙边、背着手时手离得远，换场慢一点，免得两臂一下子甩过来。
+  const back = kind === 'quiet' ? Math.max(endpoint.behindL, endpoint.behindR) : 0
+  const raised = kind === 'quiet' ? Math.max(.8 * back, endpoint.riseL, endpoint.riseR, endpoint.visor, endpoint.bed?.hand ?? 0,
     .6 * endpoint.pinchL, .6 * endpoint.pinchR) : 0
   const pace = seconds[kind] + .4 * raised
   const duration = prepare + pace
@@ -60,7 +70,8 @@ export function passage(activity, start = motion(0, -Infinity, activity)) {
     const p = { ...between(endpoint, ready, prepare ? smooth(elapsed / prepare) : 1) }
     const sleep = kind === 'sleep', desk = kind === 'translate' || kind === 'laptop'
     const bodies = sleep ? cue(1.12, 2.21) : desk ? cue(.76, 2.14) : cue(.15, 1.48)
-    const arms = sleep ? cue(.23, .84) : desk ? cue(.54, 1.13) : cue(.19, .87)
+    // 空手站着时手垂在身侧，要走的路长一些，早点动身，不用赶。背着的手等绕出来了再往前伸，指尖才不会蹭进裙子。
+    const arms = sleep ? cue(.23, .84) : desk ? cue(.54, 1.13) : kind === 'quiet' ? cue(.08 + .2 * back, .9 + .1 * back) : cue(.19, .87)
     const release = sleep ? cue(.48, 1.94) : desk ? cue(1.22, 2.16) : cue(.41, 1.4)
     const sink = sleep ? cue(.98, 2.12) : desk ? cue(.88, 1.76) : release
     const ripple = sleep ? cue(.36, 1.16) : desk ? cue(.48, 1.24) : cue(.06, .85)
@@ -80,7 +91,11 @@ export function passage(activity, start = motion(0, -Infinity, activity)) {
       p.bed = { ...p.bed, hand: p.bed.hand * (1 - arms), yawn: p.bed.yawn * (1 - attention) }
     }
     // 站着的时候先微微屈膝，再借着浪坐上去。回来时脚先着地，膝盖接住身子再站直。
-    if (kind === 'quiet') p.squat += .085 * cue(0, .34) * (1 - cue(.36, .8))
+    // 叠着或背着的手先放回身侧。
+    if (kind === 'quiet') {
+      p.squat += .085 * cue(0, .34) * (1 - cue(.36, .8))
+      for (const key of held) p[key] *= 1 - cue(0, .74)
+    }
     if (p.tear) p.tear *= 1 - attention
     if (p.foam) p.foam = popped(p.foam, attention)
     p.breath *= 1 - bodies
