@@ -33,6 +33,8 @@ export function attachHair(rig,part,layout){
     mesh.material=material
     mesh.castShadow=mesh.receiveShadow=true
     mesh.frustumCulled=false
+    // 排在身子和家具后面画。先画的话，后来被挡住的那些也要算一遍光，写译稿时每帧多花一毫秒多。
+    mesh.renderOrder=.5
     temple.parent.add(mesh)
   }
   return springs(rig,skeleton,long.userData,layout)
