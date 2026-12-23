@@ -95,7 +95,7 @@ export async function createStage(canvas, {
   function schedule() {
     const wait = due - performance.now()
     // 等到临近下一张才请求屏幕刷新，免得每秒空跑几十次。
-    if (wait > 20) timer = setTimeout(() => { next = requestAnimationFrame(frame) }, wait - 12)
+    if (wait > 12) timer = setTimeout(() => { next = requestAnimationFrame(frame) }, wait - 12)
     else next = requestAnimationFrame(frame)
   }
   function frame(ms) {

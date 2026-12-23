@@ -348,9 +348,17 @@ export function player(initial, { random } = {}) {
     touched = time
   }
   const busy = () => route || previous || tap < .64 || time - touched < 2.33 || demo || cue >= 0
+  const asleep = () => activity === 'sleep' || (activity === 'drowse' && time >= ASLEEP_AT)
   // 睡熟以后，从 a 到 b 身上最多挪几个像素（中号挂件）。蹭鲸鱼和抖耳朵比呼吸快得多，最后一项是身子自己在晃。
   const moved = (a, b, seconds) => 1.6 * Math.abs(b.breath - a.breath) + 8.8 * Math.abs(b.snuggle - a.snuggle) +
     6.9 * Math.abs(b.flick - a.flick) + .5 * seconds
+  // 睡熟以后每秒换二十张。从此刻起几张以内，她身上最多只挪半个像素。
+  function calm() {
+    const now = state()
+    let k = 0
+    while (k < 6 && moved(now, state((k + 1) / 20), (k + 1) / 20) < .5) k++
+    return k
+  }
   return {
     frame, request, advance: tick, touch,
     get clock() { return time + phase },
@@ -361,19 +369,17 @@ export function player(initial, { random } = {}) {
     // 只改变采样密度。换道具、同一场景内的过渡、触碰和连播保持原来的绘制速度。
     get fps() {
       if (busy()) return 30
+      if (asleep()) return calm() ? 20 : 30
       if (activity === 'idle' && small.act) return 30
       if (activity === 'idle') return small.pace
       if (activity === 'celebrate' && time > 3.42) return 12
       if (['browse', 'view', 'subtitles', 'comments', 'confirm'].includes(activity)) return 15
       return 30
     },
-    // 从此刻起多少秒以内，她身上最多只挪半个像素。只在睡熟以后算，醒着、被点到和换场时是零，每一张都要真画。
+    // 睡着时隔多少秒真画一张就够，中间的从前后两张叠出来。零是每一张都要真画。
     get still() {
-      if (busy() || !(activity === 'sleep' || (activity === 'drowse' && time >= ASLEEP_AT))) return 0
-      const now = state(), step = 1 / 30
-      let k = 1
-      while (k < 10 && moved(now, state((k + 1) * step), (k + 1) * step) < .5) k++
-      return k > 1 ? k * step : 0
+      const k = asleep() && !busy() ? calm() : 0
+      return k > 1 ? k / 20 : 0
     },
   }
 }

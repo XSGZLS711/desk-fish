@@ -14,11 +14,12 @@ import { weld } from '../desktop3d/weld.mjs'
 import { clock, read, renderer } from './harness.mjs'
 
 // 只替换图形设备、输入素材和骨骼摆放。两个网格故意共用几何体和贴图，模拟模型与描边。
-// seed 决定站着时什么时候换重心、手放哪，每次跑都一样。shift 是第几次屏幕刷新早到或晚到几毫秒。
-function stageLab(seed = 14, shift = () => 0) {
+// seed 决定站着时什么时候换重心、手放哪，每次跑都一样。
+// shift 是第几次屏幕刷新早到或晚到几毫秒，late 是刷新以后过几毫秒才轮到页面。
+function stageLab(seed = 14, { shift = () => 0, late = 0 } = {}) {
   const time = clock(), window = new EventTarget(), document = new EventTarget()
   // frames 是真画的，shown 是换到画布上的，zzz 是单独挪符号的那几次。
-  const frames = [], shown = [], zzz = [], freed = [], failures = []
+  const frames = [], shown = [], zzz = [], woken = [], freed = [], failures = []
   const canvas = Object.assign(new EventTarget(), { clientWidth: 240, clientHeight: 280 })
   const track = (value, name) => value.addEventListener('dispose', () => freed.push(name))
   class GLTFLoader {
@@ -66,7 +67,8 @@ function stageLab(seed = 14, shift = () => 0) {
     requestAnimationFrame(fn) {
       let tick = Math.floor(time.now() * .06)
       while (tick / .06 + shift(tick) <= time.now()) tick++
-      return time.setTimeout(() => fn(time.now()), tick / .06 + shift(tick) - time.now())
+      const at = tick / .06 + shift(tick)
+      return time.setTimeout(() => { woken.push(tick); fn(at) }, at + late - time.now())
     },
     T: { ...three, WebGLRenderer }, GLTFLoader, inbetween, lightDesk, weld,
     player: initial => { let n = 0; return player(initial, { random: () => n++ === 1 ? (seed + .5) / 1000 : .5 }) },
@@ -79,7 +81,7 @@ function stageLab(seed = 14, shift = () => 0) {
     },
   })
   const start = options => create(canvas, { initial: 'sleep', onFailure: error => failures.push(error), ...options })
-  return { start, time, window, document, canvas, frames, shown, zzz, failures, freed }
+  return { start, time, window, document, canvas, frames, shown, zzz, woken, failures, freed }
 }
 
 test('睡眠和浏览减少绘制且保持原节奏，摸头和换道具立即提速，结束后回落', async () => {
@@ -110,40 +112,42 @@ test('睡眠和浏览减少绘制且保持原节奏，摸头和换道具立即�
   stage.dispose()
 })
 
-test('睡着时每秒换三十张，她只有呼吸时大半是叠出来的，抖耳朵和蹭鲸鱼时张张真画，zzz 每一张都往前飘', async () => {
-  const { start, time, frames, shown, zzz } = stageLab()
+test('睡着时每秒换二十张，她只有呼吸时大半是叠出来的；抖耳朵和蹭鲸鱼时三十张，张张真画。zzz 每一张都往前飘', async () => {
+  const { start, time, frames, shown, zzz, failures } = stageLab()
   const stage = await start({ initial: 'sleep' })
   let now = 0
-  const spans = [[1, 3.4, 'calm', '只有呼吸'], [3.67, 3.83, 'fast', '抖耳朵'], [5, 8.2, 'calm', '抖完'], [8.5, 9.1, 'fast', '往鲸鱼上蹭'], [13, 20, 'calm', '蹭完']]
-  for (const [from, to, pace, what] of spans) {
+  const spans = [[1, 3.4, 20, '只有呼吸'], [3.67, 3.8, 30, '抖耳朵'], [5, 8, 20, '抖完'], [8.55, 9.15, 30, '往鲸鱼上蹭'], [13, 20, 20, '蹭完']]
+  for (const [from, to, fps, what] of spans) {
     time.advance(1000 * (from - now))
     const drawn = frames.length, seen = shown.length, moved = zzz.length
     time.advance(1000 * (to - from))
     now = to
-    const rate = list => list / (to - from), real = rate(frames.length - drawn)
-    assert.ok(Math.abs(rate(shown.length - seen) - 30) < 2.2, `${what}时每秒换 ${rate(shown.length - seen).toFixed(1)} 张`)
-    if (pace === 'fast') assert.ok(frames.length - drawn >= shown.length - seen, `${what}时要张张真画`)
+    const pictures = shown.length - seen, real = (frames.length - drawn) / (to - from)
+    assert.ok(Math.abs(pictures - fps * (to - from)) <= 1, `${what}时每秒换 ${(pictures / (to - from)).toFixed(1)} 张`)
+    if (fps === 30) assert.ok(frames.length - drawn >= pictures, `${what}时要张张真画`)
     else {
-      assert.ok(real > 2.9 && real < 7, `${what}时每秒真画 ${real.toFixed(1)} 张`)
+      assert.ok(real > 3 && real < 7, `${what}时每秒真画 ${real.toFixed(1)} 张`)
       const path = zzz.slice(moved)
-      assert.equal(path.length, shown.length - seen, 'zzz 每一张都要挪')
+      assert.equal(path.length, pictures, 'zzz 每一张都要挪')
       assert.ok(path.every((y, i) => !i || y !== path[i - 1]))
     }
   }
   // 稍后的那一张画的是稍后的姿势，不是眼前的。
-  assert.ok(frames.some(({ elapsed }, i) => i && elapsed - frames[i - 1].elapsed > .3))
+  assert.ok(frames.some(({ elapsed }, i) => i && elapsed - frames[i - 1].elapsed > .25))
+  assert.deepEqual(failures, [])
   stage.dispose()
 })
 
-test('屏幕刷新早晚差两毫秒，画面照样隔两次刷新换一张，不会一张多停、一张少停', async () => {
-  for (const order of [0, 1, 2, 3, 4]) for (const start of [0, 3, 8, 13]) {
-    const lab = stageLab(14, tick => tick * order % 5 - 2)
-    lab.time.advance(start)
-    const stage = await lab.start({ initial: 'sleep' })
-    lab.time.advance(8000)
-    const ticks = lab.shown.slice(2).map(at => Math.round(at * .06))
-    assert.ok(ticks.length > 230)
-    assert.deepEqual(new Set(ticks.slice(1).map((tick, i) => tick - ticks[i])), new Set([2]))
+test('屏幕刷新有早有晚，每两张之间隔的次数也一样，换一张只醒一次', async () => {
+  // 睡着时隔三次刷新换一张，查资料时隔两次。在 Mac 上，刷新十几毫秒以后才轮到页面。
+  for (const [initial, gap] of [['sleep', 3], ['research', 2]]) for (const late of [0, 8, 15]) for (const order of [0, 1, 2, 3, 4]) {
+    const { start, time, shown, woken } = stageLab(14, { shift: tick => tick * order % 5 - 2, late })
+    const stage = await start({ initial })
+    time.advance(3300)
+    const ticks = shown.slice(1).map(at => Math.round((at - late) * .06))
+    assert.ok(ticks.length > 60)
+    assert.deepEqual(new Set(ticks.slice(1).map((tick, i) => tick - ticks[i])), new Set([gap]), `晚 ${late} 毫秒`)
+    assert.ok(woken.length - ticks.length <= 1, `换了 ${ticks.length} 张，醒了 ${woken.length} 次`)
     stage.dispose()
   }
 })
