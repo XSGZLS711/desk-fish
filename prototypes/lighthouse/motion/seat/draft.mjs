@@ -1,4 +1,5 @@
 // 真的在翻译时，她在画桌上一行行写译稿。写到哪一行只是演出，不代表进度，也不读取文件内容。
+// 本子和原稿一直摆在桌上，写好的、没写完的也都留着，不凭空多出来，也不凭空不见。闲着时她在本子上画一颗星。
 // 坐标和画桌组一致：正 X 是她的左手边，正 Z 朝桌子里侧，单位米。
 import * as T from 'three'
 import {phase} from '@desk/room3d/actor/steps.mjs'
@@ -7,18 +8,26 @@ import {restHand} from '@desk/desktop3d/desk-hands.mjs'
 import {grips} from '@desk/hands/grips.mjs'
 import {place as onto} from '@desk/hands/rig.mjs'
 import {draw} from '../../art/kit.mjs'
+import {papers,finished} from '../../art/workbench/papers.mjs'
 const V=(...p)=>new T.Vector3(...p)
 const {sin,cos,PI,min,max}=Math
 const mix=(a,b,t)=>a+(b-a)*t
 const pulse=(t,a,b,c,d)=>phase(t,a,b)*(1-phase(t,c,d))
 const reach=2.68                       // 从笔座取笔到落笔，还笔走同样久
 // 桌沿在她面前向里凹，右手伸直又只到 z=.42。字写在这一条里，信头占够不着的上半页。
-const level=.4098,slant=.15
-const width=.186,depth=.165,margin=.028,head=.088,line=.148,gap=.0125
-const first=V(.008,level,.383)         // 第一行开头
+const top=.405,level=.4098             // 桌面，和本子的纸面
+const {w:width,d:depth,yaw:slant}=papers.pad,margin=.028,head=.088,line=.148,gap=.0125
 const along=V(-cos(slant),0,sin(slant)),down=V(-sin(slant),0,-cos(slant))
-const middle=first.clone().addScaledVector(along,width/2-margin).addScaledVector(down,depth/2-head)
-const pile=V(-.13,.4062,.757),askew=.11 // 写好的收在桌子里侧，画纸和笔记本之间
+const middle=V(papers.pad.x,level,papers.pad.z)
+// 纸上的一点：离左边多远，离上边多远。
+const onPage=(x,y)=>middle.clone().addScaledVector(along,x-width/2).addScaledVector(down,y-depth/2)
+/** 桌上一点正落在本子上的哪里，出了本子就停在纸边。 */
+export function onPad(x,z) {
+  const p=V(x,level,z).sub(middle)
+  return onPage(min(width,max(0,p.dot(along)+width/2)),min(depth,max(0,p.dot(down)+depth/2)))
+}
+const pile=V(finished.x,top,finished.z),askew=finished.yaw
+const thin=.0009,stack=n=>top+.0006+thin*min(6,n) // 一张算多厚。已经放了 n 张，再来一张躺在多高
 const lap=V(0,level+.0004,.325)         // 举起之前拖到身前正中，近身那边伸出桌沿
 const tilt=1.30                        // 举稿时纸面立起多少
 const palmHeight=.2*grips.press.wrist[1] // 手搁在纸上时手腕离纸多高
@@ -69,7 +78,23 @@ function scribble(row,u) {
 }
 function pointAt(row,u) {
   const {x,y}=scribble(row,u)
-  return first.clone().addScaledVector(along,line*u+x).addScaledVector(down,gap*row-y)
+  return onPage(margin+line*u+x,head+gap*row-y)
+}
+// 闲着时画的四芒星，落在第三行段末空出来的地方，上下两行字都碰不到它。描到 t（0 到 1）时在纸上哪里。
+export const doodle={u:.80,row:2,r:.0076}
+const starAt=t=>{
+  const point=i=>{
+    const a=i*PI/4,r=i%2?.37*doodle.r:doodle.r
+    return [margin+line*doodle.u+r*sin(a),head+gap*doodle.row-r*cos(a)]
+  }
+  const i=Math.floor(t*8),u=t*8-i,q=.65*u+.35*phase(u,0,1),a=point(i),b=point(i+1)
+  return [mix(a[0],b[0],q),mix(a[1],b[1],q)]
+}
+/** 画星星时的笔尖。 */
+export function markAt(t) {
+  const tip=onPage(...starAt(t))
+  tip.y+=.0006
+  return tip
 }
 // 笔尖。抬笔时离纸将近一厘米，回行走一个浅弧。
 function tipAt({kind,row,u,lift,next,think}) {
@@ -93,22 +118,31 @@ const hands=t=>{
     grip:phase(t,...take),up,held:pulse(t,...clip),shove:pulse(t,5.95,6.3,6.35,6.9)}
 }
 
+// 桌上眼下的样子，她离座、画面收回以后也留着：写好几页，本子上那一页写到哪、是哪份稿子的，星星画了多少。
+export const onDesk=()=>({pages:0,page:null,star:0})
+
 /** 写稿的先后。取笔、写、换页、还笔各走自己的钟，want 是眼下这份活，没有就收工。 */
-export function writer() {
-  let mode='rest',clock=0,w=0,from={age:0,ink:0},job=null,given=null,wrote=false,pages=0,show=false,last=script(0),mixed=0
+export function writer(desk=onDesk()) {
+  let mode='rest',clock=0,w=0,from={age:0,ink:0},job=null,given=null,wrote=false,show=false,last=script(0),mixed=0
   function enter(next){mode=next;clock=0}
+  // 本子上写着另一份稿子。
+  const other=()=>!!desk.page&&desk.page.id!==job.id
+  // 最上面那一页收走了，露出底下空白的一页。
+  function clear(){desk.pages++;desk.page=null;desk.star=w=0;from={...from,ink:0};last=script(0)}
   function step(dt,want,star) {
     clock+=dt
     const same=!!want&&want.id===job?.id,deliver=same&&want.activity==='deliver'
     if(mode==='rest') {
       if(want&&want.id!==given) {
-        // 正画着星星时来了译稿，从笔停下的地方接过去。
-        from=star;job=want;w=0;wrote=show=false
+        // 正画着星星时来了译稿，从笔停下的地方接过去。上回写了一半的还是这一份就接着写，不是就先翻过去。
+        from=star;job=want;w=desk.page?.w??0;wrote=show=false
+        last=script(w)
+        if(other())last={...last,lift:1}
         enter('fetch')
       }
     } else if(mode==='fetch') {
-      if(!want){from={...from,age:min(reach,from.age+clock)};last=script(0);enter('back')}
-      else if(clock>=max(.9,reach-from.age)){job=want;enter('write')}
+      if(!want){from={...from,age:min(reach,from.age+clock)};enter('back')}
+      else if(clock>=max(.9,reach-from.age)){job=want;enter(other()?'turn':'write')}
     } else if(mode==='write') {
       const now=script(w)
       let stop=total
@@ -125,27 +159,30 @@ export function writer() {
         if(deliver||!want){show=deliver;given=deliver?job.id:null;from={...from,age:reach};enter('back')}
         else enter('turn')
       }
+      // 停在看原稿、想词的半路时，下回直接换行接着写。
+      const {kind,at,time}=plan.findLast(part=>w>=part.at)
+      desk.page=w?{id:job.id,w:kind==='check'||kind==='think'?at+time:w}:null
     } else if(mode==='turn') {
       if(clock>=turning) {
-        pages++;w=0;last=script(0)
+        clear()
         if(want){if(!same)wrote=false;job=want;enter('write')}
         else{from={...from,age:reach};enter('back')}
       }
     } else if(clock>=(show?shown:from.age+.4)) {
-      if(show)pages++
-      from={...from,age:0};show=false;w=0
+      if(show)clear()
+      from={...from,age:0};show=false
       enter('rest')
     }
     const settle=1-phase(clock,0,.35)
-    const page=mode==='write'?script(w):mode==='fetch'?script(0):mode==='turn'
+    const page=mode==='write'?script(w):mode==='fetch'?last:mode==='turn'
       ?{...last,kind:'turn',lift:mix(last.lift,1,1-settle),think:last.think*settle,check:last.check*settle,next:phase(clock,.5,1.7)}
       :{...last,think:last.think*settle,check:last.check*settle}
     const offer=mode==='back'&&show?clock:0
-    // 从星星那边挪到第一行。还笔时留在最后写到的地方。
+    // 从星星那边挪到要写的地方。还笔时留在最后写到的地方。
     if(mode==='fetch')mixed=phase(clock,0,.9)
     else if(mode==='write')mixed=1
     return {
-      busy:mode!=='rest',ink:from.ink,pages,page,offer,turn:mode==='turn'?clock:0,mix:mixed,hold:hands(offer),
+      busy:mode!=='rest',ink:from.ink,pages:desk.pages,page,offer,turn:mode==='turn'?clock:0,mix:mixed,hold:hands(offer),
       age:mode==='rest'?0:mode==='fetch'?min(reach,from.age+clock):mode==='back'?max(0,from.age-clock):reach,
       ready:same&&(wrote||mode==='back'),
       complete:same&&(want.activity==='receive'?mode==='write':want.activity==='deliver'&&offer>=thanked),
@@ -154,8 +191,8 @@ export function writer() {
   return {step}
 }
 
-// 信头是蓝底金星，下面一道虚线。写好的页把笔迹也画进去，举起来时跟着纸面一起弯。
-function sheet(rows,until=0) {
+// 信头是蓝底金星，下面一道虚线。写好的页把笔迹和星星也画进去，举起来时跟着纸面一起弯。
+function sheet(rows,until=0,star=0) {
   return draw(512,Math.round(512*depth/width),(c,w,h)=>{
     const k=w/width
     c.fillStyle='#fffaf0';c.fillRect(0,0,w,h)
@@ -182,6 +219,11 @@ function sheet(rows,until=0) {
       }
       c.stroke()
     }
+    if(star) {
+      c.beginPath()
+      for(let i=0;i<=240*star;i++)c.lineTo(...starAt(i/240).map(v=>v*k))
+      c.stroke()
+    }
   })
 }
 function source() {
@@ -196,11 +238,12 @@ function source() {
   })
 }
 
-export function manuscript(desk) {
+// left 是上回留下的桌面，照原样摆出来。
+export function manuscript(desk,left=onDesk()) {
   const group=new T.Group()
-  group.name='正在写的译稿';group.visible=false
+  group.name='译稿和原稿'
   desk.add(group)
-  const paper=map=>new T.MeshStandardMaterial({map,roughness:.87,side:T.DoubleSide,alphaHash:true})
+  const paper=map=>new T.MeshStandardMaterial({map,roughness:.87,side:T.DoubleSide})
   const blank=sheet(0)
   function board(w,h,d,map) {
     const m=new T.Mesh(new T.BoxGeometry(w,h,d),paper(map))
@@ -209,29 +252,37 @@ export function manuscript(desk) {
   }
   // 纸面朝上的长方体，贴图上沿在桌子里侧。她从桌子另一边读，左右跟着转半圈。
   const place=(o,p,yaw)=>{o.position.copy(p);o.rotation.set(0,PI+yaw,0);return o}
-  const pad=place(board(width,.0042,depth,blank),middle.clone().setY(level-.0021),slant)
-  const copy=place(board(.148,.0032,.187,source()),V(.178,.4116,.507),-.2)
-  const under=place(board(.148,.0026,.187,source()),V(.186,.4088,.512),-.12)
+  const pad=place(board(width,level-top,depth,blank),middle.clone().setY((level+top)/2),slant)
+  const {x,z,yaw,w,d}=papers.source,original=source()
+  const copy=place(board(w,.0012,d,original),V(x,top+.0018,z),yaw)
+  const under=place(board(w,.0012,d,original),V(x+.005,top+.0006,z+.002),yaw-.05)
   group.add(pad,copy,under)
 
-  // 正在写的字沿笔尖长出来，和笔用同一条路径。
-  const step=230,stroke=[],faces=[]
-  const starts=lengths.map((size,row)=>{
-    const start=faces.length
-    for(let i=0;i<=step*size;i++) {
-      const u=i/step,p=pointAt(row,u),side=pointAt(row,u+.002).sub(pointAt(row,max(0,u-.002)))
-      side.set(side.z,0,-side.x).setLength(.00082)
-      const n=stroke.length/3
-      stroke.push(p.x+side.x,p.y+.0003,p.z+side.z,p.x-side.x,p.y+.0003,p.z-side.z)
-      if(i)faces.push(n-2,n-1,n,n,n-1,n+1)
-    }
-    return start
-  })
-  const geometry=new T.BufferGeometry()
-  geometry.setAttribute('position',new T.Float32BufferAttribute(stroke,3));geometry.setIndex(faces)
-  const ink=new T.Mesh(geometry,new T.MeshBasicMaterial({color:0x294780,side:T.DoubleSide,depthWrite:false}))
-  ink.name='译稿上的字';ink.frustumCulled=false
-  group.add(ink)
+  // 正在写的字、正在描的星沿笔尖长出来，和笔用同一条路径。
+  const step=230,round=240
+  function ribbon(name,paths) {
+    const points=[],faces=[]
+    const starts=paths.map(({at,count})=>{
+      const start=faces.length
+      for(let i=0;i<=count;i++) {
+        const p=at(i),side=at(i+.46).sub(at(i-.46))
+        side.set(side.z,0,-side.x).setLength(.00082)
+        const n=points.length/3
+        points.push(p.x+side.x,p.y+.0003,p.z+side.z,p.x-side.x,p.y+.0003,p.z-side.z)
+        if(i)faces.push(n-2,n-1,n,n,n-1,n+1)
+      }
+      return start
+    })
+    const geometry=new T.BufferGeometry()
+    geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));geometry.setIndex(faces)
+    geometry.setDrawRange(0,0)
+    const ink=new T.Mesh(geometry,new T.MeshBasicMaterial({color:0x294780,side:T.DoubleSide,depthWrite:false}))
+    ink.name=name;ink.frustumCulled=false
+    group.add(ink)
+    return {geometry,starts}
+  }
+  const text=ribbon('译稿上的字',lengths.map((size,row)=>({count:step*size,at:i=>pointAt(row,max(0,i/step))})))
+  const mark=ribbon('稿纸上的星',[{count:round,at:i=>onPage(...starAt(i/round))}])
 
   // 离开本子的那一页。两张轮着用，一张在手上时，另一张躺在成稿堆顶。
   const leaves=[0,1].map(()=>{
@@ -245,19 +296,21 @@ export function manuscript(desk) {
     flat.morphTargetsRelative=true
     flat.morphAttributes.position=[new T.Float32BufferAttribute(curl,3),new T.Float32BufferAttribute(bow,3)]
     const leaf=new T.Mesh(flat,paper(blank))
+    leaf.name='写好的一页'
     leaf.castShadow=leaf.receiveShadow=true;leaf.visible=false
     leaf.userData.map=null
     desk.add(leaf)
     return leaf
   })
-  const heap=place(board(width,.006,depth,blank),pile.clone(),askew+.04)
+  const heap=place(board(width,1,depth,blank),pile.clone(),askew+.04)
+  heap.name='写好的一摞'
   heap.visible=false
   desk.add(heap)
-  let shown=0,number=-1
+  let number=-1
 
-  function write(leaf,{row,u}) {
+  function write(leaf,{row,u},star) {
     leaf.userData.map?.dispose()
-    leaf.material.map=leaf.userData.map=sheet(row,u)
+    leaf.material.map=leaf.userData.map=sheet(row,u,star)
   }
   // 手里这张纸的位置。t 是换页或交稿走到哪一步。
   function hold(state) {
@@ -265,44 +318,44 @@ export function manuscript(desk) {
     const up=showing(state.offer),spin=phase(state.offer,...swing)
     const near=pulse(state.offer,...pull),lay=mix(slant,askew,glide)*(1-near)*(1-up),yaw=PI*(1-spin)+lay
     const q=new T.Quaternion().setFromEuler(new T.Euler(tilt*up,yaw,0,'XYZ'))
-    const top=pile.clone().setY(pile.y+.0034+.0011*min(5,state.pages))
-    const p=middle.clone().setY(level+.0004).lerp(lap,near).lerp(V(0,.512,.262),up).lerp(top,glide)
+    const p=middle.clone().setY(level+.0004).lerp(lap,near).lerp(V(0,.512,.262),up).lerp(pile.clone().setY(stack(state.pages)),glide)
     p.x+=.02*sin(PI*spin)
     p.y+=.024*sin(PI*glide)+.012*sin(PI*spin)
     return {p,q,yaw,lay,spin,glide,up}
   }
-  function update(dt,state,wanted) {
-    const target=wanted||state?.busy?1:0
-    shown=target>shown?min(1,shown+dt/1.1):max(0,shown-dt/.8)
-    group.visible=shown>0
-    // 新稿坐下时飘落到桌上，收工后飘走。写好的留在桌子里侧。
-    const fall=phase(shown,0,1)
-    group.position.set(0,.13*(1-fall),.03*(1-fall))
-    for(const {material} of [pad,copy,under])material.opacity=min(1,shown*1.6)
-    ink.visible=shown>.5
-    if(state) {
-      const {row,u}=state.page
-      const away=state.turn>0||state.offer>swing[0]
-      if(state.busy)geometry.setDrawRange(0,away||state.mix<1?0:starts[row]+6*Math.round(step*u))
-      const leaf=leaves[state.pages%2],resting=leaves[(state.pages+1)%2]
-      if(away) {
-        if(number!==state.pages){write(leaf,state.page);number=state.pages}
-        const {p,q,yaw,spin,glide,up}=hold(state)
-        leaf.visible=true
-        leaf.position.copy(p);leaf.quaternion.copy(q);leaf.userData.yaw=yaw
-        leaf.morphTargetInfluences[0]=sin(PI*glide)*(1-spin)
-        leaf.morphTargetInfluences[1]=up
-      } else leaf.visible=false
-      resting.visible=state.pages>0
-      if(state.pages&&!away) {
-        const top=pile.y+.0034+.0011*min(5,state.pages-1)
-        resting.position.set(pile.x,top,pile.z);resting.rotation.set(0,resting.userData.yaw??PI+askew,0)
-        resting.morphTargetInfluences.fill(0)
-      }
-      heap.visible=state.pages>1
-      heap.scale.y=.3+.16*min(5,state.pages)
-      heap.position.y=pile.y-.0012+.0006*min(5,state.pages)
+  const draws=star=>mark.geometry.setDrawRange(0,6*Math.round(round*star))
+  const writes=({row,u})=>text.geometry.setDrawRange(0,text.starts[row]+6*Math.floor(step*u+1e-6))
+  // 堆顶那一张，和它底下的一摞。
+  function settle(pages) {
+    const height=stack(pages)-thin,resting=leaves[(pages+1)%2]
+    resting.visible=pages>0
+    resting.position.copy(pile).setY(height);resting.rotation.set(0,resting.userData.yaw??PI+askew,0)
+    resting.morphTargetInfluences.fill(0)
+    heap.visible=pages>1
+    heap.scale.y=height-top-.0002
+    heap.position.y=(height+top-.0002)/2
+  }
+  draws(left.star);settle(left.pages)
+  if(left.page)writes(script(left.page.w))
+  if(left.pages)write(leaves[(left.pages+1)%2],{row:lengths.length},0)
+  // 她在桌边时逐格摆，star 是本子上那颗星画了多少。离座以后都留在原处。
+  function update(state,star) {
+    const away=state?.turn>0||state?.offer>swing[0]
+    draws(away?0:star)
+    if(!state)return
+    const {pages,page}=state
+    if(away)text.geometry.setDrawRange(0,0)
+    else if(state.busy)writes(page)
+    const leaf=leaves[pages%2]
+    leaf.visible=away
+    if(away) {
+      if(number!==pages){write(leaf,page,star);number=pages}
+      const {p,q,yaw,spin,glide,up}=hold(state)
+      leaf.position.copy(p);leaf.quaternion.copy(q);leaf.userData.yaw=yaw
+      leaf.morphTargetInfluences[0]=sin(PI*glide)*(1-spin)
+      leaf.morphTargetInfluences[1]=up
     }
+    settle(pages)
   }
   // 双手扶在纸的两侧。放平时按住近身的两角，再绕到纸边底下夹住，举起来以后四指扶在朝外的一面，拇指在自己这一面。
   // 纸还斜着时夹在上角、手指顺着纸面朝外，立直以后滑到两边中间，手腕一路都跟着小臂。
@@ -322,9 +375,9 @@ export function manuscript(desk) {
   return {update,grip}
 }
 
-// 扶着本子左缘的手。换页时顺势往里一推，纸自己滑过去。交稿时往右一拨，稿子就转过来了。
-export function steady({turn,offer}) {
+// 扶着本子左缘的手。换页时顺势往里一推，纸自己滑过去。交稿时往右一拨，稿子就转过来了。press 是手指按着纸多少。
+export function steady({turn=0,offer=0}={}) {
   const nudge=pulse(turn,.12,.5,.62,1.35),twist=pulse(offer,.32,.92,1,1.5)
-  return {wrist:V(.070-.036*twist,level+palmHeight+.010*(nudge+twist),.283+.026*nudge+.016*twist),palm:restHand('L',.44+.3*twist)}
+  return {press:1-max(nudge,twist),wrist:V(.070-.036*twist,level+palmHeight+.010*(nudge+twist),.283+.026*nudge+.016*twist),palm:restHand('L',.44+.3*twist)}
 }
 export {tipAt}

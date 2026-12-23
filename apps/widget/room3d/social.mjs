@@ -1,6 +1,6 @@
-// 沿用桌边的读信、按键和划屏动作，站着捧手机和平板。房间里的人会转身，握点要先从世界坐标
-// 转回站姿模型的局部空间，再由同一副骨骼求出两肘的位置。坐着、躺着看平板时，整套捧法跟着上身搬过去。
-// 什么时候拿起、换着用、放下由灯塔画室的 motion/device.mjs 决定，这里只给某一刻的姿势。
+// 沿用桌边的读信、按键和划屏动作，站着捧手机和平板。平板和手机一直是屋里的东西，这里只给拿着看的样子：
+// 东西在她身前哪儿、朝哪，两手握在它身上的什么地方，都在人物自己的坐标里。
+// 去哪儿拿、什么时候放下由灯塔画室的 motion/device.mjs 决定。
 import { BackSide, DoubleSide, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { motion, smooth } from '../desktop3d/motion.mjs'
 import { devices } from '../desktop3d/devices.mjs'
@@ -8,15 +8,12 @@ import { phoneReaction } from '../desktop3d/conversation.mjs'
 import { viewing, scroll, gripTablet } from '../desktop3d/viewing.mjs'
 import { invitation } from '../desktop3d/sharing.mjs'
 import { Hand } from '../hands/rig.mjs'
-import { rotate } from './actor/rig.mjs'
 
 const phoneActions = new Set(['message', 'write', 'waitReply', 'reply'])
 const offer = invitation()
 const replyAt = 2.27
-// 手机原件是桌边啾啾用的，站在屋里按床头那只手机的大小拿。
+// 手机原件是桌边啾啾用的，屋里的小一号。
 const handset = .655
-const point = (x, y, z) => new Vector3(x, y, z)
-const rotation = node => node.getWorldQuaternion(new Quaternion())
 
 function sample(activity, t) {
   const typing = phoneActions.has(activity) && activity !== 'message'
@@ -38,103 +35,93 @@ function pose({ activity, t, previous, mix }) {
   return next
 }
 
-// 从低处取起，等掌心拢到边框再显出机身。淡入时保留深度测试，
-// 屏幕和后盖照常遮挡彼此。所有材料随场景回收。
-function reveal(device) {
-  const materials = new Set()
-  let last = 1
+// 屏幕和后盖照常遮挡彼此。有实体外壳的双面材质用背面投影，避免屏幕与背盖互相投下斑点，
+// 也复用房间开场已有的深度程序。影子只由大的外壳投，镜头、按键和扬声孔太小，看不出来。
+function solid(device, casts) {
   device.traverse(node => {
     if (!node.isMesh) return
-    node.castShadow = node.receiveShadow = true
-    for (const m of Array.isArray(node.material) ? node.material : [node.material]) {
-      m.alphaHash = true
-      // 显示仍保留双面。手机和平板都有实体外壳，和人物一样用背面投影，
-      // 避免屏幕与背盖互相投下斑点，也复用房间开场已有的深度程序。
-      if (m.side === DoubleSide) m.shadowSide = BackSide
-      materials.add(m)
-    }
+    node.frustumCulled = true
+    node.castShadow = casts(node)
+    node.receiveShadow = true
+    for (const m of Array.isArray(node.material) ? node.material : [node.material]) if (m.side === DoubleSide) m.shadowSide = BackSide
   })
-  return amount => {
-    device.visible = amount > 0
-    // 手机收回时床头重新使用同一份材质。
-    const opacity = amount || 1
-    if (last === opacity) return
-    for (const m of materials) m.opacity = opacity
-    last = opacity
-  }
 }
 
-export function createSocial({ rig, phone }) {
+// pack 把不动的小零件并到一起，留下 keep 点名的几件。画室一直摆着平板，零件不能一件件画。
+export function createSocial({ rig, phone, pack }) {
   const { root, bones } = rig
   const tablet = root.getObjectByName('Tablet')
+  tablet.scale.setScalar(1)
+  pack?.(tablet, name => name.startsWith('纸船_·_') || name === '播放进度_·_高亮' || name === '当前时刻')
   const pad = viewing(tablet)
   const holdPhone = devices(root, { phone }, 'handset')
-  const showPad = reveal(tablet), showPhone = reveal(phone)
+  phone.scale.setScalar(handset)
+  solid(tablet, node => /^(平板 · (银色切边|雾蓝铝)|液晶屏)/.test(node.material.name))
+  solid(phone, node => /_[13]$/.test(node.name))
+  // 没人看的时候屏幕是黑的，画面收起来。
+  const picture = [], glass = []
+  tablet.traverse(node => {
+    const name = node.material?.name ?? ''
+    if (name.startsWith('屏幕 · ')) picture.push(node)
+    if (name.startsWith('液晶屏')) glass.push({ material: node.material, color: node.material.color.clone(), emissive: node.material.emissive.clone() })
+  })
+  let lit = null
+  function light(on) {
+    if (lit === on) return
+    lit = on
+    for (const node of picture) node.visible = on > .5
+    for (const { material, color, emissive } of glass) {
+      material.color.setHex(0x10142a).lerp(color, on)
+      material.emissive.setHex(0x05070f).lerp(emissive, on)
+    }
+  }
+
   // 拿稳时的手势。手从空着到拿稳，中间的样子由 hands 调和。
   const grasp = { L: new Hand(), R: new Hand() }
-
-  function usePhone(p, amount, lift) {
-    phone.scale.setScalar(handset)
-    holdPhone(p, grasp, (side, wrist, pole, palm) => {
-      const grip = side === 'L' ? 1 : smooth(p.compose / .78)
-      if (!grip) return
-      wrist.y -= lift
-      rig.hold(side, wrist, palm, amount * grip)
-    })
-    phone.position.y -= lift
+  // 握点换到东西自己的坐标里。东西挪到哪，手跟到哪。
+  function grip(device, wrist, palm, weight = 1) {
+    const back = device.quaternion.clone().invert()
+    return { at: wrist.sub(device.position).applyQuaternion(back), turn: back.multiply(palm), weight }
   }
+  const lay = (device, hands, p) => ({ at: device.position.clone(), turn: device.quaternion.clone(), hands, p })
 
-  // place 是上身此刻相对站着时的样子：绕 from 转过 turn，再落到 to。都在人物自己的坐标里。
-  // reach 把手从眼下的姿势送到握点，不给就直接在关节上混合。
-  function usePad(p, amount, lift, place, reach = rig.hold) {
-    tablet.scale.setScalar(1)
-    tablet.position.copy(rig.tablet.position)
-    tablet.position.y += .101 + .012 * p.breath - lift
-    tablet.quaternion.copy(rig.tablet.quaternion)
-    const grip = pad(p)
-    const centre = tablet.getWorldPosition(point())
-    const inverse = rotation(root).invert()
-    // 桌边算出的握点是从屏幕中心起、按人物单位量的偏移。这里只旋转偏移，
-    // 不再按房间的米制缩放一次。
-    const wrists = ['L', 'R'].map(side => grip.wrist(side).sub(centre).applyQuaternion(inverse).add(tablet.position))
-    const palms = ['L', 'R'].map(side => grip.palm(side).premultiply(inverse))
-    if (place) {
-      for (const v of [tablet.position, ...wrists]) v.sub(place.from).applyQuaternion(place.turn).add(place.to)
-      for (const q of [tablet.quaternion, ...palms]) q.premultiply(place.turn)
-    }
-    for (const [i, side] of ['L', 'R'].entries()) reach(side, wrists[i], palms[i], amount)
-    if (p.reach > .0001) scroll(p, {
-      tablet, bones,
-      hold(side, wrist, pole, palm) {
-        rig.hold(side, root.worldToLocal(wrist), inverse.clone().multiply(palm), amount)
-      },
-    })
-    gripTablet(p, grasp)
-  }
-
-  // full 是拿稳了几成。手先抬起来，掌心拢到边框时东西才显出来。
-  function hands(action, full, place, reach) {
-    const usingPhone = phoneActions.has(action.activity)
-    const opacity = smooth((full - .45) / .36)
-    showPhone(usingPhone ? opacity : 0)
-    showPad(usingPhone ? 0 : opacity)
-    if (!full) return
-    const p = pose(action)
-    // 坐着、躺着时平板下面就是膝盖和被子：从上面落到位，抬头时也不往下沉。
-    if (place) p.cradle = .95
-    const amount = smooth(full / .55)
-    const lift = (place ? -.1 : .132) * (1 - full)
-    if (usingPhone) {
-      usePhone(p, amount, lift)
-      phone.visible = opacity > 0
-    } else {
-      usePad(p, amount, lift, place, reach)
-    }
+  function usePhone(p) {
+    const hands = {}
+    phone.position.set(0, 0, 0)
+    phone.quaternion.identity()
+    holdPhone(p, grasp, (side, wrist, pole, palm) => { hands[side] = { wrist, palm } })
     // 只读信时右手空着，打字才过来扶手机。
-    const right = usingPhone ? smooth(p.compose / .78) : 1
-    rig.hands.L.toward(grasp.L, amount)
-    rig.hands.R.toward(grasp.R, amount * right)
+    for (const side of ['L', 'R']) hands[side] = grip(phone, hands[side].wrist, hands[side].palm, side === 'L' ? 1 : smooth(p.compose / .78))
+    return lay(phone, hands, p)
   }
+  function usePad(p) {
+    tablet.position.copy(rig.tablet.position)
+    tablet.position.y += .101 + .012 * p.breath
+    tablet.quaternion.copy(rig.tablet.quaternion)
+    root.updateWorldMatrix(true, false)
+    const held = pad(p), centre = tablet.position.clone()
+    // 桌边算出的握点是从屏幕中心起、按人物单位量的世界偏移。这里只旋转偏移，不再按房间的米制缩放一次。
+    const middle = tablet.getWorldPosition(new Vector3()), inverse = root.getWorldQuaternion(new Quaternion()).invert()
+    const hands = {}
+    for (const side of ['L', 'R']) hands[side] = grip(tablet, held.wrist(side).sub(middle).applyQuaternion(inverse).add(centre),
+      inverse.clone().multiply(held.palm(side)))
+    gripTablet(p, grasp)
+    return lay(tablet, hands, p)
+  }
+  // 这一刻拿着看的样子。seated 是坐着、躺着看的程度：平板下面就是膝盖和被子，抬头时也不往下沉。
+  function hold(action, seated = 0) {
+    const p = pose(action)
+    if (phoneActions.has(action.activity)) return usePhone(p)
+    p.cradle += (.95 - p.cradle) * seated
+    return usePad(p)
+  }
+  // 平板摆好以后，左手伸到屏幕上划一下。
+  function swipe(p, amount) {
+    if (!(p.reach > .0001)) return
+    const inverse = root.getWorldQuaternion(new Quaternion()).invert()
+    scroll(p, { tablet, bones, hold: (side, wrist, pole, palm) => rig.hold(side, root.worldToLocal(wrist), inverse.clone().multiply(palm), amount) })
+  }
+
   // 先低头看屏幕，再跟着读到的位置转头。等回复真正写入记录才抬眼笑。
   // 眼珠的总偏移由头的转角和 eyes 相加，这里先扣掉头转过的那一份。
   // lean 是坐着、躺着时头原本仰着多少，低头看屏幕从那里算起。
@@ -146,15 +133,11 @@ export function createSocial({ rig, phone }) {
       a[key] = (a[key] ?? 0) + ((next[key] ?? 0) - (a[key] ?? 0)) * full
     }
   }
-  function rest() {
-    showPhone(0)
-    showPad(0)
-  }
   function duration(activity) {
     if (activity === 'message') return 3.55
     if (activity === 'reply') return replyAt + 2.26
     return activity === 'share' ? offer.end : Infinity
   }
-  rest()
-  return { face, hands, rest, duration, pose }
+  light(0)
+  return { items: { tablet, phone }, grasp, hold, swipe, face, light, duration, pose }
 }

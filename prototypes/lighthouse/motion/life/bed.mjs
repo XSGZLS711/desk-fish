@@ -1,5 +1,5 @@
 // 先坐到床前边，撑床转身把脚放到毯下，再靠到压软的枕心。起身前还有一个醒神、回看的间隙。
-// view 为 1 时躺着看平板：被子只拉到腰，两手都在外面，睁着眼。困了降到 0，拉上被子就睡。
+// view 为 1 时躺着看平板：被子只拉到腰，两手都在外面，睁着眼。doze 到 1 就这样抱着平板睡着。
 import {turnOut} from './rising.mjs'
 import {loadSeat} from '../support.mjs'
 import {phase} from '@desk/room3d/actor/steps.mjs'
@@ -18,7 +18,7 @@ const route=[
  [1.87,1,1.226,-.065,-1.37],
  [2.36,-1,1.25,-.062,-PI/2]
 ]
-function body(t,idle,fade,l,variant,exit,out=0,view=0){
+function body(t,idle,fade,l,variant,exit,out=0,view=0,doze=0){
  const s=sitStart(l.spots.bed,route,t,V(1.499,0,-.062),.322,true,out)
  const brace=phase(t,3.39,4.28),pivot=phase(t,3.98,5.32),settle=phase(t,5.12,5.94)
  const recline=mix(phase(t,6.19,7.92),phase(t,5.63,7.32),out)
@@ -27,7 +27,8 @@ function body(t,idle,fade,l,variant,exit,out=0,view=0){
  const cycle=idle%18.34
  const turn=pulse(cycle,4.68,6.42,10.34,12.89)*fade*(1-view)
  const roll=turn+.035*slow
- const awake=(fade<1?1-fade:0)*(1-view)
+ const sleep=1-view*(1-doze)
+ const awake=(fade<1?1-fade:0)*sleep
  s.p.x+=.11*brace+.174*pivot+.11*settle-.018*turn
  s.p.z+=.037*pivot-.021*settle
  s.p.y+=.025*sin(brace*PI)+.018*sin(pivot*PI)+.011*sin(settle*PI)+.005*recline+.0028*breath*recline
@@ -58,14 +59,16 @@ function body(t,idle,fade,l,variant,exit,out=0,view=0){
  s.look=-.17*pulse(t,.18,.74,1.6,2.4)+.22*pulse(t,3.55,4.39,5.62,6.09)
  // 平板收好以前两手放在被头上，起身前先回到被头，把被子推开。
  const rest=view*phase(t,7.18,7.66)*phase(fade,.02,.46)
- Object.assign(s,{brace,pivot,settle,recline,slow,breath,roll,turn,awake,view,rest,
+ Object.assign(s,{brace,pivot,settle,recline,slow,breath,roll,turn,awake,view,sleep,rest,
    cover:{weight,side:roll,breath:breath*weight,peel:s.peel,low:.165*view},
-   free:view===1&&t>=7.62,lean:-1.385*recline,desk:{tilt:-.16,lift:.02,out:.01},
-   phase:awake?'wake':turn>.18?'roll':recline===1?view>.5?'view':'sleep':weight>0?'tuck':s.sit?'settle':'approach'})
+   roomy:t<1.5||recline>.9,spare:t<1.9||t>=(out?7.6:7.02),free:view===1&&t>=7.62,lean:-1.385*recline,
+   desk:{tilt:mix(.4,-.16,recline),lift:mix(.155,.02,recline)+.11*sin(PI*recline**1.4),out:mix(-.045,.01,recline),flat:recline,cup:.5*(1-recline**2),
+     elbows:{L:.6*(1-recline**2),R:.4*(1-recline**2)},both:rest},
+   phase:awake?'wake':turn>.18?'roll':recline===1?sleep<.5?'view':'sleep':weight>0?'tuck':s.sit?'settle':'approach'})
  return s
 }
 function expression(a,s){
- const {at:t,sit,bow,recline:r,settle,slow,breath,roll,turn,awake,view}=s
+ const {at:t,sit,bow,recline:r,settle,slow,breath,roll,turn,awake,sleep}=s
  const lean=pulse(t,3.36,4.27,5.01,5.65)
  const sigh=pulse(t,3.5,4.3,4.65,5.46)*(1-s.out)+.86*s.stretch
  const lie=mix(phase(t,5.98,7.92),phase(t,5.45,7.01),s.out)
@@ -77,13 +80,13 @@ function expression(a,s){
  a.shoulders+=.26*s.leadElbow-.17*s.stretch+.194*lean-.094*r-.28*(s.exitTwist??0)
  a.pitch=mix(a.pitch+.27*s.pull+.183*bow+.121*sit-.174*sigh,-1.385+.089*turn+.042*slow+.163*waking,lie)
  a.yaw=mix(a.yaw-.19*s.pull+.206*lean-.41*(s.exitTwist??0),-.143-.181*turn+.043*slow,lie)
- a.nod=lie*(.453+.473*roll-.145*waking)*(1-.86*view)
+ a.nod=lie*(.453+.473*roll-.145*waking)*(.14+.86*sleep)
  a.roll-=.168*s.stretch
  a.roll+=.062*sigh-.04*lean
  a.smile=mix(a.smile,.188+.091*slow,lie)
  a.yawn=.83*sigh+.51*waking
  a.parted=.054*lie+.043*breath*lie
- a.close=Math.max(a.close,.71*sigh,.69*pulse(t,5.59,6.03,6.46,6.92),phase(t,6.78,7.71)*(1-view)*(1-phase(awake,.09,.65))*(1-s.out*phase(8.33-t,0,.46)),.98*pulse(awake,.59,.68,.71,.87))
+ a.close=Math.max(a.close,.71*sigh,.69*pulse(t,5.59,6.03,6.46,6.92),phase(t,6.78,7.71)*sleep*(1-phase(awake,.09,.65))*(1-s.out*phase(8.33-t,0,.46)),.98*pulse(awake,.59,.68,.71,.87))
  a.down+=.39*sit-.28*r
  a.sweep=.64*settle
 }

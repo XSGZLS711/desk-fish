@@ -20,6 +20,7 @@ global.createImageBitmap=async()=>({width:32,height:32})
 const {room}=await import('../../studio/load.mjs')
 const {livingObjects}=await import('../../activity/objects.mjs')
 const {createArt}=await import('../index.mjs')
+const {allSpots,restingAt}=await import('../../activity/places.mjs')
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(47,1,.025,160)
 const records=[]
 function assets(k){
@@ -94,6 +95,26 @@ test('星灯、雪景球、明信片、翻页、系艇由独立轴驱动',()=>{
   assert(page.geometry.boundingBox.max.y>.2)
   update(8)
   assert(hinge.distanceTo(by('book')[0].position)<.00001)
+})
+test('木架、床沿和桌角托得住平板和手机，不悬空，也不陷进去',()=>{
+  update(9)
+  const solid=[]
+  scene.traverse(o=>{if(o.isMesh&&!o.material.transparent&&!o.userData.passThrough&&o.visible)solid.push(o)})
+  const ray=new T.Raycaster(),size={tablet:[.25,.197,.025],phone:[.081,.144,.015]}
+  for(const spot of allSpots()) {
+    const [w,h,t]=size[spot.item],turn=restingAt(spot),at=new T.Vector3(...spot.at),flat=spot.lean>1,gaps=[]
+    // 平放的看整个背面，斜靠着的看下沿后边那条棱。架子比平板窄，只看中间。
+    for(const u of flat?[-.4,-.2,0,.2,.4]:[-.2,0,.2])for(const v of flat?[-.4,-.2,0,.2,.4]:[-.5]) {
+      const p=new T.Vector3(u*w,v*h,t/2).applyQuaternion(turn).add(at)
+      ray.set(p.clone().setY(p.y+.03),new T.Vector3(0,-1,0))
+      gaps.push(p.y-ray.intersectObjects(solid,false).find(k=>k.point.y<p.y+.014).point.y)
+    }
+    const mean=gaps.reduce((a,b)=>a+b)/gaps.length
+    const said=spot.name+' '+spot.item+' 离下面 '+gaps.map(g=>(g*1000).toFixed(0)).join(' ')+' 毫米'
+    // 被面是软的，有褶子，东西压下去一点。木头上只容得下背面镜头那一小圈。
+    const [low,high,off]=spot.on==='bed'?[-.008,.010,.004]:[-.004,.002,.004]
+    assert(Math.min(...gaps)>low&&Math.max(...gaps)<high&&Math.abs(mean)<off,said)
+  }
 })
 test('完整装配的顶点和法线有限，透明物件不投影',()=>{
   let count=0,tri=0
