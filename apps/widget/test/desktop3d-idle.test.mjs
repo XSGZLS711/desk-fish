@@ -8,7 +8,6 @@ import { idleMotion, seconds } from '../desktop3d/idle.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { isSmall, previewArg, previews, sceneOf, smallActions } from '../desktop3d/routine.mjs'
 import { swaying } from '../desktop3d/sway.mjs'
-import { IDLE_ACTIONS } from '../lib/sprites.mjs'
 
 const dice = seed => () => (seed = seed * 16807 % 2147483647) / 2147483647
 const advance = (show, time) => { for (let i = 0; i < Math.round(time * 30); i++) show.advance(1 / 30) }
@@ -21,7 +20,7 @@ const doing = (name, time, seed = 5) => {
 }
 
 test('待机只用计划里的小动作，编了号的大动作一个都不在里面', () => {
-  assert.deepEqual(smallActions, ['glance', 'ear', ...IDLE_ACTIONS])
+  assert.deepEqual(smallActions, ['glance', 'ear', 'stretch', 'yawn', 'curtsy', 'bubbles', 'look'])
   for (const name of smallActions) {
     assert.doesNotMatch(previews[name], /^\d/)
     assert.equal(sceneOf(name), 'quiet')

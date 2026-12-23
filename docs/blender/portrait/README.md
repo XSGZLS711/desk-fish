@@ -20,7 +20,7 @@
 
 ## 角色与制作参考
 
-- 角色沿用项目中的[坐姿素材](../../../apps/widget/assets/sprites-anim/sit-4.png)和[看平板素材](../../../apps/widget/assets/sprites-v2/watch.png)。按 [PC2005-cloud/dsh-pet 的说明](https://github.com/PC2005-cloud/dsh-pet)，「大肥鱼」的原型「溟月」出自 @上善无形，女仆鲸鱼娘设计出自 @ZipZipPipe。这里的角色衍生美术按 [CC BY-NC-SA 4.0（署名、非商业性使用、相同方式共享）](https://creativecommons.org/licenses/by-nc-sa/4.0/) 提供。
+- 角色沿用项目中的[坐姿素材](../../img/classic/sprites-anim/sit-4.png)和[看平板素材](../../img/classic/sprites-v2/watch.png)。按 [PC2005-cloud/dsh-pet 的说明](https://github.com/PC2005-cloud/dsh-pet)，「大肥鱼」的原型「溟月」出自 @上善无形，女仆鲸鱼娘设计出自 @ZipZipPipe。这里的角色衍生美术按 [CC BY-NC-SA 4.0（署名、非商业性使用、相同方式共享）](https://creativecommons.org/licenses/by-nc-sa/4.0/) 提供。
 - [Junya Christopher Motomura 在 GDC 的角色美术分享](https://media.gdcvault.com/gdc2015/presentations/Motomura_Junya_GuiltyGearXrd.pdf#page=21)讨论了如何控制面部明暗与线条，保留二维角色的神情。本次将眼睑、虹膜和刘海拆开，并用白模核对体积。
 
 <details>

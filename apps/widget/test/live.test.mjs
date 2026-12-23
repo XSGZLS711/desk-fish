@@ -94,7 +94,7 @@ test('main：她开始回话（replying）就接上看手机，一次回话只�
   reply('status', statusBody({ phase: 'replying', tool: 'edit', detail: '在写回复' }))
   await app.run('poll()')
   assert.equal(of('fish:chat-incoming').length, 1)
-  assert.ok(ui.body.classList.contains('reading'), '挂件在看手机')
+  assert.ok(app.run('phoneReading'))
   await app.run('poll()')
   assert.equal(of('fish:chat-incoming').length, 1, '同一次回话不再接')
   const latest = { at: iso(Date.now()), channel: '挂件', bv: null, owner: '在干嘛', fish: '在给老大写回信呀' }
@@ -102,7 +102,7 @@ test('main：她开始回话（replying）就接上看手机，一次回话只�
   await app.run('poll()')
   assert.equal(of('fish:chat-reply').length, 1)
   assert.equal(ui.text.textContent, '在给老大写回信呀')
-  assert.ok(!ui.body.classList.contains('reading'))
+  assert.ok(!app.run('phoneReading'))
   assert.equal(of('fish:bubble').length, 0, '回话不弹 live 的气泡')
 })
 

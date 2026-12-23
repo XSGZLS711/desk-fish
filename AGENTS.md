@@ -28,7 +28,7 @@ desk-fish 把 Windows 上的 DSH 鱼（啾啾）接到 Mac 桌面。整体分工
 2. 不加依赖。只用 `node:test`、`node:assert/strict` 和 Node 自带模块。
 3. 不碰真环境：不读写真的家目录（用临时目录配 `DSH_HOME`、`DESK_FISH_HOME`），不连网，不连 Windows 那台机器，不让时间和随机数决定结果（用 harness 里的可控时钟）。
 4. 断言要验行为。不写恒真的断言，不把实现的输出原样抄成期望值。
-5. 不动 `apps/widget/assets/` 下的图片和视频，不动 `docs/` 里的 persona 片段。
+5. 不动 `docs/img/classic/` 下的图片和视频，不动 `docs/` 里的 persona 片段。
 6. 在本机工作区里不 commit、不 push、不切分支，除非任务里明说。
 
 ## 交活时报告

@@ -11,9 +11,6 @@ import vm from 'node:vm'
 import { resolveTranslatorUrl } from '../lib/translator-path.mjs'
 import * as room from '../lib/room.mjs'
 import * as shares from '../lib/shares.mjs'
-import * as sprites from '../lib/sprites.mjs'
-import { TABLET_LABELS } from '../lib/tablet.mjs'
-import { missingModels } from '../lib/models.mjs'
 import { widgetDesk } from '../desktop3d/widget.mjs'
 import { statusInterval } from '../desktop3d/follow.mjs'
 import { roomSignals, roomActivity } from '../room3d/activity.mjs'
@@ -72,31 +69,10 @@ export function element() {
 }
 
 /**
- * HTMLVideoElement 的最小替身（挂件的动画 #anim）：play() 返回 resolved promise（playRejects 时 rejected），
- * fire('canplay' | 'ended' | 'error') 手动触发事件；记下 src 变化、play/load/pause 次数。
+ * 在 vm 里跑 renderer.js（挂件窗口，只有紧凑模式）。默认不画三维，要看画面就传真的 embedDesk 或替身。
+ * @param {{ deskFactory?: Function }} options
  */
-export function video() {
-  const el = element()
-  el.hidden = false
-  el.tag = 'video'
-  let src = ''
-  Object.assign(el, {
-    paused: true, muted: false, currentTime: 0, readyState: 0, plays: 0, loads: 0, pauses: 0, sources: [], playRejects: false,
-    play() { this.plays++; if (this.playRejects) return Promise.reject(new Error('NotAllowedError')); this.paused = false; return Promise.resolve() },
-    pause() { this.pauses++; this.paused = true },
-    load() { this.loads++; this.readyState = 0; this.currentTime = 0 },
-    removeAttribute(name) { if (name === 'src') src = '' },
-    fire(name) { this.listeners[name]?.({ type: name, target: this }) },
-  })
-  Object.defineProperty(el, 'src', { get: () => src, set: (value) => { src = String(value); el.sources.push(src) }, enumerable: true })
-  return el
-}
-
-/**
- * 在 vm 里跑 renderer.js（挂件窗口，只有紧凑模式）。
- * @param {{ readyState?: string, naturalWidth?: number, tabletFactory?: Function, deskFactory?: Function, withClip?: boolean }} options
- */
-export function renderer({ readyState = 'loading', naturalWidth = 328, tabletFactory, deskFactory, withClip = false } = {}) {
+export function renderer({ deskFactory = () => ({ onHead: () => false, touch() {} }) } = {}) {
   const time = clock()
   const body = element(), fish = element(), bubble = element(), text = element()
   fish.hidden = false // 真实 DOM 里 #fish 和 #bubble 不是 hidden；替身默认 hidden 是给输入框用的
@@ -107,8 +83,8 @@ export function renderer({ readyState = 'loading', naturalWidth = 328, tabletFac
   const api = {
     onState: (cb) => { callbacks['fish:state'] = cb },
     onBubble: (cb) => { callbacks['fish:bubble'] = cb },
-    onWritingPhase: (cb) => { callbacks['fish:writing-phase'] = cb },
-    onTranslateDone: (cb) => { callbacks['fish:translate-done'] = cb },
+    onDesk: (cb) => { callbacks['fish:desk'] = cb },
+    deskReady: (ok) => { api.deskLoaded = ok },
     ...Object.fromEntries(['ChatIncoming', 'ChatReply', 'OpenChat'].map(name => ['on'+name, cb => { callbacks[name] = cb; callbacks['fish:' + name.replace(/[A-Z]/g, (s, i) => (i ? '-' : '') + s.toLowerCase())] = cb }])),
     say: async () => ({ ok: true }),
     ready: (info) => readyInfo.push(info),
@@ -116,30 +92,20 @@ export function renderer({ readyState = 'loading', naturalWidth = 328, tabletFac
     dragStart() { api.drags = (api.drags ?? 0) + 1 }, dragMove() {}, dragEnd() {}, openDsh() { api.opened = (api.opened ?? 0) + 1 },
     openRoom() { api.rooms = (api.rooms ?? 0) + 1 },
   }
-  // The character is one <img id="sprite">.
-  const extra = Object.fromEntries(['chat-form', 'chat-input', 'chat-close', 'sprite'].map(id => [id, element()]))
+  const extra = Object.fromEntries(['chat-form', 'chat-input', 'chat-close', 'desk', 'still', 'stuck'].map(id => [id, element()]))
   const submit = element()
   extra['chat-form'].querySelector = () => submit
-  extra.sprite.naturalWidth = naturalWidth
-  if (tabletFactory) extra.tablet = element()
-  if (withClip) extra.anim = video()
-  if (deskFactory) {
-    extra.desk = element()
-    api.onDesk = cb => { callbacks['fish:desk'] = cb }
-    api.deskReady = ok => { api.deskLoaded = ok }
-  }
-  const created = []
   const docListeners = {}
   const windowListeners = {}
   const context = vm.createContext({
-    ...room, ...sprites, TABLET_LABELS, createTablet: tabletFactory, embedDesk: deskFactory, Date, Math,
+    ...room, embedDesk: deskFactory, Date, Math,
     window: { fish: api, addEventListener(name, fn) { windowListeners[name] = fn } }, console, ...time,
-    document: { body, readyState, getElementById: (id) => ({ fish, bubble, ...extra })[id], createElement: () => { const el = element(); created.push(el); return el }, addEventListener(name, fn) { docListeners[name] = fn } },
+    document: { body, getElementById: (id) => ({ fish, bubble, ...extra })[id], addEventListener(name, fn) { docListeners[name] = fn } },
   })
   vm.runInContext(read('renderer.js').replace(/^import .*$/gm, ''), context)
   return {
-    time, body, text, bubble, fish, api, extra, submit, callbacks, readyInfo, created, docListeners, windowListeners,
-    sprite: extra.sprite, form: extra['chat-form'],
+    time, body, text, bubble, fish, api, extra, submit, callbacks, readyInfo, docListeners, windowListeners,
+    form: extra['chat-form'],
     send: (channel, payload) => callbacks[channel]?.(payload),
     run: (code) => vm.runInContext(code, context),
   }
@@ -213,8 +179,8 @@ function translationFiles() {
   }
 }
 
-/** packaged：当成打好的包，值是包里有没有三维模型（{ models: false } = 经典原画版）。 */
-export function main(ui, argv = ['electron', '.'], { packaged = null } = {}) {
+/** packaged：当成打好的包。models：三维模型在不在，和这份检出还原没还原素材无关。 */
+export function main(ui, argv = ['electron', '.'], { packaged = false, models = true } = {}) {
   const logs = []
   const handlers = {}
   const onceHandlers = {}
@@ -227,10 +193,10 @@ export function main(ui, argv = ['electron', '.'], { packaged = null } = {}) {
     BrowserWindow: windows.BrowserWindow,
     URL, path, fileURLToPath, AbortController, ...shares, resolveTranslatorUrl, os: { homedir: () => '/tmp' },
     fs: { ...pdf.fs, readFileSync }, writePdf: pdf.writePdf,
-    missingModels: packaged ? () => packaged.models ? [] : ['desktop3d/models/standing/jiujiu-h35.glb'] : missingModels,
+    missingModels: () => models ? [] : ['desktop3d/models/standing/jiujiu-h35.glb'],
     signalTranslation: () => () => {}, widgetDesk, statusInterval, roomSignals,
     process: { argv, env: {}, platform: 'darwin' },
-    app: { isPackaged: Boolean(packaged), requestSingleInstanceLock: () => true, on(name, fn) { appHandlers[name] = fn }, whenReady: () => ({ then(fn) { appHandlers.ready = fn } }), getAppPath: () => here, exit(code) { exits.push(code) }, quit() { exits.push('quit') } },
+    app: { isPackaged: packaged, requestSingleInstanceLock: () => true, on(name, fn) { appHandlers[name] = fn }, whenReady: () => ({ then(fn) { appHandlers.ready = fn } }), getAppPath: () => here, exit(code) { exits.push(code) }, quit() { exits.push('quit') } },
     ipcMain: { on(ch, fn) { handlers[ch] = fn }, handle(ch, fn) { handlers[ch] = fn }, once(ch, fn) { onceHandlers[ch] = fn } }, shell: { showItemInFolder() {} },
     screen: { on() {} },
     STATES: ['idle', 'sleep', 'watch', 'translate', 'wait', 'happy', 'offline'],

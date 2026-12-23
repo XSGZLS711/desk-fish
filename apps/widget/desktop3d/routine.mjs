@@ -1,8 +1,6 @@
-import { IDLE_ACTIONS } from '../lib/sprites.mjs'
-
 // 待机小动作：计划里的五个，加上看向你再回头和抬起一侧鳍耳。
 // 01–18 那些大动作表示她正在做的事，闲着时不播。见 docs/DECISIONS.md。
-export const smallActions = Object.freeze(['glance', 'ear', ...IDLE_ACTIONS])
+export const smallActions = Object.freeze(['glance', 'ear', 'stretch', 'yawn', 'curtsy', 'bubbles', 'look'])
 export const isSmall = activity => smallActions.includes(activity)
 
 // 手动预览只换动作。恢复跟随后立即使用最近一次读取的状态。

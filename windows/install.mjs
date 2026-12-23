@@ -83,7 +83,7 @@ const P = {
   toolsSrc: path.join(REPO, 'tools'),
   toolsDst: path.join(HOME, '.desk-fish', 'tools'),
   taskDst: path.join(HOME, '.desk-fish', 'tools', 'claude-task.mjs'),
-  drawRefSrc: path.join(REPO, 'apps', 'widget', 'assets', 'sprites-v2', 'idle.png'),   // 她的形象参考图（给 Gemini 看）
+  drawRefSrc: path.join(REPO, 'docs', 'img', 'classic', 'sprites-v2', 'idle.png'),   // 她的形象参考图（给 Gemini 看）
   drawRefDst: path.join(HOME, '.desk-fish', 'tools', 'draw-ref.png'),
   persona: path.join(HOME, '.bili-ai', 'persona.md'),
   key: path.join(HOME, '.desk-fish', 'bridge.key'),

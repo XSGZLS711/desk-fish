@@ -1,6 +1,6 @@
 /**
  * 正式挂件中使用本地虚构的桥状态、可控时钟、窗口和绘制替身。
- * 检查同一次读取如何驱动三维、原画及小屋，验证切换、不重复读信和完整结果动作。
+ * 检查同一次读取如何驱动三维和小屋，验证不重复读信和完整结果动作。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -41,7 +41,7 @@ function mount() {
   return { app, ui, calls, sent, room, events, poll }
 }
 
-test('同一次读取只向挂件发动作，保留房间入口和原画切换，重启记得选择', async () => {
+test('同一次读取只向挂件发动作，保留房间入口', async () => {
   const { app, events, poll, calls, room } = mount()
   const data = snapshot(5000, 'busy', 'watching', 'bili.mjs comments', '仅供测试的标题')
   data.chat = { latest: { owner: '甲的留言', fish: '乙的回复', at: iso(0), channel: '挂件' } }
@@ -54,22 +54,13 @@ test('同一次读取只向挂件发动作，保留房间入口和原画切换�
   assert.ok(room.includes('fish:state') && !room.includes('fish:desk'))
   const menu = app.run('buildMenu()')
   for (const label of ['打开房间','跟她说话…','翻译 PDF…']) assert.ok(menu.some(item => item.label === label))
-  const select = menu.find(item => item.label === '桌面形象').submenu
-  select[1].click()
-  assert.equal(desk().enabled, false)
-  assert.equal(app.run('stored.appearance'), 'classic')
-  app.run('useDesk = true; initialPosition()')
-  assert.equal(app.run('useDesk'), false)
   await poll(snapshot(9000, 'awake', 'working', 'web_search'))
-  select[0].click()
   assert.equal(desk().command.activity, 'research')
-  assert.equal(app.run('stored.appearance'), undefined)
-  assert.deepEqual([app.run('stored.x'), app.run('stored.y')], [75, 16])
   assert.equal(calls.length, 2)
 })
 
-test('写完后清掉信封，三维窗口、原画和打开小屋时均不会重读或撤掉回复', async () => {
-  for (const mode of ['useDesk = true', 'useDesk = false', 'deskHidden = true']) {
+test('写完后清掉信封，窗口显示和藏起时均不会重读或撤掉回复', async () => {
+  for (const mode of ['deskHidden = false', 'deskHidden = true']) {
     const { app, poll, events } = mount()
     app.run(mode)
     await poll(snapshot(0))
@@ -108,7 +99,7 @@ test('自动读取只有一个计时器，繁忙时加快，空闲后恢复', as
 test('入睡提示仅发一次，五秒后仍在揉眼，抱稳鲸鱼后闭眼', () => {
   const desk = widgetDesk(), show = player('idle')
   function step(ms, state) {
-    const message = desk.update({ enabled: true, json: snapshot(ms, state), now: ms })
+    const message = desk.update({ json: snapshot(ms, state), now: ms })
     if (message) show.request(message.command)
     return message
   }
@@ -127,7 +118,7 @@ test('短翻译也要放稳笔再递稿，庆祝要举起两只手，收尾跟�
     for (const delivering of [false, true]) {
       const desk = widgetDesk(), show = player(from)
       const push = options => {
-        const update = desk.update({ enabled: true, ...options })
+        const update = desk.update(options)
         if (update) show.request(update.command)
       }
       if (delivering) {
@@ -183,48 +174,34 @@ test('明确标为分享的记录才给出打开视频入口，连接断开后�
   assert.equal(app.run('opened.length'), 1)
 })
 
-test('加载时只取最新动作，减少动态或绘制失败显示原画，手动切回仍可用', async () => {
-  let listener, change, failed, resolveStage
-  const shown = [], commands = [], ready = []
-  const api = { onDesk: l => { listener = l }, deskReady: ok => ready.push(ok) }
-  const reduced = { matches: false, addEventListener: (_, f) => { change = f } }
-  const canvas = { getBoundingClientRect: () => ({ top: 30, height: 278 }), cloneNode: () => canvas, replaceWith() {} }
+test('加载时只取最新动作，点头部只让她回应', async () => {
+  let listener, resolveStage
+  const commands = [], shown = []
+  const api = { onDesk: l => { listener = l }, deskReady() {} }
+  const canvas = { getBoundingClientRect: () => ({ top: 30, height: 278 }) }
   const stage = { reset: c => commands.push(c), change: c => commands.push(c) }
-  let first = true
-  const desk = embedDesk({ canvas, api, reduced, visible: value => shown.push(value), load: async () => ({
-    createStage: (_, o) => {
-      failed = o.onFailure
-      if (!first) return stage
-      first = false
-      return new Promise(resolve => { resolveStage = resolve })
-    },
+  const desk = embedDesk({ canvas, api, visible: view => shown.push(view.showing), load: async () => ({
+    createStage: () => new Promise(resolve => { resolveStage = resolve }),
   }) })
-  const send = activity => listener({ enabled: true, command: { activity } })
+  const send = activity => listener({ command: { activity } })
   const start = send('idle')
   await new Promise(setImmediate)
   await send('sleep')
   assert.deepEqual(shown, [])
+  assert.equal(desk.onHead(116), false, '还没画出来时点哪儿都进房间')
   resolveStage(stage)
   await start
+  assert.deepEqual(shown, [true])
+  assert.equal(commands.length, 1)
   assert.equal(commands[0].activity, 'sleep')
   assert.ok(desk.onHead(116))
   assert.equal(desk.onHead(236), false)
   desk.touch()
   assert.equal(commands.at(-1).look, true)
-  reduced.matches = true
-  change()
-  assert.equal(desk.active, false)
+  listener({ hidden: true })
   assert.equal(commands.at(-1).paused, true)
-  reduced.matches = false
-  change()
-  assert.equal(desk.active, true)
-  failed(new Error('模拟丢失图形上下文'))
-  assert.equal(desk.active, false)
-  assert.equal(ready.at(-1), false)
-  await listener({ enabled: false })
   await send('diary')
   assert.equal(commands.at(-1).activity, 'diary')
-  assert.equal(ready.at(-1), true)
 })
 
 test('真实流程中只有翻译成功才进入递稿，失败和下一份翻译都能中断旧动作', async () => {

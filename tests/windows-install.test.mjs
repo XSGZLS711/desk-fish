@@ -89,7 +89,7 @@ test('完整跑一遍：插件复制 + dsh add、claude-task 复制 + doctor、p
   // task
   assert.equal(fs.readFileSync(sb.task, 'utf8'), fs.readFileSync(path.join(REPO, 'tools', 'claude-task.mjs'), 'utf8'))
   assert.equal(fs.readFileSync(path.join(sb.home, '.desk-fish', 'tools', 'draw.mjs'), 'utf8'), fs.readFileSync(path.join(REPO, 'tools', 'draw.mjs'), 'utf8'), 'draw.mjs 也要复制过去')
-  assert.deepEqual(fs.readFileSync(path.join(sb.home, '.desk-fish', 'tools', 'draw-ref.png')), fs.readFileSync(path.join(REPO, 'apps', 'widget', 'assets', 'sprites-v2', 'idle.png')), '形象参考图也要复制过去')
+  assert.deepEqual(fs.readFileSync(path.join(sb.home, '.desk-fish', 'tools', 'draw-ref.png')), fs.readFileSync(path.join(REPO, 'docs', 'img', 'classic', 'sprites-v2', 'idle.png')), '形象参考图也要复制过去')
   for (const f of ['taste.mjs', 'recall.mjs']) {
     assert.equal(fs.readFileSync(path.join(sb.home, '.desk-fish', 'tools', f), 'utf8'), fs.readFileSync(path.join(REPO, 'tools', f), 'utf8'), f + ' 也要复制过去')
   }
