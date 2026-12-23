@@ -6,6 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import * as three from '../spike3d/vendor/three.module.js'
+import { inbetween } from '../desktop3d/inbetween.mjs'
 import { lightDesk } from '../desktop3d/lighting.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { weld } from '../desktop3d/weld.mjs'
@@ -15,7 +16,8 @@ import { clock, read, renderer } from './harness.mjs'
 // seed 决定站着时什么时候换重心、手放哪，每次跑都一样。
 function stageLab(seed = 14) {
   const time = clock(), window = new EventTarget(), document = new EventTarget()
-  const frames = [], freed = [], failures = []
+  // frames 是真画的，shown 是换到画布上的，zzz 是单独挪符号的那几次。
+  const frames = [], shown = [], zzz = [], freed = [], failures = []
   const canvas = Object.assign(new EventTarget(), { clientWidth: 240, clientHeight: 280 })
   const track = (value, name) => value.addEventListener('dispose', () => freed.push(name))
   class GLTFLoader {
@@ -41,7 +43,11 @@ function stageLab(seed = 14) {
     setSize() {}
     setPixelRatio() {}
     setOpaqueSort() {}
+    getDrawingBufferSize(size) { return size.set(480, 560) }
+    copyFramebufferToTexture() {}
     render(scene) {
+      // 换到画布上的每一张，连叠出来的也算。
+      if (!this.target && shown.at(-1) !== time.now()) shown.push(time.now())
       if (!this.target || this.observed) return
       this.observed = true
       track(this.target, '深度缓冲')
@@ -56,17 +62,20 @@ function stageLab(seed = 14) {
   const create = vm.runInNewContext(source + '\ncreateStage', {
     ...time, URL, window, document, devicePixelRatio: 2, performance: { now: time.now },
     requestAnimationFrame: fn => time.requestAnimationFrame(fn),
-    T: { ...three, WebGLRenderer }, GLTFLoader, lightDesk, weld,
+    T: { ...three, WebGLRenderer }, GLTFLoader, inbetween, lightDesk, weld,
     player: initial => { let n = 0; return player(initial, { random: () => n++ === 1 ? (seed + .5) / 1000 : .5 }) },
     paintPortrait: () => () => {},
-    seated: () => (elapsed, pose) => frames.push({ elapsed, pose }),
+    seated: ({ scene }) => {
+      scene.add(Object.assign(new three.Group(), { name: '漫画符号' }))
+      return Object.assign((elapsed, pose) => frames.push({ elapsed, pose }), { emblems: ({ marks }) => zzz.push(marks[0]?.y) })
+    },
   })
   const start = options => create(canvas, { initial: 'sleep', onFailure: error => failures.push(error), ...options })
-  return { start, time, window, document, canvas, frames, failures, freed }
+  return { start, time, window, document, canvas, frames, shown, zzz, failures, freed }
 }
 
-test('睡眠、发呆和浏览减少绘制且保持原节奏，摸头和换道具立即提速，结束后回落', async () => {
-  const { start, time, frames } = stageLab()
+test('睡眠和浏览减少绘制且保持原节奏，摸头和换道具立即提速，结束后回落', async () => {
+  const { start, time, frames, shown } = stageLab()
   const stage = await start({ deferred: true })
   time.advance(2000)
   assert.equal(frames.length, 0, '挂件只用最终动作画首帧')
@@ -77,19 +86,44 @@ test('睡眠、发呆和浏览减少绘制且保持原节奏，摸头和换道�
   }
   stage.reset({ activity: 'sleep' })
   const sleep = count(60_000)
-  assert.ok(sleep >= 350 && sleep <= 370, '睡眠期间约每秒六帧')
-  assert.ok(Math.abs(frames.at(-1).elapsed - 60) < .2, '降帧不能放慢呼吸')
+  assert.ok(sleep > 400 && sleep < 560, `睡眠期间平均每秒真画八次左右，这一分钟画了 ${sleep} 次`)
+  assert.ok(Math.abs(frames.at(-1).elapsed - 60) < .4, '降帧不能放慢呼吸')
   stage.change({ look: true })
   assert.ok(count(150) >= 4)
   assert.ok(frames.at(-1).pose.snuggle > 0, '摸头时抱紧鲸鱼')
   time.advance(3000)
-  const settled = count(1000)
-  assert.ok(settled >= 5 && settled <= 7)
+  assert.ok(count(1000) <= 8, '摸完回落')
   stage.change({ activity: 'browse' })
   assert.ok(count(500) >= 14, '拿起平板期间维持流畅')
   time.advance(5000)
-  const browse = count(4000)
+  const seen = shown.length, browse = count(4000)
   assert.ok(browse >= 58 && browse <= 62)
+  assert.equal(shown.length - seen, browse, '醒着时每一张都是真画的')
+  stage.dispose()
+})
+
+test('睡着时每秒换三十张，她只有呼吸时大半是叠出来的，抖耳朵和蹭鲸鱼时张张真画，zzz 每一张都往前飘', async () => {
+  const { start, time, frames, shown, zzz } = stageLab()
+  const stage = await start({ initial: 'sleep' })
+  let now = 0
+  const spans = [[1, 3.4, 'calm', '只有呼吸'], [3.67, 3.83, 'fast', '抖耳朵'], [5, 8.2, 'calm', '抖完'], [8.5, 9.1, 'fast', '往鲸鱼上蹭'], [13, 20, 'calm', '蹭完']]
+  for (const [from, to, pace, what] of spans) {
+    time.advance(1000 * (from - now))
+    const drawn = frames.length, seen = shown.length, moved = zzz.length
+    time.advance(1000 * (to - from))
+    now = to
+    const rate = list => list / (to - from), real = rate(frames.length - drawn)
+    assert.ok(Math.abs(rate(shown.length - seen) - 30) < 2.2, `${what}时每秒换 ${rate(shown.length - seen).toFixed(1)} 张`)
+    if (pace === 'fast') assert.ok(frames.length - drawn >= shown.length - seen, `${what}时要张张真画`)
+    else {
+      assert.ok(real > 2.9 && real < 7, `${what}时每秒真画 ${real.toFixed(1)} 张`)
+      const path = zzz.slice(moved)
+      assert.equal(path.length, shown.length - seen, 'zzz 每一张都要挪')
+      assert.ok(path.every((y, i) => !i || y !== path[i - 1]))
+    }
+  }
+  // 稍后的那一张画的是稍后的姿势，不是眼前的。
+  assert.ok(frames.some(({ elapsed }, i) => i && elapsed - frames[i - 1].elapsed > .3))
   stage.dispose()
 })
 
@@ -114,25 +148,25 @@ test('站着时轻轻地摇每秒十二帧，挪重心二十帧，换手三十�
 })
 
 test('页面隐藏、暂停或已销毁时不绘制，恢复后不追赶数小时的帧，图形资源只释放一次', async () => {
-  const { start, time, window, document, canvas, frames, freed, failures } = stageLab()
+  const { start, time, window, document, canvas, frames, shown, freed, failures } = stageLab()
   const stage = await start()
   const visible = value => {
     document.hidden = !value
     document.dispatchEvent(new Event('visibilitychange'))
   }
   time.advance(500)
-  const before = frames.length
+  const before = shown.length
   visible(false)
   window.dispatchEvent(new Event('resize'))
   time.advance(3 * 3600_000)
-  assert.equal(frames.length, before)
+  assert.equal(shown.length, before)
   stage.change({ paused: true })
   visible(true)
   time.advance(500)
-  assert.equal(frames.length, before)
+  assert.equal(shown.length, before)
   stage.change({ paused: false })
-  time.advance(50)
-  assert.equal(frames.length, before + 1)
+  time.advance(20)
+  assert.equal(shown.length, before + 1)
   assert.ok(frames.at(-1).elapsed < 1)
   stage.dispose()
   stage.dispose()
@@ -140,7 +174,7 @@ test('页面隐藏、暂停或已销毁时不绘制，恢复后不追赶数小�
   visible(true)
   canvas.dispatchEvent(new Event('webglcontextlost'))
   time.advance(5000)
-  assert.equal(frames.length, before + 1)
+  assert.equal(shown.length, before + 1)
   assert.deepEqual(failures, [])
   assert.deepEqual(freed.sort(), ['几何体', '材质', '贴图', '像素', '深度缓冲', '深度材质', '绘制器', '绘制上下文'].sort())
 })

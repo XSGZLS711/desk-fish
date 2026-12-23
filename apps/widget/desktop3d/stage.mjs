@@ -4,6 +4,7 @@ import { lightDesk } from './lighting.mjs'
 import { paintPortrait } from './portrait.mjs'
 import { seated } from './pose.mjs'
 import { player } from './player.mjs'
+import { inbetween } from './inbetween.mjs'
 import { weld } from './weld.mjs'
 
 // 描边和原模型共用几何体和骨架。只销毁一次，连同贴图、骨骼纹理和光源投影一起回收。
@@ -52,16 +53,31 @@ export async function createStage(canvas, {
     camera.updateProjectionMatrix()
     needsSize = false
   }
-  let pose, tint, lighting
+  let pose, tint, lighting, sheets
   let last = 0, lastMask = -1, next = 0, elapsed = 0, due = 0, timer
   let frames = 0, started = 0
-  function paint() {
-    if (needsSize) size()
-    const state = show.frame()
+  // 摆好从此刻起 ahead 秒后的她，画到画布上。
+  function draw(ahead = 0) {
+    const state = show.frame(ahead)
     tint(state)
-    pose(show.clock, state)
+    pose(show.clock + ahead, state)
     lighting(camera)
     three.render(scene, camera)
+  }
+  function paint() {
+    if (needsSize) {
+      size()
+      sheets.forget()
+    }
+    const still = show.still
+    if (still) {
+      sheets.plan(show.clock, still, draw)
+      pose.emblems(show.frame())
+      sheets.show(show.clock, camera)
+    } else {
+      sheets.forget()
+      draw()
+    }
     if (onPaint && (elapsed - lastMask > (show.moving ? .06 : .24) || lastMask < 0)) {
       onPaint()
       lastMask = elapsed
@@ -121,6 +137,7 @@ export async function createStage(canvas, {
     document.removeEventListener('visibilitychange', resume)
     canvas.removeEventListener('webglcontextlost', fail)
     lighting?.dispose()
+    sheets?.dispose()
     disposeScene(scene)
     three.dispose()
     if (!three.getContext().isContextLost()) three.forceContextLoss()
@@ -139,6 +156,7 @@ export async function createStage(canvas, {
   function reset(command) {
     if (disposed) return
     show = player(command.activity)
+    sheets.forget()
     if (command.chat || command.shareId || command.finish) show.request({ ...command, cue: null })
     paused = false
     paint()
@@ -157,6 +175,7 @@ export async function createStage(canvas, {
     tint = paintPortrait(model.scene)
     weld(model.scene)
     lighting = lightDesk(three, scene, model.scene)
+    sheets = inbetween(three, model.scene.getObjectByName('漫画符号'))
     canvas.addEventListener('webglcontextlost', fail, { once: true })
     window.addEventListener('resize', resize)
     document.addEventListener('visibilitychange', resume)
