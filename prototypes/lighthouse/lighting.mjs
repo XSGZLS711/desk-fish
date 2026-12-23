@@ -2,6 +2,8 @@
 import * as T from 'three'
 import {linkSurfaces} from './surface.mjs'
 import {penumbra} from './penumbra.mjs'
+import {facing} from './facing.mjs'
+import {stillShadows} from './still-shadow.mjs'
 const palettes=[
   [0xffb463,0xb8c4f2,0xffcfad,0x8a5860,0xffdfbc,0xffc292],
   [0x91bfff,0x98aeed,0xd5959f,0x182649,0xdddfff,0xa1caff],
@@ -9,11 +11,13 @@ const palettes=[
 ].map(row=>row.map(c=>new T.Color(c)))
 export function lighting(scene,renderer) {
   penumbra()
+  facing()
   renderer.outputColorSpace=T.SRGBColorSpace
   renderer.toneMapping=T.ACESFilmicToneMapping
   renderer.toneMappingExposure=.94
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
+  const attach=stillShadows(renderer)
   const sun=new T.DirectionalLight()
   sun.name='海窗的直射光'
   sun.position.set(6*Math.sin(.172),1.91,-6*Math.cos(.172))
@@ -92,6 +96,7 @@ export function lighting(scene,renderer) {
   }
   let deskActive=true
   function shadow(p) {
+    attach()
     const active=p.x<-.61 && Math.abs(p.z)<1.62
     if(active||deskActive)desk.shadow.needsUpdate=true
     deskActive=active
