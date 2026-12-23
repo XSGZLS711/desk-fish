@@ -28,7 +28,8 @@ body.drop-hover #fish { filter: drop-shadow(0 0 8px #90d7ff); }
 .plug { fill: #8998a6; }
 .disconnect { fill: none; stroke: #a6b1bb; stroke-width: 1.5; }
 .badge, .unplugged { display: none; }
-body.wait .badge { display: inline; transform-origin: 121px 21px; animation: badge 1.6s ease-in-out infinite; }
+/* 刚冒出来时晃几下就停。一直晃的话，窗口每秒要重画六十次，比她睡着时整个人还费电。 */
+body.wait .badge { display: inline; transform-origin: 121px 21px; animation: badge 1.6s ease-in-out 4; }
 body.offline .unplugged { display: inline; }
 /* 刚打开、她还没画出来时，不让插头和角标孤零零地先出现。窗口藏起时停下角标的循环动画。 */
 body:not(.drawn) #overlay, body.desk-hidden #overlay { display: none; }
