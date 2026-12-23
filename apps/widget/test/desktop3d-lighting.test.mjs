@@ -5,7 +5,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, OrthographicCamera, Scene, SkinnedMesh,
+  BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial,
+  OrthographicCamera, Scene, SkinnedMesh,
 } from '../spike3d/vendor/three.module.js'
 import { lightDesk } from '../desktop3d/lighting.mjs'
 
@@ -27,6 +28,7 @@ function setup(parts = []) {
     target: null,
     getRenderTarget() { return this.target },
     setRenderTarget(target) { this.target = target },
+    setOpaqueSort(order) { this.order = order },
     render(scene, camera) {
       const names = []
       scene.traverse(o => { if (o.isMesh && camera.layers.test(o.layers)) names.push(o.name) })
@@ -84,4 +86,27 @@ test('绘制深度中断也能恢复原来的相机、材质、目标与投影�
   assert.equal(scene.overrideMaterial, original)
   assert.equal(renderer.getRenderTarget(), target)
   assert.equal(renderer.shadowMap.autoUpdate, true)
+})
+
+test('有形变和没有形变的部件分开挨着画，描边在最后，鞋扣和腰带上的小饰物不投影', () => {
+  const satin = new MeshPhysicalMaterial({ name: '缎面 · 水手蓝' })
+  const part = (name, morphs) => {
+    const geometry = new BufferGeometry()
+    if (morphs) geometry.morphAttributes.position = [new Float32BufferAttribute([], 3)]
+    return Object.assign(new SkinnedMesh(geometry, satin), { name, skeleton: { update() {} } })
+  }
+  const parts = [part('02__百褶裙', true), part('33__左侧衣身'), part('24__裙底内衬', true), part('34__右侧衣身'),
+    part('围裙_·_小鲸鱼', true), part('腰带_·_海螺纹'), part('皮鞋_·_银扣')]
+  const { renderer, scene } = setup(parts)
+  const switches = list => list.filter((mesh, i) => i && 'position' in mesh.geometry.morphAttributes !== 'position' in list[i - 1].geometry.morphAttributes).length
+  const items = []
+  scene.traverse(o => {
+    if (o.isMesh) items.push({ object: o, material: o.material, renderOrder: o.renderOrder, groupOrder: 0, z: items.length, id: o.id })
+  })
+  const drawn = items.sort(renderer.order).map(item => item.object)
+  assert.equal(switches(drawn.filter(mesh => parts.includes(mesh))), 1, '主画面和接触处')
+  assert.equal(switches(parts[0].parent.children.filter(mesh => parts.includes(mesh))), 1, '投影')
+  const lines = drawn.map(mesh => mesh.name.startsWith('轮廓'))
+  assert.ok(lines.includes(true) && lines.lastIndexOf(false) < lines.indexOf(true), '描边画在本体之后')
+  assert.deepEqual(parts.filter(mesh => !mesh.castShadow).map(mesh => mesh.name), ['腰带_·_海螺纹', '皮鞋_·_银扣'])
 })

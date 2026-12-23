@@ -7,6 +7,7 @@ import { crossing } from './surf.mjs'
 import { conversationDemo, phoneReaction } from './conversation.mjs'
 import { invitation, sharingDemo } from './sharing.mjs'
 import { idleMotion, idler, idlingDemo } from './idle.mjs'
+import { crossingMarks, faded, marksAt } from './marks.mjs'
 
 // 右键连播和样片用同一条时间线。每段都给收放道具留出时间，最后回到空手发呆。
 const reel = [
@@ -37,6 +38,7 @@ export function player(initial, { random } = {}) {
   let showing, lastShare, outcome
   let previous, changed, afterWake, blend = .56, settling = 0
   let route, target, elapsed, arriving, replayOnReturn, beat, tap = Infinity, notified = false
+  let leftover, parted = Infinity, returned = Infinity
   function state() {
     if (route) return route.frame(elapsed, arriving, beat)
     if (sceneOf(activity) === 'quiet') return onward()(0)
@@ -67,8 +69,21 @@ export function player(initial, { random } = {}) {
     const pose = onward()
     return activity === 'celebrate' ? pose : seconds => pose(.18 * (1 - Math.exp(-seconds / .18)))
   }
+  // 漫画符号按这段活动自己的时间冒出来。先记下此刻的各个时间，换动作以后没散的几个照原来的路接着走，同时淡掉。
+  function symbols() {
+    const name = activity, tap = time - touched, act = name === 'idle' ? small.now.act : null
+    const at = sceneOf(name) === 'translate' ? penTime(time, touched, stopped) : time
+    return k => marksAt(name, at + k, { tap: tap + k, act: act && { ...act, t: act.t + k } })
+  }
+  function part() {
+    if (route) return
+    leftover = symbols()
+    parted = 0
+  }
   function frame() {
     const p = state()
+    p.marks = [...parted < .24 ? faded(leftover(parted), 1 - smooth(parted / .24)) : [],
+      ...route ? crossingMarks(beat, (route.duration - elapsed) * (arriving ? 1 : -1)) : faded(symbols()(0), smooth(returned / .2))]
     if (tap >= .64) return p
     // 换场时双手还要接东西，用鳍耳回应触碰。
     const hello = smooth(tap / .16) * (1 - smooth((tap - .18) / .46))
@@ -88,6 +103,7 @@ export function player(initial, { random } = {}) {
     }
     if (activity === next && !replay) return
     const last = leaving()
+    part()
     if (sceneOf(activity) !== sceneOf(next)) {
       target = next
       route = passage(activity, last)
@@ -98,9 +114,9 @@ export function player(initial, { random } = {}) {
       return
     }
     const kind = sceneOf(activity)
-    small.stop()
+    small.reset()
     notified = false
-    blend = kind === 'translate' ? 1.3 : kind === 'quiet' ? .81 : kind === 'phone' ? .69 : .56
+    blend = kind === 'translate' ? 1.3 : kind === 'quiet' ? .95 : kind === 'phone' ? .69 : .56
     settling = 0
     if (kind === 'sleep') {
       const sleeping = activity === 'sleep' || (activity === 'drowse' && time >= ASLEEP_AT)
@@ -122,12 +138,15 @@ export function player(initial, { random } = {}) {
   }
   function advance(dt) {
     tap += dt
+    parted += dt
+    returned += dt
     if (route) {
       // 小动作做到一半被叫走，马上又没事了，也先走完这一趟再回来站好。倒着退会把放下的手又举起来接着做。
       const back = sceneOf(target) === route.kind && !small.act
       elapsed += back ? -dt : dt
       if (back && elapsed <= 0) {
         route = null
+        returned = 0
         small.stop()
         change(target, replayOnReturn)
         // 入场中途从回复改成读信，仍算同一次提示。按最后一次选择判断。
@@ -136,7 +155,7 @@ export function player(initial, { random } = {}) {
       } else if (!back && elapsed >= route.duration) {
         elapsed -= route.duration
         activity = target
-        small.stop()
+        small.reset()
         phase = stopped = time = settling = 0
         touched = -Infinity
         previous = null
@@ -319,11 +338,12 @@ export function player(initial, { random } = {}) {
     }
     // 小动作做到一半被点到，手沿原来的路收回来，同时抬头看过去。
     if (activity === 'idle' && small.act) {
+      part()
       previous = leaving()
       changed = time
-      blend = .72
-    }
-    small.stop()
+      blend = .92
+      small.stop()
+    } else small.later()
     touched = time
   }
   return {
@@ -338,7 +358,8 @@ export function player(initial, { random } = {}) {
       if (route || previous || tap < .64 || time - touched < 2.33 || demo || cue >= 0) return 30
       if (activity === 'idle' && small.act) return 30
       if (activity === 'sleep' || (activity === 'drowse' && time >= ASLEEP_AT)) return 6
-      if (activity === 'idle' || (activity === 'celebrate' && time > 3.42)) return 12
+      if (activity === 'idle') return small.pace
+      if (activity === 'celebrate' && time > 3.42) return 12
       if (['browse', 'view', 'subtitles', 'comments', 'confirm'].includes(activity)) return 15
       return 30
     },

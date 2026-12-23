@@ -155,7 +155,7 @@ const point = (x, y, z) => new Vector3(x, y, z)
 const rotate = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ'))
 
 // 左手抬到脸上揉眼、掩嘴。腕部位置用头部坐标，转脸时手也跟着眼角走。睡前、醒来和待机打哈欠共用。
-export function rubbing(shape, wrist, palm, { hand = 0, scrub = 0, cover = 0, yawn = 0 }, head, chin) {
+export function rubbing(shape, wrist, palm, { hand = 0, scrub = 0, cover = 0, yawn = 0 }, head, chin, turn = (to, k) => palm.slerp(to, k)) {
   if (hand <= 0) return
   // 指节顺着下眼睑向外轻扫。离开眼角先让出鼻尖，再把手拢到嘴前。
   const local = point(.923 + .074 * scrub, .142 + .022 * scrub, .883 - .025 * scrub)
@@ -166,7 +166,7 @@ export function rubbing(shape, wrist, palm, { hand = 0, scrub = 0, cover = 0, ya
   wrist.z += .143 * Math.sin(Math.PI * hand)
   const eye = aim('L', [-.661 + .027 * scrub, .748 + .022 * scrub, .064], [-.202, -.095, -.975])
   const mouth = aim('L', [-.923, .368, .115], [-.177, -.139, -.974])
-  palm.slerp(head.clone().multiply(eye.slerp(mouth, cover)), hand)
+  turn(head.clone().multiply(eye.slerp(mouth, cover)), hand)
   shape.toward(new Hand('rub').toward('cover', cover), hand)
 }
 
