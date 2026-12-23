@@ -39,6 +39,7 @@ function house() {
   const gl={READ_FRAMEBUFFER:'读',DRAW_FRAMEBUFFER:'写',COLOR_BUFFER_BIT:1,DEPTH_BUFFER_BIT:2,NEAREST:0,
     blitFramebuffer:()=>pictures.set(bound.写,new Set(pictures.get(bound.读)))}
   const renderer={
+    capabilities:{isWebGL2:true},
     shadowMap:{enabled:true,autoUpdate:true,needsUpdate:false,render:paint},
     state:{bindFramebuffer:(kind,at)=>{bound[kind]=at}},
     properties:{get:at=>({__webglFramebuffer:at})},

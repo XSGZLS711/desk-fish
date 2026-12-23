@@ -96,6 +96,22 @@ test('星灯、雪景球、明信片、翻页、系艇由独立轴驱动',()=>{
   update(8)
   assert(hinge.distanceTo(by('book')[0].position)<.00001)
 })
+test('大窗两边的柱子落到地面，从屋里往柱脚看不到外面',()=>{
+  const solid=[],box=new T.Box3(),ray=new T.Raycaster()
+  for(const root of [art.parts.bay,art.parts.tower])root.traverse(o=>{if(o.isMesh&&!o.material.transparent)solid.push(o)})
+  for(const side of [-1,1]){
+    // 飘窗座背板和墙脚板之间那条缝，半径约 2.68 米
+    const a=side*layout.window.angle*Math.PI/180,foot=new T.Vector3(2.68*Math.sin(a),0,-2.68*Math.cos(a))
+    for(const from of [[side*1.0,.4,-.6],[side*.6,.9,.8],[0,.4,1.1]])for(const y of [.03,.08,.13]){
+      const eye=new T.Vector3(...from)
+      ray.set(eye,foot.clone().setY(y).sub(eye).normalize())
+      const hit=ray.intersectObjects(solid,false)[0]
+      assert(hit&&Math.hypot(hit.point.x,hit.point.z)<layout.window.outer,`${side<0?'左':'右'}边柱脚离地 ${y} 米处漏了`)
+    }
+  }
+  box.setFromObject(q('bay_Sash'))
+  assert(Math.abs(box.min.y)<1e-3,'柱脚应当正好在地面上，现在是 '+box.min.y)
+})
 test('木架、床沿和桌角托得住平板和手机，不悬空，也不陷进去',()=>{
   update(9)
   const solid=[]

@@ -46,9 +46,19 @@ export function staticSet(root,{glass=false,shade=true}={}){
   root.userData.keep=true
   return root
 }
+// 大窗两边柱子的原件只做到离地 17 厘米，脚下漏光，也看得见外面的海。把几根长料的下端接到地面。
+function plant(post){
+  for(const o of post.children){
+    if(!/_(Heartwood|Facing|RoundedBead)(_\d+)?$/.test(o.name))continue
+    const p=o.geometry.attributes.position
+    const drop=o.position.y+new T.Box3().setFromBufferAttribute(p).min.y
+    for(let i=0;i<p.count;i++)if(p.getY(i)<0)p.setY(i,p.getY(i)-drop)
+  }
+}
 function reading({parts,register,layout}){
   const bay=parts.bay
   const sash=part(bay,'bay_Sash')
+  for(const name of ['bay_Jamb','bay_Jamb_002'])plant(part(bay,name))
   const rain=part(bay,'bay_RainPane')
   rain.userData.keep=true
   const glass=part(bay,'bay_Glazing')

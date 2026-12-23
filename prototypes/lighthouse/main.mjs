@@ -9,6 +9,7 @@ import {createMotion,gestureDurations} from './motion/index.mjs'
 import {planWalk,floorY,canStand} from './navigation.mjs'
 import {reflect} from './reflection.mjs'
 import {optics} from './optics.mjs'
+import {due} from './pace.mjs'
 import {lighting} from './lighting.mjs'
 import {studioCamera} from './camera.mjs'
 import {createLantern} from './lantern-state.mjs'
@@ -621,7 +622,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     frame=requestAnimationFrame(tick)
     if(document.hidden || lost) return
     const d=(now-last)/1000
-    if(d<(!paused&&(pose.moving||errand||gesture&&!calm())?1/64:1/32)) return
+    if(!due(d,!paused&&(pose.moving||errand||gesture&&!calm()))) return
     last=now
     try{render(Math.min(.10,d))}
     catch(error){

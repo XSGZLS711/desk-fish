@@ -2,6 +2,16 @@
 
 更新时间：2026-12-23
 
+## 2026-12-23：灯塔画室稳 60 帧
+分支 `claude/project-thread-bof6cv`，PR #56。画室装到 Mac 上以后，画一帧要 16 到 25 毫秒，稳不住 60 帧。
+
+- 引擎按材质排队画，先画的常被后画的盖住，盖住的地方却照样算过光。现在每帧先画一遍远近，再算颜色，只算看得见的（[depth-first.mjs](prototypes/lighthouse/depth-first.mjs)）。
+- 在 Mac（M4）上降到 9 到 11 毫秒，走动时也一样（[数字](docs/jiujiu-room3d.md#验证)）。画面和原来逐字节相同。
+- 屏幕刷新偶尔早到两毫秒，画室把那一帧当成太快跳过了，走动时只有 57 到 58 帧。放宽门槛以后一帧不漏（[pace.mjs](prototypes/lighthouse/pace.mjs)）。
+- 大窗两边的柱子原来悬空 17 厘米，脚下看得见海，地板上也漏进一道光。装配时把柱子接到地面，私有模型没有换（[art/studio/index.mjs](prototypes/lighthouse/art/studio/index.mjs) 的 `plant`）。
+- 试过把不动的东西存成底图，再给影子贴图建小格，只在镜头停着时再省一点，代码多四倍，没有留。要看就查 PR #56 里的 `ba4f34e`。
+- **还没做的**：耗电和长时间开着没有量过。
+
 ## 2026-12-23：桌面上只剩三维，不再露出 2D 原画
 分支 `claude/project-thread-f7say9`，从 main 的 `8287ef6` 接着做，已并入 `a0b8dce`。用户点了挂件以后有时会看到旧的 2D 画面，刚打开应用的头几秒也是。
 
@@ -29,7 +39,8 @@
 - 走路时两手岔得太开已修，平均间距从约 586 毫米收到约 517 毫米，和转身版一致。
 - 删掉立体小屋的场景、动作、试演和「自由走动」。要看就查 `b534e58`。下面两条提到的立体小屋是当时的样子。
 - `npm test` 现在也跑灯塔画室自己的测试。打包脚本带上画室的代码和素材，在云端打出过 arm64 应用并用软件渲染打开。
-- **还没做的**：没有在 Mac 上打包、安装或测过帧率。私有仓 `desk-fish-assets` 要把 `plush.glb`、`plush.json` 换成蓝鲸版，下次生成清单前先删掉 `room.glb` 和 `rigs/`（[ASSETS.md](docs/ASSETS.md)）。
+- 2026-12-23 连同新的手一起合进 main，装到了 Mac 上。
+- **还没做的**：私有仓 `desk-fish-assets` 下次生成清单前先删掉 `room.glb` 和 `rigs/`（[ASSETS.md](docs/ASSETS.md)）。
 
 ## 2026-12-22：房间改用立体小屋，删除 2D 房间
 分支 `claude/project-thread-g6rhfk`。用户选定「先给立体小屋补上戳她、叫醒和成长条，再删 2D 房间」。
