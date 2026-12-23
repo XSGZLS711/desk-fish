@@ -28,10 +28,10 @@ function house({tiles=true}={}) {
   const seen=layers=>{const list=[];scene.traverseVisible(o=>{if(o.isMesh&&o.layers.test(layers))list.push(o)});return list}
   // 画布里的每样东西：什么时候画的不重要，画的时候什么样才重要。
   const canvases=new Map(),load={value:0}
-  let now=null,shaded=0,heavy=0,passes=0,revision=1,soon=0,borrowed=false
+  let now=null,shaded=0,heavy=0,passes=0,revision=1,soon=0,borrowed=false,cast=0,queue=null
   const renderer={
     autoClear:true,shadowMap:{autoUpdate:true},properties:{get:()=>({uniforms:{}})},
-    setRenderTarget(at){now=at},
+    setRenderTarget(at){now=at},setOpaqueSort(sort){queue=sort},
     render(what,eye){
       passes++
       if(!what.isScene){
@@ -44,16 +44,22 @@ function house({tiles=true}={}) {
         return
       }
       assert.equal(what.matrixWorldAutoUpdate,false)
-      if(eye.layers.isEnabled(0))heavy++
+      if(renderer.shadowMap.autoUpdate)cast++
       const things=seen(eye.layers),page=renderer.autoClear?{sky:light(),glow:lantern.intensity,shadows:revision}:canvases.get(now)
+      canvases.set(now,page)
+      if(borrowed){assert.equal(load.value,0,'底图里不该有压痕');assert.ok(!things.includes(her),'底图里不该有她')}
+      // 先画深度的那一遍，不上色。
+      if(things.some(o=>!o.material.visible||!o.material.colorWrite)){
+        assert.ok(!renderer.shadowMap.autoUpdate,'材质换掉了，不能拿去画影子')
+        assert.ok(renderer.autoClear||!borrowed)
+        if(eye.layers.isEnabled(0))heavy++
+        return
+      }
       for(const o of things){
         // 底图已经有的，深度挡着，不会真的再算一遍。
-        if(!renderer.autoClear&&page[o.name]===look(o))continue
+        if(page[o.name]===look(o))continue
         page[o.name]=look(o);shaded++
-        assert.ok(renderer.autoClear||!borrowed)
       }
-      if(borrowed){assert.equal(load.value,0,'底图里不该有压痕');assert.ok(!things.includes(her),'底图里不该有她')}
-      canvases.set(now,page)
     },
   }
   const shadows={bare(run){heavy++;borrowed=true;try{run()}finally{borrowed=false}},soon(){soon++},get revision(){return revision}}
@@ -63,9 +69,10 @@ function house({tiles=true}={}) {
   function frame() {
     lantern.intensity=.65+.02*Math.sin(passes)
     load.value=.5
-    shaded=0
+    shaded=cast=0
     const before={mask:camera.layers.mask,background:scene.background,strength:lantern.intensity}
     draw(target)
+    assert.equal(cast,1,'影子每帧画一次')
     const whole={sky:light(),shadows:revision},{glow,...page}=canvases.get(target)
     for(const o of seen(new T.Layers()))whole[o.name]=look(o)
     assert.deepEqual(page,whole)
@@ -76,7 +83,9 @@ function house({tiles=true}={}) {
   }
   // 连画几帧，数出整屋重画和存底图一共几回。
   const busy=n=>{const was=heavy;for(let i=0;i<n;i++)frame();return heavy-was}
-  return {scene,camera,target,shelf,book,glass,sea,her,sun,lamp,lantern,renderer,frame,busy,redrawShadows(){revision++},get soon(){return soon}}
+  // 引擎画不透明的东西时照这个先后。
+  const order=()=>[her,sea,book,shelf].map(object=>({object,groupOrder:0,renderOrder:object.renderOrder,material:object.material,z:0,id:object.id})).sort(queue).map(item=>item.object.name)
+  return {scene,camera,target,shelf,book,glass,sea,her,sun,lamp,lantern,renderer,frame,busy,order,redrawShadows(){revision++},get soon(){return soon}}
 }
 
 test('镜头停下以后存两张底图，往后每帧只画她、玻璃和海',()=>{
@@ -134,6 +143,18 @@ test('镜头在动就整屋重画，停下的第二帧就存好，让影子也�
   assert.equal(busy(300),0)
   // 小到看不出来的抖动不算动。
   for(let i=0;i<20;i++){camera.position.x+=i%2?1e-9:-1e-9;camera.updateMatrixWorld();assert.equal(frame(),3)}
+})
+
+test('整屋重画时，不动的也排在会动的前面，交叉在同一个深度的地方才和铺底图留下同一个',()=>{
+  const {her,sea,shelf,busy,order}=house()
+  busy(10)
+  assert.ok(shelf.material.id<sea.material.id&&sea.material.id<her.material.id)
+  assert.deepEqual(order(),['柜子','书','海','啾啾'])
+  sea.renderOrder=10
+  assert.deepEqual(order(),['柜子','书','啾啾','海'])
+  shelf.position.x=1
+  busy(1)
+  assert.deepEqual(order(),['书','柜子','啾啾','海'])
 })
 
 test('窗口变大变小，底图跟着换尺寸重存',()=>{

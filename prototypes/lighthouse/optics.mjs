@@ -94,7 +94,8 @@ export function optics(renderer,scene,camera,still) {
   const make=(depthBuffer=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer,generateMipmaps:false})
   const main=make(true),near=make(),h=make(),v=make()
   const picture=stillPicture(renderer,scene,camera,still)
-  main.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
+  // 深度要能原样存进底图再写回来，用小数存。
+  main.depthTexture=new T.DepthTexture(1,1,T.FloatType)
   const texel=new T.Vector2(),lens=new T.Vector4(),size=new T.Vector2()
   const uni={texel:{value:texel},lens:{value:lens},image:{value:main.texture},depthImage:{value:main.depthTexture}}
   const pass=(fragment,extra)=>sheet(renderer,common+fragment,{...uni,...extra})

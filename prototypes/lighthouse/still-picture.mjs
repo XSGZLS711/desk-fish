@@ -3,12 +3,13 @@
 import * as T from 'three'
 import {sheet} from './quad.mjs'
 import {diary,ledger,shape} from './ledger.mjs'
+import {depthFirst,loose} from './depth-first.mjs'
 
 // 灯、不动的、会动的各占一个图层，分几遍画。主画面的相机和点选只看第 0 层，不受影响。
 const LAMPS=26,FIXED=27,LIVE=28
 
 // 铺底图。灯笼一直在忽明忽暗，按现在的亮度在两张底图之间取。
-// 要重画的地方深度写成最远，后面照常画。其余写成最近，不动的东西再画过来会被挡掉，不用再算光。
+// 要重画的地方写上原来的深度，不动的东西再画过来，只有最前面那一层会重新算光。其余写成最近，全都挡掉。
 const spread=pressed=>`
 uniform sampler2D here,there;
 uniform highp sampler2D depths,sunTiles,lampTiles;
@@ -24,23 +25,24 @@ void main(){
   ivec2 at=ivec2(gl_FragCoord.xy);
   float depth=texelFetch(depths,at,0).r;
   gl_FragColor=mix(texelFetch(here,at,0),texelFetch(there,at,0),glow);
-  gl_FragDepth=1.;
+  gl_FragDepth=0.;
   if(depth<1.){
     vec4 p=toWorld*vec4(vec3(coord,depth)*2.-1.,1.);
     p/=p.w;
     bool fresh=shaded(sunTiles,toSun*p,.002)||shaded(lampTiles,toLamp*p,.01)||loadOnBed>.001&&pressed(p.xyz)>0.;
-    if(!fresh)gl_FragDepth=0.;
+    if(fresh)gl_FragDepth=depth;
   }
 }`
 // 不动的都画完了，再把真正的深度还回去，后面的她、海和光晕才知道自己在前还是在后。
 const settle=`
 uniform highp sampler2D depths;
 void main(){gl_FragDepth=texelFetch(depths,ivec2(gl_FragCoord.xy),0).r;}`
-const some=(m,test)=>Array.isArray(m)?m.some(test):test(m)
-const loose=m=>m.transparent||m.isShaderMaterial||!m.depthWrite||!m.depthTest||m.blending!==T.NormalBlending
 const plain=T.Object3D.prototype.onBeforeRender
 // 骨骼带着走的、透明的、着色器自己会动的，一直当会动的。
-const fluid=o=>!o.isMesh||o.isSkinnedMesh||o.onBeforeRender!==plain||some(o.material,loose)
+const fluid=o=>!o.isMesh||o.isSkinnedMesh||o.onBeforeRender!==plain||loose(o)
+// 两样东西正好交叉在同一个深度时，后画的留下。不动的总排在会动的前面，整屋重画和铺底图才会留下同一个。
+const late=o=>o.layers.isEnabled(FIXED)?0:1
+const queue=(a,b)=>late(a.object)-late(b.object)||a.renderOrder-b.renderOrder||a.material.id-b.material.id||a.z-b.z||a.id-b.id
 
 // 材质里的一个数、颜色、向量或贴图。
 function value(v,put) {
@@ -53,8 +55,10 @@ function value(v,put) {
 // 返回 draw(target)，代替整屋画一遍。shadows、tiles、contact 是影子的底图、影子的小格和坐卧的压痕，
 // 前两样要 WebGL 2 和浮点画布，缺了就照原来的画。
 export function stillPicture(renderer,scene,camera,{shadows,tiles,contact}) {
-  const whole=target=>{renderer.setRenderTarget(target);renderer.render(scene,camera)}
-  if(!shadows||!tiles)return whole
+  const show=target=>{renderer.setRenderTarget(target);renderer.render(scene,camera)}
+  if(!shadows||!tiles)return show
+  const paint=depthFirst(renderer,scene,camera)
+  renderer.setOpaqueSort(queue)
   const lights=[]
   scene.traverse(o=>{if(o.isLight){o.layers.enable(LAMPS);lights.push(o)}})
   const lantern=lights.find(l=>l.userData.breathes),sun=lights.find(l=>l.isDirectionalLight&&l.castShadow),lamp=lights.find(l=>l.isSpotLight&&l.castShadow)
@@ -109,7 +113,7 @@ export function stillPicture(renderer,scene,camera,{shadows,tiles,contact}) {
   }
   const make=(w,h,options)=>new T.WebGLRenderTarget(w,h,{type:T.HalfFloatType,minFilter:T.NearestFilter,magFilter:T.NearestFilter,...options})
   // here 是存底图那一刻的亮度，there 是灯笼换一个亮度的样子。光是相加的，中间的亮度都能由这两张算出来。
-  const depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType),dot=make(1,1,{depthBuffer:false})
+  const depthTexture=new T.DepthTexture(1,1,T.FloatType),dot=make(1,1,{depthBuffer:false})
   const here=make(1,1,{depthTexture}),there=make(1,1,{depthTexture})
   // ready 是存好了几张，calm 是镜头和灯光停了几帧。
   let level=0,far=0,ready=0,calm=0,seen=0,revision=0
@@ -118,16 +122,16 @@ export function stillPicture(renderer,scene,camera,{shadows,tiles,contact}) {
   const deep={depthWrite:true,depthTest:true}
   const lay=sheet(renderer,spread(contact.pressed),uniforms,{...deep,depthFunc:T.AlwaysDepth})
   const back=sheet(renderer,settle,{depths:uniforms.depths},{...deep,depthFunc:T.GreaterDepth,colorWrite:false})
-  function pass(layer,target) {
+  function pass(layer,target,draw=show) {
     camera.layers.mask=1<<LAMPS|1<<layer
-    renderer.setRenderTarget(target);renderer.render(scene,camera)
+    draw(target)
   }
   // 底图里没有她投的影子，也没有她压出来的暗处。
   function keep(target,strength) {
     const load=loadOnBed.value,now=lantern?.intensity
     loadOnBed.value=0
     if(lantern)lantern.intensity=strength
-    try{shadows.bare(()=>pass(FIXED,target))}
+    try{shadows.bare(()=>pass(FIXED,target,paint))}
     finally{
       loadOnBed.value=load
       if(lantern)lantern.intensity=now
@@ -135,10 +139,7 @@ export function stillPicture(renderer,scene,camera,{shadows,tiles,contact}) {
   }
   function layers(target) {
     const {width:w,height:h}=target,strength=lantern?.intensity??0
-    // 先画影子，知道哪些地方要重画。影子的底图换过，画面的底图也跟着换。
-    if(calm===2)shadows.soon()
-    pass(LAMPS,dot)
-    renderer.shadowMap.autoUpdate=false
+    // 影子的底图换过，画面的底图也跟着换。
     if(revision!==shadows.revision){revision=shadows.revision;ready=0}
     here.setSize(w,h);there.setSize(w,h)
     if(!ready){level=strength;far=level>.1?0:1;keep(here,level);ready=1}
@@ -150,7 +151,7 @@ export function stillPicture(renderer,scene,camera,{shadows,tiles,contact}) {
     scene.background=null;renderer.autoClear=false
     pass(FIXED,target)
     back(target)
-    pass(LIVE,target)
+    pass(LIVE,target,paint)
   }
   return target=>{
     const {shadowMap,autoClear}=renderer,{autoUpdate}=shadowMap,{background,matrixWorldAutoUpdate}=scene,{mask}=camera.layers
@@ -165,8 +166,12 @@ export function stillPicture(renderer,scene,camera,{shadows,tiles,contact}) {
         if(version!==seen){seen=version;ready=0}
         if(feel())calm=0
       }
+      // 先把影子画好，再画颜色时就不会重画，也知道底图上哪些地方要重画。
+      if(calm===2)shadows.soon()
+      pass(LAMPS,dot)
+      shadowMap.autoUpdate=false
       // 镜头、灯和天色在变，就整屋重画。停下的头一帧还看不出谁在动，下一帧再存底图。
-      if(calm<2){ready=0;whole(target)}
+      if(calm<2){ready=0;camera.layers.mask=mask;paint(target)}
       else layers(target)
     }finally{
       Object.assign(scene,{background,matrixWorldAutoUpdate})
