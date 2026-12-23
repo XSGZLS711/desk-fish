@@ -11,6 +11,9 @@
   "tests": {
     "apps/widget/test/desktop3d-collection.test.mjs": [
       "所有道具在水面中点用同一副骨骼接力，换场不会把手臂留在原来的姿势"
+    ],
+    "apps/widget/test/desktop3d-marks.test.mjs": [
+      "每个符号都整个在窗口里，不挡住她的脸"
     ]
   }
 }

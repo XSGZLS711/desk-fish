@@ -7,6 +7,7 @@ const surface = /* glsl */ `
   uniform float reading;
   uniform float gaze;
   uniform float notice;
+  uniform float startled;
   uniform float delight;
   uniform float yawn;
   uniform float intent;
@@ -27,7 +28,7 @@ const shape = /* glsl */ `
   // 低头时内眼角随视线微提，避免从上方看时眼尾远高过眼头。
   soften -= (1. - delight) * (2.7 + 3.2 * reading) * smoothstep(8., 40., u) * (1. - smoothstep(43., 93., u));
   float cheek = smoothstep(530., 577., v.y) * smoothstep(13., 76., u) * (1. - smoothstep(106., 155., u));
-  v.y += orbit * (soften - (10. * warmth + 6. * laugh) * cheek + (.099 + .093 * notice) * (v.y - 538.));
+  v.y += orbit * (soften - (10. * warmth + 6. * laugh) * cheek + (.099 + .093 * notice + .1 * startled) * (v.y - 538.));
   float arch = 1. - smoothstep(2.,69.,abs(u - 89.));
   v.y -= orbit * delight * (18. * arch - 2.);
   v.x -= sign(v.x) * (.075 * (u - 86.) + 5. * smoothstep(125.,178.,u)) * smoothstep(8.,35.,u) * orbit;
@@ -64,13 +65,13 @@ const paint = /* glsl */ `
     float soft = smoothstep(-.43,.81,windowLight);
     skin *= 1. + min(1.,side) * (soft - .68) * vec3(.069,.128,.105);
     // 将开口大小和嘴角弧度分开。小圆口有上下两段弧，笑时口角逐渐向两侧拉开。
-    float width = mix(16.2 + warmth * 10.4 + 4. * laugh - 4. * intent, 11.7, rounded);
+    float width = mix(16.2 + warmth * 10.4 + 4. * laugh - 4. * intent, 11.7 + 4.4 * startled, rounded);
     float x = p.x / mix(width, 22., yawn);
     float arch = max(0.,1. - x*x);
     float bend = 4.5 + 3.6 * warmth - 12. * intent - 6.2 * parted;
     float lip = mix(609. - 6. * warmth + bend * arch, 612. - 12. * sqrt(arch), rounded);
     float edge = mix(lip, 612. - 18. * sqrt(arch), yawn);
-    float gap = mix((24. * parted + 5. * laugh) * mix(arch, sqrt(arch), rounded), 42. * sqrt(arch), yawn);
+    float gap = mix((24. * parted + 5. * laugh + 9. * startled * rounded) * mix(arch, sqrt(arch), rounded), 42. * sqrt(arch), yawn);
     float toLine = max(edge - p.y, p.y - edge - gap);
     float aa = max(.6,.56 * fwidth(p.y));
     float fill = (1. - smoothstep(1.21-aa,1.6+aa,toLine)) * (1. - smoothstep(.91,1.09,x));
@@ -89,6 +90,8 @@ const paint = /* glsl */ `
   vec3 eye() {
     // 左右虹膜独立定位，反光共享左上方的窗光。瞳孔保持深色，下面留一弯天蓝。
     vec2 p = original.xy - vec2(sign(original.x) * (85.8 - 3.2 * reading) + gaze, 543.6 + 6.9 * reading - 2.5 * notice);
+    // 吓一跳时瞳仁缩小一圈，露出更多眼白，和漫画里一样。
+    p /= 1. - .24 * startled;
     vec2 uv = p / vec2(39.6,37.5);
     float radius = length(uv);
     float y = uv.y + .13 * uv.x * uv.x;
@@ -134,7 +137,7 @@ function ink(name) {
 
 export function paintPortrait(root) {
   const warmth = { value: 0 }, reading = { value: 0 }, gaze = { value: 0 }
-  const notice = { value: 0 }, delight = { value: 0 }, yawn = { value: 0 }
+  const notice = { value: 0 }, startled = { value: 0 }, delight = { value: 0 }, yawn = { value: 0 }
   const intent = { value: 0 }, parted = { value: 0 }, rounded = { value: 0 }, laugh = { value: 0 }
   const materials = new Map()
   root.traverse(mesh => {
@@ -149,7 +152,7 @@ export function paintPortrait(root) {
       const material = new MeshBasicMaterial({ side: DoubleSide })
       material.customProgramCacheKey = () => 'portrait-' + key
       material.onBeforeCompile = shader => {
-        Object.assign(shader.uniforms, { warmth, reading, gaze, notice, delight, yawn, intent, parted, rounded, laugh })
+        Object.assign(shader.uniforms, { warmth, reading, gaze, notice, startled, delight, yawn, intent, parted, rounded, laugh })
         shader.vertexShader = surface + shader.vertexShader.replace('#include <skinning_vertex>', shape + '\n#include <skinning_vertex>')
         shader.fragmentShader = surface + paint + shader.fragmentShader.replace('#include <opaque_fragment>', `
           vec3 pigment = ${inks[key]};
@@ -166,6 +169,7 @@ export function paintPortrait(root) {
     reading.value = pose.down
     gaze.value = pose.gaze
     notice.value = pose.notice
+    startled.value = pose.start ?? 0
     rounded.value = pose.round
     parted.value = pose.parted
     laugh.value = pose.laugh

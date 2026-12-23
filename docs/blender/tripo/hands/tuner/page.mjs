@@ -15,7 +15,7 @@ import { shapes } from '../../../../../apps/widget/hands/shapes.mjs'
 // 手势的中文名。表里新加的手势没写名字时直接显示英文名。
 const groups = {
   空着手: {
-    relaxed: '放松垂着', flat: '伸平', fist: '握拳', spread: '张开', foldOver: '叠手，上面那只', foldUnder: '叠手，下面那只',
+    relaxed: '放松垂着', rest: '站着垂在身侧', clasp: '站着低低叠在身前', flat: '伸平', fist: '握拳', spread: '张开', foldOver: '叠手，上面那只', foldUnder: '叠手，下面那只',
     pinch: '捏裙边', cover: '掩嘴', rub: '揉眼', visor: '手搭在额前', cheek: '托腮', offer: '摊开手掌', wave: '挥手', comb: '梳头发',
     lap: '搭在膝上', press: '指尖点着桌面',
   },
@@ -49,7 +49,7 @@ const changed = name => JSON.stringify(saved[name]) !== JSON.stringify(draft[nam
 // 末节没写时，滑块停在它自动跟到的角度上。
 const angle = (finger, k) => draft[gesture][finger][k] ?? (k === 3 ? shape(draft[gesture])[Object.keys(fingers).indexOf(finger) * 5 + 2] : 0)
 
-let gesture = 'foldOver', finger = 'four', touching = 0
+let gesture = 'rest', finger = 'four', touching = 0
 let action = 'idle', time = 0, playing = false, show
 const look = { on: 'L', yaw: 0, pitch: 0, half: .62 }
 

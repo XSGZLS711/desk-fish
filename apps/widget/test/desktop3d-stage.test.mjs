@@ -87,8 +87,12 @@ test('睡眠、发呆和浏览减少绘制且保持原节奏，摸头和换道�
   const browse = count(4000)
   assert.ok(browse >= 58 && browse <= 62)
   stage.reset({ activity: 'idle' })
-  const idle = count(4000)
-  assert.ok(idle >= 46 && idle <= 50)
+  // 第一次换重心最晚六秒半做完，下一次最早十秒四才开始，中间几乎不动。换的那三秒多照常画，免得一顿一顿的。
+  time.advance(6600)
+  const still = count(3600)
+  assert.ok(still >= 41 && still <= 45, '站着不动时约每秒十二帧，画了 ' + still)
+  const shifting = count(6900)
+  assert.ok(shifting >= 130 && shifting <= 155, '换重心时提到三十帧，画了 ' + shifting)
   stage.dispose()
 })
 
