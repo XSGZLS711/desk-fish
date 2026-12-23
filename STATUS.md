@@ -7,6 +7,8 @@
 
 - 引擎按材质排队画，先画的常被后画的盖住，盖住的地方却照样算过光。现在每帧先画一遍远近，再算颜色，只算看得见的（[depth-first.mjs](prototypes/lighthouse/depth-first.mjs)）。
 - 在 Mac（M4）上降到 9 到 11 毫秒，走动时也一样（[数字](docs/jiujiu-room3d.md#验证)）。画面和原来逐字节相同。
+- 屏幕刷新偶尔早到两毫秒，画室把那一帧当成太快跳过了，走动时只有 57 到 58 帧。放宽门槛以后一帧不漏（[pace.mjs](prototypes/lighthouse/pace.mjs)）。
+- 大窗两边的柱子原来悬空 17 厘米，脚下看得见海，地板上也漏进一道光。装配时把柱子接到地面，私有模型没有换（[art/studio/index.mjs](prototypes/lighthouse/art/studio/index.mjs) 的 `plant`）。
 - 试过把不动的东西存成底图，再给影子贴图建小格，只在镜头停着时再省一点，代码多四倍，没有留。要看就查 PR #56 里的 `ba4f34e`。
 - **还没做的**：耗电和长时间开着没有量过。
 

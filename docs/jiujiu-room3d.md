@@ -126,4 +126,6 @@ node --test "prototypes/lighthouse/**/*.test.mjs"
 | 睡着 | 21.9 | 10.7 |
 | 写译稿 | 24.9 | 10.9 |
 
+真的打开画室，让她走一圈、小跑一圈，屏幕每次刷新都画上了，稳 60 帧。歇着时按设计是 30 帧（[pace.mjs](../prototypes/lighthouse/pace.mjs)）。量的时候锁着屏，没有人在用电脑。
+
 耗电和长时间运行还没有量过。睡着时有约 10 毫秒花在脚本里，大半在算被子和手的形状，再省要从 [quilt.mjs](../prototypes/lighthouse/motion/studio/quilt.mjs) 和 [fold.mjs](../prototypes/lighthouse/motion/life/fold.mjs) 下手。
