@@ -4,6 +4,7 @@ import * as T from 'three'
 import {staticSet,part} from '../art/studio/index.mjs'
 import {tableContact} from '../art/workbench/contact.mjs'
 import {shade} from '../art/kit.mjs'
+import {attachStands} from './stands.mjs'
 export function attachDesk({parts,scene,layout,register,m}){
   const root=parts.desk,find=key=>part(root,'desk_'+key)
   const bench=find('Bench'),stool=find('Stool'),lamp=find('Projector'),hot=find('Hot')
@@ -34,6 +35,7 @@ export function attachDesk({parts,scene,layout,register,m}){
   tableContact(contact,layout.desk.y)
   shade(stool,m.shadow,0,.002,0,.592,.592)
   for(const x of [-.765,.765])shade(bench,m.shadow,x,.0012,.12,.747,.675)
+  attachStands(bench,m,layout.desk.y)
   register(bench,'desk')
   register(stool,'stool')
   return {laptop,update:({pose})=>press(pose)}

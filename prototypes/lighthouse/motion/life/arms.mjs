@@ -90,6 +90,16 @@ export function handover(rig,side,wrist,palm,amount){
  hand.quaternion.copy(fore.getWorldQuaternion(Q()).invert().multiply(keep))
  alignPalm(rig,side,1,wristRoll,foreRoll)
 }
+// 肘尖绕着肩和腕的连线往下收 angle 这么多，手腕的位置和手掌的朝向都不变。
+export function lowerElbow(rig,side,angle){
+ if(!angle)return
+ const upper=joint(rig,'UpperArm'+side),fore=joint(rig,'Forearm'+side),hand=joint(rig,'Hand'+side)
+ const keep=hand.getWorldQuaternion(Q())
+ const axis=hand.getWorldPosition(V()).sub(upper.getWorldPosition(V())).normalize()
+ const world=upper.getWorldQuaternion(Q()).premultiply(Q().setFromAxisAngle(axis,side==='L'?-angle:angle))
+ upper.quaternion.copy(upper.parent.getWorldQuaternion(Q()).invert().multiply(world))
+ hand.quaternion.copy(fore.getWorldQuaternion(Q()).invert().multiply(keep))
+}
 export function easeBend(rig,side,limit,weight){
  if(!weight)return
  const hand=joint(rig,'Hand'+side)

@@ -1,38 +1,231 @@
-// 拿起、换着用、放下手机和平板的先后。姿势由接入方给，这里只管时间：
-// 同一件东西换活动时不放下重拿，换成另一件先收好手里的，收好以前不迈步。
+// 平板和手机在她手里时怎么拿：看着、抱在胸前、从架子上拿起来、放回去、揣进口袋。
+// 东西一直是同一件实物。先定它此刻在哪、朝哪，两手再按它身上的握点跟过去，不会东西到了手还没到。
+// 去哪儿拿、什么时候放由 activity/belongings.mjs 安排，看的样子由 social 给，时间表在 handling.mjs。
+import * as T from 'three'
 import {phase} from '@desk/room3d/actor/steps.mjs'
+import {rotate} from '@desk/room3d/actor/rig.mjs'
+import {place} from '@desk/hands/rig.mjs'
+import {grips as table} from '@desk/hands/grips.mjs'
 import {deviceOf} from '../activity/duty.mjs'
+import {spotOf,restingAt} from '../activity/places.mjs'
+import {beatAt} from './handling.mjs'
+import {stoop} from './life/reach.mjs'
+import {lowerElbow} from './life/arms.mjs'
+const V=(...a)=>new T.Vector3(...a),Q=()=>new T.Quaternion()
+const {sin,PI,max,min}=Math
 const raise=.48,lower=.64,turnBack=22
-export function carry(social) {
+const names=['tablet','phone']
+// 抬到一半就要放下时，手先慢下来再往回走，不会一下子折返。
+function slide(up,down){
+  let x=0,rate=0
+  return {
+    toward(want,dt){
+      const to=want?1/up:-1/down,still=x<=0||x>=1
+      rate=still?to:rate+max(-turnBack*dt,min(turnBack*dt,to-rate))
+      x=max(0,min(1,x+rate*dt))
+    },
+    get raw(){return x},
+    get value(){return phase(x,0,1)},
+    set(v){x=v;rate=0},
+  }
+}
+// 走路和坐下时平板竖着贴在胸前，屏幕朝里，左小臂横过来搂住，右手空着。位置从髋心量，单位米。
+const hug={at:[0,.120,.166],lean:-.19}
+// 口袋在左边裙子和围裙相接的缝里，手垂下来就够得着。手机横着斜斜滑进去，屏幕朝里。
+// deep 是手伸到底时手腕在哪，out 是手机刚好整个出来时手腕在哪，也从髋心量。滑动的方向和手机的平面一致。
+const pocket={deep:[.201,.009,.035],out:[.262,.090,.058],fingers:[-.60,-.80,.06],palm:[-.80,.60,-.10]}
+const lerp=(a,b,k)=>({at:a.at.clone().lerp(b.at,k),turn:a.turn.clone().slerp(b.turn,k)})
+// 手握着东西：知道东西在哪，算出手在哪；知道手在哪，算出东西在哪。
+const handOn=(body,g)=>({at:g.at.clone().applyQuaternion(body.turn).add(body.at),turn:body.turn.clone().multiply(g.turn)})
+const heldBy=(hand,g)=>{
+  const turn=hand.turn.clone().multiply(g.turn.clone().invert())
+  return {at:hand.at.clone().sub(g.at.clone().applyQuaternion(turn)),turn}
+}
+// 东西平放着时，手从近身这边贴着两侧伸过去，指尖朝前。绕握着的那条横轴转，拿起来以后再转回去。
+const axle=V(0,-.10,0)
+const hinge=(g,k)=>{
+  const q=rotate(-k,0,0)
+  return {...g,at:g.at.clone().sub(axle).applyQuaternion(q).add(axle),turn:q.multiply(g.turn)}
+}
+
+// hosts 是每处家具的那一组：东西放下以后归它，跟着一起隐藏、一起点选。
+export function carry({rig,social,hosts={},scene}){
+  const {root}=rig,{items,grasp}=social
+  const hip=rig.hip.clone(),unit=.2
+  const fromHip=([x,y,z])=>V(x,y,z).divideScalar(unit)
+  const spine=()=>root.worldToLocal(rig.bones.Spine.getWorldPosition(V()))
+  // 站直时脊柱在哪儿只量这一次。弯腰、坐着、躺着时，拿着的东西跟着上身搬过去。
+  const upright=spine()
+  const embrace={at:fromHip(hug.at).add(hip),turn:rotate(hug.lean,0,0)}
+  const wrap=place('L',table.tabletHug),flat=place('L',table.handsetPocket)
+  const over=place('L',table.tabletHugOver),under=place('R',table.tabletHugUnder)
+  const look=slide(raise,lower),clasp=slide(.62,.46),aid=slide(.62,.62)
+  aid.set(1)
+  const size=Object.fromEntries(names.map(name=>[name,items[name].scale.x]))
+  const at=Object.fromEntries(names.map(name=>[name,null]))
   let action=null,last=null
-  // settled 表示她在飘窗或床上已经坐好、躺好，两手空出来了。
-  function step(time,gesture,settled=false) {
-    const dt=last===null?0:Math.max(0,time-last)
+
+  function along(k,{tilt=0,lift=0,out=0},chest){
+    const full=chest.clone().multiply(rotate(tilt,0,0))
+    const to=spine().add(V(0,lift,out).divideScalar(unit).applyQuaternion(full))
+    const turn=Q().slerp(full,k),end=upright.clone().lerp(to,k)
+    return p=>({...p,at:p.at.clone().sub(upright).applyQuaternion(turn).add(end),turn:turn.clone().multiply(p.turn)})
+  }
+  // 坐着时膝盖离上身越近，围裙顶得越高，坐下去那一下还会鼓起来。平板下沿一直留在它上面，差多少就举高多少。
+  const joint=name=>root.worldToLocal(rig.bones[name].getWorldPosition(V()))
+  function overLap(body,chest,sit){
+    const up=V(0,1,0).applyQuaternion(chest),flex=max(...['L','R'].map(k=>joint('Shin'+k).sub(joint('Thigh'+k)).angleTo(up.clone().negate())))
+    const lap=-.10+.12*phase(flex,.17,1.05)+.17*phase(flex,1.40,2.75)+.036*sin(PI*sit)
+    const low=V(0,-.0985/unit,0).applyQuaternion(body.turn).add(body.at).sub(spine()).dot(up)*unit
+    return max(0,lap+.016-low)
+  }
+  const resting=(name,item)=>{
+    const spot=spotOf(name,item)
+    return {at:root.worldToLocal(V(...spot.at)),turn:root.quaternion.clone().invert().multiply(restingAt(spot))}
+  }
+  // 放在家具上的东西归那件家具，只在换地方时摆一次。
+  function settle(name,where){
+    const item=items[name]
+    item.visible=where!=='pocket'
+    if(at[name]===where)return
+    at[name]=where
+    if(where==='pocket')return
+    const spot=spotOf(where,name),host=hosts[spot.on]??scene
+    host.updateWorldMatrix(true,false)
+    const world=new T.Matrix4().compose(V(...spot.at),restingAt(spot),V(1,1,1).multiplyScalar(unit*size[name]))
+    host.add(item)
+    world.premultiply(host.matrixWorld.clone().invert()).decompose(item.position,item.quaternion,item.scale)
+  }
+  // 拿到手里就归她，往后的位置都在她自己的坐标里算。
+  function own(name){
+    if(at[name]==='hand')return
+    at[name]='hand'
+    root.add(items[name])
+    items[name].scale.setScalar(size[name])
+    items[name].visible=true
+  }
+  function put(name,{at:p,turn}){
+    const item=items[name]
+    item.visible=true
+    item.position.copy(p)
+    item.quaternion.copy(turn)
+    item.updateWorldMatrix(true,true)
+  }
+
+  // things 是每样东西此刻在哪。errand 是正在拿或放的那一下。settled 表示她在飘窗或床上已经坐好、躺好，两手空出来了。
+  // roomy 是怀里放得下平板。坐下去膝盖和裙子会顶上来，那时要举在身前。spare 是右手腾得开，
+  // 撑着坐下、挪腿、拉被子的时候腾不开，平板由左手举着。
+  function step(time,{gesture=null,settled=false,roomy=true,spare=true,things,errand=null}){
+    const dt=last===null?0:max(0,time-last)
     last=time
-    const job=(gesture?.name==='device'||settled)&&gesture.until===undefined?gesture.job:null
-    const kind=job&&deviceOf(job.activity)
-    const held=action?.weight>0?deviceOf(action.activity):null
-    const current=()=>!!(kind&&action)&&action.activity===job.activity&&action.id===job.command.id
-    if(kind&&!current()&&(!held||held===kind)) {
-      // 连着换活动时，从眼下这一帧合成的姿势接过去，手和东西都不跳。
-      action={activity:job.activity,id:job.command.id,t:0,weight:held?action.weight:0,rate:action?.rate??0,previous:held?social.pose(action):null,mix:0}
-    }
-    if(!action)return null
-    // 收手时手里还是上一件事，不能替刚接到的下一件报进度。
+    const item=errand?.item??names.find(name=>things[name]==='hand')??null
+    const job=item&&!errand&&(gesture?.name==='device'||settled)&&gesture.until===undefined?gesture.job:null
+    const watching=!!job&&deviceOf(job.activity)===item
+    const current=()=>watching&&!!action&&action.activity===job.activity&&action.id===job.command.id
+    // 连着换活动时，从眼下这一帧合成的姿势接过去，手和东西都不跳。
+    if(watching&&!current())action={activity:job.activity,id:job.command.id,t:0,previous:action&&look.raw>0?social.pose(action):null,mix:0}
     const mine=current()
-    // 抬到一半就要放下时，手先慢下来再往回走，不会一下子折返。
-    const want=mine?1/raise:-1/lower,still=action.weight<=0||action.weight>=1
-    action.rate=still?want:action.rate+Math.max(-turnBack*dt,Math.min(turnBack*dt,want-action.rate))
-    action.weight=Math.max(0,Math.min(1,action.weight+action.rate*dt))
-    if(mine) {
+    look.toward(mine,dt)
+    clasp.toward(item==='tablet'&&!errand&&!mine&&roomy,dt)
+    if(mine){
       action.t+=dt
       if(action.previous&&(action.mix=phase(action.t,0,raise))===1)action.previous=null
-    }
-    if(!(action.weight>0)&&!kind){action=null;social.rest();return null}
-    return {weight:phase(action.weight,0,1),ready:mine&&action.t>=raise&&action.weight===1,
-      complete:mine&&action.t>=social.duration(action.activity),action}
+    }else if(!look.raw)action=null
+    aid.toward(spare,dt)
+    if(item!=='tablet')clasp.set(0)
+    social.light(item==='tablet'?look.value:0)
+    for(const name of names)if(name!==item)settle(name,things[name])
+    if(!item)return null
+    const beat=errand?beatAt(errand.kind,time-errand.at):null
+    return {item,errand,beat,action,look:look.value,clasp:clasp.value,aid:aid.value,spot:errand?.place?spotOf(errand.place,item):null,
+      // 收手时手里还是上一件事，不能替刚接到的下一件报进度。
+      ready:mine&&action.t>=raise&&look.raw===1,complete:mine&&action.t>=social.duration(action.activity)}
   }
-  // ahead 是边走边看时抬眼看路的那一下，头和眼睛先离开屏幕，手不动。
-  return {step,face:(a,held,{lean=0,ahead=0}={})=>social.face(a,held.action,held.weight*(1-ahead),lean),
-    hands:(held,place,reach)=>social.hands(held.action,held.weight,place,reach)}
+  // 眼睛先看东西，再弯腰。ahead 是边走边看时抬眼看路的那一下，头和眼睛先离开屏幕，手不动。
+  function face(a,pose,held,{lean=0,ahead=0}={}){
+    if(held.action)social.face(a,held.action,held.look*(1-ahead),lean)
+    const {beat,spot}=held
+    if(spot)stoop(a,pose,spot,beat)
+    else if(beat){
+      // 低头找一下口袋。
+      a.pitch+=.36*beat.look;a.yaw+=.42*beat.look;a.down+=.5*beat.look;a.shoulders+=.08*beat.look
+    }
+  }
+  const idle={tablet:{activity:'view',t:0},phone:{activity:'message',t:0}}
+  // seat 是坐着、躺着时上身怎么带着平板走，both 是右手也搂着平板的程度。reach 把右手从撑着的地方送过去。
+  function hands(held,pose,{seat=null,weight=0,reach=rig.hold}={}){
+    const {item,errand,beat,action,look,clasp,aid,spot}=held
+    own(item)
+    const calm=social.hold(idle[item],weight),lean=max(beat?.bow??0,weight,1-look)
+    let now=calm
+    if(action&&look){
+      const busy=social.hold(action,weight)
+      now={...lerp(calm,busy,look),p:busy.p,hands:Object.fromEntries(['L','R'].map(side=>[side,
+        {...lerp(calm.hands[side],busy.hands[side],look),weight:busy.hands[side].weight*look+calm.hands[side].weight*(1-look)}]))}
+    }
+    let body=along(lean,seat?{tilt:seat.tilt*weight,lift:seat.lift*weight,out:seat.out*weight}:{},pose.chest)(now)
+    const grips={L:{...now.hands.L},R:{...now.hands.R}}
+    if(seat&&weight){
+      const apart=1-clasp,rise=overLap(body,pose.chest,weight)*phase(weight,0,.12)*(1-look)*apart*(1-(seat.flat??0))
+      // 平板是斜着捧的，手从下面托上来，指尖朝上，手腕才不往小指那边折。举得越高，手越往下角挪，也离脸远一点。
+      const high=min(1,rise/.16)
+      body.at.add(V(0,rise,.022*high).divideScalar(unit).applyQuaternion(pose.chest))
+      for(const side of ['L','R']){
+        grips[side]=hinge(grips[side],(seat.cup*weight+.4*high)*apart)
+        grips[side].at.y-=.05/unit*high*apart
+      }
+    }
+    const full=beat?beat.reach:1,grip=beat?beat.grip:1
+    // 右手去拉被子以前先整只离开平板，后面按被面摆手的那一步才接得上。
+    const both=phase(seat?.both??0,.12,1)
+    let left=0
+    if(clasp){
+      // 抱进怀里：平板先贴过来，左手绕过边框搂到外面，搂稳了右手才松开。
+      const near=phase(clasp,0,.82),chest=along(1,seat?{lift:.4*seat.lift*weight}:{},pose.chest)(embrace)
+      body=lerp(body,chest,near)
+      left=phase(clasp,.08,.72)
+      grips.L=lerp(grips.L,lerp(wrap,over,both),left)
+      grips.L.at.add(V(.13,0,.07).multiplyScalar(sin(PI*left)))
+      if(both){
+        grips.R={...lerp(grips.R,under,left),weight:grips.R.weight}
+        grips.R.at.add(V(-.13,0,.07).multiplyScalar(sin(PI*left)))
+      }
+      grips.R.weight*=1-phase(clasp,.62,1)*(1-both)
+    }
+    grips.R.weight*=aid
+    if(spot){
+      const rest=resting(errand.place,item)
+      body=lerp(body,rest,beat.there)
+      // 先提起来离开架子，再收到身前。放回去时从上面落下。
+      body.at.add(V(0,.16*sin(PI*beat.there)*spot.rise,0))
+      if(spot.hinge)for(const side of ['L','R'])grips[side]=hinge(grips[side],spot.hinge*beat.there)
+    }else if(errand){
+      // 掏出来和揣回去由手带着走：手腕先顺着口袋上下，出来以后才抬到眼前，手机在指间转半圈。
+      const hips=pose.hips??Q(),from=fromHip(pocket.out).lerp(fromHip(pocket.deep),beat.deep)
+      const seam=place('L',{...pocket,wrist:from.toArray()})
+      const front=handOn(body,grips.L),side={at:seam.at.applyQuaternion(hips).add(hip),turn:hips.clone().multiply(seam.turn)}
+      const hand={at:front.at.lerp(side.at,beat.mouth),turn:front.turn.slerp(side.turn,phase(beat.mouth,0,1))}
+      hand.at.add(V(.10,0,.20).multiplyScalar(sin(PI*beat.mouth)))
+      grips.L={...lerp(grips.L,flat,beat.turn),weight:1}
+      body=heldBy(hand,grips.L)
+    }
+    put(item,body)
+    if(errand?.kind==='stow'||errand?.kind==='draw')items[item].visible=beat.deep<.995
+    for(const side of ['R','L']){
+      const n=side==='L'?1:-1,g=grips[side],w=full*(g.weight??1)
+      if(!w)continue
+      // 手指还没合上时，手腕先让在两边。
+      const {at:p,turn:palm}=handOn(body,{at:g.at.clone().add(V(spot?n*.17*(1-grip):0,0,0)),turn:g.turn})
+      if(side==='R'&&w<1)reach(side,p,palm,w)
+      else rig.hold(side,p,palm,w)
+      // 单手托着手机不看时胳膊肘收下来，伸进口袋时往外张开，手腕才是直的。
+      if(item==='phone'&&side==='L')lowerElbow(rig,side,(.32*(1-look)*(1-phase(beat?.mouth??0,0,.35))-.44*phase(beat?.mouth??0,0,.6))*w)
+      if(seat?.elbows)lowerElbow(rig,side,-seat.elbows[side]*(1-clasp)*weight*w)
+    }
+    if(now.p&&action&&look)social.swipe(now.p,look*(1-clasp))
+    rig.hands.L.toward(grasp.L,full).toward('lap',left).toward('offer',.8*(1-grip)*full)
+    const right=full*(grips.R.weight??1)
+    rig.hands.R.toward(grasp.R,right).toward('lap',left*both*right).toward('offer',.8*(1-grip)*right)
+  }
+  return {step,face,hands}
 }

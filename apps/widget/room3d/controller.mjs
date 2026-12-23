@@ -36,7 +36,7 @@ async function build({ packaged, ...host }) {
   ])
   const { scene } = await new GLTFLoader().parseAsync(await model('phone'), '')
   const phone = scene.getObjectByName('Phone')
-  return start(model, { ...host, social: rig => createSocial({ rig, phone }) })
+  return start(model, { ...host, social: (rig, pack) => createSocial({ rig, phone, pack }) })
 }
 
 export function bindRoom({ packaged, onReady, onActivity, onAbove, onPoke, onGrowth, onLamp, onLaptop, mood, guide }, create = build) {

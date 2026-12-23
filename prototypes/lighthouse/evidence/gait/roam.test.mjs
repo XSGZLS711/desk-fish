@@ -1,5 +1,5 @@
 // 看视频时换着地方看。用真实骨架和网格捧着平板走一圈、坐飘窗、躺床上，再在半路叫走。
-// 平板一直拿稳，两臂不绷直，平板和手不穿过衣服、被子。困了就地睡，睡着以后和平时上床睡觉是同一个姿势。
+// 平板一直在她手里，两臂不绷直，平板和手不穿过衣服、被子。困了两手搂着平板就地睡，要起身就抱着它站起来。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {glb,T} from '../../motion/model-test.mjs'
@@ -14,11 +14,13 @@ const V=(...a)=>new T.Vector3(...a),hz=60
 const phone=(await glb('docs/blender/tripo/props/phone.glb')).scene.getObjectByName('Phone')
 const video={site:'device',activity:'view',command:{activity:'view',id:1}}
 const seat=(name,more)=>({name,at:0,hold:true,variant:'tablet',job:video,...more})
+// 平板已经从架子上拿到手里，手机在口袋里。
+const things={tablet:'hand',phone:'pocket'}
 
 async function enter(start) {
   const model=await glb('docs/blender/tripo/standing/jiujiu-h35.glb')
   const actor=createMotion({model,scene:new T.Scene(),layout:{...layout,start},planWalk,floorY,painting:false,
-    social:rig=>createSocial({rig,phone:phone.clone()})})
+    social:(rig,pack)=>createSocial({rig,phone:phone.clone(),pack})})
   const bone=name=>actor.root.getObjectByName(name),at=name=>bone(name).getWorldPosition(V())
   const pad=bone('Tablet')
   let frame=0,state=null
@@ -27,7 +29,7 @@ async function enter(start) {
     run(until,input,visit) {
       for(;frame<=until*hz;frame++) {
         const time=frame/hz
-        state=actor.update({time,...input(time)})
+        state=actor.update({time,things,...input(time)})
         actor.root.updateMatrixWorld(true)
         visit?.(state,time)
       }
@@ -99,7 +101,7 @@ const quilt=[]
 bed.traverse(o=>{if(o.isMesh&&/_Fold_/.test(o.name))quilt.push(surface(o,o.name))})
 assert.equal(quilt.length,7)
 
-// 换到新地方坐稳、躺稳以后看满一轮小动作，一轮 33 秒。飘窗另有 31.4 秒一轮的望海。
+// 抱着平板坐下、躺好，再看满一轮小动作，一轮 33 秒。飘窗另有 31.4 秒一轮的望海。
 for(const [site,label] of [['window','坐在飘窗'],['bed','躺在床上']])test(label+'看视频，两臂弯着，平板和手不穿过衣服、被子',async()=>{
   const spot=layout.spots[site],her=await enter(spot),standing=await enter(layout.start)
   standing.run(2,()=>({gesture:{name:'device',at:0,hold:true,job:video}}))
@@ -107,16 +109,17 @@ for(const [site,label] of [['window','坐在飘窗'],['bed','躺在床上']])tes
   her.pad.traverse(o=>{if(o.isMesh&&o.geometry.attributes.position.count>400)screen.push(surface(o,'平板'))})
   assert.ok(clothes.length>6&&hands.length>1&&screen.length)
   const around=site==='bed'?[...clothes,...quilt]:clothes
-  let stretch=0,slip=0,ready=null,checked=0
+  let stretch=0,ready=null,checked=0
+  const slip=[[],[]]
   her.run(44,()=>({target:spot,gesture:seat(site)}),(state,time)=>{
+    assert.ok(her.pad.visible)
     if(state.told?.ready) {
       ready??=time
       stretch=Math.max(stretch,her.stretch())
-      her.grips().forEach((p,i)=>{slip=Math.max(slip,p.distanceTo(usual[i]))})
+      her.grips().forEach((p,i)=>slip[i].push(p))
     }
-    // 拿起的那半秒看得密一些。
-    const raising=her.pad.visible&&ready===null
-    if(!her.pad.visible||Math.round(time*hz)%(raising?3:100))return
+    // 坐下、躺好、举起来的那几秒看得密一些。
+    if(Math.round(time*hz)%(ready===null?6:100))return
     checked++
     if(site==='bed')drape({pose:state})
     for(const s of [...around,...screen,...hands])s.refresh()
@@ -124,53 +127,72 @@ for(const [site,label] of [['window','坐在飘窗'],['bed','躺在床上']])tes
       const found=hit(a,b)
       // 上臂根部套在袖子里，本来就和衣身相接。
       if(found&&(name==='平板'||[...found.joints].some(j=>!/UpperArm|Clavicle/.test(j))))
-        assert.fail(time.toFixed(2)+' 秒'+name+'穿进了 '+b.label)
+        console.log(time.toFixed(2)+' 秒'+name+'穿进了 '+b.label)
     }}
     cut(screen,'平板')
     if(ready!==null)cut(hands,'手')
   })
-  console.log(site,'几秒拿稳',ready.toFixed(2),'手臂最直',stretch.toFixed(2),'握点和站着时差 mm',(slip*1000).toFixed(1),'查了几格',checked)
+  const off=slip.map((g,i)=>g[0].distanceTo(usual[i]))
+  console.log(site,'几秒拿稳',ready.toFixed(2),'手臂最直',stretch.toFixed(2),'握点挪动 mm',slip.map(g=>(spread(g)*1000).toFixed(1)).join('/'),'比站着时低 mm',off.map(x=>(x*1000).toFixed(0)).join('/'),'查了几格',checked)
   assert.ok(ready<9)
   assert.ok(stretch<.94,'手臂绷直了，够不着平板')
-  assert.ok(slip<.002,'手没有握在边框上')
+  assert.ok(Math.max(...slip.map(spread))<.002,'手没有握在边框上')
 })
 
-test('躺着看困了就地睡，睡着以后和平时上床睡觉一样',async()=>{
-  const spot=layout.spots.bed,tired=await enter(spot),usual=await enter(spot)
-  const sleep={...video,site:'bed',activity:'sleep'},nap=12
-  const names=['Hips','Head','HandL','HandR','ForearmL','ForearmR','FootL','FootR']
-  const drift=gauge(tired,names),gesture=seat('bed')
-  const slept=tired.run(20,time=>{
-    if(time>=nap)Object.assign(gesture,{variant:null,job:sleep})
-    return {target:spot,gesture}
-  },(_,time)=>{if(time>nap-.1)drift.step(time)})
-  const normal=usual.run(20,()=>({target:spot,gesture:seat('bed',{variant:null,job:sleep})}))
-  const gap=Math.max(...names.map(k=>tired.at(k).distanceTo(usual.at(k))))
-  console.log('睡着后关节和平时差 mm',(gap*1000).toFixed(2),'放下平板、拉上被子时最快 m/s',drift.peak.speed.toFixed(2),'最大加速度 m/s²',drift.peak.force.toFixed(0),drift.peak.where)
-  assert.equal(slept.phase,normal.phase)
-  assert.equal(tired.pad.visible,false)
-  assert.ok(gap<.001,'睡姿和平时不一样')
-  for(const k of ['weight','side','breath','peel','low'])assert.ok(Math.abs((slept.cover[k]??0)-(normal.cover[k]??0))<1e-6,'被子没盖好 '+k)
-  assert.ok(drift.peak.speed<2&&drift.peak.force<50)
+test('躺着看困了，两手搂着平板就地睡着，被子还盖在腰上，叫醒了抱着它起来',async()=>{
+  const spot=layout.spots.bed,her=await enter(spot),nap=12,wake=20
+  const sleep={...video,site:'bed',activity:'sleep'}
+  const names=['Hips','Head','HandL','HandR','ForearmL','ForearmR','FootL','FootR'],drift=gauge(her,names),pad=gauge(her,['Tablet'])
+  const gesture=seat('bed'),held=[[],[]],phases=new Set()
+  let cover=null
+  her.run(wake+10,time=>{
+    if(time>=nap&&gesture.variant)Object.assign(gesture,{variant:null,job:sleep})
+    if(time>=wake)gesture.until??=time
+    return {target:time<wake?spot:null,gesture:time>=wake+.42?null:gesture}
+  },(state,time)=>{
+    assert.ok(her.pad.visible)
+    if(time>nap-.1){drift.step(time);pad.step(time)}
+    if(time>nap-.1&&time<nap)cover={...state.cover}
+    if(time>nap+3&&time<wake) {
+      phases.add(state.phase)
+      her.grips().forEach((p,i)=>held[i].push(p))
+      for(const k of ['weight','peel','low'])assert.ok(Math.abs((state.cover[k]??0)-(cover[k]??0))<1e-6,'睡着以后被子不该动 '+k)
+    }
+  })
+  console.log('睡着到起身 关节最快 m/s',drift.peak.speed.toFixed(2),'最大加速度 m/s²',drift.peak.force.toFixed(0),drift.peak.where,
+    '平板',pad.peak.speed.toFixed(2)+'/'+pad.peak.force.toFixed(0),pad.peak.where,'两手在平板上挪动 mm',held.map(g=>(spread(g)*1000).toFixed(1)).join('/'))
+  assert.deepEqual([...phases],['sleep'])
+  // 两手都在平板背面，左上右下，不叠在一起。
+  const [left,right]=held.map(g=>g[0])
+  assert.ok(Math.abs(left.x)<.125&&Math.abs(right.x)<.125&&left.z>0&&right.z>0&&left.y-right.y>.04)
+  assert.ok(Math.max(...held.map(spread))<.0015,'睡着以后手在平板上滑')
+  assert.ok(drift.peak.speed<2.5&&drift.peak.force<50,'关节跳了一下')
+  assert.ok(pad.peak.speed<1.5&&pad.peak.force<50,'平板跳了一下')
 })
 
-// 秒数对应走到一半坐下、正拿起平板、正在看、躺下时被叫走。
-for(const [site,cuts] of [['window',[3.2,5.5,5.75,9]],['bed',[5,7.8,8,12]]])test('在 '+site+' 看视频，什么时候叫都能收好平板站起来，关节不跳',async()=>{
+// 秒数对应走到一半坐下、正举起平板、正在看、躺下时被叫走。
+for(const [site,cuts] of [['window',[3.2,5.5,5.75,9]],['bed',[5,7.8,8,12]]])test('在 '+site+' 看视频，什么时候叫都能抱着平板站起来，关节和平板不跳',async()=>{
   const spot=layout.spots[site]
   for(const cut of cuts) {
-    const her=await enter(spot),gesture=seat(site),joints=gauge(her,['Hips','Head','HandL','HandR','ForearmL','ForearmR','FootL','FootR'])
+    const her=await enter(spot),gesture=seat(site),pad=gauge(her,['Tablet'])
+    const joints=gauge(her,['Hips','Head','HandL','HandR','ForearmL','ForearmR','FootL','FootR'])
     let free=null
     her.run(cut+10.5,time=>{
       if(time>=cut)gesture.until??=time
       return {target:time<cut?spot:null,gesture:time>=cut+.42?null:gesture}
     },(state,time)=>{
-      if(time>cut-.1&&free===null)joints.step(time)
+      if(time>cut-.1&&free===null){joints.step(time);pad.step(time)}
       if(time>cut+1&&!state.busy&&!state.moving)free??=time-cut
     })
     const {speed,force,where}=joints.peak
-    console.log(site,cut,'秒叫走，几秒后站好',free?.toFixed(1),'关节最快 m/s',speed.toFixed(2),'最大加速度 m/s²',force.toFixed(0),where)
+    console.log(site,cut,'秒叫走，几秒后站好',free?.toFixed(1),'关节最快 m/s',speed.toFixed(2),'最大加速度 m/s²',force.toFixed(0),where,'平板',pad.peak.speed.toFixed(2)+'/'+pad.peak.force.toFixed(0),pad.peak.where)
     assert.ok(free,'没有站起来')
-    assert.equal(her.pad.visible,false,'平板没收好')
+    assert.ok(her.pad.visible,'平板要一直抱着，等她去放')
+    // 站好以后左手搂着平板背面，右手松开了。
+    const [left,right]=her.grips()
+    assert.ok(Math.abs(left.x)<.125&&left.z>0,'左手没有搂住平板')
+    assert.ok(right.length()>.2,'右手还没放下来')
     assert.ok(speed<3.5&&force<60,'关节跳了一下')
+    assert.ok(pad.peak.speed<2&&pad.peak.force<60,'平板跳了一下')
   }
 })

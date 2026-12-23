@@ -1,0 +1,152 @@
+// 走到架子前、床边、桌角，把平板和手机拿起来再放回去，手机还要从口袋里掏出来、揣回去。用真实骨架、家具和东西从头演一遍，逐格量。
+// 东西只在手指捏住以后才动，拿起放下的那一刻不跳。手腕往拇指那边只能歪一点，手臂不绷直。
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {glb,T} from '../motion/model-test.mjs'
+import {layout} from '../layout.mjs'
+import {floorY,planWalk} from '../navigation.mjs'
+const {createMotion}=await import('../motion/index.mjs')
+const {createSocial}=await import('@desk/room3d/social.mjs')
+const {wrist}=await import('@desk/test/arms.mjs')
+const {places,spotOf,restingAt}=await import('../activity/places.mjs')
+const {lasts,beatAt}=await import('../motion/handling.mjs')
+const V=(...a)=>new T.Vector3(...a),Q=()=>new T.Quaternion(),hz=60
+const handset=(await glb('docs/blender/tripo/props/phone.glb')).scene.getObjectByName('Phone')
+
+async function enter() {
+  const model=await glb('docs/blender/tripo/standing/jiujiu-h35.glb'),scene=new T.Scene(),parts={}
+  for(const key of ['desk','bed'])scene.add(parts[key]=(await glb(new URL('../studio/models/'+key+'.glb',import.meta.url))).scene)
+  scene.updateMatrixWorld(true)
+  let items
+  const actor=createMotion({scene,model,parts,layout,floorY,planWalk,painting:false,
+    social:(rig,pack)=>{const kit=createSocial({rig,phone:handset.clone(),pack});items=kit.items;return kit}})
+  const bone=name=>actor.root.getObjectByName(name),at=name=>bone(name).getWorldPosition(V())
+  const things={tablet:'desk',phone:'pocket'},order={target:null,errand:null}
+  let frame=0,state
+  const her={actor,scene,parts,items,things,time:()=>frame/hz,
+    step(){state=actor.update({time:++frame/hz,things,...order});scene.updateMatrixWorld(true);return state},
+    rest(seconds){for(let i=0;i<seconds*hz;i++)her.step()},
+    walk(to,visit){
+      order.target=to
+      for(let i=0;i<30*hz;i++)if(her.step(),visit?.(),state.target===to&&!state.moving&&Math.hypot(state.x-to.x,state.z-to.z)<.004)return her.rest(.4)
+      assert.fail('没有走到')
+    },
+    // 做一下，每格给 visit 看这一拍走到哪、东西和两手在哪。
+    act(kind,item,place,visit) {
+      order.errand={kind,item,place,at:her.time()}
+      const start=her.time()
+      while(her.time()-start<lasts(kind)-1e-6) {
+        her.step()
+        visit?.({t:her.time()-start,beat:beatAt(kind,her.time()-start),...her.look(item)})
+      }
+      things[item]=kind==='take'||kind==='draw'?'hand':kind==='stow'?'pocket':place
+      order.errand=null
+      her.step()
+    },
+    look(item) {
+      const thing=items[item],turn=thing.getWorldQuaternion(Q()),back=turn.clone().invert(),p=thing.getWorldPosition(V())
+      const hands=Object.fromEntries(['L','R'].map(side=>{
+        const [upper,fore,hand]=['UpperArm','Forearm','Hand'].map(n=>at(n+side))
+        return [side,{...wrist(bone,side),stretch:upper.distanceTo(hand)/(upper.distanceTo(fore)+fore.distanceTo(hand)),
+          grip:hand.clone().sub(p).applyQuaternion(back)}]
+      }))
+      return {at:p,turn,hands,shown:thing.visible}
+    },
+  }
+  return her
+}
+// 逐格记下东西的速度和加速度。
+function gauge() {
+  let last=null,speed=null
+  const peak={speed:0,force:0}
+  return {peak,add(p){
+    if(last){const v=p.clone().sub(last).multiplyScalar(hz);peak.speed=Math.max(peak.speed,v.length());if(speed)peak.force=Math.max(peak.force,v.distanceTo(speed)*hz);speed=v}
+    last=p.clone()
+  }}
+}
+const range=()=>{
+  const r={bend:[99,-99],lean:[99,-99],stretch:[9,0]}
+  return {r,add(h){for(const k in r)r[k]=[Math.min(r[k][0],h[k]),Math.max(r[k][1],h[k])]},
+    text:()=>'弯 '+r.bend.map(x=>x.toFixed(0)).join('…')+' 歪 '+r.lean.map(x=>x.toFixed(0)).join('…')+' 直 '+r.stretch[1].toFixed(2)}
+}
+
+for(const name in places)for(const item of ['tablet','phone'])test('在 '+name+' 拿起、放下 '+item,async()=>{
+  const her=await enter(),spot=spotOf(name,item),lay=V(...spot.at),rest=restingAt(spot),sides=item==='tablet'?['L','R']:['L']
+  her.things[item]=name
+  her.walk(spot.stand)
+  const before=her.look(item)
+  assert.ok(before.at.distanceTo(lay)<1e-6&&before.turn.angleTo(rest)<1e-5,'东西平时就在这儿')
+  for(const kind of ['take','put']) {
+    const move=gauge(),wrists=Object.fromEntries(sides.map(k=>[k,range()])),grips=Object.fromEntries(sides.map(k=>[k,[]]))
+    move.add(her.look(item).at)
+    her.act(kind,item,name,({t,beat,at,turn,hands})=>{
+      move.add(at)
+      if(beat.there===1)assert.ok(at.distanceTo(lay)<1e-5&&turn.angleTo(rest)<1e-4,kind+' '+t.toFixed(2)+' 秒，手还没捏住，东西自己动了')
+      for(const k of sides)if(beat.grip===1&&beat.reach===1){wrists[k].add(hands[k]);grips[k].push({t,there:beat.there,grip:hands[k].grip})}
+    })
+    const after=her.look(item)
+    if(kind==='put')assert.ok(after.at.distanceTo(lay)<1e-5&&after.turn.angleTo(rest)<1e-4,'没有放回原处')
+    move.add(after.at)
+    console.log(name,item,kind,'东西最快 m/s',move.peak.speed.toFixed(2),'最大加速度',move.peak.force.toFixed(0),...sides.map(k=>k+' '+wrists[k].text()))
+    assert.ok(move.peak.speed<.9&&move.peak.force<12,'东西一顿一顿')
+    for(const k of sides) {
+      const {bend,lean,stretch}=wrists[k].r
+      assert.ok(lean[0]>-25&&lean[1]<20&&bend[0]>-30&&bend[1]<30,kind+' '+k+' 手腕折了 '+wrists[k].text())
+      assert.ok(stretch[1]<.94,kind+' '+k+' 手臂绷直了')
+      // 东西还在原处、和已经收到身前的时候，手在它身上各是一个固定的地方。
+      for(const there of [0,1]) {
+        const held=grips[k].filter(g=>g.there===there).map(g=>g.grip)
+        assert.ok(held.length>1,kind+' '+there)
+        assert.ok(Math.max(...held.map(p=>p.distanceTo(held[0])))<.004,kind+' '+k+' 手在东西上滑')
+      }
+    }
+  }
+})
+
+test('手机从裙子侧缝的口袋里掏出来，在手里转半圈抬到眼前，再原样揣回去',async()=>{
+  const her=await enter()
+  her.rest(1)
+  assert.equal(her.items.phone.visible,false,'揣着时看不见')
+  for(const kind of ['draw','stow']) {
+    const move=gauge(),seen=range(),out=[]
+    let front=null
+    her.act(kind,'phone',null,({t,beat,at,hands,shown})=>{
+      if(shown){move.add(at);out.push({t,at})}
+      assert.equal(shown,beat.deep<.995,'出了口袋才看得见')
+      if(beat.grip===1&&beat.reach===1)seen.add(hands.L)
+      if(shown&&(!front||at.y>front.y))front=at
+    })
+    // 露出来和不见了的那一刻，手机贴着她左边裙子和围裙相接的缝，在胯的高度。
+    const {x,z}=her.actor.root.position,yaw=her.actor.root.rotation.y,hip=her.actor.root.getObjectByName('Hips').getWorldPosition(V())
+    const edge=(kind==='draw'?out[0]:out.at(-1)).at,left=(edge.x-x)*Math.cos(yaw)-(edge.z-z)*Math.sin(yaw),ahead=(edge.x-x)*Math.sin(yaw)+(edge.z-z)*Math.cos(yaw)
+    console.log(kind,'手机最快 m/s',move.peak.speed.toFixed(2),'最大加速度',move.peak.force.toFixed(0),'左手',seen.text(),'口袋在左',left.toFixed(3),'前',ahead.toFixed(3),'比胯低',(hip.y-edge.y).toFixed(3))
+    assert.ok(left>.10&&left<.16&&ahead>.08&&ahead<.16&&hip.y-edge.y>.03&&hip.y-edge.y<.10,'不是从口袋里出来的')
+    assert.ok(front.y-edge.y>.14,'没有抬到身前')
+    assert.ok(move.peak.speed<1.2&&move.peak.force<14,'手机一顿一顿')
+    const {bend,lean,stretch}=seen.r
+    assert.ok(lean[0]>-25&&lean[1]<20&&bend[0]>-30&&bend[1]<33,kind+' 手腕折了 '+seen.text())
+    assert.ok(stretch[1]<.94,kind+' 手臂绷直了')
+  }
+  assert.equal(her.items.phone.visible,false)
+})
+
+test('抱着平板从画桌走到床边，左手一直搂在平板外面，右手空着跟着步子摆',async()=>{
+  const her=await enter(),hold=range(),free=range(),grip=[],swing=[]
+  her.walk(spotOf('desk','tablet').stand)
+  her.act('take','tablet','desk')
+  her.rest(1)
+  const {root}=her.actor,joint=name=>root.getObjectByName(name).getWorldPosition(V())
+  her.walk(spotOf('bed','tablet').stand,()=>{
+    const {hands,at}=her.look('tablet')
+    hold.add(hands.L);free.add(hands.R);grip.push(hands.L.grip)
+    swing.push(root.worldToLocal(joint('HandR')).z*root.scale.x)
+    assert.ok(at.distanceTo(joint('Hips'))<.26,'平板离开了怀里')
+  })
+  const slip=Math.max(...grip.map(p=>p.distanceTo(grip[0]))),span=Math.max(...swing)-Math.min(...swing)
+  console.log('抱着走 左',hold.text(),'右',free.text(),'左手在平板上挪了 mm',(slip*1000).toFixed(1),'右手前后摆 m',span.toFixed(2))
+  assert.ok(slip<.003&&span>.15)
+  // 手掌贴着平板往怀里拢，腕子要往掌心弯，这是搂东西本来的样子。往拇指、小指那边不能歪。
+  const {bend,lean,stretch}=hold.r
+  assert.ok(bend[0]>30&&bend[1]<56&&lean[0]>-10&&lean[1]<20&&stretch[1]<.94,'搂着的手不顺 '+hold.text())
+  assert.ok(free.r.lean[0]>-25&&free.r.lean[1]<20,'空着的手不顺 '+free.text())
+})
