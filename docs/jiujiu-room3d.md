@@ -79,6 +79,7 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 | 位置 | 管什么 |
 | --- | --- |
 | [prototypes/lighthouse/](../prototypes/lighthouse/README.md) | 画室本身。模型、走动、动作、镜头、点选和按钮。[main.mjs](../prototypes/lighthouse/main.mjs) 的 `start(assets, host)` 同时给单页样屋和挂件用，不传 `host` 就是单页的行为 |
+| [depth-first.mjs](../prototypes/lighthouse/depth-first.mjs) | 每帧先画一遍远近，再算颜色，被挡住的地方不白算光。往屋里加的东西如果在顶点着色器里挪位置，又不带骨骼，要设 `customDepthMaterial`，影子和这一遍才不会画错 |
 | [room3d/controller.mjs](../apps/widget/room3d/controller.mjs) | 什么时候载入、停住、释放和重试，把活动、作息、灯和天色递进去 |
 | [room3d/activity.mjs](../apps/widget/room3d/activity.mjs)、[social.mjs](../apps/widget/room3d/social.mjs)、[walk-style.mjs](../apps/widget/room3d/walk-style.mjs) | 当下该做哪件事，手机和平板的姿势，闲逛时用哪种走姿 |
 | [room/](../apps/widget/room/room.js) | 房间页。气泡、成长条、笔记本、音效和分享列表 |
@@ -114,4 +115,15 @@ node --test "prototypes/lighthouse/**/*.test.mjs"
 - **打包后的应用**：用 `npm run dist` 打出 arm64 应用，再把里面的代码和素材放进同版本的 Linux Electron 33.4.11 打开。看过进屋、捧平板看视频、翻译到一半进屋、递稿、夜里睡着、成长条、笔记本、戳她，以及 960 到 320 像素宽的窗口。
 - **源码目录**：另看过接稿到递稿、来信和回信、分享、捧平板、睡觉和叫醒，以及藏起窗口 31 秒后重开。
 
-**在 Mac 上只开过用假数据的试用版，没有量过实际帧率、耗电和长时间运行。**
+2026-12-23 装到了 Mac 上，也在那台 Mac（M4）上量过画一帧要多久。画面 1814×1157，桌面挂件同时在跑，每项量两遍，单位是毫秒，16.6 以下就是 60 帧：
+
+| 她在做什么 | 直接画 | 先画远近 |
+| --- | --- | --- |
+| 站着 | 19.4 | 10.4 |
+| 近看 | 19.4 | 9.6 |
+| 走着 | 19.1 | 10.4 |
+| 窗边看书 | 15.7 | 9.4 |
+| 睡着 | 21.9 | 10.7 |
+| 写译稿 | 24.9 | 10.9 |
+
+耗电和长时间运行还没有量过。睡着时有约 10 毫秒花在脚本里，大半在算被子和手的形状，再省要从 [quilt.mjs](../prototypes/lighthouse/motion/studio/quilt.mjs) 和 [fold.mjs](../prototypes/lighthouse/motion/life/fold.mjs) 下手。
