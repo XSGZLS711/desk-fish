@@ -4,6 +4,8 @@ import { lightDesk } from './lighting.mjs'
 import { paintPortrait } from './portrait.mjs'
 import { seated } from './pose.mjs'
 import { player } from './player.mjs'
+import { inbetween } from './inbetween.mjs'
+import { weld } from './weld.mjs'
 
 // 描边和原模型共用几何体和骨架。只销毁一次，连同贴图、骨骼纹理和光源投影一起回收。
 function disposeScene(scene) {
@@ -25,9 +27,12 @@ function disposeScene(scene) {
   }
 }
 
+// 系统开了「减少动态效果」时，隔这么久换一张站定的画面，换道具的过程不画。
+const STILL_EVERY = 2000
+
 // 预览和正式挂件共用骨骼、道具、时间线和绘制。窗口只负责输入和状态。
 export async function createStage(canvas, {
-  initial, packaged = false, deferred = false, onPaint, onPlaying, onFailure,
+  initial, packaged = false, deferred = false, calm, onPaint, onPlaying, onFailure,
 }) {
   const models = packaged ? new URL('./models/', import.meta.url) : new URL('../../../docs/blender/tripo/', import.meta.url)
   const modelFile = new URL('standing/jiujiu-h35.glb', models)
@@ -51,46 +56,62 @@ export async function createStage(canvas, {
     camera.updateProjectionMatrix()
     needsSize = false
   }
-  let pose, tint, lighting
+  let pose, tint, lighting, sheets
   let last = 0, lastMask = -1, next = 0, elapsed = 0, due = 0, timer
   let frames = 0, started = 0
-  function paint() {
-    if (needsSize) size()
-    const state = show.frame()
+  // 摆好从此刻起 ahead 秒后的她，画到画布上。bare 时不画身边的漫画符号。
+  function draw(ahead = 0, bare) {
+    const state = show.frame(ahead)
+    if (bare) state.marks = []
     tint(state)
-    pose(show.clock, state)
+    pose(show.clock + ahead, state)
     lighting(camera)
     three.render(scene, camera)
+  }
+  function paint() {
+    if (needsSize) {
+      size()
+      sheets.forget()
+    }
+    const still = calm?.matches ? 0 : show.still
+    if (still) {
+      sheets.plan(show.clock, still, ahead => draw(ahead, true))
+      pose.emblems(show.frame())
+      sheets.show(show.clock, camera)
+    } else {
+      sheets.forget()
+      draw()
+    }
     if (onPaint && (elapsed - lastMask > (show.moving ? .06 : .24) || lastMask < 0)) {
       onPaint()
       lastMask = elapsed
     }
   }
-  // 睡着时一帧约 167 毫秒。用实际间隔推进整条时间线，卡顿或切到后台时不追赶积压帧。
+  // 用实际间隔推进整条时间线，卡顿或切到后台时不追赶积压帧。
   function advance(ms) {
     if (ms <= last) return
-    const step = Math.min((ms - last) / 1000, .25)
-    elapsed += step
-    show.advance(step)
+    let span = Math.min((ms - last) / 1000, calm?.matches ? STILL_EVERY / 1000 : .25)
+    elapsed += span
+    for (; span > 0; span -= .25) show.advance(Math.min(span, .25))
     last = ms
   }
   function schedule() {
     const wait = due - performance.now()
-    // 安静时等到临近下一帧才请求屏幕刷新，避免在高刷屏上每秒空跑上百次回调。
-    if (wait > 34) timer = setTimeout(() => { next = requestAnimationFrame(frame) }, wait - 18)
+    // 等到临近下一张才请求屏幕刷新，免得每秒空跑几十次。
+    if (wait > 12) timer = setTimeout(() => { next = requestAnimationFrame(frame) }, wait - 12)
     else next = requestAnimationFrame(frame)
   }
   function frame(ms) {
     if (paused || document.hidden || disposed) return
-    if (ms < due - 1) { schedule(); return }
+    // 屏幕刷新的时刻会早晚差两毫秒。早到的那次也要画，跳过它就得再等一次刷新，画面会顿一下。
+    if (ms < due - 5) { schedule(); return }
     try {
       advance(ms)
-      paint()
+      if (!calm?.matches || !show.moving) paint()
     } catch (error) { fail(error); return }
     if (!started) started = ms
     if (++frames === 60) onPlaying?.(Math.round(59000 / (ms - started)))
-    const interval = 1000 / show.fps
-    due = (ms - due >= interval ? ms : due) + interval
+    due = ms + (calm?.matches ? STILL_EVERY : 1000 / show.fps)
     schedule()
   }
   function cancel() {
@@ -120,6 +141,7 @@ export async function createStage(canvas, {
     document.removeEventListener('visibilitychange', resume)
     canvas.removeEventListener('webglcontextlost', fail)
     lighting?.dispose()
+    sheets?.dispose()
     disposeScene(scene)
     three.dispose()
     if (!three.getContext().isContextLost()) three.forceContextLoss()
@@ -138,6 +160,7 @@ export async function createStage(canvas, {
   function reset(command) {
     if (disposed) return
     show = player(command.activity)
+    sheets.forget()
     if (command.chat || command.shareId || command.finish) show.request({ ...command, cue: null })
     paused = false
     paint()
@@ -154,7 +177,9 @@ export async function createStage(canvas, {
     scene.add(model.scene)
     pose = seated(model, { phone: phone.scene, laptop: laptop.scene })
     tint = paintPortrait(model.scene)
+    weld(model.scene)
     lighting = lightDesk(three, scene, model.scene)
+    sheets = inbetween(three, model.scene.getObjectByName('漫画符号'))
     canvas.addEventListener('webglcontextlost', fail, { once: true })
     window.addEventListener('resize', resize)
     document.addEventListener('visibilitychange', resume)

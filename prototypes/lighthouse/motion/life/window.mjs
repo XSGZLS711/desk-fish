@@ -136,7 +136,7 @@ function lounge(t,idle,fade,l,variant,exit,out=0){
  const watch=pulse(clock,1.35,3.19,6.59,8.41)*fade
  const hold=phase(t,5.13,5.91)
  return Object.assign(s,{reach:0,move:0,flip:0,hold,watch,clock,relax:hold*(.12+.05*watch),
-   free:t>=5.36,ahead:Math.max(watch,pulse(clock,6.49,7.37,8.07,8.88)*fade),desk:{tilt:.4,lift:.155,out:-.045},
+   roomy:t<1.5,spare:t<1.95||t>=(out?5.78:5.16),free:t>=5.36,ahead:Math.max(watch,pulse(clock,6.49,7.37,8.07,8.88)*fade),desk:{tilt:.4,lift:.155,out:-.045,cup:.5,elbows:{L:.6,R:.4}},
    phase:s.sit<1?'approach':t<5.91?'settle':'view'})
 }
 export const windowVisit={landings:route.map(step=>step[0]),enter,stay,leave:release(stay,0).duration,release,body,expression,arms:readArms}

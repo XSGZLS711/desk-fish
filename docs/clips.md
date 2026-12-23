@@ -1,8 +1,8 @@
 # 动画素材链（tools/clips/）
 
-把“AI 图生视频拍的片”一条命令处理成紧凑挂件的动画：待机小动作、入睡、睡觉、醒来、伸懒腰。给模型的首尾帧是 16:9 绿幕图，她按挂件上的样子站在中间；成品是 `apps/widget/assets/anim/<名>.webm`（VP9 带透明通道、480×600、无音轨），有文件就播，不用登记。命令是 `node tools/clips/anim.mjs`。
+把“AI 图生视频拍的片”一条命令处理成紧凑挂件的动画：待机小动作、入睡、睡觉、醒来、伸懒腰。给模型的首尾帧是 16:9 绿幕图，她按挂件上的样子站在中间；成品是 `docs/img/classic/anim/<名>.webm`（VP9 带透明通道、480×600、无音轨）。命令是 `node tools/clips/anim.mjs`。
 
-这些动画给「经典原画」用，三维啾啾不用它们。房间过渡片那条链随 2D 房间在 2026-12-22 删除，见 git 历史。
+**挂件已经不播这些动画。** 2026-12-23 起桌面上只有三维啾啾，旧 2D 挂件的姿势图和两段动画留在 [img/classic/](img/classic) 作资料，这套工具也留着备用。房间过渡片那条链随 2D 房间在 2026-12-22 删除，见 git 历史。
 
 只要 Node 22 和带 libvpx 的 ffmpeg（Mac：`brew install ffmpeg`；不在 PATH 上就设 `FFMPEG=/path/to/ffmpeg`），不要 numpy、Pillow。
 命令都在仓库根目录敲；中间产物（首尾帧图、提示词、对比图）放 `tools/clips/work/`，不进 git。
@@ -22,9 +22,9 @@
 
 ### 名字
 
-名字、首尾帧约定都在 `apps/widget/lib/sprites.mjs`（`animSpec` / `animPlan`），`node tools/clips/anim.mjs list` 列出全部和有没有文件。
+名字、首尾帧约定都在 `tools/clips/lib/sprites.mjs`（`animSpec`），`node tools/clips/anim.mjs list` 列出全部和有没有文件。
 
-| 名字 | 种类 | 首帧 → 尾帧 | 什么时候播 |
+| 名字 | 种类 | 首帧 → 尾帧 | 旧挂件里什么时候播 |
 |---|---|---|---|
 | `idle`、`sleep`、`watch`、`write`、`phone`、`happy`、`done`、`surprised` | 循环 | 这个姿势的图 → 同一张 | 停在这个姿势时一直播（首尾两帧要完全相同） |
 | `sleep-in`、`watch-in`、`write-in` | 进场 | `idle` → 这个姿势 | 从 idle 进这个姿势时先播一次 |
@@ -59,20 +59,9 @@ cd apps/widget && npm start                  # 看效果；--state=sleep 之类�
 3. **对齐**：首帧里她的身高、脚底、水平中位数和首帧图一比，差得明显（大小差 2%、偏 3 像素以上）就挪裁切框；再拿整张图找亚像素上最像的位置，明显更像才挪。差太多（大小差 25%、偏 80 像素以上）直接报错：那是生成得不对。
 4. **核对首尾帧**：抠完垫灰底，只比她那一块，SSIM ≥ 0.85、PSNR ≥ 20 dB；不过就报错并留 `check-first.png` / `check-last.png`（左姿势图、右视频）。循环段还会打印首尾帧接缝的分数。
 5. **编码**：头尾各 0.25 秒向姿势图渐变（首帧、尾帧和 sprite 一模一样，循环接缝也就没了），VP9 带透明通道（yuva420p、`alpha_mode=1`）、480×600、无音轨、带色彩标记。编完解一遍，确认透明通道真的在、首尾帧对得上。她碰到画布边（会被挂件切掉）的帧号会提示出来。
-6. 放到 `apps/widget/assets/anim/<名>.webm`。不用登记，挂件有文件就播。
+6. 放到 `docs/img/classic/anim/<名>.webm`。
 
 选项：`--min-ssim` / `--min-psnr` 放宽首尾帧核对的门槛（默认 0.85 / 20）；`--ease <秒>` 头尾向姿势图渐变多久（默认 0.25，0 = 不渐变）；`--fast` 快速编码，试效果用；`--out` / `--work` 换成品路径和工作目录（测试用）；`--hue 60-175` 调“绿”的色相范围（绿幕偏黄或偏青时）。不要了：`node tools/clips/anim.mjs remove idle`。
-
-### 挂件怎么播
-
-`index.html` 里 `<img id="sprite">` 上面盖一个 `<video id="anim" muted>`，同一个框（视频画布是人物那块 240×250 再往上多 50px，480×600 是它的两倍，举手、跳起来不出画）。`renderer.js`：
-
-- 换姿势时按 `animPlan` 排几段：每段先把 sprite 换成**这一段首帧的姿势图**（预加载过，不闪），视频真出画面（`playing`）了才显示视频、藏 sprite——首帧就是那张图，看不出接缝；一次性段播完停在尾帧，sprite 换成尾帧的姿势再接下一段。
-- 一次性段播到一半状态变了：直接切到新姿势（不播退场/进场）。
-- 没有文件、2 秒没 `canplay`、`play()` 被拒的名字这次会话里不再试，就用 sprite（不会刷错误）；一次性段卡住（片长 + 2 秒还没 `ended`）当播完。
-- 减少动态效果（`prefers-reduced-motion`）时不播，只用 sprite；offline 时视频和 sprite 一样变灰。
-- 视频显示时 sprite 的 CSS 呼吸/跃动停（视频自己会动）；递文件、拿手机、惊讶、换纸这些位移作用在 `#whale` 上，视频跟着一起动。
-- 开发者工具：`roomDemo.anim()` 看要去哪、停在哪、正在播哪段、哪些没文件；`roomDemo.idleAction('stretch')` 马上来一个小动作。
 
 ## 不花钱先试一遍
 
@@ -87,11 +76,7 @@ node tools/clips/anim.mjs import /tmp/idle.mp4 idle --fast
 
 ![假动画在挂件里播（Electron 截图）](img/widget-anim.png)
 
-上图是 Mac 上用假动画跑挂件截的：idle 循环 → 入睡 → 睡觉循环 → 醒来 → 回到 idle → 伸懒腰小动作 → 翻译（没有 write 动画，回到 sprite）。橙色方块只在假片子里有。
-
-## 打包
-
-`assets/` 整个进 .app，所以 `assets/anim/*.webm` 自动带上。`apps/widget/scripts/dist.mjs` 打包时报一下有几段、打完核对包里一个不少；误放进 `assets/` 的源视频（mp4/mov）和没编完的 `*.part.webm` 不进包。大小参考：假片子挂件动画 4 秒约 0.5 MB，真片子 10 秒大概几 MB。
+上图是当时在 Mac 上用假动画跑 2D 挂件截的：idle 循环 → 入睡 → 睡觉循环 → 醒来 → 回到 idle → 伸懒腰小动作 → 翻译（没有 write 动画，回到 sprite）。橙色方块只在假片子里有。
 
 ## 文件
 
@@ -104,8 +89,8 @@ node tools/clips/anim.mjs import /tmp/idle.mp4 idle --fast
 | `tools/clips/lib/frames.mjs` | 像素：抠像、对齐搜索、透明区域边界、混合 |
 | `tools/clips/lib/anim-canvas.mjs` | 挂件动画画布在绿幕图里的位置、裁切框纠正、解码滤镜 |
 | `tools/clips/lib/prompts.mjs` | 拼提示词 |
-| `apps/widget/lib/sprites.mjs` | 动画名、首尾帧约定、`animPlan`、画布尺寸 |
-| `tests/clips.test.mjs`、`apps/widget/test/anim.test.mjs` | 测试 |
+| `tools/clips/lib/sprites.mjs` | 动画名、首尾帧约定、画布尺寸 |
+| `tests/clips.test.mjs` | 测试 |
 
 ## 出处
 

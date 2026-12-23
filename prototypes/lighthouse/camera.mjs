@@ -244,10 +244,11 @@ export function studioCamera(camera,segments,registrations,island) {
     }
     // 只剖切挡在镜头前的闲置陈设。动作、收手与离席期间，互动双方使用同一深度测试。
     plushCut=clipsPlush(state,pos,plushCut)
-    const drawing=state.atDesk || state.interaction==='desk' || Math.hypot(state.x-L.spots.desk.x,state.z-L.spots.desk.z)<.16
+    // using 是她正要去拿、去放东西的那件家具，不能这时候切走。
+    const drawing=state.atDesk || state.interaction==='desk' || state.using==='desk' || Math.hypot(state.x-L.spots.desk.x,state.z-L.spots.desk.z)<.16
     for(const {object,key} of nearWall) {
       let hidden=false
-      if(key==='bed') hidden=state.variant!=='bedLight' && !state.atBed && state.interaction!=='bed' && pos.x>1.31 && Math.abs(pos.z)<3.72 && pos.y<3.7 && Math.cos(yaw)<.94
+      if(key==='bed') hidden=state.variant!=='bedLight' && !state.atBed && state.interaction!=='bed' && state.using!=='bed' && pos.x>1.31 && Math.abs(pos.z)<3.72 && pos.y<3.7 && Math.cos(yaw)<.94
       if(key==='plush') hidden=plushCut
       if(key==='desk'||key==='stool'||key==='lamp') hidden=!drawing && pos.x< -2.28 && pos.y<3 && mode!=='gaze' && mode!=='desk'
       object.visible=!hidden

@@ -1,18 +1,15 @@
-// 平时只画纸边的一颗四芒星，有译稿时改写译稿。坐标从髋心量，正 X 向她的左手，正 Z 朝纸张深处。
+// 平时在稿纸本子上画一颗四芒星，有译稿时写译稿。坐标从髋心量，正 X 向她的左手，正 Z 朝桌子里侧。
 import * as T from 'three'
 import { dressPencil } from './pencil.mjs'
-import { manuscript,steady,tipAt } from './draft.mjs'
+import { manuscript,steady,tipAt,markAt,onPad } from './draft.mjs'
 import { phase } from '@desk/room3d/actor/steps.mjs'
 import { rotate } from '@desk/room3d/actor/rig.mjs'
-import { flatHand, guidePen, restHand } from '@desk/desktop3d/desk-hands.mjs'
-import { grips } from '@desk/hands/grips.mjs'
+import { nib } from '../../art/workbench/papers.mjs'
+import { flatHand, guidePen } from '@desk/desktop3d/desk-hands.mjs'
 const v=(...p)=>new T.Vector3(...p)
-const mix=(a,b,t)=>a+(b-a)*t
-const up=v(0,1,0)
-const dock=v(-.193,.425,.354)
+const dock=v(nib.x,.425,nib.z)
 const reach=1.15, grip=1.74, land=2.68, done=4.96
 export const paintDuration=done+land+.40
-const count=240
 
 // 提前收到新请求时，收笔轨迹从这一次已到的纸面位置起算。抢在落笔前改点，则沿来路放回。
 export function paperTime(t,stop=Infinity) {
@@ -25,44 +22,10 @@ export function paperTime(t,stop=Infinity) {
   return {age,ink,finish:lift?firstInk+land+.40:2*Math.max(0,firstInk)+.24}
 }
 
-// 与画室里 24×16 弧面画纸的局部顶点和倾角一致，前缘卷起量小于 0.01 毫米。
-export function markAt(t){
-  const point=i=>{
-    const angle=i*Math.PI/4, radius=i%2?.37:1
-    return [.364+.063*Math.sin(angle)*radius,.132-.066*Math.cos(angle)*radius]
-  }
-  const i=Math.floor(t*8),u=t*8-i
-  const a=point(i),b=point(i+1)
-  const q=.65*u+.35*phase(u,0,1)
-  const s=mix(a[0],b[0],q),h=mix(a[1],b[1],q)
-  const x=(s-.5)*.44,z=(.5-h)*.351
-  const c=Math.cos(.097), k=Math.sin(.097)
-  const n=Math.floor(s*24)
-  const y=.407+.002*mix(Math.sin(7*n/24),Math.sin(7*(n+1)/24),s*24-n)
-  return v(.017+x*c+z*k,y,.49+x*k-z*c)
-}
-function inkRibbon(desk) {
-  const path=Array.from({length:count+1},(_,i)=>markAt(i/count))
-  const xyz=[],faces=[]
-  for(const [i,p] of path.entries()){
-    const tangent=path[(i+1)%count].clone().sub(path[(i+count-1)%count])
-    const across=tangent.cross(up).setLength(.0021)
-    for(const sign of [-1,1])xyz.push(p.x+sign*across.x,p.y+.00021,p.z+sign*across.z)
-    const a=i*2
-    if(i)faces.push(a-2,a-1,a,a,a-1,a+1)
-  }
-  const g=new T.BufferGeometry()
-  g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.setIndex(faces)
-  const ink=new T.Mesh(g,new T.MeshBasicMaterial({color:0x294780,side:T.DoubleSide,depthWrite:false}))
-  ink.name='画纸上的星'
-  desk.add(ink)
-  g.setDrawRange(0,0)
-  return t=>g.setDrawRange(0,6*Math.round(t*count))
-}
 // 让手指正下方的纸稍微压暗。阴影和纸面共用高度，离手后随距离淡出。
 function touchShade(desk){
   // 左手五个指腹落在纸上的地方，最后一块是掌心底下淡淡的一片。
-  const dots=[[.065,.372,.018,.016],[.077,.384,.018,.016],[.096,.38,.018,.016],[.118,.366,.017,.016],[.059,.325,.018,.017],[.092,.347,.06,.046]]
+  const dots=[[.007,.370,.018,.016],[.019,.382,.018,.016],[.038,.378,.018,.016],[.060,.364,.017,.016],[.001,.323,.018,.017],[.034,.345,.06,.046]]
   const material=new T.MeshBasicMaterial({color:0x5b3440,transparent:true,depthWrite:false,vertexColors:true,side:T.DoubleSide})
   material.forceSinglePass=true
   const geometry=new T.BufferGeometry()
@@ -71,10 +34,8 @@ function touchShade(desk){
     const offset=points.length/3
     for(let j=0;j<6;j++)for(let i=0;i<25;i++){
       const a=i*Math.PI/12,d=j/5
-      const x=cx+d*rx*Math.sin(a),z=cz+d*rz*Math.cos(a)
-      const u=.5+((x-.017)*Math.cos(.097)-( .49-z)*Math.sin(.097))/.44
-      const h=Math.max(.405,.407+.002*Math.sin(7*u))
-      points.push(x,h+.00027,z)
+      const {x,y,z}=onPad(cx+d*rx*Math.sin(a),cz+d*rz*Math.cos(a))
+      points.push(x,y+.00027,z)
       alpha.push(1,1,1,(rx>.04?.32:.63)*(1-phase(d,0,1)))
       const k=offset+j*25+i
       if(j&&i)indices.push(k-26,k-25,k,k,k-1,k-26)
@@ -92,7 +53,7 @@ function touchShade(desk){
     material.opacity=weight
   }
 }
-export function stationery(scene,layout,source) {
+export function stationery(scene,layout,source,left) {
   const desk=new T.Group(),pen=source?.getObjectByName('desk_Pencil')??new T.Group()
   scene.add(desk)
   desk.name='画桌的铅笔与笔座'
@@ -132,8 +93,7 @@ export function stationery(scene,layout,source) {
   dressPencil(pen,socket)
   }
   const touch=touchShade(desk)
-  const draw=inkRibbon(desk)
-  const letter=manuscript(desk)
+  const letter=manuscript(desk,left)
   desk.updateMatrixWorld(true)
 
   function place({age,ink,work}) {
@@ -153,16 +113,11 @@ export function stationery(scene,layout,source) {
     return {w:tip.clone().addScaledVector(wrist.sub(unit.position),.2),palm,open}
   }
   place({age:0,ink:0})
-  let last=null
-  // 桌上的稿纸什么时候铺开、收走。她离开座位以后也要把飘走的那几张收完。
-  function tidy(time,seat){
-    letter.update(last===null?0:Math.max(0,time-last),seat?.draw?.work,!!seat?.papers)
-    last=time
-  }
-  function paint(rig,{age,ink,work}){
-    const {w,palm,open}=place({age,ink,work})
-    touch(phase(age,1.01,1.34)*(1-(work?.mix??0)))
-    draw(ink)
+  // star 是本子上那颗星画了多少，换了一页就从头画。
+  function paint(rig,{age,ink,work,star}){
+    const {w,palm,open}=place({age,ink,work}),rest=steady(work)
+    touch(phase(age,1.01,1.34)*rest.press)
+    letter.update(work,star)
     const hold=work?.hold??{left:0,right:0,grip:0,up:0,held:0,shove:0}
     if(age<=0&&!hold.left)return
     const right=Math.max(phase(age,.23,reach),hold.right), left=Math.max(phase(age,.08,1.34),hold.left)
@@ -187,12 +142,6 @@ export function stationery(scene,layout,source) {
         hand.quaternion.premultiply(new T.Quaternion().slerp(delta,load))
       }
     }
-    // 左手指尖点着画纸，手腕离纸的高度和桌面版一样，换成米。画纸在这里略往下凹。
-    const rest={wrist:v(.128,.4045+.2*grips.press.wrist[1],.285),palm:restHand('L',.44)}
-    if(work?.mix){
-      const page=steady(work)
-      rest.wrist.lerp(page.wrist,work.mix);rest.palm.slerp(page.palm,work.mix)
-    }
     if(hold.grip){
       const l=letter.grip(rig,work,'L'),r=letter.grip(rig,work,'R')
       rest.wrist.lerp(l.wrist,hold.grip);rest.palm.slerp(l.palm,hold.grip)
@@ -205,5 +154,5 @@ export function stationery(scene,layout,source) {
     // 举稿子时先按住两角，拖出桌沿以后再从两边夹住。
     for(const side of ['L','R'])rig.hands[side].toward('press',hold.grip).toward('letter',hold.held)
   }
-  return {paint,tidy,dispose(){desk.removeFromParent();desk.traverse(m=>{m.geometry?.dispose();m.material?.dispose()})}}
+  return {paint,dispose(){desk.removeFromParent();desk.traverse(m=>{m.geometry?.dispose();m.material?.map?.dispose();m.material?.dispose()})}}
 }

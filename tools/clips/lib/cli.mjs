@@ -6,7 +6,6 @@ import { parseArgs } from 'node:util'
 export const CLIPS_TOOL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const WORK_DIR = path.join(CLIPS_TOOL_DIR, 'work')
 export const REPO_ROOT = path.resolve(CLIPS_TOOL_DIR, '..', '..')
-export const WIDGET_DIR = path.join(REPO_ROOT, 'apps', 'widget')
 
 /** 用 node:util 的 parseArgs；不认识的选项报中文错。 */
 export function parse(argv, options) {

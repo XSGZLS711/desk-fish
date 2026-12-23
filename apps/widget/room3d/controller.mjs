@@ -36,7 +36,7 @@ async function build({ packaged, ...host }) {
   ])
   const { scene } = await new GLTFLoader().parseAsync(await model('phone'), '')
   const phone = scene.getObjectByName('Phone')
-  return start(model, { ...host, social: rig => createSocial({ rig, phone }) })
+  return start(model, { ...host, social: (rig, pack) => createSocial({ rig, phone, pack }) })
 }
 
 export function bindRoom({ packaged, onReady, onActivity, onAbove, onPoke, onGrowth, onLamp, onLaptop, mood, guide }, create = build) {
@@ -45,7 +45,7 @@ export function bindRoom({ packaged, onReady, onActivity, onAbove, onPoke, onGro
   const shares = $('desk-shares'), panel = $('share-panel')
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   const environment = {}
-  // 你在画室里自己挑的走姿、自主生活、灯和天色。画面收回再重开时交还给它，灯和天色只留到外面下一次变化。
+  // 你在画室里自己挑的走姿、自主生活、灯和天色，平板和手机放在哪，桌上的译稿写到哪。画面收回再重开时交还给它，灯和天色只留到外面下一次变化。
   const keep = {}
   let wanted = false, loading = false, revision = 0, releaseTimer
   let stage = null, command = null, lit = true, sky = null

@@ -34,24 +34,24 @@
 
 | 编号与原参考 | 第二版 | 第三版 | 复看要点 |
 | --- | --- | --- | --- |
-| 01 [发呆](../apps/widget/assets/sprites-v2/idle.png) | [00:00](img/jiujiu-desktop/v2/day.mp4#t=0) | [00:00](img/jiujiu-desktop/v3/day.mp4#t=0) | 望远时短暂张口，眨眼和笑意错开。最后一段回到同一坐姿。 |
+| 01 [发呆](img/classic/sprites-v2/idle.png) | [00:00](img/jiujiu-desktop/v2/day.mp4#t=0) | [00:00](img/jiujiu-desktop/v3/day.mp4#t=0) | 望远时短暂张口，眨眼和笑意错开。最后一段回到同一坐姿。 |
 | 02 [犯困](img/jiujiu-desktop/gesture-tail.png) | [00:05](img/jiujiu-desktop/v2/day.mp4#t=5) | [00:05](img/jiujiu-desktop/v3/day.mp4#t=5) | 收起笑意，手先放低，抬手让开鲸鱼后再抱住。盘腿时拇指跟着裙摆升高。 |
 | 03 熟睡 | [00:16.6](img/jiujiu-desktop/v2/day.mp4#t=16.6) | [00:16.6](img/jiujiu-desktop/v3/day.mp4#t=16.6) | 保留抱紧、贴脸和呼吸。入睡合唇，避免反复做说话的动作。 |
 | 04 醒来 | [00:19](img/jiujiu-desktop/v2/day.mp4#t=19) | [00:19](img/jiujiu-desktop/v3/day.mp4#t=19) | 伸懒腰用原有哈欠，睁眼后有短暂疑问。送走鲸鱼时从尾鳍旁撤手。 |
 | 05 接稿 | [00:28](img/jiujiu-desktop/v2/day.mp4#t=28) | [00:28](img/jiujiu-desktop/v3/day.mp4#t=28) | 先看原稿，再夹边。放回时左手翻面接替，右手从纸边退去取笔。 |
 | 06 [翻译](img/jiujiu-desktop/translate.mp4) | [00:38](img/jiujiu-desktop/v2/day.mp4#t=38) | [00:38](img/jiujiu-desktop/v3/day.mp4#t=38) | 遇到难句嘴角收住，抬眼时唇形收圆，想通后展成笑再继续写。 |
-| 07 [递稿](../apps/widget/assets/sprites-v2/done.png) | [00:51.8](img/jiujiu-desktop/v2/day.mp4#t=51.8) | [00:51.8](img/jiujiu-desktop/v3/day.mp4#t=51.8) | 笔落座后松指。抬眼、开口、点头分开，稿纸依旧沿桌面推出。 |
-| 08 [刷视频](../apps/widget/assets/sprites-v2/watch.png) | [00:58](img/jiujiu-desktop/v2/day.mp4#t=58) | [00:58](img/jiujiu-desktop/v3/day.mp4#t=58) | 收桌后先搭膝。看到纸船抬脚笑，接稳平板再划。手指需让开斜过来的边框。 |
+| 07 [递稿](img/classic/sprites-v2/done.png) | [00:51.8](img/jiujiu-desktop/v2/day.mp4#t=51.8) | [00:51.8](img/jiujiu-desktop/v3/day.mp4#t=51.8) | 笔落座后松指。抬眼、开口、点头分开，稿纸依旧沿桌面推出。 |
+| 08 [刷视频](img/classic/sprites-v2/watch.png) | [00:58](img/jiujiu-desktop/v2/day.mp4#t=58) | [00:58](img/jiujiu-desktop/v3/day.mp4#t=58) | 收桌后先搭膝。看到纸船抬脚笑，接稳平板再划。手指需让开斜过来的边框。 |
 | 09 [读字幕](img/jiujiu-tablet-study.png) | [01:05](img/jiujiu-desktop/v2/day.mp4#t=65) | [01:05](img/jiujiu-desktop/v3/day.mp4#t=65) | 捧近后目光沿字幕移动。只在读到一处时轻轻开口，随后合唇。 |
 | 10 [分享](img/jiujiu-desktop/day.png) | [01:10](img/jiujiu-desktop/v2/day.mp4#t=70) | [01:10](img/jiujiu-desktop/v3/day.mp4#t=70) | 看人时开口一次，等一下再翻屏。第二次开口和后面的弯眼笑分开。 |
 | 11 [回应](img/jiujiu-expression/response.mp4) | [01:16](img/jiujiu-desktop/v2/day.mp4#t=76) | [01:16](img/jiujiu-desktop/v3/day.mp4#t=76) | 取消自动回应前那次刚开始就中断的划屏。双手继续托住平板，先睁眼对视再弯眼。 |
-| 12 [收信](../apps/widget/assets/sprites-v2/phone.png) | [01:21](img/jiujiu-desktop/v2/day.mp4#t=81) | [01:21](img/jiujiu-desktop/v3/day.mp4#t=81) | 听见提示时眼睛先动，手离板后转向膝边。右手放低，左手接机。读到内容才露出大一点的笑。 |
+| 12 [收信](img/classic/sprites-v2/phone.png) | [01:21](img/jiujiu-desktop/v2/day.mp4#t=81) | [01:21](img/jiujiu-desktop/v3/day.mp4#t=81) | 听见提示时眼睛先动，手离板后转向膝边。右手放低，左手接机。读到内容才露出大一点的笑。 |
 | 13 [回信](img/jiujiu-desktop/hands.png) | [01:28](img/jiujiu-desktop/v2/day.mp4#t=88) | [01:28](img/jiujiu-desktop/v3/day.mp4#t=88) | 右手从膝边移到机侧，打字时抿嘴，停手检查时张口，再回到输入。 |
 | 14 [查资料](blender/tripo/props/README.md) | [01:34](img/jiujiu-desktop/v2/day.mp4#t=94) | [01:34](img/jiujiu-desktop/v3/day.mp4#t=94) | 松开手机，手在腿边等。电脑靠近时右腕绕过屏盖，落到键盘。检索停顿时有疑问表情。 |
-| 15 [日记](../apps/widget/assets/sprites-v2/write.png) | [01:46](img/jiujiu-desktop/v2/day.mp4#t=106) | [01:46](img/jiujiu-desktop/v3/day.mp4#t=106) | 右手从笔座取笔，左手扶纸。停笔回想先抬眼再闭眼笑，恢复书写时合唇。 |
+| 15 [日记](img/classic/sprites-v2/write.png) | [01:46](img/jiujiu-desktop/v2/day.mp4#t=106) | [01:46](img/jiujiu-desktop/v3/day.mp4#t=106) | 右手从笔座取笔，左手扶纸。停笔回想先抬眼再闭眼笑，恢复书写时合唇。 |
 | 16 [画鲸鱼](img/jiujiu-desktop/cloth.png) | [02:02](img/jiujiu-desktop/v2/day.mp4#t=122) | [02:02](img/jiujiu-desktop/v3/day.mp4#t=122) | 换纸时分配退腕时间。画完先端详，举给人看时才开口。保留先收笔、转纸再举起的顺序。 |
 | 17 [等待](blender/tripo/gestures/index.webp) | [02:16](img/jiujiu-desktop/v2/day.mp4#t=136) | [02:16](img/jiujiu-desktop/v3/day.mp4#t=136) | 从桌前退回膝边，托腮时歪头。摊开手心时做疑问口形，招手后等待。 |
-| 18 [庆祝](../apps/widget/assets/sprites-v2/happy.png) | [02:26](img/jiujiu-desktop/v2/day.mp4#t=146) | [02:26](img/jiujiu-desktop/v3/day.mp4#t=146) | 先吸气，举手时笑两次，各有开合。放下手后留一点笑意，再回到安静坐姿。 |
+| 18 [庆祝](img/classic/sprites-v2/happy.png) | [02:26](img/jiujiu-desktop/v2/day.mp4#t=146) | [02:26](img/jiujiu-desktop/v3/day.mp4#t=146) | 先吸气，举手时笑两次，各有开合。放下手后留一点笑意，再回到安静坐姿。 |
 
 ## 复核结果与边界
 

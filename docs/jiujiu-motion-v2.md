@@ -34,24 +34,24 @@
 
 | 动作与参考 | 第二版起点 | 视线、支撑和停顿 |
 | --- | --- | --- |
-| 01 [发呆](../apps/widget/assets/sprites-v2/idle.png) | [00:00](img/jiujiu-desktop/v2/day.mp4#t=0) | 目光先望远，脚尖慢下来。结尾回到同一坐姿，轻拍裙边。 |
+| 01 [发呆](img/classic/sprites-v2/idle.png) | [00:00](img/jiujiu-desktop/v2/day.mp4#t=0) | 目光先望远，脚尖慢下来。结尾回到同一坐姿，轻拍裙边。 |
 | 02 [犯困](img/jiujiu-desktop/gesture-tail.png) | [00:05](img/jiujiu-desktop/v2/day.mp4#t=5) | 垫子托住身体，鲸鱼到腿上，揉眼后才掩嘴。 |
 | 03 熟睡 | [00:16.6](img/jiujiu-desktop/v2/day.mp4#t=16.6) | 抱紧鲸鱼后脸靠下，软垫承重，呼吸延续。 |
 | 04 醒来 | [00:19](img/jiujiu-desktop/v2/day.mp4#t=19) | 睁眼看鲸鱼，伸腰时鲸鱼留在腿上，拢鬓角后收手。 |
 | 05 接稿 | [00:28](img/jiujiu-desktop/v2/day.mp4#t=28) | 目送鲸鱼离开，看纸堆，读完稿子才取笔。 |
 | 06 [翻译](img/jiujiu-desktop/translate.mp4) | [00:38](img/jiujiu-desktop/v2/day.mp4#t=38) | 三行笔迹按笔尖路径展开。第二行末收眉，停笔想词，复核原稿后再写。 |
-| 07 [递稿](../apps/widget/assets/sprites-v2/done.png) | [00:51.8](img/jiujiu-desktop/v2/day.mp4#t=51.8) | 看落款、放笔、推纸，留出对视与点头。 |
-| 08 [刷视频](../apps/widget/assets/sprites-v2/watch.png) | [00:58](img/jiujiu-desktop/v2/day.mp4#t=58) | 给纸船让路，双腕先放松，平板落稳后短划，眼睛再追随内容。 |
+| 07 [递稿](img/classic/sprites-v2/done.png) | [00:51.8](img/jiujiu-desktop/v2/day.mp4#t=51.8) | 看落款、放笔、推纸，留出对视与点头。 |
+| 08 [刷视频](img/classic/sprites-v2/watch.png) | [00:58](img/jiujiu-desktop/v2/day.mp4#t=58) | 给纸船让路，双腕先放松，平板落稳后短划，眼睛再追随内容。 |
 | 09 [读字幕](img/jiujiu-tablet-study.png) | [01:05](img/jiujiu-desktop/v2/day.mp4#t=65) | 双手捧近，脚停，视线读完一行再换行。 |
 | 10 [分享](img/jiujiu-desktop/day.png) | [01:10](img/jiujiu-desktop/v2/day.mp4#t=70) | 先看人，再转屏。夕照和船帆朝外时停一下。 |
 | 11 [回应](img/jiujiu-expression/response.mp4) | [01:16](img/jiujiu-desktop/v2/day.mp4#t=76) | 停手、抬眼、歪头笑，回看时双手仍托住平板。 |
-| 12 [收信](../apps/widget/assets/sprites-v2/phone.png) | [01:21](img/jiujiu-desktop/v2/day.mp4#t=81) | 鳍耳先动，手机浮起后单手举起，视线落到内容上。 |
+| 12 [收信](img/classic/sprites-v2/phone.png) | [01:21](img/jiujiu-desktop/v2/day.mp4#t=81) | 鳍耳先动，手机浮起后单手举起，视线落到内容上。 |
 | 13 [回信](img/jiujiu-desktop/hands.png) | [01:28](img/jiujiu-desktop/v2/day.mp4#t=88) | 右手绕过边框，拇指轮流输入，中间停下读字。 |
 | 14 [查资料](blender/tripo/props/README.md) | [01:34](img/jiujiu-desktop/v2/day.mp4#t=94) | 电脑合盖到位后打开，敲键和读屏的视线有区别。仍保留短暂低头。 |
-| 15 [日记](../apps/widget/assets/sprites-v2/write.png) | [01:46](img/jiujiu-desktop/v2/day.mp4#t=106) | 电脑合盖，书桌回来。左手压角，回想后再续写。 |
+| 15 [日记](img/classic/sprites-v2/write.png) | [01:46](img/jiujiu-desktop/v2/day.mp4#t=106) | 电脑合盖，书桌回来。左手压角，回想后再续写。 |
 | 16 [画鲸鱼](img/jiujiu-desktop/cloth.png) | [02:02](img/jiujiu-desktop/v2/day.mp4#t=122) | 换纸，点眼时专注。端详成画，笑着转纸，双手夹给人看。 |
 | 17 [等待](blender/tripo/gestures/index.webp) | [02:16](img/jiujiu-desktop/v2/day.mp4#t=136) | 手边道具收起，托腮，另一只手翻掌邀请，等待回应。 |
-| 18 [庆祝](../apps/widget/assets/sprites-v2/happy.png) | [02:26](img/jiujiu-desktop/v2/day.mp4#t=146) | 先收肩再错开举手，眯眼挥手，02:31 开始回到发呆。 |
+| 18 [庆祝](img/classic/sprites-v2/happy.png) | [02:26](img/jiujiu-desktop/v2/day.mp4#t=146) | 先收肩再错开举手，眯眼挥手，02:31 开始回到发呆。 |
 
 ## 怎么检查
 

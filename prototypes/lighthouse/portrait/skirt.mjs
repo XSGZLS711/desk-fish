@@ -25,7 +25,7 @@ if(supportKind==2.&&stepDrape>0.){
  float pull=smoothstep(.072,.148,abs(x))*(1.-smoothstep(.035,.184,abs(z)))*smoothstep(-.04,.067,-y)*smoothstep(-.27,-.157,a.y);
  float pinch=(1.-smoothstep(.028,.095,hand.y))*(1.-smoothstep(.252,.316,abs(hand.x)))*
    (1.-smoothstep(.046,.145,abs(z-hand.z)))*smoothstep(.136-.050*smoothstep(.077,.13,hand.z),.218-.020*smoothstep(.077,.13,hand.z),abs(x))*smoothstep(.013,.075,-y);
- float topLayer=(hemPart==9.||hemPart==0.)?1.:0.;
+ float topLayer=hemPart>8.5?1.:0.;
  float bias=topLayer*smoothstep(.086,.153,z)*smoothstep(-.074,.05,-y);
  transformed.z+=5.*stepDrape*(.139*lift-.127*kick+.031*bias-.034*pinch*smoothstep(.053,.147,z)*smoothstep(.077,.13,hand.z));
  transformed.x+=5.*stepDrape*(.046*lift+.021*kick+.042*fan+.033*pull-.051*pinch)*tanh(12.*x);
@@ -154,13 +154,13 @@ if(supportKind==2.&&stepDrape>0.){
   }
  })
  let began=Infinity,last=-Infinity
- return (moving,time,blocked)=>{
+ return (moving,time,blocked,retreat=0)=>{
   if(blocked||time<last){began=Infinity;last=-Infinity}
   if(moving&&!blocked){
    if(time-last>.59)began=time===0?-.103:time
    last=time
   }
-  const amount=smooth(time-began,0,.103)*(1-smooth(time-last,.214,.59))
+  const amount=smooth(time-began,0,.103)*(1-smooth(time-last,.214,.59))*(1-.7*retreat)
   stepDrape.value=amount
   if(amount)gather(time)
   else sampled=-Infinity
