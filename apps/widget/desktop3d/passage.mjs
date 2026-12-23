@@ -4,9 +4,10 @@ import { sceneOf } from './routine.mjs'
 import { surf } from './surf.mjs'
 import { blendPages, putDown } from './pages.mjs'
 
-const seconds = { sleep: 2.28, translate: 2.21, tablet: 1.54, quiet: 1.08, phone: 1.48, laptop: 2.16 }
+const seconds = { sleep: 2.28, translate: 2.21, tablet: 1.54, quiet: 1.26, phone: 1.48, laptop: 2.16 }
 const mix = (a, b, k) => a + (b - a) * k
 const step = (t, a, b) => smooth((t - a) / (b - a))
+const { min } = Math
 
 export function between(a, b, k, paper = k) {
   if (!k) return a
@@ -24,20 +25,37 @@ export function between(a, b, k, paper = k) {
     // 掩嘴时被打断，先沿原手势落下。腕部不必在半空同时反转回揉眼姿势。
     if (!b.bed?.hand) p.bed.cover = a.bed?.cover ?? 0
   }
+  if (a.foam && !b.foam) p.foam = popped(a.foam, min(1, 3 * k))
+  // 站着的脚要换地方时，先抬起来再落下，不贴着地面滑过去。
+  if (p.quiet) for (const foot of ['stepL', 'stepR']) {
+    const far = Math.hypot((a[foot + 'X'] ?? 0) - b[foot + 'X'], (a[foot + 'Z'] ?? 0) - b[foot + 'Z'])
+    p[foot + 'Y'] += .32 * far * Math.sin(Math.PI * k)
+  }
   return p
 }
 
-export function passage(activity, endpoint = motion(0, -Infinity, activity)) {
+// 吹泡泡时被打断，飘着的几个一起破掉，不会凭空消失。
+const popped = (foam, k) => foam.map(bubble => ({ ...bubble, burst: Math.max(bubble.burst, k) }))
+
+// start 是离场前的姿势。小动作做到一半时传进来的是函数，按离场后的秒数给出还在滑动的姿势。
+export function passage(activity, start = motion(0, -Infinity, activity)) {
   const kind = sceneOf(activity)
+  const leaving = typeof start === 'function' ? start : () => start
   // 从熟睡转去工作要先睁眼坐起。已经醒着时直接松手，避免再伸一次懒腰。
-  const ready = kind === 'sleep' ? motion(9, -Infinity, 'wake') : endpoint
+  const wake = kind === 'sleep' ? motion(9, -Infinity, 'wake') : null
+  const endpoint = leaving(0)
   const prepare = kind === 'sleep' ? 1.12 - .82 * (endpoint.bed?.rise ?? 0)
     + .53 * Math.max(endpoint.bed?.hand ?? 0, endpoint.bed?.stretch ?? 0, endpoint.bed?.brush ?? 0) : 0
-  const duration = prepare + seconds[kind]
+  // 伸懒腰、搭额头或掩嘴时手举得高，提着裙边时手离得远，换场慢一点，免得两臂一下子甩过来。
+  const raised = kind === 'quiet' ? Math.max(endpoint.riseL, endpoint.riseR, endpoint.visor, endpoint.bed?.hand ?? 0,
+    .6 * endpoint.pinchL, .6 * endpoint.pinchR) : 0
+  const pace = seconds[kind] + .4 * raised
+  const duration = prepare + pace
   const timing = kind === 'laptop' ? seconds.translate : kind === 'phone' || kind === 'quiet' ? seconds.tablet : seconds[kind]
   function frame(elapsed, arriving, beat) {
+    const endpoint = leaving(Math.max(0, elapsed)), ready = wake ?? endpoint
     if (elapsed <= 0) return endpoint
-    const t = Math.max(0, elapsed - prepare) * timing / seconds[kind]
+    const t = Math.max(0, elapsed - prepare) * timing / pace
     const cue = (a, b) => step(t, a, b)
     const p = { ...between(endpoint, ready, prepare ? smooth(elapsed / prepare) : 1) }
     const sleep = kind === 'sleep', desk = kind === 'translate' || kind === 'laptop'
@@ -57,6 +75,14 @@ export function passage(activity, endpoint = motion(0, -Infinity, activity)) {
       'intent', 'parted', 'round', 'laugh']) {
       p[key] *= 1 - attention
     }
+    // 小动作抬起的手跟着松开。睡前揉眼、伸懒腰已在上面坐起时放下。
+    if (p.bed && !sleep) {
+      p.bed = { ...p.bed, hand: p.bed.hand * (1 - arms), yawn: p.bed.yawn * (1 - attention) }
+    }
+    // 站着的时候先微微屈膝，再借着浪坐上去。回来时脚先着地，膝盖接住身子再站直。
+    if (kind === 'quiet') p.squat += .085 * cue(0, .34) * (1 - cue(.36, .8))
+    if (p.tear) p.tear *= 1 - attention
+    if (p.foam) p.foam = popped(p.foam, attention)
     p.breath *= 1 - bodies
     p.down = mix(p.down, .66, attention)
     p.gaze = mix(p.gaze, 8 * tracking, attention)

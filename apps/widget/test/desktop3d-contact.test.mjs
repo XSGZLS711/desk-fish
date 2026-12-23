@@ -4,30 +4,22 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
 import { Line3, Matrix4, Vector3 } from '../spike3d/vendor/three.module.js'
 import { seated } from '../desktop3d/pose.mjs'
 import { motion } from '../desktop3d/motion.mjs'
 import { player } from '../desktop3d/player.mjs'
+import { owners } from './arms.mjs'
+import { open } from './models.mjs'
 
-const bytes = readFileSync(new URL('../../../docs/blender/tripo/standing/jiujiu-h35.glb', import.meta.url))
-const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
+const model = await open()
 const pose = seated(model)
 const part = name => model.scene.getObjectByName(name)
 const desk = part('翻译'), book = part('本子'), pen = part('铅笔'), cover = part('封底')
 const page = part('译稿'), original = part('原稿').children[0]
-const hands = ['30__右臂和手', '38__右指末节', '31__左臂和手', '35__左指末节'].map(part)
-const right = hands.slice(0, 2)
-const fingers = new Map()
-for (const mesh of hands) {
-  const { position, skinWeight, skinIndex } = mesh.geometry.attributes
-  fingers.set(mesh, Array.from({ length: position.count }, (_, i) => {
-    let j = 0
-    for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, j)) j = k
-    return mesh.skeleton.bones[skinIndex.getComponent(i, j)].name.replace(/0[12]/, '')
-  }))
-}
+const hands = ['30__右臂和手', '31__左臂和手'].map(part)
+const right = hands.slice(0, 1)
+// 三节手指归到同一根名下，小臂的扭转骨归到小臂。
+const fingers = new Map(hands.map(mesh => [mesh, owners(mesh).map(name => name.replace(/(Twist)?0[123]/, ''))]))
 const v = new Vector3()
 function visit(meshes, target, inspect) {
   const inv = target.matrixWorld.clone().invert()

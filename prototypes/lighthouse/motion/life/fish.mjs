@@ -2,6 +2,7 @@
 import {rotate} from '@desk/room3d/actor/rig.mjs'
 import {phase,limitHeight} from '@desk/room3d/actor/steps.mjs'
 import {flatHand} from '@desk/desktop3d/desk-hands.mjs'
+import {outline,touch} from '@desk/hands/touch.mjs'
 import {V,pulse,local} from './rest.mjs'
 import {backAt} from '../../art/plush.mjs'
 import {weightHand} from './fit.mjs'
@@ -54,45 +55,29 @@ export function petArms(rig,a,p,layout){
   const to=top.clone().add(V(-.085+.023*f,.097-(.094-.003*f)*settle-layout.contact.plush.press*pet+.013*h,.024-.038*f+.089*h))
   to.x-=0.11*retract
   to.y+=0.012*free+0.002*retract
-  const palm=Q.multiply(rotate(.104-.266*f,0,.089-.16*f)).multiply(rotate(-.218,1.796,-.058+.104*f)).multiply(flatHand('R',.128))
+  const palm=Q.multiply(rotate(.356-.34*f,0,.189-.24*f)).multiply(rotate(-.218,1.236,-.058+.104*f)).multiply(flatHand('R',.128))
   weightHand(rig,'R',to,palm,reach,.94,-.021)
   const knee=rig.bones.ShinL.getWorldPosition(V())
   const rest=local(knee,p.yaw,.164,.136,.118)
-  weightHand(rig,'L',rest,rotate(1.14,-.091,-.131).multiply(flatHand('L',.26)),crouch,.16,.034)
-  rig.poseFingers(1,0,0,1-.99*reach)
-  // 拇指微微向外让开，四指沿鲸背依序搭下。
-  const fit=(finger,rx,rz)=>{
-    const b=rig.bones[finger+'01R']
-    const q=b.parent.getWorldQuaternion(rotate(0,0,0))
-    const change=rotate(rx*reach,0,rz*reach)
-    b.quaternion.premultiply(q.clone().invert().multiply(change).multiply(q))
-  }
-  fit('Thumb',.34,.29)
-  fit('Index',0,-.135-.031*f)
-  fit('Middle',0,-.176-.017*f)
-  fit('Ring',0,-.101)
-  fit('Little',0,-.249)
+  weightHand(rig,'L',rest,rotate(.94,.659,-.131).multiply(flatHand('L',.26)),crouch,.16,.034)
+  // 四指沿鲸背依序搭下，拇指微微向外让开。另一只手扶着膝盖。
+  rig.hands.R.toward('pet',reach)
+  rig.hands.L.toward('lap',crouch)
   if(!reach)return
+  const arm=rig.root.getObjectByName('30__右臂和手')
   if(settle>.4&&reach>.99&&settleOff<1){
-    // H3.5 原版蒙皮上，按掌根和五个指腹的落点拟合弧顶的局部凹陷。
+    // 按掌根和五个指腹的真实皮肤拟合弧顶的局部凹陷。
     // 把接触量反馈给整条手臂，不在最终顶点上单独钉死手指。
-    const sites=rig.pads??=[
-      [rig.root.getObjectByName('30__右臂和手'),[22,24,26,29,31,1057,2816,2821,826,827,890,992,993,2486,2549,2796,2818,2819]],
-      [rig.root.getObjectByName('38__右指末节'),[118,589,599,716,718,743,745]]
-    ]
-    // 绑定逆矩阵要与这一帧身体一致。只刷新普通父子矩阵会让指腹多走一帧。
-    const q=V()
+    const skin=rig.palm??=outline(arm,/^(Hand|Index|Thumb|Middle|Ring|Little)/,V(-1,0,0))
     for(let i=0;i<3;i++){
+      // 绑定逆矩阵要与这一帧身体一致。只刷新普通父子矩阵会让指腹多走一帧。
+      rig.hands.apply()
       rig.bones.UpperArmR.updateWorldMatrix(true,true)
       let gap=Infinity
-      for(const [o,indices] of sites){
-        o.updateMatrixWorld(true)
-        for(const j of indices){
-          o.getVertexPosition(j,q).applyMatrix4(o.matrixWorld)
-          const height=backAt(q,layout,push)
-          if(height!=null)gap=Math.min(gap,q.y-height)
-        }
-      }
+      touch(arm,skin,q=>{
+        const height=backAt(q,layout,push)
+        if(height!=null)gap=Math.min(gap,q.y-height)
+      })
       const correction=.00055+0.0049*free+(1-settle)*.096-gap
       if(!Number.isFinite(correction)||Math.abs(correction)<.0002)break
       to.y+=(1-settleOff)*Math.min(1,phase(settle,.4,.978))*Math.max(-.013,Math.min(.013,correction))
@@ -100,14 +85,9 @@ export function petArms(rig,a,p,layout){
     }
   }
   // 阴影中心跟着五处真实指腹移动。松手时继续返回指腹高度供软影自行淡出。
-  const pads=rig.touchPads??=[
-    [rig.root.getObjectByName('30__右臂和手'),[26,1057,2796,2816]],
-    [rig.root.getObjectByName('38__右指末节'),[589,718]]]
+  rig.hands.apply()
   rig.bones.UpperArmR.updateWorldMatrix(true,true)
-  const center=V(),mark=V()
-  for(const [o,indices] of pads){
-    o.updateMatrixWorld(true)
-    for(const i of indices)center.add(o.getVertexPosition(i,mark).applyMatrix4(o.matrixWorld))
-  }
-  return center.multiplyScalar(1/6)
+  const center=V(),tips=['Index','Middle','Ring','Little','Thumb'].map(name=>rig.bones[name+'03R'])
+  for(const tip of tips)center.add(tip.localToWorld(V(-.05,.06,0)))
+  return center.multiplyScalar(1/tips.length)
 }

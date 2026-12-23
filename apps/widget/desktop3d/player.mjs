@@ -1,11 +1,12 @@
 // 用同一个时钟控制动作、布景和道具。暂停、缩放、后台挂起都不会让其中一层先走。
 import { ASLEEP_AT, AWAKE_AT, inComments, motion, penTime, smooth } from './motion.mjs'
-import { isDemo, playback, sceneOf } from './routine.mjs'
+import { isDemo, isSmall, playback, sceneOf } from './routine.mjs'
 import { activitiesDemo } from './activities.mjs'
 import { between, passage } from './passage.mjs'
 import { crossing } from './surf.mjs'
 import { conversationDemo, phoneReaction } from './conversation.mjs'
 import { invitation, sharingDemo } from './sharing.mjs'
+import { idleMotion, idler, idlingDemo } from './idle.mjs'
 
 // 右键连播和样片用同一条时间线。每段都给收放道具留出时间，最后回到空手发呆。
 const reel = [
@@ -20,10 +21,15 @@ function sample(name) {
   if (name === 'activities') return activitiesDemo()
   if (name === 'conversation') return conversationDemo()
   if (name === 'sharing') return sharingDemo()
+  if (name === 'idling') return idlingDemo()
   return null
 }
 
-export function player(initial) {
+export function player(initial, { random } = {}) {
+  // 闲着时隔一到三分钟来一个小动作。solo 是右键菜单点名要看的那一个，站稳后马上开始。
+  const small = idler(random)
+  let solo = isSmall(initial) ? initial : null
+  if (solo) initial = 'idle'
   let demo = sample(initial)
   let cue = demo ? 1 : initial === 'showcase' ? 0 : -1, elapsedReel = 0
   let activity = demo ? demo[0][1].activity : cue === 0 ? 'idle' : initial
@@ -33,6 +39,7 @@ export function player(initial) {
   let route, target, elapsed, arriving, replayOnReturn, beat, tap = Infinity, notified = false
   function state() {
     if (route) return route.frame(elapsed, arriving, beat)
+    if (sceneOf(activity) === 'quiet') return onward()(0)
     const p = motion(time, touched, activity, stopped, phase, notified)
     if (showing && activity === 'share') showing.pose(p, time)
     if (exchange && p.phone) phoneReaction(p, time, activity === 'reply', time - exchange.finish, exchange.rest)
@@ -40,7 +47,25 @@ export function player(initial) {
     const fraction = (settling ? blend - settling : time - changed) / blend
     // 合本换画纸时，笔座、手指各自已有缓动，把退腕留在完整的松指时间内。
     const turning = settling && previous.script?.diary && p.script?.draw
-    return between(previous, p, smooth(fraction), turning ? fraction : undefined)
+    return between(poseOf(previous, time - changed), p, smooth(fraction), turning ? fraction : undefined)
+  }
+  // 上一个姿势可能还在慢慢停下，那时存的是函数，按接手后的秒数取。
+  function poseOf(last, seconds) { return typeof last === 'function' ? last(seconds) : last }
+  // 空手的几段从此刻起 k 秒后的姿势。先记下各个时间，随后时钟归零也能接着算。
+  function onward() {
+    const at = time, tapped = touched, now = small.now, name = activity, from = phase
+    const last = previous, since = time - changed, span = blend
+    return k => {
+      const p = name === 'idle' ? idleMotion(at, tapped, now, k) : motion(at + k, tapped, name, 0, from)
+      return last ? between(poseOf(last, since + k), p, smooth((since + k) / span)) : p
+    }
+  }
+  // 离开当前动作时从哪里接。空手时手可能正在动，顺着原来的方向再滑一小段才停，不在半空定住。
+  // 庆祝时可能正跳起来，照常落地，手势随着换场淡出去。
+  function leaving() {
+    if (sceneOf(activity) !== 'quiet') return state()
+    const pose = onward()
+    return activity === 'celebrate' ? pose : seconds => pose(.18 * (1 - Math.exp(-seconds / .18)))
   }
   function frame() {
     const p = state()
@@ -62,10 +87,10 @@ export function player(initial) {
       return
     }
     if (activity === next && !replay) return
-    const before = state()
+    const last = leaving()
     if (sceneOf(activity) !== sceneOf(next)) {
       target = next
-      route = passage(activity, before)
+      route = passage(activity, last)
       beat = crossing(route.kind, sceneOf(next))
       elapsed = 0
       arriving = false
@@ -73,6 +98,7 @@ export function player(initial) {
       return
     }
     const kind = sceneOf(activity)
+    small.stop()
     notified = false
     blend = kind === 'translate' ? 1.3 : kind === 'quiet' ? .81 : kind === 'phone' ? .69 : .56
     settling = 0
@@ -82,9 +108,9 @@ export function player(initial) {
       phase += time
       touched = continuing ? touched - time : -Infinity
       time = 0
-      previous = continuing ? null : before
+      previous = continuing ? null : last
     } else {
-      previous = before
+      previous = last
       phase += time
       time = stopped = 0
       touched = -Infinity
@@ -97,10 +123,12 @@ export function player(initial) {
   function advance(dt) {
     tap += dt
     if (route) {
-      const back = sceneOf(target) === route.kind
+      // 小动作做到一半被叫走，马上又没事了，也先走完这一趟再回来站好。倒着退会把放下的手又举起来接着做。
+      const back = sceneOf(target) === route.kind && !small.act
       elapsed += back ? -dt : dt
       if (back && elapsed <= 0) {
         route = null
+        small.stop()
         change(target, replayOnReturn)
         // 入场中途从回复改成读信，仍算同一次提示。按最后一次选择判断。
         if (arriving) notified = (beat === 'ring' || beat === 'chime') && target === 'message'
@@ -108,6 +136,7 @@ export function player(initial) {
       } else if (!back && elapsed >= route.duration) {
         elapsed -= route.duration
         activity = target
+        small.stop()
         phase = stopped = time = settling = 0
         touched = -Infinity
         previous = null
@@ -127,6 +156,10 @@ export function player(initial) {
     }
     time += dt
     if (time - changed >= blend) previous = null
+    if (activity === 'idle') {
+      if (solo && !previous) { small.start(solo); solo = null }
+      else small.advance(dt, cue < 0 || cue >= (demo ?? reel).length)
+    }
     if (afterWake !== undefined && time >= AWAKE_AT) {
       change(afterWake)
       afterWake = undefined
@@ -222,6 +255,11 @@ export function player(initial) {
     }
   }
   function request(data) {
+    // 只有亲手点名才重新开始。预览启动后会把同一个选择再同步一次，不能让动作从头再来。
+    if (isSmall(data.activity)) {
+      if (data.manual) solo = data.activity
+      data = { ...data, activity: 'idle' }
+    } else solo = null
     // 正式挂件的气泡会先结束。把递稿和庆祝的时长从道具到位后算起，再接最新状态。
     // 新任务、留言、确认和手动切换随时可以打断，离线时也能把本地译稿递完。
     if (outcome && !data.finish && !data.manual && !data.chat && !data.shareId &&
@@ -259,8 +297,10 @@ export function player(initial) {
     if (elapsedReel < at) return play(dt)
     const remainder = elapsedReel - at
     play(dt - remainder)
-    if (demo) follow(next)
-    else change(next, false)
+    if (demo) {
+      follow(next)
+      if (next.small) small.start(next.small)
+    } else change(next, false)
     cue++
     play(remainder)
   }
@@ -277,6 +317,13 @@ export function player(initial) {
     if (sceneOf(activity) === 'translate' || inComments(activity)) {
       stopped = time - penTime(time, touched, stopped)
     }
+    // 小动作做到一半被点到，手沿原来的路收回来，同时抬头看过去。
+    if (activity === 'idle' && small.act) {
+      previous = leaving()
+      changed = time
+      blend = .72
+    }
+    small.stop()
     touched = time
   }
   return {
@@ -284,9 +331,12 @@ export function player(initial) {
     get clock() { return time + phase },
     get activity() { return activity },
     get moving() { return !!route },
+    // 正在做的待机小动作。发呆和换场时为空。
+    get small() { return activity === 'idle' && !route ? small.act ?? null : null },
     // 只改变采样密度。换道具、同一场景内的过渡、触碰和连播保持原来的绘制速度。
     get fps() {
       if (route || previous || tap < .64 || time - touched < 2.33 || demo || cue >= 0) return 30
+      if (activity === 'idle' && small.act) return 30
       if (activity === 'sleep' || (activity === 'drowse' && time >= ASLEEP_AT)) return 6
       if (activity === 'idle' || (activity === 'celebrate' && time > 3.42)) return 12
       if (['browse', 'view', 'subtitles', 'comments', 'confirm'].includes(activity)) return 15

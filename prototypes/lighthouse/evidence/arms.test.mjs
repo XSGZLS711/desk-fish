@@ -14,7 +14,7 @@ const skins=pattern=>{
   actor.root.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))found.push(surface(o,o.name))})
   return found
 }
-const arms=skins(/^(30|31|35|38)/),dress=skins(/^(02|05|06|08|24|25|26|33|34)/)
+const arms=skins(/^(30|31)/),dress=skins(/^(02|05|06|08|24|25|26|33|34)/)
 assert.ok(arms.length>1&&dress.length>4)
 // 上臂根部套在袖子里，本来就和衣身相接，只查前臂以下。
 function touching() {

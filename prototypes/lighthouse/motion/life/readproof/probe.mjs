@@ -10,8 +10,8 @@ const use=FOCUS||'BSHXT'
 actor.root.traverseVisible(o=>{
  if(!o.isSkinnedMesh)return
  const id=o.name.slice(0,2),m=k=>surface(o,k)
- if(is(id,'30','31','35','38','19','21')){
-   const side=is(id,'31','35','19')?'L':'R',sleeve=is(id,'19','21')
+ if(is(id,'30','31','19','21')){
+   const side=is(id,'31','19')?'L':'R',sleeve=is(id,'19','21')
    const s=m(side+(sleeve?'袖':''))
    active.push(s)
    if(!sleeve)group[side].push(s)
@@ -48,7 +48,7 @@ if(SPAN){
  for(let tick=0,at=0;at<=finish+.00009;at+=duration(tick++))if(at>=start-.00009)times.push(at)
 }
 let i=0,pose,state=0
-const sideOf=n=>n.replace(/[LR]$/,'').replace(/0[12]$/,'')
+const sideOf=n=>n.replace(/[LR]$/,'').replace(/0[123]$/,'')
 for(const mark of times){
  while(state<=mark+.00009){
    const dt=duration(i)

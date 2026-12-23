@@ -1,9 +1,10 @@
-// 一套骨架，两段原动画提供站姿与握笔时的指节基准。
+// 房间里的啾啾用和桌面同一副骨架。身子和手臂在这里摆，手指的弯法都取自 hands/shapes.mjs。
 import { AnimationMixer, Euler, Float32BufferAttribute, Quaternion, Vector3 } from '../../spike3d/vendor/three.module.js'
-import { flatHand, handLibrary } from '../../desktop3d/desk-hands.mjs'
+import { flatHand } from '../../desktop3d/desk-hands.mjs'
 import { shapeHair } from '../../desktop3d/hair.mjs'
 import { smooth } from '../../desktop3d/motion.mjs'
 import { paintPortrait } from '../../desktop3d/portrait.mjs'
+import { rigHands } from '../../hands/rig.mjs'
 
 const v = (x, y, z) => new Vector3(x, y, z)
 export const rotate = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ'))
@@ -43,47 +44,15 @@ function cloth(mesh) {
   mesh.updateMorphTargets()
 }
 
-function sample(model, bones, clip) {
+// 取一段原动画的第一帧，读完把骨架还原。
+function sample(model, clip, read) {
   const mixer = new AnimationMixer(model.scene)
   mixer.clipAction(model.animations.find(a => a.name === clip)).play()
   mixer.setTime(0)
-  const world = {}, local = {}
-  for (const [name, bone] of Object.entries(bones)) {
-    world[name] = quat(bone)
-    local[name] = bone.quaternion.clone()
-  }
-  const desk = {}
-  if (clip === 'Watching') {
-    const tablet = model.scene.getObjectByName('Tablet')
-    desk.fingers = handLibrary(bones, world)
-    desk.tablet = { position: tablet.position.clone(), quaternion: tablet.quaternion.clone() }
-    desk.grip = { L: tablet.worldToLocal(pos(bones.HandL)), R: tablet.worldToLocal(pos(bones.HandR)) }
-  }
+  const found = read()
   mixer.stopAllAction()
   mixer.uncacheRoot(model.scene)
-  return { world, local, ...desk }
-}
-
-// 原来的招呼动作五指张开。把每节的屈曲和侧收角从手掌空间转到指骨空间，
-// 小指比食指多弯一些，拇指留在食指前方。只在装载时计算一次。
-function relaxedFingers(walk) {
-  const angles = {
-    Thumb: [[.16, -.076], [.125]], Index: [[.10, -.07], [.29, -.02]],
-    Middle: [[.155, .112], [.355, .04]], Ring: [[.19, .257], [.405, .15]],
-    Little: [[.215, .48], [.448, .27]],
-  }
-  const pose = {}
-  for (const side of ['L', 'R']) {
-    for (const [finger, joints] of Object.entries(angles)) {
-      joints.forEach(([bend, fan = 0], i) => {
-        const key = finger + '0' + (i + 1) + side
-        const local = walk.world[key].clone().invert().multiply(walk.world['Hand' + side])
-        const curl = rotate(fan, 0, side === 'L' ? -bend : bend)
-        pose[key] = walk.local[key].clone().multiply(local.clone().multiply(curl).multiply(local.invert()))
-      })
-    }
-  }
-  return pose
+  return found
 }
 
 // 短臂弯起拿笔时，袖口向肩缝收拢，避免泡袖把前臂盖住。
@@ -129,15 +98,16 @@ export function createRig(model, scale) {
       if (node.material.name.startsWith('暖瓷')) node.material.emissive.setHex(0x86635e)
     }
   })
-  const walk = sample(model, bones, 'Greeting')
-  const relaxed = relaxedFingers(walk)
-  const desk = sample(model, bones, 'Watching')
+  const hands = rigHands(bones)
+  const tablet = root.getObjectByName('Tablet')
+  const palms = sample(model, 'Greeting', () => ({ L: quat(bones.HandL), R: quat(bones.HandR) }))
+  // 平板站着时拿在哪、朝哪。
+  const held = sample(model, 'Watching', () => ({ position: tablet.position.clone(), quaternion: tablet.quaternion.clone() }))
   const cuffs = {
     L: sleeve(root.getObjectByName('19__左泡袖'), rest.UpperArmL.p, rest.ForearmL.p),
     R: sleeve(root.getObjectByName('21__右泡袖'), rest.UpperArmR.p, rest.ForearmR.p),
   }
-  const fingers = Object.keys(bones).filter(name => /0[12][LR]$/.test(name))
-  root.getObjectByName('Tablet').visible = false
+  tablet.visible = false
   const paint = paintPortrait(root)
   const hip = rest.Hips.p
 
@@ -202,7 +172,7 @@ export function createRig(model, scale) {
     const { free, back, trail } = brace
     const support = { ...brace, sign: -sign }
     const pole = v(sign, -.54 - .38 * fold, .12 - .36 * fold)
-    const fingers = walk.world[hand].clone()
+    const facing = palms[side].clone()
     // 后摆时减小肘部后引的幅度，手腕可以越过肩下，同时让肘避开突起的腰结。
     if (free) pole.lerp(v(.53 * sign, -.21, -1 + .95 * back), free)
     const fore = solve(arm, elbow, hand, wrist, pole, support)
@@ -211,9 +181,9 @@ export function createRig(model, scale) {
       // 再沿当帧解出的前臂方向摆动，向前时指尖稍稍落后。
       const down = new Quaternion().setFromUnitVectors(v(0, -1, 0), fore)
       const natural = down.multiply(rotate(trail, sign * .085, Math.PI - sign * .035))
-      fingers.slerp(natural, free)
+      facing.slerp(natural, free)
     }
-    turn(hand, fingers.slerp(flatHand(side, .37), fold).slerp(palm, amount))
+    turn(hand, facing.slerp(flatHand(side, .37), fold).slerp(palm, amount))
   }
   // 从这一帧原有的臂姿接手。即使中途收回道具，腕、肘、袖口也同时回到自然位置。
   function hold(side, wrist, palm, weight) {
@@ -225,15 +195,6 @@ export function createRig(model, scale) {
     chain.forEach((bone, i) => bone.quaternion.slerp(previous[i], 1 - weight))
     const [arm, elbow, hand] = chain.map(pos)
     cuffs[side](arm.sub(elbow).angleTo(hand.sub(elbow)))
-  }
-  function poseFingers(fold, open, grasp, free) {
-    if (free === 1) {
-      for (const key of fingers) bones[key].quaternion.copy(relaxed[key])
-      return
-    }
-    for (const key of fingers) bones[key].quaternion.copy(desk.local[key])
-    desk.fingers({ open, rest: 1 - grasp, edges: [] }, 0, 0, 0)
-    for (const key of fingers) bones[key].quaternion.slerp(walk.local[key], 1 - fold).slerp(relaxed[key], free)
   }
   function poseLeg(side, foot) {
     const target = root.worldToLocal(foot.position.clone())
@@ -256,6 +217,6 @@ export function createRig(model, scale) {
     paint({ round: 0, parted: 0, delight: 0, laugh: 0, notice: 0, ...data })
   }
   const facePoint = v(0, .795, 1.23).sub(rest.Head.p).applyQuaternion(rest.Head.q.clone().invert())
-  return { root, bones, desk, frame, orient, poseLeg, poseHand, hold, poseFingers, expression,
+  return { root, bones, hands, hip, tablet: held, frame, orient, poseLeg, poseHand, hold, expression,
     eyes: () => bones.Head.localToWorld(facePoint.clone()) }
 }

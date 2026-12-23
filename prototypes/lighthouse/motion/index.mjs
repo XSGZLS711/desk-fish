@@ -1,4 +1,4 @@
-// 灯塔画室的啾啾。原站姿母版、两节指骨、步伐与发梢全部在同一套骨架上演出。
+// 灯塔画室的啾啾。原站姿母版、手、步伐与发梢全部在同一套骨架上演出。
 // 单位为米。局部 +Z 是身体正前方，+X 是啾啾本人的左边。
 import {trial as floatingLocks} from '../portrait/fringe/inertia/inertia.mjs'
 import * as T from 'three'
@@ -7,7 +7,7 @@ import { createRig, rotate } from '@desk/room3d/actor/rig.mjs'
 import { createHair } from '@desk/room3d/actor/hair.mjs'
 import { flatHand } from '@desk/desktop3d/desk-hands.mjs'
 import { phase } from '@desk/room3d/actor/steps.mjs'
-import {greet,handover,loosen,restHands,supportArms,swingArms} from './life/arms.mjs'
+import {greet,handover,restHands,supportArms,swingArms} from './life/arms.mjs'
 import { hello,notice,presence } from './life/performance.mjs'
 import { fond,petArms } from './life/fish.mjs'
 import { bedVisit } from './life/bed.mjs'
@@ -134,14 +134,15 @@ function poseBody(rig,hair,pose,time,a) {
   const flick=Math.sin(8.4*time-.39)*(.025+.047*active)+.12*pose.look+a.twitch
   hair(1+5.4*pose.sit+1.2*pose.sit**2,{head,headYaw:yaw,breath,flick,seconds:time,strands:pose.strands})
   if(pose.visit) turnHair(rig,pose)
-  // 裙摆随转胯甩开，比胯慢半拍。大腿抬到身前时把这一侧往前顶，膝盖不会从裙边里钻出来。
+  // 裙摆随转胯甩开，比胯慢半拍。走路和招手点步时，大腿抬到身前就把这一侧往前顶，膝盖不会从裙边里钻出来。
   const stroll=active*(1-run),swish=.13*Math.cos(cycle-.55)*stroll,lean=.06*Math.sin(cycle-.35)*stroll
   const place=name=>rig.root.worldToLocal(rig.bones[name].getWorldPosition(vec()))
   for (const side of ['L','R']) {
     const sign=side==='L'?1:-1
     rig.orient('Fin'+side,rotate(0,0,sign*flick).multiply(head))
     rig.poseLeg(side,pose[side])
-    const thigh=place('Shin'+side).sub(place('Thigh'+side)),push=-.36*(Math.atan2(thigh.z,-thigh.y)-.33)*stroll
+    const thigh=place('Shin'+side).sub(place('Thigh'+side)),raise=Math.atan2(thigh.z,-thigh.y)-.33
+    const push=-.36*(raise*stroll+Math.max(0,raise)*(a.pointing??0))
     rig.orient('Skirt'+side,rotate(push-.105*sign*beat*run,swish,lean-.042*sway*run))
   }
   rig.expression({...a,bed:a,gaze:clamp(7*yaw+a.eyes,-11,11),sit:pose.sit})
@@ -172,10 +173,10 @@ function poseArms(rig,pose,a) {
       bend:.31+.06*gentle+(.035+.025*sign)*soft-.29*open+.042*active-.152*sign*pose.beat+lift+.053*a.breath*(1-active)+.21*a.stretch,
       trail:.086+.061*sign*soft+.09*open+(.147*sign*Math.cos(cycle-.5)-.09)*active})
   }
-  // 小跑松松握拳。两手在身前交叠时手指照旧伸平，蜷着会戳进围裙。
-  rig.grip(1-(a.foldHands??0),(pose.run??0)*active)
-  rig.poseFingers(0,0,0,1)
-  rig.grip()
+  // 平时手指松松地弯着，小跑半握拳。两手在身前交叠时左手轻轻搭在右手上。
+  const fist=.8*(pose.run??0)*active,fold=a.foldHands??0
+  rig.hands.L.set('relaxed').toward('fist',fist).toward('foldOver',fold)
+  rig.hands.R.set('relaxed').toward('fist',fist).toward('foldUnder',fold)
   swingArms(rig,pose)
   if(a.idle)restHands(rig,pose,a)
   if(a.wave)greet(rig,a)
@@ -187,11 +188,6 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const chair=seating?deskVisit(layout,painting):null
   const life=restCycle(layout,routines)
   const rig=createRig(model,.2)
-  // 所有要用到垂手指形的动作都从这里取，中途换姿势时手指不会跳。
-  const {poseFingers}=rig
-  let soft=1,fist=0
-  rig.grip=(relaxed=1,clench=0)=>{soft=relaxed;fist=clench}
-  rig.poseFingers=(fold,open,grasp,free)=>{poseFingers(fold,open,grasp,free);loosen(rig,free*soft,fist)}
   rig.neck=fitNeck(rig,parts?.neck)
   const loungeLegs=limbAngles(rig)
   const gait={start:layout.start}
@@ -308,6 +304,8 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
       // 扶裙与拿笔时，保留一段袖口包住上臂，避免屈肘后蕾丝越过上臂网格起点。
       m.morphTargetInfluences[0]*=1-.72*seat.lift
     }
+    // 手臂和手势都定了，再把手指写进骨架，翻掌的扭转也在这时分给小臂。
+    rig.hands.apply()
     rig.root.updateMatrixWorld(true)
     cloth(pose)
     cushion(activity,pose,walk)

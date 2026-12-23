@@ -26,6 +26,7 @@ export function phoneReaction(p, t, writing, finished, rest) {
     p.parted = Math.max(p.parted, .33 * think)
     p.kick *= p.look
   } else {
+    p.thumbs *= 1 - smooth(rest)
     p.tapL *= 1 - smooth(rest)
     p.tapR *= 1 - smooth(rest)
     p.intent *= 1 - .58 * smooth(rest)
@@ -35,6 +36,7 @@ export function phoneReaction(p, t, writing, finished, rest) {
     const nod = pulse(finished, .24, .77, 1.54, 2.16)
     const grin = pulse(finished, .48, .97, 1.24, 1.95)
     const laugh = pulse(finished, .79, .98, 1.21, 1.51)
+    p.thumbs *= 1 - ramp(finished, .1, .56)
     p.tapL *= 1 - stop
     p.tapR *= 1 - stop
     p.intent *= 1 - stop

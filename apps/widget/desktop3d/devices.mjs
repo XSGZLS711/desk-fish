@@ -3,6 +3,8 @@ import { Euler, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { smooth } from './motion.mjs'
 import { group } from './props.mjs'
 import { flatHand } from './desk-hands.mjs'
+import { grips } from '../hands/grips.mjs'
+import { place } from '../hands/rig.mjs'
 
 const point = (x, y, z) => new Vector3(x, y, z)
 const turn = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ'))
@@ -16,7 +18,7 @@ export function deviceMotion(activity, t, p, notified = false) {
   const replying = activity === 'reply'
   const state = {
     ...p, phone: Number(!laptop), laptop: Number(laptop), write: 0, focus: 0, swipe: 0, reach: 0, kick: 0,
-    doubleTap: 0, read: 0, compose: 0, tapL: 0, tapR: 0, lift: 0, tiltX: 0, tiltY: 0, tiltZ: 0,
+    doubleTap: 0, read: 0, compose: 0, thumbs: 0, tapL: 0, tapR: 0, lift: 0, tiltX: 0, tiltY: 0, tiltZ: 0,
   }
   if (laptop) {
     // 敲一组关键词，滑动触控板。逐行对照两个结果，歪头想一想才换下一组。
@@ -53,6 +55,8 @@ export function deviceMotion(activity, t, p, notified = false) {
   state.lift = raised * (1 - .55 * p.look)
   state.read = read * busy
   state.compose = Number(replying)
+  // 不打字时拇指搭在机身侧边。要打字了先伸到屏幕上方，停下来再收回去。
+  state.thumbs = replying ? (beat(s, .12, .55, 2.05, 2.52) + beat(s, 4.38, 4.83, 6.72, 7.2)) * busy : 0
   state.tapR = typing * (.5 + .5 * sin(17.9 * s + .5 * cos(s * 4)))
   state.tapL = typing * (.5 - .5 * sin(18.4 * s))
   state.gaze += busy * (3.95 + read * (6.3 * ramp(s, 1.76, 2.5) - 4.2) - 3.79 * typing)
@@ -68,7 +72,8 @@ export function deviceMotion(activity, t, p, notified = false) {
 }
 
 // 两部设备都以导出时的尺寸为准。腕的落点放在道具局部坐标系里，取放时再让肘部跟随。
-export function devices(root, models) {
+// grasp 是拿手机用哪一套握法。灯塔画室的手机小一号，手指要多弯一些，用 handset。
+export function devices(root, models, grasp = 'phone') {
   const phone = models?.phone, laptop = models?.laptop
   const lid = laptop?.getObjectByName('Lid')
   if (phone) { phone.name = '手机'; root.add(phone) }
@@ -89,7 +94,7 @@ export function devices(root, models) {
       sticker.add(copy)
     }
   }
-  return (p, base, hold) => {
+  return (p, hands, hold) => {
     const { release = 0, arms = 0, slide = 0, grip = 0, arriving } = p.travel ?? {}
     if (phone) phone.visible = !!p.phone && release < 1
     if (laptop) laptop.visible = !!p.laptop && release < 1
@@ -108,10 +113,17 @@ export function devices(root, models) {
       }
       for (const side of ['L', 'R']) {
         const sign = side === 'L' ? 1 : -1
-        const grip = point(sign * (.575 + .29 * ramp(arms, 0, .46)), -.067 - .015 * sign,
-          -.205 + .095 * ramp(arms, 0, .24))
-        const wrist = grip.applyQuaternion(axis).add(origin)
-        const palm = axis.clone().multiply(turn(-.477, 0, 0)).multiply(base['Hand' + side])
+        const { at: wrist, turn: facing } = place(side, grips[grasp]), typing = place(side, grips[grasp + 'Type'])
+        const over = (p.thumbs ?? 0) * (1 - ramp(arms, 0, .24))
+        wrist.lerp(typing.at, over)
+        facing.slerp(typing.turn, over)
+        // 两手一高一低，指尖在机背错开。取放时先往两侧让出机身。
+        wrist.add(point(sign * .29 * ramp(arms, 0, .46), -.036 * sign, .095 * ramp(arms, 0, .14) * (1 - .5 * over)))
+          .applyQuaternion(axis).add(origin)
+        const palm = axis.clone().multiply(facing)
+        // 拇指从侧边到屏幕上方要绕过机身的棱，半路先往外张开一点。
+        hands[side].set(grasp).toward(grasp + 'Type', over).toward(grasp + 'Tap', p['tap' + side] * (1 - ramp(arms, 0, .06)), { only: ['Thumb'] })
+          .add({ Thumb: [-25, 0, 0, 0] }, sin(PI * over))
         if (side === 'R') {
           // 读完把空出的手从膝边绕到手机另一侧。落手时指腹贴着边框，不掠过背盖。
           const idle = point(-.71, -.727 + .007 * p.breath, 1.235)
@@ -120,6 +132,7 @@ export function devices(root, models) {
           wrist.addScaledVector(point(-1, 0, .1).applyQuaternion(axis), .29 * sin(PI * type))
           wrist.y += .087 * sin(PI * type)
           palm.slerp(flatHand('R', .72), 1 - approach)
+          hands.R.toward('lap', 1 - approach)
         }
         hold(side, wrist, point(sign, -.57, .21), palm, 1, .005)
       }
@@ -140,13 +153,17 @@ export function devices(root, models) {
       const tap = p['tap' + side] * (1 - off)
       // 正在滑动触控板时先抬指回到键区，再向外收肘，避开围裙和合下来的屏盖。
       const slideFinger = side === 'R' ? p.doubleTap * (1 - ramp(grip, 0, .29)) : 0
-      const wrist = point(sign * (.687 - .062 * tap - .203 * slideFinger + .74 * off),
-        .295 + .011 * sign + .057 * p.read * (1 - slideFinger) + .149 * slideFinger - .065 * tap + .234 * off + .114 * p.lift,
-        -1.081 + .079 * tap - .078 * slideFinger + .048 * p.compose - (.1 + .2 * sign) * off)
+      const { at: wrist, turn: typing } = place(side, grips['keys' + side]), pad = place(side, grips.trackpad)
+      wrist.y += .045 * (1 - p.compose) - .012 * tap
+      wrist.lerp(pad.at, slideFinger)
+      wrist.x += sign * .74 * off
+      wrist.y += .057 * p.read * (1 - slideFinger) + .234 * off + .114 * p.lift
+      wrist.z += .048 * p.compose - (.1 + .2 * sign) * off
       wrist.applyQuaternion(axis).add(center)
       if (side === 'R') wrist.z += .162 * Math.sin(Math.PI * off)
-      const typing = turn(-.7 + .459 * slideFinger, -sign * (.49 + .813 * slideFinger), sign * 1.36)
-      const palm = axis.clone().multiply(typing).multiply(base['Hand' + side])
+      const palm = axis.clone().multiply(typing.slerp(pad.turn, slideFinger))
+      // 食指和中指轮着敲，手掌几乎不动。
+      hands[side].set('keys').toward('keyTap', tap).toward('trackpad', slideFinger)
       const elbow = point(sign, -.46 - .46 * off + .62 * slideFinger, .07 - .42 * off + .36 * slideFinger)
       hold(side, wrist, elbow, palm, 1, .011)
     }

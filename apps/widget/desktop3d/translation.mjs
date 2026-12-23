@@ -5,7 +5,9 @@ import {
 import { group, oval, seam, solid } from './props.mjs'
 import { smooth } from './motion.mjs'
 import { pinch } from './pinch.mjs'
-import { guidePen, flatHand } from './desk-hands.mjs'
+import { guidePen, restHand } from './desk-hands.mjs'
+import { grips } from '../hands/grips.mjs'
+import { Hand } from '../hands/rig.mjs'
 import { paperArt } from './pages.mjs'
 
 const v = (x, y, z) => new Vector3(x, y, z)
@@ -174,7 +176,7 @@ export function study(root) {
     ink.position.set(.434, 0, -.079)
     return ink.geometry
   })
-  return p => {
+  return (p, hands) => {
     chair.visible = desk.visible = !!p.script
     if (!desk.visible) return
     const { release = 0, grip = 0, sink = 0, slide = 0, lift: palmLift = 0 } = p.travel ?? {}
@@ -203,7 +205,7 @@ export function study(root) {
     pen.position.z -= .137 * think
     pen.position.lerp(v(-.45, .524, .041), think * diary)
     // 日记回想中被摸头，笔尾顺着转头方向稍往前避开右鬓。
-    pen.position.z += .094 * p.look * diary
+    pen.position.z += .125 * p.look * diary
     const park = dock + (1 - dock) * smooth(grip / .64)
     const releasePen = Math.max(s.unclasp ?? 0, Math.min(1, (grip - .64) / .36))
     pen.position.lerp(socket, park)
@@ -212,41 +214,46 @@ export function study(root) {
     pen.position.z += (.285 - .194 * smooth((pen.position.z + .012) / .168)) * Math.sin(Math.PI * park)
     const { wrist: writing, palm: right, open } = guidePen(pen, park, releasePen)
     const rest = s.carry ?? 0, offer = (s.done ?? 0) * rest
-    writing.lerp(v(-.703 - .328 * offer + .046 * give, .239, -.433 + .034 * give + .104 * extend), rest)
+    // 指尖点着纸面：原稿厚 .022，躺在桌上时正面高 .023，译稿和本子高 .042。
+    const above = grips.press.wrist[1]
+    writing.lerp(v(-.767 - .328 * offer + .046 * give, above + .042, -.389 + .034 * give + .104 * extend), rest)
     writing.y += .168 * Math.sin(Math.PI * rest) + .235 * palmLift
-    right.slerp(flatHand('R'), rest)
-    const left = flatHand('L')
-    const reading = v(.713 - .119 * journal + .014 * art - .515 * offer + .046 * give,
-      .222 + .015 * custom + .017 * offer, -.444 + .034 * give + .104 * extend)
-    reading.y += .132 * change + .66 * (s.restack ?? 0) + .215 * palmLift + .13 * Math.sin(Math.PI * offer)
+    // 指尖往里转多少跟着前臂走，手腕不用往外撇。
+    right.slerp(restHand('R', .48 - .28 * offer), rest)
+    const bundled = s.bundle ?? 0
+    const left = restHand('L', .62 + .4 * offer + .12 * journal + reach * (.35 - 1.1 * bundled))
+    const reading = v(.777 - .119 * journal + .014 * art - .515 * offer + .046 * give,
+      above + .023 + .019 * Math.min(1, custom + offer), -.4 + .034 * give + .104 * extend)
+    hands.R.set('pen').toward('letGo', open).toward('press', rest)
+    hands.L.set('press')
+    reading.y += .132 * change + .72 * (s.restack ?? 0) + .215 * palmLift + .13 * Math.sin(Math.PI * offer)
     reading.z += .066 * (s.restack ?? 0)
     if (reach) {
-      reading.lerp(v(original.position.x - .097 + .599 * (1 - (s.bundle ?? 0)), original.position.y + .209, -.603), reach)
+      reading.lerp(v(original.position.x - .097 + .599 * (1 - bundled), original.position.y + .018 + above, -.603), reach)
       reading.z -= .116 * Math.sin(Math.PI * reach)
       reading.y += .285 * Math.sin(Math.PI * reach)
-      reading.z -= .085 * reach * (1 - (s.bundle ?? 0))
+      reading.z -= .085 * reach * (1 - bundled)
     }
     // 放回原稿时，左手先从纸边移到正面，掌心和前臂随同一张纸降低。
     if (s.laying) {
       reading.y += s.laying * (original.position.y - .012)
       reading.x -= .13 * s.laying * high
     }
-    reading.y += (1 - (s.laying ?? 0)) * .74 * high * (1 - reach) * (1 - (s.bundle ?? 0)) * (1 - (s.clipL ?? 0)) * (1 - smooth(high / .58))
+    reading.y += (1 - (s.laying ?? 0)) * .74 * high * (1 - reach) * (1 - bundled) * (1 - (s.clipL ?? 0)) * (1 - smooth(high / .58))
     if (art) {
       const drag = Math.sin(Math.PI * spin)
       reading.x -= .31 * drag
       reading.z -= .14 * drag
     }
-    const edges = []
     const meet = (s.catchArt ?? 0) * (1 - grip)
     function clampEdge(side, edge, tilt, weight, arch = .19) {
-      const { offset, palm, fingers } = pinch(side, tilt)
+      const { offset, palm, show, open } = pinch(side, tilt)
       const wrist = side === 'L' ? reading : writing
       wrist.lerp(edge.add(offset), weight)
       wrist.y += arch * Math.sin(Math.PI * weight)
       if (side === 'R') right.slerp(palm, weight)
       else left.slerp(palm, weight)
-      edges.push({ fingers, weight })
+      hands[side].toward(new Hand('paper').toward('paperShow', show).toward('paperTurn', open), weight)
     }
     for (const side of ['L', 'R']) {
       const weight = (s['clip' + side] ?? 0) * (1 - grip)
@@ -269,7 +276,7 @@ export function study(root) {
       }
       // 接稿翻掌时沿纸边向外绕，给中指留余量，手肘不用跟着高抬。
       const laying = side === 'L' ? s.laying ?? 0 : 0
-      clampEdge(side, edge, angle, approach, side === 'L' ? .238 - .085 * reach : .127)
+      clampEdge(side, edge, angle, approach, side === 'L' ? .238 - .085 * reach : .18)
       if (laying) reading.x += .102 * laying * Math.sin(Math.PI * approach)
       if (side === 'L') left.premultiply(new Quaternion().setFromAxisAngle(v(1, 0, 0),
         -.52 * reach * Math.sin(Math.PI * approach)))
@@ -293,19 +300,21 @@ export function study(root) {
     desk.rotation.set(.098 - .054 * slide, .083 + .145 * slide, -.093 * Math.sin(Math.PI * release), 'YXZ')
     desk.scale.setScalar(1 - .054 * smooth(release))
     desk.visible = release < 1
-    return { writing: onDesk(writing.clone()), reading: onDesk(reading.clone()), open, rest, edges,
+    return { writing: onDesk(writing.clone()), reading: onDesk(reading.clone()),
       right: level.clone().multiply(right), left: level.clone().multiply(left),
       arch: Math.max(think, park) * (1 - (s.clipR ?? 0)), raise: take,
+      // 举起画给人看时抬高手肘，小臂顺着斜下去，手腕不用折过来。
+      wing: display * meet,
       support(side, arms) {
         const normal = v(0, 1, 0).applyQuaternion(level)
-        let height = side === 'R' ? .165 + .048 * smooth((writing.x + .77) / .29) + .036 * art + .02 * (1 - custom) : .172 + .056 * offer
+        let height = side === 'R' ? .17 + .048 * smooth((writing.x + .77) / .29) + .036 * art + .02 * (1 - custom) : .188 + .04 * offer
         if (side === 'L' && s.laying) height += s.laying * (original.position.y - .012)
         const free = side === 'R' ? Math.max(park * (1 - rest), think, raised * .6 * (1 - rest), change, s.clipR ?? 0, meet) : Math.max(take, reach, change, palmLift, meet, s.clipL ?? 0)
         if (side === 'L' && reach) {
           return { normal, height: normal.dot(home) + height + (.419 - height) * reach, weight: (1 - arms) * Math.max(reach, 1 - free) }
         }
         if (side === 'R' && s.clipR) {
-          height += .18 * s.clipR * (1 - (s.bundle ?? 0))
+          height += .2 * s.clipR
           return { normal, height: normal.dot(home) + height, weight: (1 - arms) * Math.max(s.clipR, 1 - free) }
         }
         return { normal, height: normal.dot(home) + height, weight: (1 - arms) * (1 - free) }

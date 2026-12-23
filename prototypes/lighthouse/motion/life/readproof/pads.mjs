@@ -9,8 +9,8 @@ const silk=surface(ribbon,'书签')
 const floor=seats.filter(m=>/^bay_(SeatCloth0[34567]|DoubleWeave|Herringbone|Selvedge|Seam)/.test(m.name)).map(m=>surface(m,m.name,true))
 const arms={L:[],R:[]},sleeves={L:null,R:null}
 actor.root.traverseVisible(o=>{
- if(!o.isSkinnedMesh||!/^(30|31|35|38|19|21)__/.test(o.name))return
- const side=/^(31|35|19)/.test(o.name)?'L':'R'
+ if(!o.isSkinnedMesh||!/^(30|31|19|21)__/.test(o.name))return
+ const side=/^(31|19)/.test(o.name)?'L':'R'
  if(/^(19|21)/.test(o.name))sleeves[side]=surface(o,o.name)
  else arms[side].push(surface(o,o.name))
 })

@@ -183,6 +183,6 @@ export function follower() {
 
 // 视频编号只留在主进程的右键菜单，画面只按序号演一次。
 export function playbackCommand({ activity, cue, chat, share, cancelShare, interrupt }, manual = false) {
-  // 没有当前活动不能继续划屏。空手坐着仍能对触碰作出回应。
+  // 没有当前活动不能继续划屏。空手站着仍能对触碰作出回应。
   return { activity: activity ?? 'idle', cue, chat, shareId: share?.id ?? null, cancelShare, interrupt, manual }
 }

@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { translatingNow } from '../lib/translation-signal.mjs'
-import { isDemo, previewArg, previews } from './routine.mjs'
+import { isDemo, isSmall, previewArg, previews, smallActions } from './routine.mjs'
 import { follower, playbackCommand, statusInterval } from './follow.mjs'
 import { statusLive } from '../lib/state.mjs'
 
@@ -77,6 +77,9 @@ function finishDrag(tap) {
 function showMenu(_event, onCushion) {
   finishDrag(false)
   const video = current.share?.until > Date.now() && current.share
+  const choice = key => ({
+    label: previews[key], type: 'radio', checked: key === mode, click: () => { mode = key; refresh(true) },
+  })
   Menu.buildFromTemplate([
     { label: current.status, enabled: false },
     ...(video ? [{ label: '在 B 站打开这条分享', click: () => {
@@ -85,9 +88,8 @@ function showMenu(_event, onCushion) {
         .catch(() => console.error('[啾啾] 无法打开视频'))
     } }] : []),
     { type: 'separator' },
-    ...Object.entries(previews).map(([key, label]) => ({
-      label, type: 'radio', checked: key === mode, click: () => { mode = key; refresh(true) },
-    })),
+    ...Object.keys(previews).filter(key => !isSmall(key)).map(choice),
+    { label: '单看一个待机小动作', submenu: smallActions.map(choice) },
     { type: 'separator' },
     { label: onCushion ? '轻轻摸一下' : '看看我', enabled: !paused, click: () => send({ look: true }) },
     { label: paused ? '继续动作' : '暂停动作', click: () => {

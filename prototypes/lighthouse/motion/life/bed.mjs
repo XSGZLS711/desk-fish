@@ -5,7 +5,7 @@ import {loadSeat} from '../support.mjs'
 import {phase} from '@desk/room3d/actor/steps.mjs'
 import {rotate} from '@desk/room3d/actor/rig.mjs'
 import {flatHand} from '@desk/desktop3d/desk-hands.mjs'
-import {V,mix,pulse,local,sitStart,landing,brace} from './rest.mjs'
+import {V,mix,pulse,local,sitStart,landing} from './rest.mjs'
 import {restOnFold} from './fold.mjs'
 import {guideArm,easeBend} from './arms.mjs'
 import {quiltAt} from '../studio/quilt.mjs'
@@ -96,7 +96,9 @@ function arms(rig,s){
  const w=cover.weight,lead=s.leadElbow
  const tuck=phase(t,4.96,6.54)*(1-view),fold=phase(t,5.54,5.78)*(1-.72*release)
  const wake=sin(awake*PI)
- rig.poseFingers(1,0,0,1-hand*(.89-.21*fold-.16*release))
+ // 左手平放着，右手捏住被边，放好以后手指松开，搭在被子上。
+ rig.hands.L.toward('lap',hand)
+ rig.hands.R.toward('lap',hand).toward('quilt',grip).toward('drape',grip*release)
  for(const side of ['L','R']){
    const n=side==='L'?1:-1,near=side==='R'
    const pressure=pulse(t,2.66,3.33,4.68,5.31)

@@ -15,8 +15,8 @@ const skins=pattern=>{
   actor.root.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))found.push(o)})
   return found
 }
-const skirts=skins(/^(02|05)__/),legs=skins(/^(10|12)__/)
-assert.ok(skirts.length>=2&&legs.length>=2)
+const skirts=skins(/^(02|05)__/),legs=skins(/^(10|12)__/),apron=skins(/^06__/)
+assert.ok(skirts.length>=2&&legs.length>=2&&apron.length)
 // 按绕身体的方位分 90 份、按高度每厘米分一层，只和同一格里的裙面三角形比。
 const around=90,layers=36,cell=.01
 const sector=a=>Math.floor((a+Math.PI)/(2*Math.PI)*around)
@@ -29,10 +29,11 @@ function points(mesh,hips,yaw) {
   })
 }
 // 腿上哪一点离最外层裙面最近，单位米，正数就是伸到裙子外面了。外面没有裙面盖着的小腿不算。
-function poke(yaw) {
+// 换成裙面和围裙，量的就是裙子有没有从围裙里顶出来。
+function poke(yaw,outer=skirts,inner=legs) {
   actor.root.updateMatrixWorld(true)
   const hips=actor.root.getObjectByName('Hips').getWorldPosition(V()),bins=new Map()
-  for(const mesh of skirts) {
+  for(const mesh of outer) {
     const all=points(mesh,hips,yaw),index=mesh.geometry.index
     for(let i=0;i<index.count;i+=3) {
       const face=[0,1,2].map(k=>all[index.getX(i+k)])
@@ -47,7 +48,7 @@ function poke(yaw) {
     }
   }
   let most=-Infinity
-  for(const mesh of legs)for(const p of points(mesh,hips,yaw)) {
+  for(const mesh of inner)for(const p of points(mesh,hips,yaw)) {
     const h=Math.floor(-p.y/cell),a=Math.atan2(p.x,p.z),radius=Math.hypot(p.x,p.z),s=Math.sin(a),c=Math.cos(a)
     if(h<0||h>=layers)continue
     let shell=0
@@ -72,4 +73,18 @@ for(const style of ['daily','happy','curious','hurry','sleepy','amble','run'])te
   }
   console.log(style,'腿离裙面最近 mm',(-most*1000).toFixed(1))
   assert.ok(most<0,'腿从裙子里钻出来了')
+})
+test('招手时点步、收脚，腿不钻出裙子，裙子也不顶穿围裙',()=>{
+  let leg=-Infinity,cloth=-Infinity
+  const wave={name:'wave',at:.5}
+  for(let i=0;i<4*60;i++) {
+    const time=i/60,{yaw}=actor.update({time,style:'daily',target:null,gesture:time<.5||time>=3.75?null:wave})
+    if(time<.5||i%3)continue
+    leg=Math.max(leg,poke(yaw))
+    cloth=Math.max(cloth,poke(yaw,apron,skirts))
+  }
+  console.log('招手','腿离裙面最近 mm',(-leg*1000).toFixed(1),'裙面高出围裙 mm',(cloth*1000).toFixed(1))
+  assert.ok(leg<0,'腿从裙子里钻出来了')
+  // 站着不动时围裙花边上就有两毫米。
+  assert.ok(cloth<.005,'裙子从围裙里顶出来了')
 })

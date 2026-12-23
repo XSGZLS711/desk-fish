@@ -106,8 +106,8 @@ export function lapHands(rig,seat){
     const wrist=v(sign*mix(1.14,.59,seat.fold),mix(-.91,-.511,seat.fold),mix(.83,1.10,seat.fold))
     const palm=rotate(.18*seat.fold,0,0).multiply(flatHand(side,.42))
     rig.hold(side,wrist,palm,seat.lift)
+    rig.hands[side].toward('lap',seat.fold)
   }
-  rig.poseFingers(1,0,0,1-seat.fold)
 }
 
 export function turnHair(rig,seat){

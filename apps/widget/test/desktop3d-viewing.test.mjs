@@ -4,15 +4,13 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
 import { Quaternion, Raycaster, Vector3 } from '../spike3d/vendor/three.module.js'
 import { motion } from '../desktop3d/motion.mjs'
 import { seated } from '../desktop3d/pose.mjs'
 import { player } from '../desktop3d/player.mjs'
+import { open } from './models.mjs'
 
-const bytes = readFileSync(new URL('../../../docs/blender/tripo/standing/jiujiu-h35.glb', import.meta.url))
-const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
+const model = await open()
 const pose = seated(model)
 const part = name => model.scene.getObjectByName(name)
 const angle = name => part(name).getWorldQuaternion(new Quaternion()).normalize()
@@ -98,11 +96,11 @@ function screenContact() {
     const { skinWeight, skinIndex } = mesh.geometry.attributes
     let k = 0
     for (let a = 1; a < 4; a++) if (skinWeight.getComponent(j, a) > skinWeight.getComponent(j, k)) k = a
-    if (mesh.skeleton.bones[skinIndex.getComponent(j, k)].name === 'Index02L') {
+    if (mesh.skeleton.bones[skinIndex.getComponent(j, k)].name === 'Index03L') {
       if (!tip || v.z > tip.z) tip = v.clone()
     } else other = Math.min(other, -v.z)
   }
-  const left = Math.min(gap('31__左臂和手', inspect), gap('35__左指末节', inspect))
+  const left = gap('31__左臂和手', inspect)
   return { tip, other, left }
 }
 
@@ -115,7 +113,7 @@ test('上滑时只有左手食指末节贴屏，手肘留在肩下，另一手�
     const wrist = tablet.worldToLocal(point('HandL'))
     atRest ??= wrist
     assert.ok(wrist.x < atRest.x + .2 && point('ForearmL').y < point('UpperArmL').y - .2, '左臂外张 ' + i)
-    const right = Math.min(gap('30__右臂和手'), gap('38__右指末节'))
+    const right = gap('30__右臂和手')
     assert.ok(right >= 0 && right < .018, '右手托框 ' + i)
     assert.ok(gap('06__围裙与白腰带') >= 0, '平板下沿压进围裙 ' + i)
     const { tip, other, left } = screenContact()
@@ -140,7 +138,7 @@ test('评论区短划一小段。写草稿和评论分开点键，每次换键�
     for (let i = 0; i < 145; i++) {
       const p = draw(activity, i / 30)
       if (!p.reach) continue
-      const hold = Math.min(gap('30__右臂和手'), gap('38__右指末节'))
+      const hold = gap('30__右臂和手')
       assert.ok(hold >= 0 && hold < .018, '右手没有托住边框')
       const { tip, other, left } = screenContact()
       // 松开和重新握框时拇指贴近侧框，食指落下时其余指节必须让开。
@@ -171,9 +169,9 @@ test('划到屏幕和翻转平板时，双手靠住原边框或屏面，指尖�
     for (const t of times) {
       draw(activity, t)
       assert.ok(gap('06__围裙与白腰带') > -.008)
-      for (const side of [['30__右臂和手', '38__右指末节'], ['31__左臂和手', '35__左指末节']]) {
-        const distance = Math.min(...side.map(name => gap(name)))
-        assert.ok(distance > -.012 && distance < .03, activity + ' ' + t + ' ' + side[0] + ' 间距 ' + distance)
+      for (const name of ['30__右臂和手', '31__左臂和手']) {
+        const distance = gap(name)
+        assert.ok(distance > -.012 && distance < .03, activity + ' ' + t + ' ' + name + ' 间距 ' + distance)
       }
     }
   }
@@ -197,9 +195,9 @@ test('递屏等回应时，点头和自然收回两条路线都保持握持，�
         assert.ok(facing() > .9 && dot.position.x >= lastProgress)
         lastProgress = dot.position.x
       }
-      for (const side of [['30__右臂和手', '38__右指末节'], ['31__左臂和手', '35__左指末节']]) {
-        const d = Math.min(...side.map(name => gap(name)))
-        assert.ok(d > -.012 && d < .03, side[0] + ' 第 ' + frame + ' 帧距平板 ' + d)
+      for (const name of ['30__右臂和手', '31__左臂和手']) {
+        const d = gap(name)
+        assert.ok(d > -.012 && d < .03, name + ' 第 ' + frame + ' 帧距平板 ' + d)
       }
     }
     assert.ok(visible > (tap === Infinity ? 120 : 90))

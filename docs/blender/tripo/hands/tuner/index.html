@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' blob: data:; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
+  <title>调啾啾的手势</title>
+  <style>
+    * { box-sizing: border-box }
+    :root {
+      --wall: #eaf0f8; --floor: #d5e0ef; --panel: #fbfcfe; --ink: #233958; --soft: #566985;
+      --line: #344e7326; --mark: #2b4c86; --on: #fff; --field: #edf2f9;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --wall: #22314b; --floor: #17233a; --panel: #131d30; --ink: #eef3fc; --soft: #a9b9d2;
+        --line: #b5d1fe2e; --mark: #b9d2fb; --on: #14233f; --field: #1e2b44;
+      }
+    }
+    html, body { margin: 0; height: 100% }
+    body {
+      display: grid; grid-template-columns: minmax(0, 1fr) 384px; color: var(--ink); background: var(--panel);
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif
+    }
+    #view { position: relative; min-height: 0; background: linear-gradient(var(--wall), var(--floor)) }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab }
+    canvas:active { cursor: grabbing }
+    #tools { position: absolute; top: 16px; left: 16px; right: 16px; pointer-events: none }
+    #tools button { pointer-events: auto; background: var(--panel) }
+    #hint { position: absolute; left: 16px; bottom: 16px; margin: 0; padding: 4px 10px; border-radius: 8px; font-size: 12px; color: var(--soft); background: var(--panel); pointer-events: none }
+    aside { overflow: auto; padding: 20px 24px 0; border-left: 1px solid var(--line); display: flex; flex-direction: column }
+    h1 { font-size: 18px; line-height: 1.4; margin: 0 }
+    header p { margin: 4px 0 0; color: var(--soft); font-size: 13px }
+    section { padding: 14px 0; border-bottom: 1px solid var(--line) }
+    section:last-of-type { border: 0 }
+    h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px }
+    select, button, input[type=number] { font: inherit; color: inherit }
+    select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field) }
+    button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; cursor: pointer; white-space: nowrap }
+    button:hover:not(:disabled) { background: var(--field) }
+    button[aria-pressed=true], .main { background: var(--mark) !important; border-color: var(--mark); color: var(--on) }
+    button:disabled { opacity: .45; cursor: default }
+    :is(button, select, input):focus-visible { outline: 2px solid #6297e0; outline-offset: 2px }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px }
+    #finger { display: grid; grid-template-columns: 74px repeat(5, 1fr); gap: 4px; margin: 0 }
+    #finger button { padding: 6px 0; font-size: 13px }
+    .time { display: grid; grid-template-columns: auto 1fr 52px; gap: 10px; align-items: center; margin-top: 10px }
+    input[type=range] { width: 100%; accent-color: var(--mark); margin: 0 }
+    output { font-variant-numeric: tabular-nums; text-align: right; color: var(--soft) }
+    .angle { display: grid; grid-template-columns: 60px 1fr 64px; gap: 10px; align-items: center; padding: 4px 0 }
+    .angle input[type=number] { width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); text-align: right; font-variant-numeric: tabular-nums }
+    .auto { display: flex; gap: 6px; align-items: center; margin: 2px 0 0 70px; font-size: 12px; color: var(--soft) }
+    .note { margin: 8px 0 0; font-size: 12px; color: var(--soft) }
+    footer { position: sticky; bottom: 0; margin: auto -24px 0; padding: 10px 24px 14px; background: var(--panel); border-top: 1px solid var(--line) }
+    footer .row { margin: 0; justify-content: flex-end }
+    #said { min-height: 20px; margin: 0 0 6px; font-size: 13px }
+    @media (max-width: 820px) {
+      body { grid-template-columns: 1fr; grid-template-rows: 46vh auto; height: auto }
+      #view { position: sticky; top: 0; z-index: 1; height: 46vh }
+      aside { border: 0; border-top: 1px solid var(--line); overflow: visible }
+    }
+  </style>
+</head>
+<body>
+  <main id="view">
+    <canvas></canvas>
+    <div id="tools">
+      <div class="row" id="focus" style="margin:0" role="group" aria-label="看哪里"></div>
+      <div class="row" id="side" role="group" aria-label="从哪边看"></div>
+    </div>
+    <p id="hint">拖动转着看，滚轮放大缩小</p>
+  </main>
+  <aside>
+    <header>
+      <h1>调啾啾的手势</h1>
+      <p>改完点保存，桌面版和灯塔画室一起换成新的。</p>
+    </header>
+    <section>
+      <h2><label for="action">看哪个动作</label></h2>
+      <select id="action"></select>
+      <div class="time" id="clock">
+        <button id="play" type="button">播放</button>
+        <input id="time" type="range" min="0" step=".05" value="0" aria-label="动作进行到第几秒">
+        <output id="second"></output>
+      </div>
+    </section>
+    <section>
+      <h2><label for="gesture">改哪个手势</label></h2>
+      <select id="gesture"></select>
+      <div class="row" id="used"></div>
+      <p class="note" id="where"></p>
+    </section>
+    <section>
+      <h2>改哪根手指</h2>
+      <div id="finger"></div>
+      <div id="angles" style="margin-top:10px"></div>
+    </section>
+    <footer>
+      <p id="said" role="status"></p>
+      <div class="row">
+        <button id="undo" type="button" disabled>还原这个手势</button>
+        <button id="save" type="button" class="main" disabled>保存</button>
+      </div>
+    </footer>
+  </aside>
+  <script type="module" src="page.mjs"></script>
+</body>
+</html>

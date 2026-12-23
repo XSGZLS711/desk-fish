@@ -1,10 +1,12 @@
-// 读书臂姿按窗座角色与书脊两套坐标混合，再求肘位置。左右手始终使用同一套指骨。
+// 读书臂姿按窗座角色与书脊两套坐标混合，再求肘位置。手指的弯法取自 hands/shapes.mjs。
 import { phase } from '@desk/room3d/actor/steps.mjs'
 import { rotate } from '@desk/room3d/actor/rig.mjs'
 import { flatHand } from '@desk/desktop3d/desk-hands.mjs'
 import { V,pulse,local,mix } from './rest.mjs'
 import {alignPalm,easeBend} from './arms.mjs'
 import {weightHand} from './fit.mjs'
+import {grips} from '@desk/hands/grips.mjs'
+import {place} from '@desk/hands/rig.mjs'
 const {PI,sin}=Math
 const at=(s,p)=>local(s.p,s.yaw,p.x,p.y,p.z)
 const page=(s,v)=>v.applyQuaternion(s.book.quaternion).add(s.book.position)
@@ -71,13 +73,15 @@ function left(rig,s){
     +.0061*pulse(t,6.573,6.724,6.788,6.851)-.0015*pulse(t,6.612,6.672,6.694,6.743)
     -.0016*pulse(t,6.44,6.528,6.604,6.653)+.006*pulse(t,6.819,6.975,7.062,7.162)
     -.051*lift+.034*sin(PI*lift)+.012*pulse(t,6.61,6.77,6.99,7.31)-.033*tuck
+    // 指腹顺着书的近沿往下滑，到底了再伸进去。
+    +.0085*pulse(t,6.04,6.24,6.46,6.6)+.0044*pulse(t,6.46,6.6,6.68,6.8)
  const grip=V(along,high,depth)
  const q=axis(s).multiply(rotate(-.697*(1-lift)+.071*tuck+.060*balance,0,.043*tuck)).multiply(rotate(0,PI,0)).multiply(flatHand('L',.84-.421*tuck)).multiply(rotate(0,PI,0))
- // 书放到双膝时，掌根滑进封皮之下，拇指留在左边缘，另外四指微曲分担重量。
+ // 书放到双膝时，手掌滑进封皮之下，拇指留在左边缘，另外四指平着垫在底下。
  const lap=phase(t,7.717,8.245)
- grip.x+=.026*lap
- grip.y+=.006*lap
- q.premultiply(rotate(0,PI,0).multiply(rotate(0,.09*lap,-.07*lap)).multiply(rotate(0,PI,0)))
+ grip.x+=.036*lap
+ grip.y+=.0053*lap
+ q.premultiply(rotate(0,PI,0).multiply(rotate(.03*lap,.0375*lap,-.0325*lap)).multiply(rotate(0,PI,0)))
  const p=at(s,g.p).lerp(page(s,grip),load)
  p.y+=.093*sin(PI*load)
  p.addScaledVector(V(Math.cos(s.yaw),0,-Math.sin(s.yaw)),-.007*sin(PI*load))
@@ -95,7 +99,7 @@ function right(rig,s){
  const q=g.q.slerp(rotate(-.13+.34*offer,0,-.045).multiply(flatHand('R',.31+.45*offer)),load)
  // 右手先越过衣襟，在封底离开左掌中心前分担重量，然后才摊平手指。
  const pass=1-phase(t,7.43,7.751)
- const target=V(.147-.013*pass,.107-.0028*pass-.00037*pulse(t,7.57,7.712,7.769,7.99)-.00178*s.book.turn,.086+.091*pass+.043*pulse(t,7.24,7.36,7.421,7.51))
+ const target=V(.147-.013*pass,.109-.0028*pass-.00037*pulse(t,7.57,7.712,7.769,7.99)-.00178*s.book.turn,.086+.091*pass+.043*pulse(t,7.24,7.36,7.421,7.51))
  const palm=axis(s).multiply(rotate(0,PI,0)).multiply(rotate(.219,.086,-.13)).multiply(flatHand('R',.76))
  const ease=phase(t,7.657,8.276)*(1-phase(flip,0,.419))
  target.lerp(V(.134,.08132-.00178*s.book.turn,.050),ease)
@@ -104,10 +108,11 @@ function right(rig,s){
    // 与真实活动页相同的卷曲曲线，取书脊向外第 5/24 处、靠近身体的真实边缘点。
    const a=PI*s.book.turn,arc=a+sin(a)*(.143*(1-5/24)-.091*.51)
    const tip=V(.03452*Math.cos(arc),.03394+.04292*sin(arc),.08491+.00033*(1-Math.cos(arc)))
-   const raised=rotate(0,0,.132*(1-phase(s.book.turn,.015,.325))+.147*phase(s.book.turn,.765,.972))
-   const pointing=axis(s).multiply(raised).multiply(rotate(0,PI,0)).multiply(rotate(.31,.06,-.161)).multiply(flatHand('R',1.09)).multiply(rotate(0,1.04,0))
-   target.lerp(tip.add(V(.10064,.048+.0006*(1-sin(a)),.03895).applyQuaternion(raised)),flip)
-   target.y+=.037*sin(PI*flip)
+   // 手腕跟着这一点走。页贴着书的两头，手往外侧抬一点，弯着的几根手指不碰到书。
+   const raised=rotate(0,0,.157*(1-phase(s.book.turn,.015,.325))+.096*phase(s.book.turn,.765,.972))
+   const {at:wrist,turn}=place('R',grips.leaf),pointing=axis(s).multiply(raised).multiply(turn)
+   target.lerp(tip.add(wrist.multiplyScalar(.2).add(V(0,.0079*(1-sin(a)),0)).applyQuaternion(raised)),flip)
+   target.y+=.045*sin(PI*flip)
    palm.slerp(pointing,flip)
    // 还书的回拂先带起外沿，过中缝后腕向书边顺势掠出；拂动时食指仍锁定书页局部坐标。
    target.x+=.026*s.brush-.012*s.catchLeaf
@@ -121,19 +126,8 @@ function right(rig,s){
  p.addScaledVector(V(Math.cos(s.yaw),0,-Math.sin(s.yaw)),-.002*sin(PI*take))
  carry(rig,s,'R',p,q.slerp(palm,take),phase(t,1.97,2.75),.83*load+.46*pulse(t,3.42,3.78,3.92,4.26),-.019-.010*ease-.019*pulse(t,6.428,6.88,7.10,7.26))
 }
-function gestureIndex(rig,k,release){
- if(!k)return
- const palm=rig.bones.HandR.getWorldQuaternion(rotate(0,0,0)).invert()
- for(const [finger,angles] of Object.entries({Index:[-.22,-.22],Middle:[.58,.55],Ring:[.694,.621],Little:[.77,.758]})){
-   for(let i=0;i<2;i++){
-     const b=rig.bones[finger+'0'+(i+1)+'R']
-     const local=palm.clone().multiply(b.getWorldQuaternion(rotate(0,0,0)))
-     b.quaternion.multiply(local.clone().invert().multiply(rotate(k*(finger==='Little'?.13:finger==='Ring'?.091:finger==='Middle'?.045:0),0,k*angles[i]*(finger==='Index'?1:1-.185*release))).multiply(local))
-   }
- }
-}
 function cuff(rig,s){
- rig.poseFingers(1,0,0,1-.95*phase(s.at,1.97,2.75))
+ for(const side of ['L','R'])rig.hands[side].toward('lap',phase(s.at,1.97,2.75))
  // 上臂抬起时保留荷叶边包住上臂，原握笔缩袖幅度仅在窗座减小。
  const sleeve=rig.root.getObjectByName('21__右泡袖')
  sleeve.morphTargetInfluences[0]*=1-.816*phase(s.at,2,2.74)
@@ -150,15 +144,7 @@ export function readArms(rig,s){
  left(rig,s)
  right(rig,s)
  cuff(rig,s)
- gestureIndex(rig,s.flip,s.out??0)
- const fold=pulse(s.at,6.616,6.903,7.395,7.764)
- if(fold){
-   const palm=rig.bones.HandL.getWorldQuaternion(rotate(0,0,0)).invert()
-   for(const [name,curl] of Object.entries({Index:.225,Middle:.212,Ring:.17,Little:.151})){
-     for(let i=1;i<=2;i++){
-       const b=rig.bones[name+'0'+i+'L'],local=palm.clone().multiply(b.getWorldQuaternion(rotate(0,0,0)))
-       b.quaternion.multiply(local.clone().invert().multiply(rotate(0,0,-curl*fold)).multiply(local))
-     }
-   }
- }
+ // 左手先兜着书底搬过来，手往书脊外退的同时手指跟着摊平，一直贴着封底。右手指腹搭在书页上，翻页时食指挑着纸边，其余三指收进掌心。
+ rig.hands.L.toward('scoop',phase(s.at,5.26,6.45)).toward('cradle',.7*phase(s.at,7.5,7.7)+.3*phase(s.at,7.8,8.2))
+ rig.hands.R.toward('page',phase(s.at,7.231,7.508)).toward('leaf',s.flip)
 }

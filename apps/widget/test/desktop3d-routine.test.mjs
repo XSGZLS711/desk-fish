@@ -12,6 +12,7 @@ import { eyelidClosure, motion, penTime } from '../desktop3d/motion.mjs'
 import { previewArg, routine, sceneOf } from '../desktop3d/routine.mjs'
 import { bedding } from '../desktop3d/sleep.mjs'
 import { study } from '../desktop3d/translation.mjs'
+import { Hand } from '../hands/rig.mjs'
 import { signalTranslation, translatingNow } from '../lib/translation-signal.mjs'
 import { mapStatus } from '../lib/state.mjs'
 import { main, renderer } from './harness.mjs'
@@ -68,11 +69,11 @@ test('睡梦中不抬眼、不划屏、不踢腿。抱枕跟着呼吸，轻触�
 })
 
 test('写字时笔尖贴纸换行，抬笔思考时墨迹停住，写完后下一轮回到第一行', () => {
-  const root = new Group(), pose = study(root)
+  const root = new Group(), pose = study(root), hands = { L: new Hand(), R: new Hand() }
   const pen = root.getObjectByName('铅笔')
   function draw(t) {
     const p = motion(t, -Infinity, 'translate')
-    const wrists = pose(p)
+    const wrists = pose(p, hands)
     assert.ok(wrists.writing.distanceTo(wrists.reading) > .8)
     return { ink: p.script.ink, pos: pen.position.clone(), gaze: p.gaze }
   }

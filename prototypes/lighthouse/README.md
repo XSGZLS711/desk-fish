@@ -30,6 +30,8 @@ shasum -a 256 -c prototypes/lighthouse/desk-inputs.sha256
 (cd prototypes/lighthouse && sh evidence/check.sh)
 ```
 
+手势随时会调，所以 `apps/widget/hands/` 里的 `shapes.mjs` 和 `grips.mjs` 不在这份清单里。改手形看[啾啾的手](../../docs/blender/tripo/hands/README.md)。
+
 `b534e58` 及以前的源码重建出来与布偶动作版逐字节一致，SHA-256 为 `29d3848c01ff5987b87469b479c9ed62e42b2a37077281a36e19c4b703236828`。之后换了蓝鲸、重做了走路和小跑的姿势，并接进挂件，生成页不再相同。
 
 ## Blender 建模

@@ -4,15 +4,13 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { Raycaster, Vector3 } from '../spike3d/vendor/three.module.js'
-import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
 import { motion } from '../desktop3d/motion.mjs'
 import { passage } from '../desktop3d/passage.mjs'
 import { seated } from '../desktop3d/pose.mjs'
+import { open } from './models.mjs'
 
-const bytes = readFileSync(new URL('../../../docs/blender/tripo/standing/jiujiu-h35.glb', import.meta.url))
-const model = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '')
+const model = await open()
 const draw = seated(model), part = name => model.scene.getObjectByName(name)
 const tail = part('鲸尾'), body = part('鲸鱼布面')
 const trip = passage('sleep')
@@ -56,7 +54,7 @@ test('尾鳍展开后中间留出缺口，外缘只有两瓣', () => {
 test('鲸尾在指尖、膝盖和垫子边缘经过时，布面不穿进去', () => {
   tail.geometry.computeBoundingBox()
   const v = new Vector3()
-  const parts = ['31__左臂和手', '35__左指末节', '10__左腿', '32__左长袜', '29__左皮鞋', '绗缝布面'].map(part)
+  const parts = ['31__左臂和手', '10__左腿', '32__左长袜', '29__左皮鞋', '绗缝布面'].map(part)
   for (const arriving of [true, false]) {
     for (const t of [1.85, 1.97, 2, 2.025, 2.05, 2.33, 2.49, 2.55, 2.61]) {
       draw(t, trip.frame(t, arriving, arriving ? 'nest' : 'dive'))

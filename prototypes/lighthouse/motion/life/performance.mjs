@@ -20,18 +20,20 @@ export function hello(a,p,t,w,cameraYaw,floorY){
  const wave=sin(x*8.71-.16*sin(4*x))
  const flick=sin((x-.105)*8.71)
  const spring=act(.59,.98,1.88,2.4)*sin(8.71*x-.46)
- const step=act(.53,.963,2.34,2.84)
+ const step=act(.53,.963,2.02,2.46)
  // 右脚点步。取消时沿同一抬脚弧线退回；左脚的鞋跟和鞋尖固定。
+ // 脚抬得低，手放下来压到裙侧以前就收回，膝盖不会从裙子里露出来。
  const R=p.R,y=p.yaw,ankle=R.position.clone()
  const point=ankle.clone().addScaledVector(left(y),-.052).addScaledVector(ahead(y),.095)
  const floor=floorY(point.x+.106*sin(y-.23),point.z+.106*cos(y-.23))
  const pitch=.178*step,arc=sin(PI*step)**2
  point.y=.088+floor+(floor>0?.0007:0)
  ankle.lerp(point,step)
- ankle.y+=.037*arc+.117*sin(pitch)+.088*(cos(pitch)-1)
+ ankle.y+=.015*arc+.117*sin(pitch)+.088*(cos(pitch)-1)
  p.R={position:ankle,pitch,yaw:R.yaw-.19*step}
+ a.pointing=act(.38,.55,2.46,2.8)
  p.p.addScaledVector(left(y),.052*shift).addScaledVector(ahead(y),.019*lean)
- p.p.y-=.022*listen+.007*shift+.013*act(2.23,2.65,2.71,3.14)-.0032*spring
+ p.p.y-=.022*listen+.007*shift+.008*act(2.1,2.42,2.5,3)-.0032*spring
  p.twist-=.027*lean
  p.sway+=.16*lift
  limitHeight(p.p,p.L,p.R,p.yaw+p.twist,p.sway,p.active)

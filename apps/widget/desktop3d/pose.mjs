@@ -1,14 +1,19 @@
-// 用站姿工程里的骨骼和持平板动作。坐姿只在内存中调整，保留原始站姿文件。
-import { Float32BufferAttribute, AnimationMixer, Quaternion, Vector3, Euler } from '../spike3d/vendor/three.module.js'
+// 用站姿工程里的骨骼和持平板动作。空手时照原样站着，见 stand.mjs，拿起道具时坐下。坐姿只在内存中调整，保留原始站姿文件。
+import {
+  AnimationMixer, Euler, Float32BufferAttribute, Mesh, Quaternion, SphereGeometry, Vector3,
+} from '../spike3d/vendor/three.module.js'
 import { shapeHair } from './hair.mjs'
 import { eyelidClosure, smooth } from './motion.mjs'
 import { bedding, bedside } from './sleep.mjs'
-import { flatHand, handLibrary } from './desk-hands.mjs'
+import { flatHand } from './desk-hands.mjs'
 import { study } from './translation.mjs'
 import { pool } from './tide.mjs'
-import { viewing, scroll, swipeFingers } from './viewing.mjs'
+import { viewing, scroll, gripAt, gripTablet } from './viewing.mjs'
 import { quietArms } from './quiet.mjs'
+import { nip, standing } from './stand.mjs'
 import { devices } from './devices.mjs'
+import { foam } from './foam.mjs'
+import { aim, rigHands } from '../hands/rig.mjs'
 
 const point = (x, y, z) => new Vector3(x, y, z)
 const rotate = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ'))
@@ -18,7 +23,7 @@ const direction = (v, w) => new Quaternion().setFromUnitVectors(v.clone().normal
 const turn = (o, q) => o.quaternion.copy(orientation(o.parent).invert().multiply(q))
 const move = (o, p) => o.position.copy(o.parent.worldToLocal(p.clone()))
 
-// 站立时的裙边垂直向下，坐下后沿两膝上方摊开。一起移动内衬、围裙和刺绣。
+// 网格按坐下的样子摆，裙边沿两膝上方摊开。垂下来、提起来的样子各存成一份形变，一起移动内衬、围裙和刺绣。
 function drape(mesh) {
   const cloth = /^(02__|05__|06__|24__|围裙_)/.test(mesh.name)
   const thighs = /^(10__|12__)/.test(mesh.name)
@@ -29,6 +34,9 @@ function drape(mesh) {
   const knees = cloth && [new Float32Array(pair.length), new Float32Array(pair.length)]
   const lap = cloth && new Float32Array(pair.length)
   const apron = cloth && new Float32Array(pair.length)
+  const pinched = cloth && [new Float32Array(pair.length), new Float32Array(pair.length)]
+  // 站着时裙子就是建模时垂下来的样子，明暗也用原来的法线。
+  const hanging = cloth && [p.array.slice(), g.attributes.normal.array.slice()]
   for (let i = 0; i < p.count; ++i) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
     const edge = smooth((-y - .55) / 1.38)
@@ -54,14 +62,30 @@ function drape(mesh) {
         knees[j][3 * i + 1] = .28 * weight
         knees[j][3 * i + 2] = .44 * weight
       }
+      // 屈膝礼时捏住裙子两侧往外提。捏着的一点跟着手指走，往四周越远动得越少，像支起一个尖。
+      pinched.forEach((delta, j) => {
+        const sign = j ? -1 : 1, [ax, ay, az] = nip.at
+        const broad = (x, y, z) => smooth((x - .2) / .8) * smooth((-y - .68) / .62) * Math.exp(-Math.hypot(z - az, .12) / .55)
+        const near = .6 * broad(sign * x, y, z) / broad(ax, ay, az) + .4 * Math.exp(-Math.hypot(sign * x - ax, y - ay, z - az) / .3)
+        delta.set([sign * nip.pull[0] * near, nip.pull[1] * near, nip.pull[2] * near], 3 * i)
+      })
     }
   }
   p.needsUpdate = true
   g.computeVertexNormals()
   g.computeBoundingSphere()
   if (cloth) {
+    const normals = g.attributes.normal
+    for (let i = 0; i < pair.length; i++) {
+      hanging[0][i] -= p.array[i]
+      hanging[1][i] -= normals.array[i]
+    }
+    const shapes = [pair, ...knees, lap, apron, ...pinched]
+    // 只有垂下来的裙子换了法线，其余几份共用一份零。
+    const unchanged = new Float32BufferAttribute(new Float32Array(pair.length), 3)
     g.morphTargetsRelative = true
-    g.morphAttributes.position = [pair, ...knees, lap, apron].map(a => new Float32BufferAttribute(a, 3))
+    g.morphAttributes.position = [...shapes, hanging[0]].map(a => new Float32BufferAttribute(a, 3))
+    g.morphAttributes.normal = [...shapes.map(() => unchanged), new Float32BufferAttribute(hanging[1], 3)]
     mesh.updateMorphTargets()
     return true
   }
@@ -110,6 +134,23 @@ function gatherSleeve(mesh, rest) {
   }
 }
 
+// 举高手臂时，泡袖会从衣身的袖窿上抬开，腋下露出一道缝。垫一小块同色衬布，平时藏在泡袖里。
+function lining(root, spine) {
+  const ball = new SphereGeometry(1, 24, 16)
+  // 衣身的颜色存在顶点上，衬布取同一种水手蓝。
+  const navy = Array.from({ length: ball.attributes.position.count }, () => [.038, .04, .15, 1]).flat()
+  ball.setAttribute('color', new Float32BufferAttribute(navy, 4))
+  for (const [name, sign] of [['33__左侧衣身', 1], ['34__右侧衣身', -1]]) {
+    const cloth = new Mesh(ball, root.getObjectByName(name).material)
+    cloth.name = '腋下衬布'
+    cloth.position.set(sign * .5, 0, .5)
+    cloth.scale.set(.105, .23, .26)
+    root.add(cloth)
+    cloth.updateWorldMatrix(true, false)
+    spine.attach(cloth)
+  }
+}
+
 export function seated(gltf, models) {
   const root = gltf.scene
   const bones = {}, rest = {}, face = [], eyebrows = [], skirt = []
@@ -136,53 +177,21 @@ export function seated(gltf, models) {
   const desk = study(root)
   const useDevice = devices(root, models)
   const water = pool(root)
+  const froth = foam(root, bones.Head)
+  lining(root, bones.Spine)
+  const hands = rigHands(bones)
   const mixer = new AnimationMixer(root)
   mixer.clipAction(gltf.animations.find(a => a.name === 'Watching')).play()
   mixer.setTime(0)
   root.updateMatrixWorld(true)
   const base = {}
   for (const [key, bone] of Object.entries(bones)) base[key] = orientation(bone)
-  // 每次从持平板时的指节角度计算，松开以后手指能完全复原。
-  const fingers = []
-  // 持板手本身已经弯曲。揉眼时食指略伸直，余下三指依次多弯一点，拇指收进掌侧。
-  // 每行依次是两节指骨的轻握角和伸展角、张手时的侧向角、触脸时的弯曲比例。
-  const gesture = {
-    Index:  [1.0, .96, -.41, -.36, .18, -.025],
-    Middle: [.95, .99, -.57, -.38, .105, .11],
-    Ring:   [1.07, 1.12, -.31, -.33, -.05, .18],
-    Little: [1.49, 1.11, .04, -.35, -.21, .2],
-    Thumb:  [.05, .06, -.15, -.08, .14, .62],
-  }
-  for (const side of ['L', 'R']) {
-    const palm = base['Hand' + side]
-    for (const finger of ['Index', 'Middle', 'Ring', 'Little', 'Thumb']) {
-      for (const joint of ['01', '02']) {
-        const name = finger + joint + side
-        const sign = side === 'L' ? 1 : -1
-        const thumb = finger === 'Thumb'
-        const local = base[name].clone().invert().multiply(palm)
-        const axis = (thumb ? point(-.53, sign * .75, sign * .41).normalize() : point(0, 0, -sign)).applyQuaternion(local)
-        const bone = bones[name]
-        const spread = point(1, 0, 0).applyQuaternion(local)
-        const across = point(0, sign, 0).applyQuaternion(local)
-        const tuck = thumb ? point(0, 0, sign).applyQuaternion(local) : null
-        const j = joint === '01' ? 0 : 1
-        const angles = gesture[finger]
-        fingers.push({ bone, axis, spread, across, side, rest: bone.quaternion.clone(),
-          tuck, bend: j ? .1 : .22, soften: angles[5],
-          thumbTurn: thumb ? (j ? 1.17 : .50) : (j ? 0 : -.24),
-          curl: angles[j], open: angles[j + 2], fan: j ? 0 : angles[4] })
-      }
-    }
-  }
-  const deskHands = handLibrary(bones, base)
   const padPos = position(tablet), padRot = orientation(tablet)
   const origin = position(bones.Spine)
   const left = ['UpperArmL', 'ForearmL', 'HandL'].map(n => position(bones[n]))
   const upper = left[0].distanceTo(left[1]), lower = left[1].distanceTo(left[2])
-  const hand = tablet.worldToLocal(left[2].clone())
-  const grips = { L: hand, R: tablet.worldToLocal(position(bones.HandR)) }
-  const watch = viewing(tablet, grips)
+  const watch = viewing(tablet)
+  const stand = standing(bones, rest)
   const segment = (a, b, v) => direction(rest[b].p.clone().sub(rest[a].p), v).multiply(rest[a].q)
   function leg(side, hip, knee, delta, foot, body, wave) {
     const sign = side === 'L' ? 1 : -1
@@ -244,41 +253,55 @@ export function seated(gltf, models) {
     const targetElbow = direction(position(hand).sub(position(elbow)), fore).multiply(elbowQ)
     turn(arm, armQ.slerp(targetArm, weight))
     turn(elbow, elbowQ.slerp(targetElbow, weight))
-    // 手腕绕过抱枕时，目标朝向偶尔和小臂几乎垂直。让手掌跟着小臂顺势转动。
-    const forward = point(0, 1, 0).applyQuaternion(palm)
-    const angle = forward.angleTo(fore)
-    if (angle > .6 && ease > 0) {
-      const cap = .6 + .22 * (1 - Math.exp((.6 - angle) / .22))
-      palm.premultiply(new Quaternion().slerp(direction(forward, fore), (1 - cap / angle) * smooth(ease / .054)))
+    // 手腕往掌心或手背能弯五十多度，往两侧只能偏二十来度。快到头时手掌跟着小臂一起转，
+    // 不会在腕上折出一个角。
+    if (ease > 0) {
+      const along = fore.clone().applyQuaternion(palm.clone().invert())
+      const strain = Math.hypot(Math.atan2(along.x, along.y) / .95, Math.atan2(along.z, along.y) / .42)
+      const reach = .7 + .3 * (1 - Math.exp((.7 - strain) / .3))
+      if (strain > .7) palm.premultiply(new Quaternion().slerp(
+        direction(point(0, 1, 0).applyQuaternion(palm), fore), (1 - reach / strain) * smooth(ease / .054)))
     }
     turn(hand, palm)
   }
   return (t, p) => {
     const { look, kick, breath, flick, sleep, snuggle, script, bed, travel } = p
+    // 待机小动作的量，见 quiet.mjs 的 still。其余活动没有这些键。
+    const { calm = 0, lean = 0, twist = 0, bend = 0, hairX = 0, hairY = 0, hairZ = 0,
+      tipX = 0, tipY = 0, tipZ = 0, tuftX = 0, tuftZ = 0 } = p
     const { bodies = 0, arms = 0, release = 0, tracking = 0, bob = 0, wave } = travel ?? {}
     const { rise = 0, stretch = 0, reachR = 0, nod = 0, hand = 0, cover = 0, brush = 0, yawn = 0 } = bed ?? {}
-    const sway = (1 - bodies) * (sleep ? .33 * Math.sin(t * .87) : Math.sin(t * 1.33))
-    const soft = (1 - bodies) * (sleep ? .28 * Math.sin(t * 1.37 - .24) : Math.sin(t * 2.26))
+    const sway = (1 - calm) * (1 - bodies) * (sleep ? .33 * Math.sin(t * .87) : Math.sin(t * 1.33))
+    const soft = (1 - calm) * (1 - bodies) * (sleep ? .28 * Math.sin(t * 1.37 - .24) : Math.sin(t * 2.26))
     root.position.set(0, 0, 0)
+    // 空手时站着，坐到浪上后才和别的活动用同一副坐姿。浪刚到时身体先动，脚留在原处，被托起来以后才离地。
+    const float = Math.max(0, (bodies - .15) / .85), lifted = float * float * (2 - float)
+    const upright = p.quiet ? 1 - lifted : 0
+    const carried = point(.16 * bodies + .108 * (wave?.glance ?? 0), .083 * bob - .046 * bodies + (wave?.spring ?? 0), 0)
+    stand.pelvis(p, upright, carried)
     const device = p.phone || p.laptop
     tablet.visible = !sleep && !script && !device && !p.quiet && release < 1
     nest(p)
-    const wrists = desk(p)
+    hands.L.set('relaxed')
+    hands.R.set('relaxed')
+    const wrists = desk(p, hands)
     // 上半身和道具绕同一个支点移动，让握持的手留在边框上。
     const torso = sleep ? rotate(.067 - .026 * breath, .12, .168 + .027 * snuggle)
       : p.laptop ? rotate(.04 + .042 * p.compose - .1 * p.lift, .107, .014 * soft)
       : script ? rotate(.036 - .021 * breath - .078 * script.think, .126, -.013 + .011 * soft)
+      : p.quiet ? rotate(-.02 - .009 * look - .012 * breath, .014 * sway, .006 * soft - .3 * p.shift)
       : rotate(-.122 - .009 * look + .011 * breath, .021 * sway, -.018 + .009 * soft)
     if (script) {
       const send = (script.forward ?? 0) * (1 - (travel?.grip ?? 0))
       torso.premultiply(rotate(.032 * send, .038 * (script.fetch ?? 0), -.022 * send))
     }
     if (bed) torso.slerp(rotate(-.091 + .073 * nod - .135 * stretch - .018 * breath, .166, -.041 - .075 * stretch), rise)
+    if (lean || twist || bend) torso.premultiply(rotate(lean, twist, bend))
     torso.slerp(rotate(-.104, .202, 0), bodies)
     if (wave) torso.premultiply(rotate(-.117 * wave.tuck, .081 * wave.glance, wave.tilt))
     turn(bones.Spine, torso.clone().multiply(base.Spine))
     for (const [name, side] of [['ClavicleL', 1], ['ClavicleR', -1]]) {
-      const reach = p.quiet ? (side > 0 ? p.cheerL : p.cheerR) * (1 - arms) : side > 0 ? stretch : reachR
+      const reach = p.quiet ? (side > 0 ? p.cheerL + p.shrugL : p.cheerR + p.shrugR) * (1 - arms) : side > 0 ? stretch : reachR
       const hug = sleep ? (1 - arms) * (1 - reach) * (side > 0 ? (1 - hand) * (1 - brush) : 1) : 0
       const shoulder = rotate(0, -side * ((.34 + .145 * rise) * hug + .30 * reach), side * (.334 * reach - .13 * hug))
       turn(bones[name], torso.clone().multiply(shoulder).multiply(base[name]))
@@ -341,7 +364,7 @@ export function seated(gltf, models) {
           free.set(sign * (p.phone ? 1.014 : .728), -.63 + .103 * recoil, 1.29)
         } else {
           // 先顺着平板的左右边框向外松手，拇指让开以后平板才往下走。
-          const grip = grips[side].clone()
+          const grip = gripAt(side)
           grip.x += sign * (right && travel.arriving ? .61 : .43) * smooth(arms / .46)
           free.set(sign * .96, right ? -.70 : -.55, 1.23)
           free.lerp(tablet.localToWorld(grip), 1 - smooth((arms - .27) / .59))
@@ -379,27 +402,27 @@ export function seated(gltf, models) {
           wrist.z -= .11 * clearStack
         }
         pole.lerp(point(sign * .93, -.65, .26), arms)
-        const relax = side === 'R' ? rotate(-.12 - .23 * guide, .26, .09) : rotate(-.21 - .2 * guide, .18, -.28)
-        relax.premultiply(rotate(-.39 * recoil, .055 * wave.glance, sign * .225 * recoil))
-        if (side === 'L' && script) relax.slerp(rotate(-.57, -.18, .549), travel.push)
-        const softPalm = relax.multiply(base['Hand' + side])
+        const softPalm = rotate(-.39 * recoil, .055 * wave.glance, sign * .225 * recoil)
+          .multiply(rotate(-.22 * guide, 0, 0)).multiply(aim(side, [-.45, -.28, .85], [-.83, -.4, -.39]))
         const turnOver = pad || p.phone ? rest[side] + (1 - rest[side]) * .77 * smooth((arms - .29) / .71) : rest[side]
         softPalm.slerp(flatHand(side, right ? .72 : .37), turnOver)
         palm.slerp(softPalm, arms)
+        hands[side].toward('relaxed', arms).toward('lap', rest[side])
       }
       const support = wrists?.support(side, arms)
       hold(side, wrist, pole, palm, weight, ease + arms * (.075 - ease), support)
     }
-    useDevice(p, base, releaseHand)
+    useDevice(p, hands, releaseHand)
     if (script) {
-      releaseHand('R', wrists.writing, point(-1, -.65 + .43 * wrists.arch, .17), wrists.right)
-      releaseHand('L', wrists.reading, point(1, -.58 + .28 * wrists.raise, .07), wrists.left)
+      releaseHand('R', wrists.writing, point(-1, -.65 + .43 * wrists.arch + 1.1 * wrists.wing, .17), wrists.right)
+      releaseHand('L', wrists.reading, point(1, -.58 + .28 * wrists.raise + 1.1 * wrists.wing, .07), wrists.left)
     } else if (!sleep && !p.quiet && !device) {
       if (readingGrip) for (const side of ['L', 'R']) {
         const pole = position(bones['Forearm' + side]).sub(position(bones['UpperArm' + side]))
-        hold(side, readingGrip.wrist(side), pole, readingGrip.turn.clone().multiply(orientation(bones['Hand' + side])))
+        hold(side, readingGrip.wrist(side), pole, readingGrip.palm(side))
       }
-      if (p.reach > .0001) scroll(p, { tablet, hand: grips.L, bones, hold })
+      gripTablet(p, hands)
+      if (p.reach > .0001) scroll(p, { tablet, bones, hold })
       if (arms || travel?.catchL || travel?.catchR) for (const side of ['L', 'R']) {
         const hand = bones['Hand' + side]
         releaseHand(side, position(hand), point(side === 'L' ? 1 : -1, -.7, .2), orientation(hand), smooth(travel['catch' + side] * 3))
@@ -434,29 +457,16 @@ export function seated(gltf, models) {
       head.premultiply(rotate(-.058 * p.round + .037 * p.laugh, .046 * p.round, -.071 * p.round + .053 * p.laugh).slerp(new Quaternion(), bodies))
     }
     turn(bones.Head, head.clone().multiply(base.Head))
-    if (sleep) bedside(p, orientation(bones.Head), position(bones.Head), base, releaseHand)
-    if (p.quiet) quietArms(p, orientation(bones.Head), position(bones.Head), base, releaseHand)
-    for (const { bone, axis, side, rest, curl, open, spread, fan, across, thumbTurn, tuck, bend, soften } of fingers) {
-      const extend = side === 'L' ? stretch : reachR
-      const unfold = (p.quiet ? p['open' + side] * (1 - arms) : smooth((extend - .23) / .7)) + .58 * arms
-      const touch = side === 'L' ? hand * (1 - .52 * cover) : 0
-      const fold = touch * soften + .26 * Math.sin(Math.PI * extend)
-      bone.quaternion.copy(rest)
-      if (fold) bone.rotateOnAxis(across, fold * thumbTurn)
-      if (fold || unfold) bone.rotateOnAxis(axis, fold * curl + unfold * open)
-      if (fan && unfold) bone.rotateOnAxis(spread, fan * unfold)
-      if (touch && tuck) bone.rotateOnAxis(tuck, touch * bend)
-      if (device && arms < 1) {
-        const press = (1 - arms) * p['tap' + side]
-        if (p.phone && tuck) bone.rotateOnAxis(tuck, (side === 'L' ? -.4 : -.32) * (1 - arms) + (side === 'L' ? .364 : .29) * press)
-        if (p.laptop && !tuck) bone.rotateOnAxis(axis, -.136 * (1 - arms) + (bone.name.startsWith('Index') ? .11 : -.04) * press)
-      }
+    if (sleep) bedside(p, orientation(bones.Head), position(bones.Head), hands, releaseHand)
+    if (p.quiet) {
+      const middle = position(bones.Spine)
+      const chest = v => v.sub(origin).applyQuaternion(torso).add(middle)
+      quietArms(p, { head: orientation(bones.Head), chin: position(bones.Head), torso, chest, ...stand }, hands, releaseHand)
     }
-    if (tablet.visible) swipeFingers(p, bones, base)
-    if (script || rest.R || rest.L) deskHands(wrists, arms, rest.R, rest.L)
     // 转头时后发稍晚跟上，发尾在转动中轻微反向摆动。
     const drift = look - p.hairTurn
-    const hair = sleep ? rotate(.028 * breath, .18, .08) : rotate(.01 * breath, .085 * p.hairTurn, -.04 * p.hairTurn)
+    const hair = sleep ? rotate(.028 * breath, .18, .08)
+      : rotate(.01 * breath + hairX, .085 * p.hairTurn + hairY, -.04 * p.hairTurn + hairZ)
     if (script) {
       const scan = script.check - .62 * script.progress + .7 * (script.present ?? 0)
       hair.premultiply(rotate(-.018 * script.think, .044 * scan, -.026 * script.think))
@@ -465,14 +475,18 @@ export function seated(gltf, models) {
     hair.slerp(rotate(.023, .128, 0), bodies)
     if (wave) hair.premultiply(rotate(-.105 * wave.follow, .072 * wave.glance, -.084 * wave.follow))
     turn(bones.Hair, hair.multiply(base.Hair))
-    turn(bones.HairEnd, rotate(.01 * soft, .022 * sway - .077 * drift, -.026 * soft + .039 * drift).multiply(base.HairEnd))
-    turn(bones.Ahoge, rotate(.044 * soft + .12 * flick, 0,
-      -.08 * sway - .22 * (wave?.follow ?? 0)).multiply(head).multiply(base.Ahoge))
+    const loose = 1 - bodies
+    turn(bones.HairEnd, rotate(.01 * soft + tipX * loose, .022 * sway - .077 * drift + tipY * loose,
+      -.026 * soft + .039 * drift + tipZ * loose).multiply(base.HairEnd))
+    turn(bones.Ahoge, rotate(.044 * soft + .12 * flick + tuftX * loose, 0,
+      -.08 * sway - .22 * (wave?.follow ?? 0) + tuftZ * loose).multiply(head).multiply(base.Ahoge))
     for (const [key, side] of [['FinL', 1], ['FinR', -1]]) {
-      turn(bones[key], rotate(0, 0, side * (.034 * soft + .18 * flick + .07 * look)).multiply(head).multiply(base[key]))
+      const raise = (p[key === 'FinL' ? 'finL' : 'finR'] ?? 0) * loose
+      turn(bones[key], rotate(0, 0, side * (.034 * soft + .18 * flick + .07 * look + raise)).multiply(head).multiply(base[key]))
     }
     for (const brow of eyebrows) brow.morphTargetInfluences[0] = 1.14 * p.notice + .45 * p.joy - .17 * p.down - .56 * p.intent * (1 - bodies)
-    rightLock.morphTargetInfluences[0] = Math.max(.88 * (script?.clipR ?? 0) * (1 - arms), smooth((reachR - .12) / .63), (p.cheerR ?? 0) * (1 - arms))
+    rightLock.morphTargetInfluences[0] = Math.max(.88 * (script?.clipR ?? 0) * (1 - arms), smooth((reachR - .12) / .63),
+      Math.max(p.cheerR ?? 0, p.riseR ?? 0) * (1 - arms))
     for (const edge of skirt) {
       const weights = edge.morphTargetInfluences
       weights[0] = (script || p.laptop ? 1 : bodies) * (1 - (wave?.perch ?? 0))
@@ -480,6 +494,10 @@ export function seated(gltf, models) {
       weights[2] = (wave?.liftR ?? 0) + (sleep ? .56 * bob : 0)
       weights[3] = p.laptop ? 1 - smooth(travel?.slide ?? 0) : 0
       weights[4] = tablet.visible ? 1 - smooth(release / .42) : 0
+      // 手一松开裙子就落下来。
+      weights[5] = (p.tugL ?? 0) * (1 - arms)
+      weights[6] = (p.tugR ?? 0) * (1 - arms)
+      weights[7] = upright
     }
     const eyelid = eyelidClosure(p)
     for (const mesh of face) {
@@ -495,6 +513,15 @@ export function seated(gltf, models) {
       leg('L', point(.34, -1.36, .5), point(.361, -1.76, 1.52), point(-.015, -.92, -.03), rotate(.12, .13, -.089), bodies, wave)
       leg('R', point(-.3, -1.32, .48), point(-.284, -1.763, 1.54), point(-.118, -.95, .11 + .072 * sway), rotate(.047, -.11, .106), bodies, wave)
       root.position.set(.195, .023, 0)
+    } else if (p.quiet) {
+      const splash = wave && { ...wave, liftL: wave.liftL * lifted, liftR: wave.liftR * lifted }
+      // 离地时先提膝，小腿垂着跟上来，坐稳时才往前摆。
+      const trail = rotate(.55 * Math.sin(Math.PI * lifted), 0, 0)
+      for (const side of ['L', 'R']) {
+        const { hip, knee, delta, foot } = stand.leg(side)
+        leg(side, hip, knee, delta.applyQuaternion(trail), foot.premultiply(trail), lifted, splash)
+      }
+      root.position.set(0, 0, 0)
     } else {
       const uncross = wave?.perch ? 0 : bodies
       leg('L', point(.35, -1.36, .44), point(-.09, -1.8, 1.43),
@@ -505,13 +532,15 @@ export function seated(gltf, models) {
       root.position.set(0, 0, 0)
     }
     root.position.lerp(point(.16, -.046, 0), bodies)
-    root.position.y += .083 * bob + (p.hop ?? 0) * (1 - bodies)
+    root.position.y += .083 * bob
     if (wave) {
       root.position.y += wave.spring
       root.position.x += .108 * wave.glance
     }
     water(root.position, travel)
+    hands.apply()
     sleeve(position(bones.UpperArmR), position(bones.ForearmR), position(bones.HandR), script || p.laptop ? 1 - arms : 0)
     root.updateMatrixWorld(true)
+    froth(p)
   }
 }

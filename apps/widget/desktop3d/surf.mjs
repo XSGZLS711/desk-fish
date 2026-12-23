@@ -84,7 +84,7 @@ function messageWave(t, beat) {
   }
 }
 
-// 小电脑要给键盘腾出两膝。空手坐回桌沿时则轻晃鞋尖，把最后一点水花甩掉。
+// 小电脑要给键盘腾出两膝。空手回来时则轻晃鞋尖，把最后一点水花甩掉。
 function settle(t, reading) {
   const peer = pulse(t, -.95, -.43, .12, .89)
   const brace = pulse(t, -.74, -.21, .07, .83)
