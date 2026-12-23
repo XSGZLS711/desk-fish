@@ -1,10 +1,10 @@
 // 真实相机和凳边站姿的地面检查点，墙和岛使用空物体。真实双鞋的逐顶点投影另见“画桌取景”。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {pathToFileURL} from 'node:url'
+import {fileURLToPath,pathToFileURL} from 'node:url'
 import {T} from '../motion/model-test.mjs'
 const load=root=>import(pathToFileURL(root+'/camera.mjs'))
-const {studioCamera}=await load(process.env.SAMPLE_ROOT||process.cwd())
+const {studioCamera}=await load(process.env.SAMPLE_ROOT||fileURLToPath(new URL('..',import.meta.url)))
 const {studioCamera:before}=await import('./fixtures/expressive/camera.mjs')
 function camera(create,w,h){
  const c=new T.PerspectiveCamera(48,1,.025,160)

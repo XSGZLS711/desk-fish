@@ -12,8 +12,8 @@
  * 动画素材跟着 assets/ 整个进包：挂件动画 assets/anim/*.webm（tools/clips/ 做出来的，见 docs/clips.md）。
  * 误放进 assets/ 的源视频（mp4/mov）和没编完的 *.part.webm 不进包；打完核对包里的 .webm 一个不少。
  *
- * 三维模型在私有仓 desk-fish-assets（docs/ASSETS.md）。四个都在就打三维版，并逐个核对；一个都没有就警告并打只用经典原画的版本；
- * 只有一部分多半是没还原完，直接报错，免得悄悄打出降级的包。
+ * 三维素材在私有仓 desk-fish-assets（docs/ASSETS.md）。都在就打三维版，连同灯塔房间的代码一起放进应用并逐个核对；
+ * 一个都没有就警告并打只用经典原画的版本；只有一部分多半是没还原完，直接报错，免得悄悄打出降级的包。
  *
  * @electron/packager 只在这里按需 import：CI 不装依赖，只对本文件 `node --check`。
  */
@@ -34,6 +34,8 @@ const BUNDLE_ID = 'com.lucian.desk-fish.widget'
 const ARCHS = ['arm64', 'x64']
 /** 进包的动画目录（相对 apps/widget）。 */
 const MEDIA_DIRS = ['assets/anim']
+/** 灯塔房间的代码在挂件目录外面，进包后和 room/ 平级，由 room3d/controller.mjs 打开。 */
+const LIGHTHOUSE = 'prototypes/lighthouse'
 
 /** 打三维版还是经典原画版：{ full, missing }。素材只还原了一部分时抛错。 */
 export function edition(root = REPO_ROOT) {
@@ -44,13 +46,30 @@ export function edition(root = REPO_ROOT) {
   return { full: !missing.length, missing }
 }
 
-// 只带运行时使用的模型。源工程、绕拍和试验模型不进应用，小屋模型本来就在 room3d/ 里。
-export function copyModels(buildPath, root = REPO_ROOT) {
-  for (const { source, packaged } of MODELS) {
+function copyInto(buildPath, root, files) {
+  for (const { source, packaged } of files) {
     const target = path.join(buildPath, packaged)
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.copyFileSync(path.join(root, source), target)
   }
+}
+// 只带运行时使用的模型和贴图。源工程、绕拍和试验模型不进应用。
+export function copyModels(buildPath, root = REPO_ROOT) { copyInto(buildPath, root, MODELS) }
+
+/** 灯塔房间运行时用到的公开代码：从入口顺着 import 找，测试、造型脚本和单页构建不进包。私有素材归 MODELS。 */
+export function lighthouseFiles(root = REPO_ROOT) {
+  const secret = new Set(MODELS.map((model) => model.source))
+  const found = new Set([`${LIGHTHOUSE}/controls.css`])
+  const visit = (file) => {
+    if (found.has(file) || secret.has(file)) return
+    found.add(file)
+    const code = fs.readFileSync(path.join(root, file), 'utf8')
+    for (const [, name] of code.matchAll(/^[ \t]*(?:import|export)\s+(?:[^"'`;()]{1,2400}?\s+from\s*)?["'](\.[^"']+)["']/gm)) {
+      visit(path.posix.join(path.posix.dirname(file), name))
+    }
+  }
+  visit(`${LIGHTHOUSE}/main.mjs`)
+  return [...found].sort().map((source) => ({ source, packaged: source.replace(LIGHTHOUSE, 'lighthouse') }))
 }
 
 function fail(message) {
@@ -90,14 +109,6 @@ export function mediaFiles(root = WIDGET_DIR) {
   return out
 }
 
-/** 房间的骨架、镜头和物件与应用一起发放。模型源工程留在工作区。 */
-export function room3dFiles(root = WIDGET_DIR) {
-  const dir = path.join(root, 'room3d')
-  return fs.readdirSync(dir, { recursive: true })
-    .filter(name => /\.(mjs|js|css|glb|json|webp|png|jpg)$/i.test(name) && !name.endsWith('.test.mjs'))
-    .map(name => path.join('room3d', name))
-    .sort()
-}
 
 async function loadPackager() {
   try {
@@ -113,16 +124,13 @@ async function main() {
   let kind
   try { kind = edition() } catch (err) { fail(err.message) }
   const warnClassic = () => {
-    if (!kind.full) console.warn(`[dist] 警告：没有私有三维素材，这个包只用经典原画，没有三维啾啾和立体小屋。要打三维版请先按 docs/ASSETS.md 还原：${kind.missing.join('、')}`)
+    if (!kind.full) console.warn(`[dist] 警告：没有私有三维素材，这个包只用经典原画，没有三维啾啾和灯塔房间。要打三维版请先按 docs/ASSETS.md 还原：${kind.missing.join('、')}`)
   }
   warnClassic()
   copyTranslator()
   const packager = await loadPackager()
   const media = mediaFiles()
-  const room = room3dFiles()
-  for (const file of ['controller.mjs', 'stage.mjs', 'controls.css', 'actor/index.mjs', 'scene/index.mjs']) {
-    if (!room.includes(path.join('room3d', file))) fail(`立体小屋缺少 ${file}`)
-  }
+  const room = kind.full ? lighthouseFiles() : []
   console.log(`[dist] 动画：挂件 ${media.length} 段${media.length ? '' : '（还没有，挂件用静态图）'}`)
   const icon = fs.existsSync(ICON) ? ICON : undefined
   console.log(`[dist] 图标：${icon ? path.relative(WIDGET_DIR, icon) : '没有 assets/icon.icns，用 Electron 默认图标'}`)
@@ -137,7 +145,7 @@ async function main() {
     appCategoryType: 'public.app-category.utilities',
     platform: 'darwin',
     electronZipDir: process.env.DESK_FISH_ELECTRON_ZIP_DIR,
-    afterCopy: kind.full ? [({ buildPath }) => copyModels(buildPath)] : [],
+    afterCopy: kind.full ? [({ buildPath }) => { copyModels(buildPath); copyInto(buildPath, REPO_ROOT, room) }] : [],
     arch,
     icon,
     overwrite: true,
@@ -177,15 +185,14 @@ async function main() {
     const missing = media.filter((f) => !fs.existsSync(path.join(app, 'Contents', 'Resources', 'app', f)))
     if (missing.length) fail(`包里少了动画：${missing.join('、')}`)
     const runtime = path.join(app, 'Contents/Resources/app')
-    for (const file of room) {
-      const dest = path.join(runtime, file)
-      if (!fs.existsSync(dest) || !fs.readFileSync(dest).equals(fs.readFileSync(path.join(WIDGET_DIR, file)))) fail(`立体小屋文件不一致：${file}`)
-    }
-    console.log(`[dist] 立体小屋已核对 ${room.length} 个运行文件`)
     if (kind.full) {
       const lost = missingModels(runtime, 'packaged')
       if (lost.length) fail(`包里少了模型：${lost.join('、')}`)
-      console.log('[dist] 三维版：啾啾、手机、小电脑和小屋模型已装入应用')
+      for (const { source, packaged } of room) {
+        const dest = path.join(runtime, packaged)
+        if (!fs.existsSync(dest) || !fs.readFileSync(dest).equals(fs.readFileSync(path.join(REPO_ROOT, source)))) fail(`灯塔房间的文件不一致：${packaged}`)
+      }
+      console.log(`[dist] 三维版：啾啾、手机、小电脑和灯塔房间的模型已装入应用，房间代码核对了 ${room.length} 个文件`)
     }
   }
   warnClassic()

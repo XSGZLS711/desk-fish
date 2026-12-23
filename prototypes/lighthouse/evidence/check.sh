@@ -8,7 +8,7 @@ from pathlib import Path
 for p in Path('.').rglob('*.py'):compile(p.read_text(),str(p),'exec')
 PY
 for s in evidence/*.sh;do sh -n "$s";done
-node --test --test-concurrency=1 activity.test.mjs navigation.test.mjs lantern-state.test.mjs activity/travel.test.mjs art/verify/assembly.test.mjs evidence/camera.test.mjs evidence/desk-camera.test.mjs evidence/whale-camera.test.mjs evidence/gait/*.test.mjs evidence/soft.test.mjs evidence/motion/run.test.mjs
+node --test --test-concurrency=1 activity.test.mjs navigation.test.mjs lantern-state.test.mjs activity/*.test.mjs motion/*.test.mjs motion/seat/*.test.mjs art/verify/assembly.test.mjs evidence/*.test.mjs evidence/gait/*.test.mjs evidence/motion/run.test.mjs
 check_dir="${STUDIO_CHECK_TMP:-$(mktemp -d "${TMPDIR:-/tmp}/lighthouse-check.XXXXXXXX")}"
 mkdir -p "$check_dir"
 node evidence/contact.mjs > "$check_dir/window-seat.txt"

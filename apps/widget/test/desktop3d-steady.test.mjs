@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { main, renderer, roomRenderer } from './harness.mjs'
+import { lighthouse, main, renderer, roomRenderer } from './harness.mjs'
 import { mapStatus, statusLive, extractNote } from '../lib/state.mjs'
 import { embedDesk } from '../desktop3d/embed.mjs'
 
@@ -219,8 +219,10 @@ test('开盖时仅挂件暂时待机，小屋保留手动关灯，真正失联�
   set(report())
   app.handlers['fish:ready']()
   await settle()
-  const room = roomRenderer({ random: () => .5 })
+  const house = lighthouse()
+  const room = roomRenderer({ random: () => .5, createStage: house.create })
   await room.settled()
+  const { lamps } = house.at
   const roomWin = app.run('openRoom({ show: false })')
   roomWin.webContents.send = (channel, value) => {
     if (channel === 'fish:state') room.send('State', value)
@@ -228,8 +230,7 @@ test('开盖时仅挂件暂时待机，小屋保留手动关灯，真正失联�
   }
   app.handlers['room:ready']()
   assert.equal(room.stage.dataset.state, 'idle')
-  room.els['room3d-lamp'].listeners.click()
-  assert.equal(room.stage.dataset.lamp, 'off')
+  assert.deepEqual(lamps, [true])
   power.emit('suspend')
   const fresh = Promise.withResolvers()
   set(fresh.promise)
@@ -238,12 +239,12 @@ test('开盖时仅挂件暂时待机，小屋保留手动关灯，真正失联�
   assert.equal(room.stage.dataset.state, 'idle')
   fresh.resolve(report())
   await settle()
-  assert.equal(room.stage.dataset.lamp, 'off')
+  assert.deepEqual(lamps, [true], '你在画室里按过的灯不能被开盖打回去')
   await poll(null)
   assert.equal(room.stage.dataset.state, 'offline')
-  assert.equal(room.stage.dataset.lamp, 'off')
+  assert.deepEqual(lamps, [true, false])
   await poll(report())
-  assert.equal(room.stage.dataset.lamp, 'on', '断线过后回到跟随作息')
+  assert.deepEqual(lamps, [true, false, true], '断线过后回到跟随作息')
 })
 
 test('开盖后无论哪一路先返回，小屋只收到同一次恢复的作息与活动', async t => {

@@ -21,17 +21,16 @@ function creature(part,layout,register,m){
 
     colors.setXYZ(i,shade,shade**1.12,shade**1.14)
   }
-  const eyes=[],fins=[]
+  const eyes=[]
   for(const label of ['Left','Right']){
-    const eye=find(label+'Eye'),arc=find(label+'Arc'),fin=find(label+'Fin')
+    const eye=find(label+'Eye'),arc=find(label+'Arc'),fin=find(label+'Mitten')
     arc.position.set(0,0,0);arc.userData.keep=true
-    batch(eye);batch(fin)
+    batch(eye);fin.userData.keep=true
     eyes.push(k=>{eye.scale.y=Math.max(.03,1-k);eye.visible=k<.88;arc.visible=k>=.7})
-    fins.push(k=>{const sign=label==='Left'?1:-1;const strength=k*(sign>0?.26:1);fin.rotation.set(-sign*.067*strength,.012*sign*strength,-.089*strength)})
   }
   if(m?.shadow)shade(pouf,m.shadow,0,.002,0,.87,.82)
   const contact=brush(part)
-  const sink=compress(['Back','BrushedPile','CrownFold','CrownTucks','Darts'].map(find),cushion)
+  const sink=compress(['Back','BrushedPile','Breast'].map(find),cushion)
   batch(pad);batch(tail);batch(body);batch(pouf)
   register(root,'plush');register(pouf,'plush')
   let press=0
@@ -52,9 +51,8 @@ function creature(part,layout,register,m){
     press=force
     root.position.y=p.y-.0025*force
     body.scale.y=softCore(force)
-    sink(force);contact(pose)
+    sink(force,flex);contact(pose)
     for(const animate of eyes)animate(smooth(force,.27,.82))
-    for(const animate of fins)animate(.52*force+.48*flex)
     tail.rotation.set(.13*flex,.108*flex,-.242*flex)
     root.updateMatrixWorld()
   }

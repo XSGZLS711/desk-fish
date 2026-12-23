@@ -1,10 +1,10 @@
 // 使用真实相机和投影，墙体与岛套空对象。检查离场时鞋尖避开底栏，普通和手动取景不受改变。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {pathToFileURL} from 'node:url'
+import {fileURLToPath,pathToFileURL} from 'node:url'
 import {T} from '../motion/model-test.mjs'
 const load=root=>import(pathToFileURL(root+'/camera.mjs'))
-const {studioCamera}=await load(process.env.SAMPLE_ROOT||process.cwd())
+const {studioCamera}=await load(process.env.SAMPLE_ROOT||fileURLToPath(new URL('..',import.meta.url)))
 const {studioCamera:before}=await import('./fixtures/expressive/camera.mjs')
 function shot(create,name,w,h,returning,manual){
  const c=new T.PerspectiveCamera(48,1,.025,160)

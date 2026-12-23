@@ -8,7 +8,7 @@ import { globSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const PATTERNS = ['tests/**/*.test.mjs', 'apps/widget/test/*.test.mjs',
-  'prototypes/lighthouse/*.test.mjs', 'prototypes/lighthouse/activity/*.test.mjs']
+  'prototypes/lighthouse/*.test.mjs', 'prototypes/lighthouse/activity/*.test.mjs', 'prototypes/lighthouse/motion/**/*.test.mjs']
 
 /** 参数循环生成的用例名里数字是拼上去的，按数字断开后逐段在源码里找。 */
 function declared(source, name) {

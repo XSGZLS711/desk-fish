@@ -68,8 +68,8 @@ Mac 上所有对鱼的访问都走 `http://127.0.0.1:57544`，由 launchd 常驻
 main.mjs（主进程）──每 5 秒 GET /desk-fish/status──► mapStatus → { state, badge, bubble } + chat
   │ send()：fish:state / fish:bubble / fish:chat-incoming / fish:chat-reply / fish:writing-phase / fish:translate-done 同时推给两个窗口
   ├─► 挂件窗口 index.html + renderer.js：紧凑版的她（250×310 透明置顶），状态、气泡、输入框；点她 → fish:open-room
-  └─► 房间窗口 room/index.html + room.js：立体小屋（普通窗口 960×640，关闭只隐藏）
-        画面、走动和镜头在 room3d/（Three.js）；room.js 管气泡、成长条、台灯、笔记本和分享列表
+  └─► 房间窗口 room/index.html + room.js：灯塔画室（普通窗口 960×640，关闭只隐藏）
+        画面、走动和镜头在 prototypes/lighthouse/（Three.js），由 room3d/controller.mjs 打开；room.js 管气泡、成长条、笔记本和分享列表
         房间模型在私有仓，没有时窗口里只写明原因，见 ASSETS.md
 ```
 
@@ -202,5 +202,5 @@ taste：`DSH_HOME`（默认 `~/.dsh`）、`BILI_WHALE_CONFIG`（和 bili-whale �
 | `windows/dsh-remote-url` | 源码头部注释 `windows/dsh-remote-url/lib/index.js`；装法见 `cordis.patch.yml` |
 | `mac/dsh-tunnel.py` + `mac/launchd/` | 脚本头部注释；本文第 3 节 |
 | `windows/dsh-desk-fish-bridge` | 接口 [bridge-api.md](bridge-api.md)；Windows 安装见上；Mac 空白 DSH 自测 [bridge-install.md](bridge-install.md) |
-| `apps/widget` + `mac/install-widget.sh` / `mac/uninstall-widget.sh` | [widget.md](widget.md)（「房间」「打包与登录自启」两节）；测试 `apps/widget/test/`（小屋 `room3d-*.test.mjs`）、`tests/widget-state.test.mjs` |
+| `apps/widget` + `mac/install-widget.sh` / `mac/uninstall-widget.sh` | [widget.md](widget.md)（「房间」「打包与登录自启」两节）；测试 `apps/widget/test/`（房间页 `room3d-*.test.mjs`）、`prototypes/lighthouse/**/*.test.mjs`、`tests/widget-state.test.mjs` |
 | `packages/pdf-translate` | [pdf-translate.md](pdf-translate.md)；测试 `tests/pdf-translate.test.mjs` |

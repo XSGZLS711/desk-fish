@@ -75,8 +75,11 @@ export function landing(shoe,end,yaw,pitch,u,h=.09){
  pos.y+=h*sin(u*PI)
  return {position:pos,yaw:mix(shoe.yaw,yaw,u),pitch:mix(shoe.pitch,pitch,u)}
 }
+// 躺着看困了，先收平板，再在这段时间里拉上被子合眼。
+const nod=[.52,2.55]
 export function restCycle(layout,actions){
  let s=null
+ const routineOf=(site,variant)=>variant==='tablet'?actions[site].view:actions[site]
  function sample(t,progress){
    const {at,cut,routine:r}=s
    const {enter,stay}=r
@@ -103,7 +106,9 @@ export function restCycle(layout,actions){
      if(end<stop)({tick,elapsed,land}=interruptStep(end,t,r.landings,s.site))
      else {elapsed=stop-tick;tick=Math.max(stop,tick)}
    }
-   const pose=r.body(Math.max(tick,0),rest,fade,layout,s.variant,exiting,t>=end?phase(t-end,0,.49):0)
+   const view=s.tablet?1-phase(t-(s.nap??Infinity),...nod):0
+   const pose=r.body(Math.max(tick,0),rest,fade,layout,s.variant,exiting,t>=end?phase(t-end,0,.49):0,view)
+   pose.routine=r
    pose.enter=tick;pose.restAge=rest;pose.fade=fade
    pose.returning=t>=end;pose.at=Math.max(tick,0)
    pose.site=s.site;pose.time=t
@@ -115,16 +120,21 @@ export function restCycle(layout,actions){
     if(!walk||walk.moving||!actions[gesture?.name]||gesture.until<=time||time-gesture.at>.2)return
     const site=gesture.name,point=layout.spots[site]
     if(Math.hypot(point.x-walk.x,point.z-walk.z)>.003)return
-    s={at:gesture.at,hold:gesture.hold,site,variant:gesture.variant,cut:Infinity,routine:actions[site],tick:0}
+    s={at:gesture.at,hold:gesture.hold,site,variant:gesture.variant,cut:Infinity,routine:routineOf(site,gesture.variant),
+      tablet:gesture.variant==='tablet',tick:0}
     s.hair=hairMotion(sample(0))
    }
    const stop=s.routine.landings.at(-1)
    if(resumeSeat(s,gesture,s.site,stop)){
      s.hold=gesture.hold
      s.variant=gesture.variant
+     s.routine=routineOf(s.site,s.variant)
+     s.tablet=s.variant==='tablet'
+     s.nap=undefined
      s.cut=Infinity
    }
    const t=time-s.at
+   if(s.tablet&&gesture?.at===s.at&&gesture.variant!=='tablet')s.nap??=t
    if(t<0){s=null;return}
    if(s.cut===Infinity&&(gesture?.at!==s.at||gesture.until<=time))s.cut=gesture?.at===s.at?Math.max(0,gesture.until-s.at):t
    let pose=sample(t)

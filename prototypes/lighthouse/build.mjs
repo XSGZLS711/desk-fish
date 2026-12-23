@@ -33,18 +33,15 @@ function read(src) {
     return cache.get(src)
   }
   cache.set(src,-1)
-  const image = /\.(jpg|jpeg|png|webp)$/i.exec(src)
-  if(image) {
-    const mime = image[1].toLowerCase().replace(/^jpg$/,'jpeg')
-    const index = files.push('export default "data:image/'+mime+';base64,' + fs.readFileSync(src).toString('base64') + '"') - 1
-    cache.set(src,index)
-    return index
-  }
   // 只取当前骨架依赖的平滑插值，避开桌面状态模块和本样屋无关的循环导入。
   const input = src===path.join(widget,'desktop3d/motion.mjs')
     ? text(src).match(/export function smooth\(t\) \{[\s\S]*?\n\}/)[0] : text(src)
   const source = trial ? input : input.replace(/  \/\/ 测量区开始[\s\S]*?  \/\/ 测量区结束/g,'')
-  const content = source.replace(/(^[ \t]*(?:import|export)\s+(?:[^"'\x60;()]{1,2400}?\s+from\s*)?)(["'])([^"']+)\2/gm,
+  // 贴图写成相对本模块的地址，单页里没有这些文件，换成内嵌数据。
+  const packed = source.replace(/new URL\((["'])(\.[^"']+\.(jpe?g|png|webp))\1, *import\.meta\.url\)\.href/g, (_, q, name, kind) =>
+    '"data:image/' + kind.replace('jpg','jpeg') + ';base64,' + fs.readFileSync(link(src, name)).toString('base64') + '"')
+  if (packed.includes('import.meta')) throw new Error('单页里没有模块地址 ' + src)
+  const content = packed.replace(/(^[ \t]*(?:import|export)\s+(?:[^"'\x60;()]{1,2400}?\s+from\s*)?)(["'])([^"']+)\2/gm,
     (_, head, q, name) => head + q + '$studio/' + read(link(src, name)) + q)
   const id = files.push(content) - 1
   cache.set(src,id)

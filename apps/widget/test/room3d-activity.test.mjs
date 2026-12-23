@@ -1,6 +1,6 @@
 /**
- * 串起主进程、预加载脚本、房间页和立体控制器，验证翻译交接、收信、看视频和分享。
- * 文件和链接只在临时目录创建，时间可控。窗口、网络、翻译和绘制用替身，外链只记下地址。
+ * 串起主进程、预加载脚本、房间页和控制器，验证翻译交接、收信、看视频和分享。
+ * 文件和链接只在临时目录创建，时间可控。窗口、网络、翻译和灯塔画室用替身，外链只记下地址。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -8,45 +8,12 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { extractNote, mapStatus, statusLive } from '../lib/state.mjs'
-import { walkFrame } from '../room3d/actor/walk.mjs'
-import { clock, main, preloadRoom } from './harness.mjs'
+import { clock, lighthouse, main, preloadRoom } from './harness.mjs'
 
 const iso = (offset = 0) => new Date(Date.now() + offset).toISOString()
 const reply = (channel = '挂件') => ({ channel, at: iso(), owner: '模拟问题', fish: '模拟回复' })
 const share = () => ({ ...reply('评论分享'), bv: 'BV1Aa411111A' })
 const writing = { phase: 'replying', tool: 'edit', detail: '在写回复' }
-
-// 保留真实控制器的播放、暂停、试演、恢复和事件分发。只有舞台改为手动报告落座和动作结束。
-function drive(advance) {
-  const changes = []
-  const current = () => changes.at(-1)
-  let nextEvent, room
-  const stage = {
-    setLamp() {}, dispose() {}, pick: () => 'desk',
-    render(seconds, _shot, playback) {
-      const cmd = playback?.command ?? { activity: playback?.autonomous ? 'life' : 'demo' }
-      if (cmd.activity !== current()?.activity || cmd.id !== current()?.id) changes.push({ ...cmd })
-      const event = nextEvent
-      nextEvent = null
-      if (playback?.walk) return { ...walkFrame(playback.walk, seconds, {}), event }
-      return { fps: 30, event }
-    },
-  }
-  async function click(id) {
-    room.els['room3d-' + id].listeners.click({ clientX: 10, clientY: 20 })
-    await room.settled()
-    advance(64)
-  }
-  function report(phase, cmd = current()) {
-    nextEvent = { ...cmd, phase }
-    advance(96)
-    assert.equal(nextEvent, null, '舞台应已绘制含动作回报的帧')
-  }
-  let onFailure
-  const breakStage = () => onFailure(new Error('模拟图形故障'))
-  return { createStage: async (_canvas, options) => { onFailure = options.onFailure; return stage }, attach(page) { room = page },
-    preview: { click, report, breakStage, current, actions: () => changes.map(c => c.activity) } }
-}
 
 // 只给本组翻译任务接入真实的文件查询与读取。让桌面目录、原稿和新旧输出都落在临时目录。
 function pdfFiles(t, ctx) {
@@ -72,7 +39,7 @@ function pdfFiles(t, ctx) {
   return { home, desktop, input, output, sample, write }
 }
 
-async function setup(t, { flags = [], withShares = false, autonomous = false } = {}) {
+async function setup(t, { flags = [], withShares = false } = {}) {
   const time = clock(), widget = [], requests = [], opened = [], shown = []
   t.mock.method(Date, 'now', () => Date.UTC(2026, 11, 16, 12) + time.now())
   const app = main({ time, send: channel => widget.push(channel) }, ['electron', '.', ...flags])
@@ -108,11 +75,19 @@ async function setup(t, { flags = [], withShares = false, autonomous = false } =
   win.emit('show')
   let room
   function advance(ms) { time.advance(ms); room.time.advance(ms) }
-  const { createStage, attach, preview } = drive(advance)
-  const page = preloadRoom(app, win, { createStage })
+  // 真实控制器照常发出动作。画室换成替身，坐稳、写完和递完由测试来报。
+  const house = lighthouse()
+  const page = preloadRoom(app, win, { createStage: house.create })
   const { sent, api } = page
   room = page.room
-  attach(room)
+  const current = () => house.at.current
+  function report(phase, command) {
+    advance(96) // 画室画过几帧才报
+    house.at.report(phase, command)
+  }
+  // 重开画面会把眼下的动作再交一遍，不算新动作。
+  const actions = () => house.visits.flatMap(visit => visit.actions)
+    .filter((c, i, all) => !i || c.id !== all[i - 1].id || c.activity !== all[i - 1].activity).map(c => c.activity)
   const events = channel => win.sent.filter(([name]) => name === channel).map(([, value]) => value)
   const signals = () => events('room:activity')
   async function poll(data = {}) {
@@ -154,22 +129,17 @@ async function setup(t, { flags = [], withShares = false, autonomous = false } =
   })
   await room.settled()
   await room.settled()
-  advance(64)
   assert.equal(room.mode(), 'ready')
   assert.equal(signals().length, 1, '首次就绪仅同步一次活动')
-  if (!autonomous) {
-    // 这批用例专查原跟随协议，仍通过页面按钮进入原来的空闲表现。
-    await preview.click('life')
-    assert.equal(preview.current().activity, 'idle')
-  }
-  return { ...preview, app, api, win, room, get files() { return files ??= pdfFiles(t, ctx) },
+  assert.equal(current().activity, 'idle')
+  return { house, current, report, actions, app, api, win, room, get files() { return files ??= pdfFiles(t, ctx) },
     opened, shown, bridge, requests, events, signals, advance, start, poll }
 }
 
-test('自主生活中拖入样本即接稿，只递回这一份，随后继续自主生活', async t => {
-  const p = await setup(t, { autonomous: true })
+test('闲着时拖入样本即接稿，只递回这一份，随后照旧自己过日子', async t => {
+  const p = await setup(t)
   await p.poll()
-  assert.equal(p.current().activity, 'life')
+  assert.equal(p.current().activity, 'idle')
   const job = await p.start()
   const receive = p.current()
   assert.equal(receive.activity, 'receive')
@@ -180,7 +150,7 @@ test('自主生活中拖入样本即接稿，只递回这一份，随后继续�
   assert.deepEqual(p.current(), { activity: 'deliver', id: receive.id })
   p.report('complete')
   p.advance(6000)
-  assert.equal(p.current().activity, 'life')
+  assert.equal(p.current().activity, 'idle')
   assert.equal(p.actions().filter(action => action === 'deliver').length, 1)
   assert.deepEqual(p.shown, [p.files.output])
 })
@@ -208,7 +178,7 @@ test('先做完也要等接稿结束和坐稳，主进程只给本次有效译�
   p.report('complete')
   p.api.roomReady()
   p.advance(5000)
-  assert.deepEqual(p.actions(), ['life', 'idle', 'receive', 'translate', 'deliver', 'idle'])
+  assert.deepEqual(p.actions(), ['idle', 'receive', 'translate', 'deliver', 'idle'])
   assert.deepEqual(p.signals().filter(s => s.completedId).map(s => s.completedId), [jobId])
   assert.equal(p.events('fish:translate-done').length, 1)
 })
@@ -392,7 +362,7 @@ test('离线跳过仍可展示处理文件，模块未接入也不能演接稿�
   })
   await p.app.handlers['fish:drop-pdf']({}, input)
   assert.deepEqual(p.shown, [output])
-  assert.deepEqual(p.actions(), ['life', 'idle'])
+  assert.deepEqual(p.actions(), ['idle'])
   assert.ok(!p.signals().some(s => s.jobId || s.completedId))
   noDelivery(p)
 })
@@ -402,9 +372,10 @@ test('画面出错重试后只续写手头的稿，旧回报失效，隐藏或�
   const a = await p.start()
   p.report('complete')
   const first = p.current()
-  p.breakStage()
+  p.house.at.host.fail(new Error('模拟图形故障'))
   assert.equal(p.room.mode(), 'failed')
-  await p.click('retry')
+  p.room.els['room3d-retry'].listeners.click()
+  await p.room.settled()
   assert.equal(p.current().activity, 'translate')
   assert.notEqual(p.current().id, first.id)
   await a.finish()
@@ -436,23 +407,14 @@ test('画面出错重试后只续写手头的稿，旧回报失效，隐藏或�
   assert.deepEqual(p.shown, Array(3).fill(p.files.output))
 })
 
-test('画画试演期间不播收到的分享，切回跟随取最新活动，真实翻译自动接手', async t => {
+test('写译稿时来的信和分享不事后补演，远端断线也不收走本机的稿子', async t => {
   const p = await setup(t)
   await p.poll({ tool: 'bili.mjs feed' })
-  await p.click('replay')
-  assert.equal(p.current().activity, 'demo')
-  assert.match(p.room.els['room3d-caption'].textContent, /试演/)
+  assert.equal(p.current().activity, 'browse')
+  const job = await p.start()
+  assert.equal(p.current().activity, 'receive', '真实翻译马上接手')
   const latest = share()
   await p.poll({ tool: 'bili.mjs comments', latest })
-  assert.ok(p.signals().at(-1).shareId)
-  assert.equal(p.current().activity, 'demo')
-  await p.click('replay')
-  assert.equal(p.current().activity, 'comments')
-  assert.match(p.room.els['room3d-caption'].textContent, /评论/)
-  assert.ok(!p.actions().includes('share'))
-  await p.click('replay')
-  const job = await p.start()
-  assert.equal(p.current().activity, 'receive')
   await p.poll({ pending: 1, latest })
   await p.poll(null)
   p.report('complete')
@@ -463,7 +425,7 @@ test('画画试演期间不播收到的分享，切回跟随取最新活动，�
   p.report('complete')
   await p.poll({ pending: 1, latest })
   assert.equal(p.current().activity, 'idle')
-  assert.ok(!p.actions().some(action => ['message', 'share'].includes(action)))
+  assert.deepEqual(p.actions(), ['idle', 'browse', 'receive', 'translate', 'deliver', 'idle'])
   assert.deepEqual(p.opened, [])
 })
 
@@ -483,7 +445,7 @@ test('按明确工具分别挑视频、看视频、读字幕、翻评论和写�
   await p.poll({ tool: 'bili.mjs search' })
   await p.poll(null)
   await p.poll({ state: 'sleep' })
-  assert.deepEqual(p.actions(), ['life', 'idle', 'browse', 'view', 'subtitles', 'comments', 'draft', 'comment', 'idle', 'browse', 'idle', 'sleep'])
+  assert.deepEqual(p.actions(), ['idle', 'browse', 'view', 'subtitles', 'comments', 'draft', 'comment', 'idle', 'browse', 'idle', 'sleep'])
   assert.deepEqual(p.opened, [])
 })
 
@@ -514,7 +476,7 @@ test('新信只读一次，回复要有对应的非空记录，写入后先收�
   assert.equal(p.current().activity, 'share')
   p.report('complete')
   await p.poll({ latest: video, tool: 'bili.mjs comments' })
-  assert.deepEqual(p.actions(), ['life', 'idle', 'browse', 'message', 'write', 'waitReply', 'reply', 'share', 'comments'])
+  assert.deepEqual(p.actions(), ['idle', 'browse', 'message', 'write', 'waitReply', 'reply', 'share', 'comments'])
   assert.deepEqual(p.opened, [])
 })
 
@@ -534,7 +496,7 @@ test('挂件信收到后查推荐、翻评论再回到回复，重复状态和�
   p.report('complete')
   p.api.roomReady()
   await p.poll({ latest, phase: 'replying', tool: 'pwsh', detail: '在看老大的挂件留言' })
-  assert.deepEqual(p.actions(), ['life', 'idle', 'message', 'browse', 'comments', 'write', 'reply', 'idle'])
+  assert.deepEqual(p.actions(), ['idle', 'message', 'browse', 'comments', 'write', 'reply', 'idle'])
 })
 
 test('重连只建立基准，离线、等待确认或手工锁定中断动作，过期信不补演', async t => {
@@ -558,10 +520,10 @@ test('重连只建立基准，离线、等待确认或手工锁定中断动作�
   assert.equal(p.current().activity, 'idle')
   p.app.handlers['fish:set-state']({}, null)
   await p.poll({ tool: 'bili.mjs feed' })
-  assert.deepEqual(p.actions(), ['life', 'idle', 'message', 'idle', 'browse'])
+  assert.deepEqual(p.actions(), ['idle', 'message', 'idle', 'browse'])
 })
 
-test('普通聊天链接、评论、草稿、缺编号和过期记录不算分享，选中书桌具体卡片才可开原片', async t => {
+test('普通聊天链接、评论、草稿、缺编号和过期记录不算分享，打开分享列表选中具体卡片才可开原片', async t => {
   const p = await setup(t, { withShares: true })
   await p.poll()
   const chat = { ...reply('私信'), fish: '分享 https://www.bilibili.com/video/BV1Cc433333C/' }
@@ -569,17 +531,18 @@ test('普通聊天链接、评论、草稿、缺编号和过期记录不算分�
   const draft = { ...share(), channel: '私信分享草稿' }
   const missing = { ...share(), bv: null }
   for (const latest of [chat, comment, draft, missing, { ...share(), at: iso(-60_000) }]) await p.poll({ latest })
-  assert.deepEqual(p.actions(), ['life', 'idle'])
+  assert.deepEqual(p.actions(), ['idle'])
   const whale = share()
   await p.poll({ latest: whale })
   assert.equal(p.current().activity, 'share')
   p.report('complete')
   await p.poll({ latest: { ...whale, fish: '改过字的同一条分享' } })
-  assert.deepEqual(p.actions(), ['life', 'idle', 'share', 'idle'])
+  assert.deepEqual(p.actions(), ['idle', 'share', 'idle'])
   assert.ok(p.requests.every(([, path]) => path === '/desk-fish/status'))
   const boat = { ...share(), channel: '私信分享', bv: 'BV1Bb422222B' }
   p.bridge.history = [chat, comment, whale, missing, draft, boat]
-  await p.click('view')
+  p.room.els['desk-shares'].click()
+  await p.room.settled()
   assert.equal(p.room.els['share-panel'].open, true)
   assert.equal(p.requests.filter(([, path]) => path === '/desk-fish/chat').length, 1)
   const items = p.room.els['share-list'].children
@@ -608,7 +571,7 @@ test('等待确认前已经读完的同一封信不重读，解除等待后仍�
   assert.equal(p.current().activity, 'reply')
 })
 
-test('回信时暂停，尚未开始的分享过期后不再递平板', async t => {
+test('回信时画面停住，尚未开始的分享过期后不再递平板', async t => {
   const p = await setup(t)
   await p.poll()
   const dm = iso()
@@ -616,15 +579,13 @@ test('回信时暂停，尚未开始的分享过期后不再递平板', async t 
   await p.poll({ dm, latest: reply('私信') })
   p.report('complete')
   assert.equal(p.current().activity, 'reply')
-  await p.click('play')
   const data = { latest: share(), tool: 'bili.mjs feed' }
   await p.poll(data)
   assert.ok(p.signals().at(-1).shareId, '这条分享先排在回信后面')
-  // 暂停只停绘制，状态仍在刷新。演过一半的分享可以收尾，这一条从未开始。
+  // 画面停住时状态仍在刷新。演过一半的分享可以收尾，这一条从未开始。
   for (let i = 0; i < 13; i++) { p.advance(4000); await p.poll(data) }
   assert.equal(p.signals().at(-1).shareId, null)
   assert.equal(p.current().activity, 'reply')
-  await p.click('play')
   p.report('complete')
   assert.ok(!p.actions().includes('share'), '过期的排队动作应已撤销')
   assert.equal(p.current().activity, 'browse')

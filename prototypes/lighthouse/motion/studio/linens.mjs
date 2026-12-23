@@ -8,7 +8,6 @@ const {sin,cos,abs,exp,PI,sqrt}=Math
 const smooth=T.MathUtils.smoothstep
 const bell=(x,s)=>exp(-x*x/(s*s))
 function folded(quilt,layout){
-  const top=layout.contact.bed.coverZ-layout.bed.z
   const cuts=[]
   for(const piece of quilt.children){
     if(!piece.isMesh)continue
@@ -30,11 +29,11 @@ function folded(quilt,layout){
   if(cuts.length!==7)throw Error('缺少床尾裁片')
   quilt.userData.keep=true
   let before=''
-  return ({weight=0,breath=0,side=0,peel=0}={})=>{
-    const state=weight+':'+breath+':'+side+':'+peel
+  return ({weight=0,breath=0,side=0,peel=0,low=0}={})=>{
+    const state=[weight,breath,side,peel,low].join(':')
     if(state===before)return
     before=state
-    const bend=quiltWarp({weight,side,breath,peel},top),vtx=new T.Vector3()
+    const bend=quiltWarp({weight,side,breath,peel,low}),vtx=new T.Vector3()
     for(const {geo,p,coords,vertices,kind} of cuts){
       for(let i=0;i<p.count;i++){
         const j=i*4,k=i*3,u=coords[j],v=coords[j+1],edge=v*2-1

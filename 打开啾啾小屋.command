@@ -1,5 +1,5 @@
 #!/bin/zsh -f
-# 使用本机已有的 Electron 打开独立试演。每次启动使用一个临时目录。
+# 使用本机已有的 Electron 单独打开灯塔房间。每次启动使用一个临时目录。
 emulate -LR zsh
 umask 077
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -19,14 +19,15 @@ fail() {
 typeset -a room_flags
 for arg in "$@"; do
   case "$arg" in
-    --smoke|--shot=wide|--shot=side|--shot=close|--at=0) room_flags+=("$arg") ;;
+    --smoke|--activity=(sleep|translate|message|write|view|share)) room_flags+=("$arg") ;;
     *) fail '请直接双击这个文件启动。' ;;
   esac
 done
 
 [[ -x "$electron" ]] || fail "找不到本地 Electron。请检查 $widget/node_modules。"
-for resource in "$entry" "$widget/room/index.html" "$widget/room3d/scene/room.glb" "$project/docs/blender/tripo/standing/jiujiu-h35.glb"; do
-  [[ -r "$resource" && -f "$resource" ]] || fail "找不到所需文件 $resource。"
+for resource in "$entry" "$widget/room/index.html" "$project/prototypes/lighthouse/main.mjs" "$project/docs/blender/tripo/standing/jiujiu-h35.glb" \
+  "$project/prototypes/lighthouse/studio/models/"{bay,tower,coast,desk,plush,bed,neck,eyes,fringe}.glb; do
+  [[ -r "$resource" && -f "$resource" ]] || fail "找不到所需文件 $resource。私有素材的还原方法见 docs/ASSETS.md。"
 done
 cd "$widget" || fail '无法进入小屋所在的项目文件夹。'
 work=$(/usr/bin/mktemp -d '/private/tmp/jiujiu-room-local.XXXXXXXX') || fail '无法创建临时文件夹，请检查磁盘空间。'
@@ -54,9 +55,9 @@ if ! /bin/mkdir -p "$work/home" "$work/tmp" "$work/dsh" "$work/desk"; then
   fail '无法准备临时文件夹。'
 fi
 
-print -r -- '正在启动啾啾的立体小屋，使用本机离线预览。'
-print -r -- '按 1、2、3 切换全景、侧面、近景。上方可选自主生活或自由走动，底栏可试演画鲸鱼。'
-print -r -- '请保留此终端窗口。关掉小屋即可结束试演。'
+print -r -- '正在启动啾啾的灯塔房间，使用本机离线预览。'
+print -r -- '点地板走过去，点啾啾招手，点书、床、画桌或小鲸开始活动。拖动绕看，滚轮缩放，完整说明见右上角的「玩法」。'
+print -r -- '请保留此终端窗口。关掉房间即可结束。'
 
 /usr/bin/env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$work/home" CFFIXED_USER_HOME="$work/home" \
   TMPDIR="$work/tmp" DSH_HOME="$work/dsh" DESK_FISH_HOME="$work/desk" DESK_FISH_DSH_URL='offline://mock/' \

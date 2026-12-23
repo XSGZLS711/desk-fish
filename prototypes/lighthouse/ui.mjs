@@ -18,7 +18,8 @@ const glyphs = {
 }
 const icon = name => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'+glyphs[name]+'</svg>'
 const button=(id,label,symbol,short=false)=>'<button type="button" title="'+label+'" aria-label="'+label+'" data-key="'+id+'">'+(symbol?icon(symbol):'')+(short?'':'<span>'+label+'</span>')+'</button>'
-export function bindUI(action, choose) {
+// parent 是控件挂在哪。extra 是接入方多出来的陈设按钮，guide 是玩法里多一段说明，style 是上次选的走姿。
+export function bindUI(action, choose, {parent=document.body,extra=[],guide='',style='auto'}={}) {
   const group = document.createElement('div')
   group.id='hud'
   group.innerHTML = `
@@ -40,7 +41,7 @@ export function bindUI(action, choose) {
     ${button('shelf','更多陈设','shelf',true)}
   </nav>
   <nav id="shelf" aria-label="更多陈设" class="glass strip" hidden>
-    ${['starLight','orb','artwork','bedLight'].map(k=>button(k,labels[k])).join('')}
+    ${['starLight','orb','artwork','bedLight',...extra].map(k=>button(k,labels[k])).join('')}
   </nav>
   <button class="glass" type="button" id="story" data-key="story"></button>
   <button title="找到黄铜灯" data-key="story" id="cue" hidden></button>
@@ -51,9 +52,10 @@ export function bindUI(action, choose) {
     <p>黄铜灯亮起后点空心星。试试柜上的星星灯、雪景球、挂画和床头灯，对应 6 至 9。关灯不会吵醒她。</p>
     <p>选「小跑」再点远处。随心走时，啾啾也会小跑去找远处的小鲸。空闲一会儿，她会自己安排活动。点走姿旁的循环按钮切换自主生活。</p>
     <p>拖动或按方向键绕看，滚轮或双指缩放。按 I 看整座灯塔，1 俯看，0 复位。空格暂停，H 隐藏或恢复按钮。</p>
+    ${guide&&'<p>'+guide+'</p>'}
     ${button('help','继续逛')}
   </section>`
-  document.body.appendChild(group)
+  parent.appendChild(group)
   const get = id => group.querySelector('#'+id)
   const buttonFor = id => group.querySelector('button[data-key="'+id+'"]')
   const cue=get('cue'), hint=get('hint'), story=get('story')
@@ -98,6 +100,7 @@ export function bindUI(action, choose) {
   const compact=matchMedia('(max-width: 400px)')
   function sizeStyle(){get('style').options[0].textContent=compact.matches?'随心':'随心走'}
   compact.addEventListener('change',sizeStyle);sizeStyle()
+  get('style').value=style
   get('style').addEventListener('change',e=>{choose(e.target.value);e.target.blur()})
   function sky(name) {
     for(const btn of get('weather').querySelectorAll('button')) btn.setAttribute('aria-pressed',String(btn.dataset.key===name))
@@ -116,5 +119,7 @@ export function bindUI(action, choose) {
   function tick(dt) {
     if(!hint.hidden && (deadline-=dt)<=0) hint.hidden=true
   }
-  return {cue,sky,phase,help,hide,pause,notice,tick,site,daily,outside,dismiss,get panel(){return !shelf.hidden || !get("tips").hidden}}
+  function remove(){clearTimeout(timer);compact.removeEventListener('change',sizeStyle);group.remove()}
+  const title=id=>buttonFor(id)?.title
+  return {cue,sky,phase,help,hide,pause,notice,tick,site,daily,outside,dismiss,remove,title,get panel(){return !shelf.hidden || !get("tips").hidden}}
 }

@@ -15,6 +15,10 @@ const presets = {
   window:[-.196,.732,-1.64,.613,.175,2.247,2.089,2.50],
   gaze:  [-.70,1.17,-.47,-.415,.032,3.451,3.56,4.63],
   lamp:  [-.684,1.08,-.48, .003,.073,3.593,3.65,4.69],
+  // 她站在屋子中间看手机、捧平板给你看时的近景。
+  device:[.46,.70,.12,-.253,.10,2.55,1.72,1.2],
+  // 她捧着平板在屋里走，比全景近一点。
+  stroll:[-.02,.70,.17,-.253,.072,3.30,2.42,3.10],
 }
 // 窄屏从屋内拍摄，避免视野撑到屋檐外。调整焦距时不改变海窗的真实太阳方向。
 const narrow = {
@@ -153,6 +157,10 @@ export function studioCamera(camera,segments,registrations,island) {
       target[2]=state.z*.61+.015
       target[3]=.637+1.233*T.MathUtils.smoothstep(state.z,-.64,1.29)
       target[5]=2.63
+    }
+    if(mode==='stroll') {
+      target[0]+=state.x*.72
+      target[2]+=state.z*.62
     }
     if(mode==='home') {
       // 靠近前门时沿视线抬高并后退，给靠画面下方的脚尖留出空间。

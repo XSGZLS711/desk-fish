@@ -19,5 +19,5 @@ export async function createArt(ctx){
   const lamp=part(parts.desk,'desk_Projector')
   const light=lantern(ctx,lamp,part(lamp,'desk_Hot').material)
   const tick=[sea,work?.update,rooms.update,light,bounce(m)].filter(Boolean)
-  return {update(frame){for(const f of tick)f(frame)}}
+  return {laptop:work.laptop,update(frame){for(const f of tick)f(frame)}}
 }

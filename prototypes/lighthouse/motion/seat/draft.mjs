@@ -1,0 +1,319 @@
+// 真的在翻译时，她在画桌上一行行写译稿。写到哪一行只是演出，不代表进度，也不读取文件内容。
+// 坐标和画桌组一致：正 X 是她的左手边，正 Z 朝桌子里侧，单位米。
+import * as T from 'three'
+import {phase} from '@desk/room3d/actor/steps.mjs'
+import {rotate} from '@desk/room3d/actor/rig.mjs'
+import {flatHand} from '@desk/desktop3d/desk-hands.mjs'
+import {draw} from '../../art/kit.mjs'
+const V=(...p)=>new T.Vector3(...p)
+const {sin,cos,PI,min,max}=Math
+const mix=(a,b,t)=>a+(b-a)*t
+const pulse=(t,a,b,c,d)=>phase(t,a,b)*(1-phase(t,c,d))
+const reach=2.68                       // 从笔座取笔到落笔，还笔走同样久
+// 桌沿在她面前向里凹，右手伸直又只到 z=.42。字写在这一条里，信头占够不着的上半页。
+const level=.4098,slant=.15
+const width=.186,depth=.165,margin=.028,head=.088,line=.148,gap=.0125
+const first=V(.008,level,.383)         // 第一行开头
+const along=V(-cos(slant),0,sin(slant)),down=V(-sin(slant),0,-cos(slant))
+const middle=first.clone().addScaledVector(along,width/2-margin).addScaledVector(down,depth/2-head)
+const pile=V(-.13,.4062,.757),askew=.11 // 写好的收在桌子里侧，画纸和笔记本之间
+const tilt=1.30                        // 举稿时纸面立起多少
+const lengths=[1,.94,.61,1,.83,.72]    // 每行写多宽，都停在词末，段末的短一些
+const words=[0,.215,.43,.61,.72,.83,.94,1]
+const speed=3.2                        // 写满一行的秒数
+
+// 一页的节奏：写一行，抬笔回到下一行。第二、四行后对照原稿，第三行后想一想。
+const plan=[]
+lengths.forEach((size,row)=>{
+  plan.push({kind:'write',row,time:speed*size})
+  if(row===1||row===3)plan.push({kind:'check',row,time:1.45})
+  if(row===2)plan.push({kind:'think',row,time:2.05})
+  if(row<lengths.length-1)plan.push({kind:'back',row,time:.62})
+})
+let total=0
+for(const part of plan){part.at=total;total+=part.time}
+const turning=2.3
+
+function word(u) {
+  const i=max(0,words.findLastIndex(stop=>u>=stop-1e-9))
+  return {i,a:words[i],b:words[i+1]??1}
+}
+function script(w) {
+  const now=plan.findLast(part=>w>=part.at)??plan[0]
+  const t=w-now.at,size=lengths[now.row]
+  const base={kind:now.kind,row:now.row,u:size,lift:0,think:0,check:0,next:0}
+  if(now.kind==='write') {
+    // 每个词起笔、收笔时慢一点。
+    const raw=min(1,t/now.time)*size,{a,b}=word(raw)
+    const k=b>a?min(1,(raw-a)/(b-a)):0
+    return {...base,u:mix(a,b,mix(k,phase(k,0,1),.34))}
+  }
+  if(now.kind==='check')return {...base,lift:phase(t,0,.2),check:pulse(t,.05,.42,1.02,1.42)}
+  if(now.kind==='think')return {...base,lift:phase(t,0,.2),think:pulse(t,.08,.62,1.45,2.02)}
+  // 对照原稿、想词时笔已经抬着，回行接着抬，不先落回纸面。
+  const raised=plan[plan.indexOf(now)-1].kind!=='write'
+  return {...base,lift:raised?1:phase(t,0,.16),next:phase(t,.06,now.time-.02)}
+}
+
+// 连笔的草字：一串小圈，词与词之间收平。
+function scribble(row,u) {
+  const {i,a,b}=word(u),end=min(b,lengths[row])
+  const k=end>a?min(1,(u-a)/(end-a)):0
+  const body=phase(k,0,.09)*(1-phase(k,.84,.97)),turn=2*PI*(u*22.4+row*.37)
+  const tall=(1+.5*sin(row*2.1+i*1.7+u*31))*.0019
+  return {x:.0009*body*sin(2*turn),y:body*tall*cos(turn),gap:1-phase(k,0,.05)*(1-phase(k,.92,1))}
+}
+function pointAt(row,u) {
+  const {x,y}=scribble(row,u)
+  return first.clone().addScaledVector(along,line*u+x).addScaledVector(down,gap*row-y)
+}
+// 笔尖。抬笔时离纸将近一厘米，回行走一个浅弧。
+function tipAt({kind,row,u,lift,next,think}) {
+  const tip=pointAt(row,u)
+  if(next)tip.lerp(pointAt(kind==='turn'?0:row+1,0),next)
+  tip.y+=.0006+.0085*lift*(1-phase(next,.78,1))+.012*think+(kind==='write'?.0014*scribble(row,u).gap:0)
+  return tip
+}
+
+// 举稿给你看的时间，从停笔算起：左手把稿子转半圈朝向你，双手接住纸边，举起，看着你，放平，推到成稿堆上。
+const swing=[.4,1.4],take=[1.55,2.4],raise=[2.3,3.12],lower=[5.15,5.95],push=[6.1,7.0]
+const thanked=5.0,shown=7.3
+const showing=t=>phase(t,...raise)*(1-phase(t,...lower))
+// up 是稿纸立起多少，held 是手指扣住纸边多少。纸一离桌就扣好，手指不会从纸面穿出来。
+const hands=t=>{
+  if(!t)return {left:0,right:0,grip:0,up:0,held:0,shove:0}
+  const up=showing(t)
+  return {left:pulse(t,.9,1.34,6.4,7.1),right:pulse(t,1.05,1.55,6.4,7.1),
+    grip:phase(t,...take),up,held:phase(up,0,.4),shove:pulse(t,5.95,6.3,6.35,6.9)}
+}
+
+/** 写稿的先后。取笔、写、换页、还笔各走自己的钟，want 是眼下这份活，没有就收工。 */
+export function writer() {
+  let mode='rest',clock=0,w=0,from={age:0,ink:0},job=null,given=null,wrote=false,pages=0,show=false,last=script(0),mixed=0
+  function enter(next){mode=next;clock=0}
+  function step(dt,want,star) {
+    clock+=dt
+    const same=!!want&&want.id===job?.id,deliver=same&&want.activity==='deliver'
+    if(mode==='rest') {
+      if(want&&want.id!==given) {
+        // 正画着星星时来了译稿，从笔停下的地方接过去。
+        from=star;job=want;w=0;wrote=show=false
+        enter('fetch')
+      }
+    } else if(mode==='fetch') {
+      if(!want){from={...from,age:min(reach,from.age+clock)};last=script(0);enter('back')}
+      else if(clock>=max(.9,reach-from.age)){job=want;enter('write')}
+    } else if(mode==='write') {
+      const now=script(w)
+      let stop=total
+      if(!same||deliver) {
+        // 交稿写完这一行，取消只收住这个词。正回到下一行就先落到行首，抬着笔看原稿时马上停。
+        const size=lengths[now.row],part=plan.findLast(part=>w>=part.at)
+        stop=now.kind==='write'?part.at+speed*(deliver?size:min(size,words.find(end=>end>=now.u-1e-6)??1))
+          :now.kind==='back'?part.at+part.time:w
+      }
+      w=min(stop,w+dt)
+      if(w>=plan[0].time-1e-6)wrote=true
+      if(w>=stop-1e-6) {
+        last=script(w)
+        if(deliver||!want){show=deliver;given=deliver?job.id:null;from={...from,age:reach};enter('back')}
+        else enter('turn')
+      }
+    } else if(mode==='turn') {
+      if(clock>=turning) {
+        pages++;w=0;last=script(0)
+        if(want){if(!same)wrote=false;job=want;enter('write')}
+        else{from={...from,age:reach};enter('back')}
+      }
+    } else if(clock>=(show?shown:from.age+.4)) {
+      if(show)pages++
+      from={...from,age:0};show=false;w=0
+      enter('rest')
+    }
+    const settle=1-phase(clock,0,.35)
+    const page=mode==='write'?script(w):mode==='fetch'?script(0):mode==='turn'
+      ?{...last,kind:'turn',lift:mix(last.lift,1,1-settle),think:last.think*settle,check:last.check*settle,next:phase(clock,.5,1.7)}
+      :{...last,think:last.think*settle,check:last.check*settle}
+    const offer=mode==='back'&&show?clock:0
+    // 从星星那边挪到第一行。还笔时留在最后写到的地方。
+    if(mode==='fetch')mixed=phase(clock,0,.9)
+    else if(mode==='write')mixed=1
+    return {
+      busy:mode!=='rest',ink:from.ink,pages,page,offer,turn:mode==='turn'?clock:0,mix:mixed,hold:hands(offer),
+      age:mode==='rest'?0:mode==='fetch'?min(reach,from.age+clock):mode==='back'?max(0,from.age-clock):reach,
+      ready:same&&(wrote||mode==='back'),
+      complete:same&&(want.activity==='receive'?mode==='write':want.activity==='deliver'&&offer>=thanked),
+    }
+  }
+  return {step}
+}
+
+// 信头是蓝底金星，下面一道虚线。写好的页把笔迹也画进去，举起来时跟着纸面一起弯。
+function sheet(rows,until=0) {
+  return draw(512,Math.round(512*depth/width),(c,w,h)=>{
+    const k=w/width
+    c.fillStyle='#fffaf0';c.fillRect(0,0,w,h)
+    c.fillStyle='#7d9fd0';c.fillRect(0,0,w,.017*k)
+    c.fillStyle='#ffe3a1'
+    for(const [x,r] of [[.5,.0052],[.41,.0028],[.59,.0028]]) {
+      c.beginPath()
+      for(let i=0;i<8;i++){const a=i*PI/4,s=(i%2?.4:1)*r*k;c.lineTo(x*w+s*sin(a),.0085*k-s*cos(a))}
+      c.fill()
+    }
+    c.fillStyle='#46659b'
+    c.fillRect(margin*k,.031*k,.066*k,.0044*k);c.fillRect(margin*k,.0405*k,.043*k,.0026*k)
+    c.strokeStyle='#b7c8e0';c.lineWidth=.0007*k;c.setLineDash([.003*k,.0026*k])
+    c.beginPath();c.moveTo(margin*k,.054*k);c.lineTo(w-.012*k,.054*k);c.stroke()
+    c.setLineDash([]);c.strokeStyle='#efb8a6'
+    c.beginPath();c.moveTo(.021*k,.024*k);c.lineTo(.021*k,h);c.stroke()
+    c.strokeStyle='#294780';c.lineWidth=.0016*k;c.lineJoin=c.lineCap='round'
+    for(let row=0;row<rows||(row===rows&&until>0);row++) {
+      const end=row<rows?lengths[row]:until
+      c.beginPath()
+      for(let i=0;i<=230*end;i++) {
+        const u=i/230,{x,y}=scribble(row,u)
+        c.lineTo((margin+line*u+x)*k,(head+gap*row-y)*k)
+      }
+      c.stroke()
+    }
+  })
+}
+function source() {
+  return draw(384,486,(c,w,h)=>{
+    c.fillStyle='#f3f1ee';c.fillRect(0,0,w,h)
+    c.fillStyle='#4c5a72';c.fillRect(40,40,220,17)
+    c.fillStyle='#a9b0bd'
+    for(let i=0;i<19;i++) {
+      if(i>4&&i<10){if(i===5){c.fillStyle='#bcd3e4';c.fillRect(40,170,134,96);c.fillStyle='#a9b0bd'}c.fillRect(190,84+18*i,i===9?96:154,7)}
+      else c.fillRect(40,84+18*i,i%6===4?170:304,7)
+    }
+  })
+}
+
+export function manuscript(desk) {
+  const group=new T.Group()
+  group.name='正在写的译稿';group.visible=false
+  desk.add(group)
+  const paper=map=>new T.MeshStandardMaterial({map,roughness:.87,side:T.DoubleSide,alphaHash:true})
+  const blank=sheet(0)
+  function board(w,h,d,map) {
+    const m=new T.Mesh(new T.BoxGeometry(w,h,d),paper(map))
+    m.castShadow=m.receiveShadow=true
+    return m
+  }
+  // 纸面朝上的长方体，贴图上沿在桌子里侧。她从桌子另一边读，左右跟着转半圈。
+  const place=(o,p,yaw)=>{o.position.copy(p);o.rotation.set(0,PI+yaw,0);return o}
+  const pad=place(board(width,.0042,depth,blank),middle.clone().setY(level-.0021),slant)
+  const copy=place(board(.148,.0032,.187,source()),V(.178,.4116,.507),-.2)
+  const under=place(board(.148,.0026,.187,source()),V(.186,.4088,.512),-.12)
+  group.add(pad,copy,under)
+
+  // 正在写的字沿笔尖长出来，和笔用同一条路径。
+  const step=230,stroke=[],faces=[]
+  const starts=lengths.map((size,row)=>{
+    const start=faces.length
+    for(let i=0;i<=step*size;i++) {
+      const u=i/step,p=pointAt(row,u),side=pointAt(row,u+.002).sub(pointAt(row,max(0,u-.002)))
+      side.set(side.z,0,-side.x).setLength(.00082)
+      const n=stroke.length/3
+      stroke.push(p.x+side.x,p.y+.0003,p.z+side.z,p.x-side.x,p.y+.0003,p.z-side.z)
+      if(i)faces.push(n-2,n-1,n,n,n-1,n+1)
+    }
+    return start
+  })
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(stroke,3));geometry.setIndex(faces)
+  const ink=new T.Mesh(geometry,new T.MeshBasicMaterial({color:0x294780,side:T.DoubleSide,depthWrite:false}))
+  ink.name='译稿上的字';ink.frustumCulled=false
+  group.add(ink)
+
+  // 离开本子的那一页。两张轮着用，一张在手上时，另一张躺在成稿堆顶。
+  const leaves=[0,1].map(()=>{
+    const flat=new T.PlaneGeometry(width,depth,10,10).rotateX(-PI/2)
+    const p=flat.attributes.position,curl=new Float32Array(p.count*3),bow=new Float32Array(p.count*3)
+    for(let i=0;i<p.count;i++) {
+      const x=p.getX(i)/width*2,z=.5-p.getZ(i)/depth
+      curl[3*i+1]=.026*z*z
+      bow[3*i+1]=-.007*x*x
+    }
+    flat.morphTargetsRelative=true
+    flat.morphAttributes.position=[new T.Float32BufferAttribute(curl,3),new T.Float32BufferAttribute(bow,3)]
+    const leaf=new T.Mesh(flat,paper(blank))
+    leaf.castShadow=leaf.receiveShadow=true;leaf.visible=false
+    leaf.userData.map=null
+    desk.add(leaf)
+    return leaf
+  })
+  const heap=place(board(width,.006,depth,blank),pile.clone(),askew+.04)
+  heap.visible=false
+  desk.add(heap)
+  let shown=0,number=-1
+
+  function write(leaf,{row,u}) {
+    leaf.userData.map?.dispose()
+    leaf.material.map=leaf.userData.map=sheet(row,u)
+  }
+  // 手里这张纸的位置。t 是换页或交稿走到哪一步。
+  function hold(state) {
+    const glide=state.turn?phase(state.turn,.3,1.5):phase(state.offer,...push)
+    const up=showing(state.offer),spin=phase(state.offer,...swing)
+    const yaw=PI*(1-spin)+mix(slant,askew,glide)*(1-up)
+    const q=new T.Quaternion().setFromEuler(new T.Euler(tilt*up,yaw,0,'XYZ'))
+    const top=pile.clone().setY(pile.y+.0034+.0011*min(5,state.pages))
+    const p=middle.clone().setY(level+.0004).lerp(V(0,.512,.262),up).lerp(top,glide)
+    p.x+=.02*sin(PI*spin)
+    p.y+=.024*sin(PI*glide)+.012*sin(PI*spin)
+    return {p,q,yaw,spin,glide,up}
+  }
+  function update(dt,state,wanted) {
+    const target=wanted||state?.busy?1:0
+    shown=target>shown?min(1,shown+dt/1.1):max(0,shown-dt/.8)
+    group.visible=shown>0
+    // 新稿坐下时飘落到桌上，收工后飘走。写好的留在桌子里侧。
+    const fall=phase(shown,0,1)
+    group.position.set(0,.13*(1-fall),.03*(1-fall))
+    for(const {material} of [pad,copy,under])material.opacity=min(1,shown*1.6)
+    ink.visible=shown>.5
+    if(state) {
+      const {row,u}=state.page
+      const away=state.turn>0||state.offer>swing[0]
+      if(state.busy)geometry.setDrawRange(0,away||state.mix<1?0:starts[row]+6*Math.round(step*u))
+      const leaf=leaves[state.pages%2],resting=leaves[(state.pages+1)%2]
+      if(away) {
+        if(number!==state.pages){write(leaf,state.page);number=state.pages}
+        const {p,q,yaw,spin,glide,up}=hold(state)
+        leaf.visible=true
+        leaf.position.copy(p);leaf.quaternion.copy(q);leaf.userData.yaw=yaw
+        leaf.morphTargetInfluences[0]=sin(PI*glide)*(1-spin)
+        leaf.morphTargetInfluences[1]=up
+      } else leaf.visible=false
+      resting.visible=state.pages>0
+      if(state.pages&&!away) {
+        const top=pile.y+.0034+.0011*min(5,state.pages-1)
+        resting.position.set(pile.x,top,pile.z);resting.rotation.set(0,resting.userData.yaw??PI+askew,0)
+        resting.morphTargetInfluences.fill(0)
+      }
+      heap.visible=state.pages>1
+      heap.scale.y=.3+.16*min(5,state.pages)
+      heap.position.y=pile.y-.0012+.0006*min(5,state.pages)
+    }
+  }
+  // 双手扶在纸的两侧。放平时从近身的两角按住纸边，立起来换成捧平板那样从两边托住。
+  function grip(rig,state,side) {
+    const {p,up}=hold({...state,offer:min(state.offer,lower[1]),turn:0})
+    const sign=side==='L'?1:-1,lay=slant*(1-up),{held,shove}=state.hold,{desk:pose}=rig
+    const flat=V(sign*(width/2+.018),.0335+.004*shove,-.112+.022*shove).applyAxisAngle(V(0,1,0),lay).add(p)
+    const face=rotate(tilt*up-PI/2,0,0)
+    const edge=V(sign*(width/2+.030),-.016,-.042).applyQuaternion(face).add(p)
+    const palm=face.clone().multiply(pose.tablet.quaternion.clone().invert()).multiply(pose.world['Hand'+side])
+    return {wrist:flat.lerp(edge,held),palm:rotate(0,lay,0).multiply(flatHand(side,.32)).slerp(palm,held)}
+  }
+  return {update,grip}
+}
+
+// 扶着本子左缘的手。换页时顺势往里一推，纸自己滑过去。交稿时往右一拨，稿子就转过来了。
+export function steady({turn,offer}) {
+  const nudge=pulse(turn,.12,.5,.62,1.35),twist=pulse(offer,.32,.92,1,1.5)
+  return {wrist:V(.070-.036*twist,.4462+.010*(nudge+twist),.283+.026*nudge+.016*twist),palm:flatHand('L',.44+.3*twist)}
+}
+export {tipAt}

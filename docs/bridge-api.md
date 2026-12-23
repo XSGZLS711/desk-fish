@@ -434,7 +434,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 ## `POST /desk-fish/interact`
 
-老大在桌面挂件的房间里和她玩了（戳她、开关台灯、点笔记本），挂件攒几秒报一次（见 [widget.md](widget.md)「戳她、台灯和笔记本」）。接口也认手机和窗户，现在的小屋不发这两种。代码在 `lib/interact.js`（纯函数 + 读写两个文件），测试 `tests/bridge-interact.test.mjs`。门禁和别的路由一样（回环 Host + `X-Desk-Fish-Key`），只支持 POST。
+老大在桌面挂件的房间里和她玩了（戳她、开关台灯、点笔记本），挂件攒几秒报一次（见 [widget.md](widget.md)「戳她、灯和笔记本」）。接口也认手机和窗户，现在的小屋不发这两种。代码在 `lib/interact.js`（纯函数 + 读写两个文件），测试 `tests/bridge-interact.test.mjs`。门禁和别的路由一样（回环 Host + `X-Desk-Fish-Key`），只支持 POST。
 
 请求体两种写法都认（`Content-Type` 随意，按 JSON 解析），加起来算：
 

@@ -810,7 +810,8 @@ async function waitFor(fn, ms = 20000) {
   }
   throw new Error(`等了 ${ms} 毫秒还没等到`)
 }
-function readNotice(sb, id) { return JSON.parse(fs.readFileSync(path.join(sb.home, 'notices', id + '.json'), 'utf8')) }
+/** 后台进程先改方案状态，再写通知。看到状态时通知可能还没落盘，所以也要等。 */
+function readNotice(sb, id) { return waitFor(() => JSON.parse(fs.readFileSync(path.join(sb.home, 'notices', id + '.json'), 'utf8'))) }
 
 test('research --bg：马上返回方案号；后台做完改成 pending、写通知和后台日志；开关写在话前面也行', { skip: SKIP_FAKE }, async t => {
   const sb = sandbox(t)
@@ -826,7 +827,7 @@ test('research --bg：马上返回方案号；后台做完改成 pending、写�
   const plan = await waitFor(() => { const p = loadPlan(sb, id); return p.status === 'pending' && p })
   assert.ok(Number.isInteger(plan.worker.pid), '记下后台进程')
   assert.equal(plan.projects.length, 3)
-  const n = readNotice(sb, `${id}-research`)
+  const n = await readNotice(sb, `${id}-research`)
   assert.deepEqual([n.id, n.plan, n.kind, n.ok], [`${id}-research`, id, 'research', true])
   assert.ok(n.text.startsWith('三个项目里两个值得装'))
   assert.ok(n.text.endsWith(`方案号 ${id}`))
@@ -842,7 +843,7 @@ test('research --bg：失败也写通知（ok:false），方案记 research-fail
   const id = /方案号 (\S+?)。/.exec(r.stdout)[1]
   const plan = await waitFor(() => { const p = loadPlan(sb, id); return p.status === 'research-failed' && p })
   assert.match(plan.error, /claude 没登录/)
-  const n = readNotice(sb, `${id}-research`)
+  const n = await readNotice(sb, `${id}-research`)
   assert.equal(n.ok, false)
   assert.match(n.text, /^调研没做完：claude 没登录/)
 })
@@ -1002,7 +1003,7 @@ test('apply --go：app 在后台部署、启动、验收，写通知；apps / st
   assert.equal(res.dir, dir)
   assert.ok(pidAlive(res.pid))
   assert.ok(await portOpen(port))
-  const n = readNotice(sb, `${id}-deploy`)
+  const n = await readNotice(sb, `${id}-deploy`)
   assert.equal(n.ok, true)
   assert.equal(n.text, `fake-app 部署好了，在跑：http://127.0.0.1:${port}。浏览器打开就能用\n还差老大给：OPENAI_API_KEY（填进 .env）\n方案号 ${id}`)
 
@@ -1048,7 +1049,7 @@ test('apply --go：部署失败写 ok:false 的通知，方案记 deploy-failed'
   assert.equal(run(['apply', id, '--go'], sb.env).status, 0)
   const plan = await waitFor(() => { const p = loadPlan(sb, id); return p.status === 'deploy-failed' && p }, 30000)
   assert.equal(plan.projects[0].deploy_result.ok, false)
-  const n = readNotice(sb, `${id}-deploy`)
+  const n = await readNotice(sb, `${id}-deploy`)
   assert.equal(n.ok, false)
   assert.equal(n.text, `fake-app 没部署成：pip install 报错：找不到 torch\n方案号 ${id}`)
   assert.equal(run(['apps'], sb.env).stdout.trim(), '还没有部署好的项目')

@@ -4,12 +4,12 @@ import {attachStudio as attachSoftGoods} from '../motion/studio/index.mjs'
 import {createArt} from '../art/index.mjs'
 import {palette} from '../art/palette.mjs'
 const zones=['bay','tower','coast','desk','plush','bed','neck','eyes','fringe']
-export async function room({scene,assets,layout,renderer,register}) {
+export async function room({scene,assets,layout,renderer,register,parts={}}) {
   const loader=new GLTFLoader()
-  const parts={}
   const report={}
-  const [m]=await Promise.all([palette(),...zones.map(async key=>{
-    const input=assets(key)
+  // 全部有了结果再报错。先坏的一件不能让后到的几件没人回收。
+  const jobs=await Promise.allSettled([palette(),...zones.map(async key=>{
+    const input=await assets(key)
     if(!input)throw Error('缺少原生模型 '+key)
     const {scene:group,parser}=await loader.parseAsync(input,'')
     let meshes=0,nodes=0
@@ -27,6 +27,9 @@ export async function room({scene,assets,layout,renderer,register}) {
     report[key]={nodes,meshes,bytes:input.byteLength}
     parts[key]=group
   })])
+  const broken=jobs.find(job=>job.status==='rejected')
+  if(broken)throw broken.reason
+  const m=jobs[0].value
   for(const k of zones)if(parts[k]&&!['neck','eyes','fringe'].includes(k))scene.add(parts[k])
   scene.updateMatrixWorld(true)
   const ctx={scene,layout,parts,m,renderer,register}
@@ -34,5 +37,5 @@ export async function room({scene,assets,layout,renderer,register}) {
   const plush=soft.plush
   if(!plush)throw Error('未注册布偶')
   const art=await createArt({...ctx,plush})
-  return {parts,report,plush,update(frame){art.update(frame);soft.update(frame)}}
+  return {parts,report,plush,laptop:art.laptop,update(frame){art.update(frame);soft.update(frame)}}
 }
