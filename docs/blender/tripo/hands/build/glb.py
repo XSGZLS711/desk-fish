@@ -5,7 +5,7 @@ import struct
 import numpy as np
 
 TYPES = {5120: 'i1', 5121: 'u1', 5122: '<i2', 5123: '<u2', 5125: '<u4', 5126: '<f4'}
-CODES = {'<u2': 5123, '|u1': 5121, '<f4': 5126}
+CODES = {'<u2': 5123, '<u4': 5125, '|u1': 5121, '<f4': 5126}
 SIZES = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
 
 

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import './alias.mjs'
 const T=await import('three')
 const {layout}=await import('../layout.mjs'),{springs}=await import('../portrait/hair/springs.mjs')
+const {VRMSpringBoneManager:Manager}=await import('@desk/spike3d/vendor/three-vrm-springbone.module.js')
 const V=(...a)=>new T.Vector3(...a)
 const columns=[-24,0,24],rows=7,length=.46
 const places={Hips:[0,-1.45,.44],Spine:[0,-.6,.46],Head:[0,.31,.555],UpperArmL:[.62,-.02,.49],UpperArmR:[-.62,-.02,.49],ForearmL:[1.38,-.29,.57],ForearmR:[-1.38,-.29,.57]}
@@ -95,4 +96,12 @@ test('蹲低时发尾落在地板上，不穿下去；时钟跳一段就地落�
   her.step(60+1/60)
   assert.ok(Math.max(...her.now().map((p,i)=>p.distanceTo(before[i])))<.001)
   assert.ok(her.off()<.0004)
+})
+test('电脑睡了一小时再打开，头发就地落好，不把这一小时一步步补算',()=>{
+  const her=enter(),{update}=Manager.prototype
+  her.step(0)
+  let steps=0
+  Manager.prototype.update=function(dt){steps++;return update.call(this,dt)}
+  try{her.step(3600)}finally{Manager.prototype.update=update}
+  assert.ok(steps>0&&steps<400,'算了 '+steps+' 步')
 })
