@@ -31,7 +31,14 @@ export const flattened=/* glsl */`
   #endif
 `
 export const paint=/* glsl */`
-  float hairHash(float n){return fract(sin(n*127.1)*43758.5453);}
+  // 每束、每根发丝深一点浅一点是掷出来的。掷法用整数算，每张显卡都一样。常见的 fract(sin(n)*43758.5)
+  // 各家算出来不同，Mac 上的深浅会和定稿的图对不上。混合用的是 hash-prospector 的 lowbias32（公有领域），
+  // 起始数是挑过的，大束的深浅最接近定稿。
+  float hairHash(float n){
+    uint k=uint(int(n))+9667051u;
+    k^=k>>16u;k*=0x7feb352du;k^=k>>15u;k*=0x846ca68bu;k^=k>>16u;
+    return float(k>>8u)/16777216.;
+  }
   float hairNoise(float x){float i=floor(x),k=fract(x);k=k*k*(3.-2.*k);return mix(hairHash(i),hairHash(i+1.),k);}
   // 细到不足一个像素时淡掉。
   float hairFade(float px,float freq){return 1.-smoothstep(.22,.70,px*freq);}
@@ -60,7 +67,7 @@ export const paint=/* glsl */`
     brush*=.45+1.1*hairNoise(s*5.3+id*23.)+.25*sin(9.*t+7.*n1);
     vec3 Nf=normalize(N+B*(.26*n2+.22*n3));
     vec3 base=mix(mix(${root},${middle},smoothstep(.0,.32,t)),${tip},down);
-    base*=1.+.136*n1+.085*n2+.051*n3+1.25*brush+.2*(hairHash(lock+.3)-.5);
+    base*=1.+.136*n1+.085*n2+.051*n3+1.25*brush+.2*(hairHash(lock*2.)-.5);
     vec3 dark=mix(${shade},${shadeTip},down);
     // 鼓起处亮，往沟里慢慢沉下去。
     float open=mix(1.,smoothstep(.0,.78,crest),.86-.129*crown)*(1.-.60*near)*(1.-.34*far);
@@ -78,7 +85,7 @@ export const paint=/* glsl */`
     color+=mix(${sheen},${sheenTip}*.72,down)*exp(-b*b/.2592)*.38*body;
     color=mix(color,mix(${gloss},${glossTip},down)*(.80+.24*lit),clamp(exp(-a*a/.0578)*body*.2*(.92+.7*n1+.5*n2),0.,1.));
     // 和刘海一样，每束鼓起的那道棱顺着发丝略亮，有的束亮些有的暗些。
-    float spine=smoothstep(.25,.98,crest)*(.10+.90*hairHash(lock*1.7+.1))*smoothstep(-.02,.22,t)*(1.-smoothstep(.50,.92,t));
+    float spine=smoothstep(.25,.98,crest)*(.10+.90*hairHash(lock*2.+1.))*smoothstep(-.02,.22,t)*(1.-smoothstep(.50,.92,t));
     color+=mix(${sheen},${sheenTip}*.55,down)*spine*.6*facing*(.55+.45*key)*bare*(1.+1.5*brush)*(.5+.5*lit);
     // 头顶拢起来的那一片，另有一大片柔光托出圆弧。
     float dome=crown*pow(clamp(dot(Nf,normalize(V+upV*.95)),0.,1.),9.)*(1.-deep);
