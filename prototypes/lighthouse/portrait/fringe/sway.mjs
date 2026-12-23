@@ -23,10 +23,10 @@ function lace(source,side,head) {
 }
 function bend(o){
   const g=o.geometry,{position:p,uv}=g.attributes,count=p.count
-  const wisp=o.name.startsWith('游丝')
+  const wisp=o.name.startsWith('游丝'),right=o.name.startsWith('07__')
   const targets=g.morphAttributes.position??=[]
   const start=targets.length
-  const bends=['侧拂','回卷','浮起','延迟'].map(name=>{
+  const bends=['侧拂','回卷','浮起','延迟',...right?['垂落']:[]].map(name=>{
     const b=new T.BufferAttribute(new Float32Array(count*3),3)
     b.name='灯塔 · '+name;targets.push(b);return b
   })
@@ -44,13 +44,19 @@ function bend(o){
     bends[1].setXYZ(i,.067*s*wave,.064*wave,-.149*wave)
     bends[2].setXYZ(i,.038*s*wave,.081*wave,-.045*sweep)
     bends[3].setXYZ(i,.105*wave*(.74+.26*layer),-.019*x*wave,.047*x*wave)
+    // 躺下时右边这一绺要拨到耳后，那个形状只管到 |x| 大于 .56 的地方。梢头不跟着，会被扯直，支在脸颊上指着眼睛。
+    if(right){
+      const tip=(1-smooth(abs(x),.56,.785))*(1-smooth(y,.75,1.35))
+      bends[4].setXYZ(i,-.11*tip,-.03*tip,-.57*tip)
+    }
   }
   g.morphAttributes.position=targets
   g.morphTargetsRelative=true
   o.updateMorphTargets()
-  return (x,z,y,lag,haze)=>{
+  return (x,z,y,lag,haze,fall)=>{
     const w=o.morphTargetInfluences
     w[start]=x;w[start+1]=z;w[start+2]=y;w[start+3]=lag+haze*(wisp?1.:.32)
+    if(right)w[start+4]=fall
   }
 }
 function spring(freq,zeta){
@@ -96,7 +102,7 @@ export function trail(rig,source,side){
     const lift=up(dt,tanh(-3.18*vertical+.39*activity))
     const scale=(1-.64*seat)*(1+.23*run)
     const air=scale*(.111+.057*activity)*sin(2.13*time-.8)*cos(.81*time)
-    for(const move of drives)move(scale*drift,scale*wave,scale*lift,scale*tail,air)
+    for(const move of drives)move(scale*drift,scale*wave,scale*lift,scale*tail,air,a.droop??0)
     prev.copy(p);stamp=time;theta=heading;angle=a.pitch
   }
 }

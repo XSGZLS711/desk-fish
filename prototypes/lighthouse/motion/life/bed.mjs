@@ -85,7 +85,9 @@ function expression(a,s){
  a.parted=.054*lie+.043*breath*lie
  a.close=Math.max(a.close,.71*sigh,.69*pulse(t,5.59,6.03,6.46,6.92),phase(t,6.78,7.71)*(1-view)*(1-phase(awake,.09,.65))*(1-s.out*phase(8.33-t,0,.46)),.98*pulse(awake,.59,.68,.71,.87))
  a.down+=.39*sit-.28*r
+ // 右鬓角拨到耳后，梢头跟着落向枕头。
  a.sweep=.64*settle
+ a.droop=settle
 }
 // 指腹接住近侧斜卷，举被时拇指先扣住翻边，最后顺着胸口的坡面滑下。
 // 另一手从掖被开始留在里衬以下，侧睡时肘窝朝外，不在身体与被面间翻腕。

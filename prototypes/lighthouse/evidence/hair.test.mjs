@@ -146,6 +146,9 @@ for(const [name,{start,seconds,input,furniture,settled}] of Object.entries(scene
   actor.root.traverse(o=>{if(o.shape?.calculateCollision&&o.parent.isBone)body.push([o,Object.getPrototypeOf(o.shape).calculateCollision,new T.Matrix4()])})
   assert.equal(body.length,8)
   const p=V(),a=V(),b=V(),out=V(),hip=V(),up=V(),front=V(),side=V(),deep={}
+  // 右鬓角的梢头，和拨到耳后的那一段。
+  const lock=bone('07__右鬓角'),at=lock.geometry.attributes.position,on=i=>lock.getVertexPosition(i,p).applyMatrix4(lock.matrixWorld)
+  const [tip,swept]=[[0,.6,-1,.5],[.8,2,.5,1.1]].map(([x,X,y,Y])=>[...new Set(lock.geometry.index.array)].filter(i=>abs(at.getX(i))>x&&abs(at.getX(i))<X&&at.getY(i)>y&&at.getY(i)<Y))
   const note=(what,depth,time)=>{if(depth>(deep[what]?.[0]??0))deep[what]=[depth,time]}
   // 发面上隔几个面取一个角。几块发面共用一份点，没有画出来的点不算。
   const every=(mesh,step,visit)=>{const {index}=mesh.geometry;for(let j=0;j<index.count;j+=3*step)visit(mesh.getVertexPosition(index.getX(j),p).applyMatrix4(mesh.matrixWorld))}
@@ -209,6 +212,11 @@ for(const [name,{start,seconds,input,furniture,settled}] of Object.entries(scene
         if(own.some(depth=>depth(p)>.002))cut++
       })
       worn=max(worn,cut/seen)
+      if(calm&&start==='bed') {
+        const [low,middle]=[tip,swept].map(list=>list.map(i=>on(i).y).sort((a,b)=>a-b)[list.length>>1])
+        assert.ok(low<middle+.02,'右鬓角的梢头没有落下去，支在脸颊上')
+        assert.ok(!tip.some(i=>on(i)&&own.some(depth=>depth(p)>.002)),'右鬓角的梢头插进了衣服')
+      }
     }
   }
   assert.ok(before.every(q=>q.toArray().every(Number.isFinite)))
