@@ -8,9 +8,9 @@
 
 | 已有活动 | 在画室里 | 何时切换 |
 | --- | --- | --- |
-| 翻译 PDF（便携式文档） | 到画桌坐下，从笔座取笔，一行行写译稿。隔几行看一眼原稿，卡住了抬头想一想，写满就换页。完成后写完手上这一行，把稿子转过来双手举给你看，再放到写好的那叠上 | 在菜单栏点「翻译 PDF…」并选择文件。打开房间时已经在翻，她就已经在写，省去接稿 |
-| 新留言和回复 | 站在屋子中间拿手机读信、打字、等待，再抬眼回应 | 只有对应的非空回复写进记录才显示「已写下回复」。读信后去查视频时先收起手机 |
-| 视频、字幕和评论 | 捧平板挑视频、看视频、读字幕、翻评论、写草稿或评论。看久了会[换地方](#看视频时换着地方看) | 按已有工具状态区分。写评论的动作不能证明已发送 |
+| 翻译 PDF（便携式文档） | 到画桌坐下，从笔座取笔，在面前的稿纸本子上一行行写译稿。隔几行看一眼左手边的原稿，卡住了抬头想一想，写满就换页。完成后写完手上这一行，把稿子转过来双手举给你看，再推到写好的那一摞上 | 在菜单栏点「翻译 PDF…」并选择文件。打开房间时已经在翻，她就已经在写，省去接稿 |
+| 新留言和回复 | 先[把手机拿到手里](#平板和手机放在哪)，站在屋子中间读信、打字、等待，再抬眼回应 | 只有对应的非空回复写进记录才显示「已写下回复」。读信后去查视频时先收起手机 |
+| 视频、字幕和评论 | 先去把平板拿来，再挑视频、看视频、读字幕、翻评论、写草稿或评论。看久了会[换地方](#看视频时换着地方看) | 按已有工具状态区分。写评论的动作不能证明已发送 |
 | 新分享 | 把平板转向你 | 只认明确标记、时间有效、视频编号和原话齐全的新分享。普通聊天里的链接不会触发 |
 | 睡觉 | 上床盖好被子，屋里熄灯，窗外是月夜 | 有作息时以作息为准，桥说的休眠也可能只是白天发呆 |
 
@@ -26,13 +26,36 @@
 
 规则在 [duty.mjs](../prototypes/lighthouse/activity/duty.mjs)。
 
+### 平板和手机放在哪
+
+平板和手机是屋里的真东西，不会凭空出现。它们平时靠在画桌靠海那头的两只小木架上，要用时她走过去拿，用完再放下。
+
+- **去拿**：看视频前先去拿平板，读信前先去拿手机。手机揣在身上时，站定了从围裙正中的小兜里掏。东西上次搁在哪，她就去哪儿找。
+- **带着走**：平板用左手抱在胸前，手机横着揣进小兜。揣手机要停一下，低头放好再走。要写译稿、看书、摸小鲸时先把手里的放下。上床前先把床沿的收走。
+- **小兜**：原来的模型没有兜。开门时照着围裙的曲面缝上一只，围裙上的小鲸鱼跟着绣到兜面上。手机在里面时兜面微微鼓着，手伸进去会撑开。抱着平板走时，平板下沿挨着它，走快了就跟着斜一点，所以抱着平板不小跑。
+- **丢三落四**：看完以后，平板大约一半的时候放回木架，其余随手搁在床沿，或者画桌靠门那头。手机多半揣回小兜，偶尔放回木架，也会随手一搁。
+- **早上收拾**：每天早上五点以后第一次闲下来，她把没在原位的都放回木架，说一句「先把东西放回原处」。时间跟着电脑走。中午以后才第一次打开房间，当天就算收拾过了。
+- 打开房间时她已经在看视频，平板就在手里。东西放在哪一直记到退出挂件，再打开时都在木架上。
+
+你点地板让她走走，或者跟她打招呼，她就一直带在手上，闲下来再去放。
+
+### 桌上的稿纸
+
+画桌上一直摆着一本稿纸、两张原稿和画着鲸鱼的那张画，开始翻译时不会凭空多出几张纸来。闲着时她在稿纸上画一颗四芒星，有译稿时就在同一页上写。
+
+- **没写完的那一页留着**：她被叫走，或者翻译取消了，字都还在本子上。回来还是同一份就接着写，换了一份才先把旧的那页翻过去。
+- **写好的收成一摞**：放在桌子里侧，画和笔记本中间，摞到六张厚就不再长高。
+- 关掉房间再打开，桌上还是原来的样子。退出挂件才重新开始。
+
 ### 看视频时换着地方看
 
-她先站着看 36 秒，再捧着平板慢慢绕屋子走一圈，然后去飘窗坐 96 秒，偶尔抬头望海。起来站一会儿、再走一圈，最后上床躺着看两分钟，从头轮起。时长从她到了、拿稳平板才开始数，中途被叫走就停表。推开门时她可能正站着、坐着或躺着，由这件事的编号决定。
+拿到平板后，她先站着看 36 秒，再捧着平板慢慢绕屋子走一圈，然后去飘窗坐 96 秒，偶尔抬头望海。起来站一会儿、再走一圈，最后上床躺着看两分钟，从头轮起。时长从她到了、拿稳平板才开始数，中途被叫走就停表。推开门时她可能正站着、坐着或躺着，由这件事的编号决定。
 
-- **来信、分享和译稿**照样先做。她收好平板，起身回屋子中间或去画桌，做完再接着看。
+- **来信、分享和译稿**照样先做。她起身回屋子中间或去画桌，来信和译稿先把平板放下，做完再去拿来接着看。
 - **两段视频之间**空不到 25 秒，她坐着、躺着不起来。
-- **躺着看到睡觉时间**，平板收起来，拉上被子就地睡。你点「上床睡觉」也一样。她坐在飘窗看视频时点「窗边读书」，她先收好平板再拿书。
+- **躺着看到睡觉时间**，她两手搂着平板就地睡着，不翻身，也不拉被子。你点「上床睡觉」也一样。她坐在飘窗看视频时点「窗边读书」，她先起身把平板放下，再回来拿书。
+
+坐下和躺下的那一下，平板由左手举着，让开膝盖和被子，右手去撑、去拉被子。坐好以后才两手捧到眼前。
 
 路线和时长在 [roam.mjs](../prototypes/lighthouse/activity/roam.mjs)。
 
@@ -69,7 +92,7 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 
 ## 载入、停住和重试
 
-- **窗口可见时才加载**，加载时显示「正在布置小屋…」。藏起来或盖着分享面板时停止绘制，藏满 30 秒释放三维资源。重新打开时读取最新活动，她从正在忙的那一刻开始。你选的走姿、「自主生活」开关、灯和天色还在，退出挂件后恢复默认。
+- **窗口可见时才加载**，加载时显示「正在布置小屋…」。藏起来或盖着分享面板时停止绘制，藏满 30 秒释放三维资源。重新打开时读取最新活动，她从正在忙的那一刻开始。你选的走姿、「自主生活」开关、灯和天色，还有平板和手机放在哪、桌上的稿纸写到哪，都照旧，退出挂件后恢复默认。
 - **帧率**：走动和做动作时每秒最多 60 帧。闲站着、暂停，以及睡觉或捧平板超过 14 秒后，每秒最多约 30 帧。绘制面积限制在约 210 万像素，放大窗口不会一直变慢。
 - **减少动态效果**：系统启用后默认暂停，停在她正在做的事上，可主动继续。
 - **打不开时**：模型读取失败，或显卡中途收回画面，都会显示「小屋暂时打不开。」，点「重试」重新载入。气泡、成长条和分享列表不受影响。没有[私有素材](ASSETS.md)的版本会写明「这个版本没有带小屋的三维素材。」，不提供重试。
@@ -79,6 +102,7 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 | 位置 | 管什么 |
 | --- | --- |
 | [prototypes/lighthouse/](../prototypes/lighthouse/README.md) | 画室本身。模型、走动、动作、镜头、点选和按钮。[main.mjs](../prototypes/lighthouse/main.mjs) 的 `start(assets, host)` 同时给单页样屋和挂件用，不传 `host` 就是单页的行为 |
+| [depth-first.mjs](../prototypes/lighthouse/depth-first.mjs) | 每帧先画一遍远近，再算颜色，被挡住的地方不白算光。往屋里加的东西如果在顶点着色器里挪位置，又不带骨骼，要设 `customDepthMaterial`，影子和这一遍才不会画错 |
 | [room3d/controller.mjs](../apps/widget/room3d/controller.mjs) | 什么时候载入、停住、释放和重试，把活动、作息、灯和天色递进去 |
 | [room3d/activity.mjs](../apps/widget/room3d/activity.mjs)、[social.mjs](../apps/widget/room3d/social.mjs)、[walk-style.mjs](../apps/widget/room3d/walk-style.mjs) | 当下该做哪件事，手机和平板的姿势，闲逛时用哪种走姿 |
 | [room/](../apps/widget/room/room.js) | 房间页。气泡、成长条、笔记本、音效和分享列表 |
@@ -88,7 +112,8 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 
 ## 改动作和陈设
 
-- **写译稿**的节奏、每行长短、抬笔和举稿时间在 [draft.mjs](../prototypes/lighthouse/motion/seat/draft.mjs)，手机和平板的拿放在 [device.mjs](../prototypes/lighthouse/motion/device.mjs)，戳她的反应在 [poke.mjs](../prototypes/lighthouse/motion/life/poke.mjs)。
+- **写译稿**的节奏、每行长短、抬笔和举稿时间在 [draft.mjs](../prototypes/lighthouse/motion/seat/draft.mjs)，几张纸和笔座摆在哪在 [papers.mjs](../prototypes/lighthouse/art/workbench/papers.mjs)。她手短，右手伸直只到桌沿往里十来厘米，要写字的地方只能在那一条里。挪了东西跑 [papers.test.mjs](../prototypes/lighthouse/evidence/papers.test.mjs)，它用真桌子和真手查纸有没有叠着、伸出桌沿，写字时碰不碰笔座。
+- **手机和平板**拿到手以后怎么举、怎么收在 [device.mjs](../prototypes/lighthouse/motion/device.mjs)，戳她的反应在 [poke.mjs](../prototypes/lighthouse/motion/life/poke.mjs)。
 - **坐着、躺着看平板**的身子和被子在 [window.mjs](../prototypes/lighthouse/motion/life/window.mjs) 的 `windowView` 和 [bed.mjs](../prototypes/lighthouse/motion/life/bed.mjs) 的 `view`。平板放哪由里面的 `desk` 定，`tilt` 是放平多少，`lift` 是抬高，`out` 是离身子多远。手从撑着的地方送到平板边上走 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs) 的 `handover`。改完跑 [roam.test.mjs](../prototypes/lighthouse/evidence/gait/roam.test.mjs)，它查平板拿没拿稳、手臂绷没绷直、有没有穿衣服和被子、半路叫走时关节跳不跳。
 - **走路和小跑**分四处。落脚点、步长和身子起伏在 [walk.mjs](../prototypes/lighthouse/motion/walk.mjs)，脚跟先着地再滚到前掌在 [stride.mjs](../prototypes/lighthouse/motion/stride.mjs)，手臂在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)，胯、肩和裙摆在 [index.mjs](../prototypes/lighthouse/motion/index.mjs)。捧着平板走用 `amble`，步子小，身子放稳。手臂摆动的节奏在 [gait.mjs](../prototypes/lighthouse/motion/gait.mjs)，取自 Quaternius 的 [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)（CC0），她的短臂和大裙摆另定了平均位置。
 - **头发**分两部分。刘海、鬓角和呆毛是人物模型自带的，随头晃在 [fringe/sway.mjs](../prototypes/lighthouse/portrait/fringe/sway.mjs)。背后的半扎、两侧的大卷、耳下两绺和蝴蝶结单独放在 `hair.glb`，代码在 [portrait/hair/](../prototypes/lighthouse/portrait/hair/index.mjs)，只有画室用，桌面挂件的头发不经过这里。软硬、轻重和走动时的风是 [springs.mjs](../prototypes/lighthouse/portrait/hair/springs.mjs) 开头的几行数，由开源的 [three-vrm](https://github.com/pixiv/three-vrm) 弹簧骨（MIT）推动。颜色和反光在 [paint.mjs](../prototypes/lighthouse/portrait/hair/paint.mjs)。想换发型、长短或粗细，改[做头发的脚本](../prototypes/lighthouse/portrait/hair/build/README.md)里的数，重做一遍模型。
@@ -98,6 +123,12 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 - **手指怎么弯、怎么握东西**在 [apps/widget/hands/](../apps/widget/hands/shapes.mjs) 的手势表里，和桌面版共用，用[调手势的页面](blender/tripo/hands/README.md)改。
 - **垂在两侧的手**也在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)，`restHands` 管站着时两手放在哪和那几个小动作，`swingArms` 管走路和小跑。站着时手挨着裙边，跟着胯一起转。胳膊垂下或往后摆时，腰后的飘带和裙侧会让开，在 [ribbon.mjs](../prototypes/lighthouse/motion/life/ribbon.mjs)。
 - 改完姿势跑四组测试。[stride.test.mjs](../prototypes/lighthouse/evidence/gait/stride.test.mjs) 查步子迈多大、脚跟先着地、身子不顿、改道时手不猛甩，[skirt.test.mjs](../prototypes/lighthouse/evidence/gait/skirt.test.mjs) 查腿有没有从裙子里钻出来，[arms.test.mjs](../prototypes/lighthouse/evidence/arms.test.mjs) 查两手离身子多远、有没有穿裙子，[wrist.test.mjs](../prototypes/lighthouse/evidence/wrist.test.mjs) 查摸小鲸、举稿子、翻绘本时手腕有没有折过头。数字只能防倒退，自然不自然要连着看画面。
+- **平板和手机什么时候去拿、放到哪**在 [belongings.mjs](../prototypes/lighthouse/activity/belongings.mjs)，机会有多大、几点开始收拾都是文件开头的数。
+- **屋里能放东西的地方**在 [places.mjs](../prototypes/lighthouse/activity/places.mjs)，一处写一段：东西的位置和朝向，她站多远，弯腰弯多少。两只小木架照着这里的位置搭，在 [stands.mjs](../prototypes/lighthouse/studio/stands.mjs)。床单是鼓的，搁在床沿的东西用 `tilt` 照布面放斜。加了新的一处，[模型测试](../prototypes/lighthouse/art/verify/assembly.test.mjs)会查东西有没有悬空或陷进家具。
+- **拿、放、掏和揣**的快慢在 [handling.mjs](../prototypes/lighthouse/motion/handling.mjs)，弯腰在 [reach.mjs](../prototypes/lighthouse/motion/life/reach.mjs)。东西始终是同一件，先定它在哪，手再按它身上的握点跟过去。坐下和躺下时平板怎么让开，由飘窗和床的 `roomy`（怀里放得下）、`spare`（右手腾得开）和 `desk` 里的 `cup`、`elbows`（手腕和胳膊肘）定。改完跑 [handling.test.mjs](../prototypes/lighthouse/evidence/handling.test.mjs)，它查东西是不是等手捏住才动、放得准不准、一路上手腕歪没歪。
+- **围裙上的小兜**在 [pouch.mjs](../prototypes/lighthouse/portrait/pouch.mjs)：兜口在哪、多宽多深、鼓多高都是开头几个数，针脚和影子照同样的数画。她坐下、躺下时裙子会按层重新叠过，小兜的 `loft` 记着每一点要比围裙高多少，缝边不动，往里才松开。改了裙子、坐姿或步态，跑 [pouch.test.mjs](../prototypes/lighthouse/evidence/pouch.test.mjs)，它查小鲸鱼有没有被围裙盖住、兜边有没有翘起来。
+- **弯腰时的围裙**在 [apron.mjs](../prototypes/lighthouse/portrait/apron.mjs)。原模型的围裙整片跟着胯走，弯腰时会贴到腿上，底下的蓝裙从花边里顶出来，所以多接了一根骨头，让它照样往下垂。从家具跟前退开的那半步，[walk.mjs](../prototypes/lighthouse/motion/walk.mjs) 让身子先往后让，围裙才不会荡到平板上。抱着平板走时，[device.mjs](../prototypes/lighthouse/motion/device.mjs) 的 `against` 照小兜过来的快慢让平板提前斜开。改了这几处或步态，也跑 [handling.test.mjs](../prototypes/lighthouse/evidence/handling.test.mjs)，它查蓝裙有没有露到围裙外面、布有没有从平板里穿过去。
+- **坐下、起身时的裙子**在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。大腿还斜着往下时，前片贴着大腿的斜度垂，放平了才摊到膝上。同一套算法在着色器和脚本里各有一份，要一起改。改完跑 [hem.test.mjs](../prototypes/lighthouse/evidence/hem.test.mjs)，它查裙边有没有自己往上掀、大腿有没有露出来。
 - **镜头**在 [camera.mjs](../prototypes/lighthouse/camera.mjs) 的 `presets`，`device` 是看手机和平板时的近景。
 - **陈设和鲸鱼**用 Blender 分区重建，见[样屋说明](../prototypes/lighthouse/README.md#blender-建模)。软墩上的鲸鱼是[蓝鲸版](../prototypes/lighthouse/blue-whale/README.md)。
 
@@ -118,4 +149,17 @@ node --test "prototypes/lighthouse/**/*.test.mjs"
 - **打包后的应用**：用 `npm run dist` 打出 arm64 应用，再把里面的代码和素材放进同版本的 Linux Electron 33.4.11 打开。看过进屋、捧平板看视频、翻译到一半进屋、递稿、夜里睡着、成长条、笔记本、戳她，以及 960 到 320 像素宽的窗口。
 - **源码目录**：另看过接稿到递稿、来信和回信、分享、捧平板、睡觉和叫醒，以及藏起窗口 31 秒后重开。
 
-**在 Mac 上只开过用假数据的试用版，没有量过实际帧率、耗电和长时间运行。**
+2026-12-23 装到了 Mac 上，也在那台 Mac（M4）上量过画一帧要多久。画面 1814×1157，桌面挂件同时在跑，每项量两遍，单位是毫秒，16.6 以下就是 60 帧：
+
+| 她在做什么 | 直接画 | 先画远近 |
+| --- | --- | --- |
+| 站着 | 19.4 | 10.4 |
+| 近看 | 19.4 | 9.6 |
+| 走着 | 19.1 | 10.4 |
+| 窗边看书 | 15.7 | 9.4 |
+| 睡着 | 21.9 | 10.7 |
+| 写译稿 | 24.9 | 10.9 |
+
+真的打开画室，让她走一圈、小跑一圈，屏幕每次刷新都画上了，稳 60 帧。歇着时按设计是 30 帧（[pace.mjs](../prototypes/lighthouse/pace.mjs)）。量的时候锁着屏，没有人在用电脑。
+
+耗电和长时间运行还没有量过。睡着时有约 10 毫秒花在脚本里，大半在算被子和手的形状，再省要从 [quilt.mjs](../prototypes/lighthouse/motion/studio/quilt.mjs) 和 [fold.mjs](../prototypes/lighthouse/motion/life/fold.mjs) 下手。

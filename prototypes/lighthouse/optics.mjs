@@ -1,6 +1,7 @@
 // 全部画面来自同一场景。先存线性光和真实深度，再由附近表面的距离、朝向估算间接光遮蔽。
 // 半分辨率计算遮蔽与亮源，显示时按深度重新采样，避免把桌沿的影子拖到窗外。
 import * as T from 'three'
+import {depthFirst} from './depth-first.mjs'
 const vertex=`
 varying vec2 coord;
 void main(){
@@ -113,6 +114,7 @@ export function optics(renderer,scene,camera) {
   const horizontal=pass(blur,{glow:{value:near.texture},axis:{value:ax}})
   const vertical=pass(blur,{glow:{value:h.texture},axis:{value:ay}})
   const canvas=pass(output,{nearby:{value:near.texture},halo:{value:v.texture}})
+  const draw=depthFirst(renderer,scene,camera)
   renderer.info.autoReset=false
   let ready=false
   renderer.domElement.addEventListener('webglcontextrestored',()=>{ready=false})
@@ -130,7 +132,7 @@ export function optics(renderer,scene,camera) {
     renderer.setRenderTarget(main)
     // 同一渲染目标下预编译一次，包括开场由近墙遮住的材质。
     if(!ready){renderer.compile(scene,camera);ready=true}
-    renderer.render(scene,camera)
+    draw()
     ambient(near);horizontal(h);vertical(v);canvas(null)
   }
 }

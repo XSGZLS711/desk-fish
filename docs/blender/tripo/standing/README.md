@@ -63,7 +63,7 @@
 
 [正面](views/front.png) · [朝画面左侧](views/left.png) · [朝画面右侧](views/right.png) · [背面](views/back.png)
 
-四张图均为 1122 × 1402，按 Tripo 上传栏的人像朝向命名。基于项目[立绘](../../../img/jiujiu-tablet-study.png)与[原站姿设定](../../../../apps/widget/assets/sprites-v2/idle.png)绘制。手里不放平板，双手向外展开，双脚直立留缝。后发盖住肩袖，只露出手腕和手，侧面露出长发和裙摆之间的空间。深蓝色波浪形鳍耳是唯一的一对耳朵。
+四张图均为 1122 × 1402，按 Tripo 上传栏的人像朝向命名。基于项目[立绘](../../../img/jiujiu-tablet-study.png)与[原站姿设定](../../../img/classic/sprites-v2/idle.png)绘制。手里不放平板，双手向外展开，双脚直立留缝。后发盖住肩袖，只露出手腕和手，侧面露出长发和裙摆之间的空间。深蓝色波浪形鳍耳是唯一的一对耳朵。
 
 ## 鲸鱼平板
 

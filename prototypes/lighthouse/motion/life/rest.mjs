@@ -74,7 +74,7 @@ export function landing(shoe,end,yaw,pitch,u,h=.09){
  pos.y+=h*sin(u*PI)
  return {position:pos,yaw:mix(shoe.yaw,yaw,u),pitch:mix(shoe.pitch,pitch,u)}
 }
-// 躺着看困了，先收平板，再在这段时间里拉上被子合眼。
+// 躺着看困了，平板落回怀里，过一会儿才合上眼。手里有东西就不翻身，也不拉被子。
 const nod=[.52,2.55]
 export function restCycle(layout,actions){
  let s=null
@@ -105,8 +105,8 @@ export function restCycle(layout,actions){
      if(end<stop)({tick,elapsed,land}=interruptStep(end,t,r.landings,s.site))
      else {elapsed=stop-tick;tick=Math.max(stop,tick)}
    }
-   const view=s.tablet?1-phase(t-(s.nap??Infinity),...nod):0
-   const pose=r.body(Math.max(tick,0),rest,fade,layout,s.variant,exiting,t>=end?phase(t-end,0,.49):0,view)
+   const doze=s.tablet?phase(t-(s.nap??Infinity),...nod):0
+   const pose=r.body(Math.max(tick,0),rest,fade,layout,s.variant,exiting,t>=end?phase(t-end,0,.49):0,+s.tablet,doze)
    pose.routine=r
    pose.enter=tick;pose.restAge=rest;pose.fade=fade
    pose.returning=t>=end;pose.at=Math.max(tick,0)

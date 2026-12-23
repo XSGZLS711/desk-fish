@@ -5,7 +5,6 @@ import { home } from './quiet.mjs'
 import { smallActions } from './routine.mjs'
 import { swaying } from './sway.mjs'
 import { track } from './track.mjs'
-import { idleActionDelay } from '../lib/sprites.mjs'
 
 const { max, min, floor, sin, cos, exp, sqrt, PI } = Math
 
@@ -440,7 +439,7 @@ export function idlingDemo() {
 // 闲下来一到三分钟后来一个小动作。换了活动、被点到或刚做完一个，都重新等，不会连着来两次同样的。
 // 手垂着时做要用手的，叠着或背着时做不用手的，手不用为了一个小动作放下来又收回去。
 export function idler(random = Math.random) {
-  const delay = () => idleActionDelay(random) / 1000
+  const delay = () => 60 + 120 * random()
   let act = null, done = null, since = 0, stand = 0, last, wait = delay()
   const seed = floor(random() * 1000)
   function start(name) {

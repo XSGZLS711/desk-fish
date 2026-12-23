@@ -48,6 +48,7 @@ for(const [i,[site,cut,again,third,normal]] of transitions.entries()){
        assert.equal(w.reenter.offset,stops[site])
        assert.ok(!normal&&!third&&!joined&&reenter===site)
        assert.equal(w.seated,false)
+       assert.equal(w.returning,false,'可以重新坐下时不再算在起身')
        assert.ok(!w.cover?.weight&&!w.book?.turn)
        if(site==='window')assert.ok(w.book.position.distanceTo(new T.Vector3(...layout.contact.book.hinge))<1e-5)
        assert.ok(pen.position.distanceTo(dock)<1e-5)

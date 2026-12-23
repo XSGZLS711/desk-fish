@@ -26,3 +26,21 @@ for(const name of ['bed','window'])for(const [w,h] of [[1120,760],[890,600],[540
      assert.deepEqual(shot(studioCamera,name,w,h,...args).params,shot(before,name,w,h,...args).params)
  })
 }
+test('镜头绕到家具背后会切开它看里面，她正要去那儿拿东西、放东西时留着',()=>{
+ for(const key of ['bed','desk']){
+   const object=new T.Group(),c=new T.PerspectiveCamera(48,1,.025,160),photo=studioCamera(c,[],[{object,key}],new T.Group())
+   const state={x:0,z:.4,age:0},hidden=[]
+   photo.go('home')
+   for(let i=0;i<24;i++){
+     photo.adjust(Math.PI/12,0,1)
+     for(let k=0;k<90;k++)photo.frame(1/60,1.5,state)
+     if(object.visible)continue
+     hidden.push(i)
+     photo.frame(1/60,1.5,{...state,using:key})
+     assert.equal(object.visible,true,key)
+     photo.frame(1/60,1.5,{...state,using:key==='bed'?'desk':'bed'})
+     assert.equal(object.visible,false,'只留她要去的那一件')
+   }
+   assert.ok(hidden.length>2,key+' 转一圈应当有几个角度切开')
+ }
+})

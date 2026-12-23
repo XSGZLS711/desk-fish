@@ -1,4 +1,4 @@
-// 打包时有没有私有三维素材：齐全、全缺、只还原了一部分；灯塔房间的代码带得全不全；经典原画版的包运行时不去碰三维。
+// 打包时私有三维素材缺一个都不给打；灯塔房间的代码带得全不全；没有素材的公开检出跑起来会说清楚。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MODELS, missingModels } from '../lib/models.mjs'
-import { copyModels, edition, lighthouseFiles } from '../scripts/dist.mjs'
+import { checkModels, copyModels, lighthouseFiles } from '../scripts/dist.mjs'
 import { main, read, renderer } from './harness.mjs'
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url))
@@ -21,15 +21,15 @@ function sandbox(t) {
   return { dir, put }
 }
 
-test('素材全缺时打经典原画版，齐全时打三维版，只有一部分时报错并点名', t => {
+test('素材缺一个都不给打包，并点名缺了哪些', t => {
   const { dir, put } = sandbox(t)
-  assert.deepEqual(edition(dir), { full: false, missing: MODELS.map(m => m.source) })
-  put(MODELS[0])
-  assert.throws(() => edition(dir), /不完整.*phone\.glb.*laptop\.glb.*bay\.glb.*fringe\.glb.*hair\.glb.*oak\.jpg/)
+  assert.throws(() => checkModels(dir), /不完整.*jiujiu-h35\.glb.*phone\.glb.*bay\.glb.*oak\.jpg/)
   MODELS.slice(1).forEach(m => put(m))
-  assert.deepEqual(edition(dir), { full: true, missing: [] })
+  assert.throws(() => checkModels(dir), /缺少 docs\/blender\/tripo\/standing\/jiujiu-h35\.glb。/)
+  put(MODELS[0])
+  checkModels(dir)
   put(MODELS[3], '')
-  assert.throws(() => edition(dir), /缺少 prototypes\/lighthouse\/studio\/models\/bay\.glb。/, '空文件也算缺')
+  assert.throws(() => checkModels(dir), /缺少 prototypes\/lighthouse\/studio\/models\/bay\.glb。/, '空文件也算缺')
 })
 
 test('模型复制到运行时读取的位置，少一个能查出来', t => {
@@ -71,28 +71,15 @@ test('灯塔房间进包后，每个模块引用的文件都在包里或在挂�
   }
 })
 
-const mount = (packaged) => {
-  const sent = []
-  const ui = renderer()
-  const app = main({ time: ui.time, send: (channel, value) => sent.push([channel, value]) }, undefined, { packaged })
-  app.run('refreshTray = () => {}; win.isVisible = () => true; Menu = { buildFromTemplate: items => items }')
-  return { app, desk: () => sent.filter(([channel]) => channel === 'fish:desk').map(([, value]) => value) }
-}
-
-test('经典原画版不启动三维，也不改用户选过的形象', () => {
-  const { app, desk } = mount({ models: false })
-  app.run('pushDesk(undefined, true)')
-  assert.deepEqual(desk().map(m => m.enabled), [false])
-  assert.equal(app.run('useDesk'), true)
-  assert.equal(app.handlers['fish:room-config']().has3d, false)
-  const look = app.run('buildMenu()').find(item => item.label === '桌面形象').submenu
-  assert.deepEqual(Array.from(look, item => [item.checked, item.enabled]), [[false, false], [true, false]])
-})
-
-test('带模型的包照常用三维', () => {
-  const { app, desk } = mount({ models: true })
-  app.run('pushDesk(undefined, true)')
-  assert.equal(desk().at(-1).enabled, true)
-  assert.equal(desk().at(-1).packaged, true)
-  assert.equal(app.handlers['fish:room-config']().has3d, true)
+test('没有素材的检出也能跑，菜单说明缺什么，房间页也知道', () => {
+  for (const models of [false, true]) {
+    const app = main(renderer(), undefined, { models })
+    app.run('refreshTray = () => {}; win.isVisible = () => true; Menu = { buildFromTemplate: items => items }')
+    assert.equal(app.handlers['fish:room-config']().has3d, models)
+    app.handlers['fish:desk-ready']({ sender: app.run('win.webContents') }, false)
+    const labels = () => Array.from(app.run('buildMenu()'), item => item.label)
+    assert.ok(labels().includes(models ? '三维画面中断了，正在重试' : '没有三维素材，见 docs/ASSETS.md'))
+    app.handlers['fish:desk-ready']({ sender: app.run('win.webContents') }, true)
+    assert.ok(!labels().some(label => /三维/.test(label)))
+  }
 })

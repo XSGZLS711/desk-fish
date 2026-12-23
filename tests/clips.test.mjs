@@ -5,21 +5,19 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ANIM_CANVAS, SPRITE_NAMES, animNames, animSpec } from '../apps/widget/lib/sprites.mjs'
+import { ANIM_CANVAS, ANIM_DIR, ANIM_SEGMENT_POSES, IDLE_ACTIONS, SPRITE_DIR, SPRITE_NAMES, animNames, animSpec, poseRect } from '../tools/clips/lib/sprites.mjs'
 import { parseSsim, parsePsnr, parseRate, pngSize, vp9Args, findFfmpeg, requireFfmpeg } from '../tools/clips/lib/media.mjs'
 import {
   toGray, chromaKey, chromaKeyFrame, sampleBackground, alphaBox, touchedEdges, overBackground, mix, easeWeights, searchRect, rectCost,
   cropPixels, unionBox, frameRanges, sideBySide, KEY_DEFAULTS,
 } from '../tools/clips/lib/frames.mjs'
-import { WIDGET_DIR } from '../tools/clips/lib/cli.mjs'
+import { REPO_ROOT } from '../tools/clips/lib/cli.mjs'
 import { GREEN, CANVAS_IN_GREEN, canvasCrop, poseInCanvas, poseInGreen, correctCrop, pasteRgba, animDecodeFilter, greenArgs } from '../tools/clips/lib/anim-canvas.mjs'
 import { sections, listItems, splitNotes, animPrompt, PROMPTS_DIR } from '../tools/clips/lib/prompts.mjs'
 import { parseHue, greenRatio, judge as judgeAnim } from '../tools/clips/anim.mjs'
 import { parseSize, parseShift, driftFilter } from '../tools/clips/fake.mjs'
-import { mediaFiles } from '../apps/widget/scripts/dist.mjs'
 
 // 动画素材链（tools/clips/）：纯函数直接测；最后一段在有 ffmpeg（带 libvpx-vp9）时用假片子把整条链跑一遍。
-// 打包清单另用临时素材目录，核对未完成片排除，并检查真实素材都是认得的动画名。
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 // ───────── ffmpeg 输出解析、编码参数 ─────────
@@ -33,7 +31,7 @@ test('clips media: parse ffmpeg ssim/psnr/rate output, read PNG size, VP9 args c
   assert.equal(parseRate('30000/1001').toFixed(3), '29.970')
   assert.equal(parseRate('24/1'), 24)
   assert.equal(parseRate('0/0'), null)
-  assert.deepEqual(pngSize(path.join(WIDGET_DIR, 'assets/sprites-v2/idle.png')), { width: 328, height: 406 })
+  assert.deepEqual(pngSize(path.join(REPO_ROOT, SPRITE_DIR, 'idle.png')), { width: 328, height: 406 })
   const opaque = vp9Args({ input: '-', width: 1536, height: 1024, fps: 24, out: 'x.webm' }).join(' ')
   assert.match(opaque, /libvpx-vp9/)
   assert.match(opaque, / -an /, '无音轨')
@@ -144,7 +142,7 @@ test('clips anim: the canvas sits in the green frame where the prompt says (feet
   assert.deepEqual(canvasCrop(), { x: 624, y: 78, w: 672, h: 840 })
   assert.deepEqual({ ...CANVAS_IN_GREEN }, { x: 624, y: 78, scale: 1.4 })
   for (const pose of SPRITE_NAMES) {
-    const size = pngSize(path.join(WIDGET_DIR, 'assets/sprites-v2', `${pose}.png`))
+    const size = pngSize(path.join(REPO_ROOT, SPRITE_DIR, `${pose}.png`))
     const c = poseInCanvas(size.width, size.height)
     const g = poseInGreen(size.width, size.height)
     assert.equal(c.y + c.h, ANIM_CANVAS.height, `${pose} 贴底`)
@@ -214,17 +212,33 @@ test('clips prompts: assembled prompts carry the shared rules and frame descript
   assert.throws(() => animPrompt({ name: 'nope', start: 'idle', end: 'idle' }), /没有「nope」这一段/)
 })
 
-test('clips dist: media files are the .webm in assets/anim, unfinished .part.webm left out', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-fish-dist-'))
-  try {
-    fs.mkdirSync(path.join(tmp, 'assets/anim'), { recursive: true })
-    for (const f of ['idle.webm', 'sleep.webm.part.webm', 'source.mp4', '.gitkeep']) fs.writeFileSync(path.join(tmp, 'assets/anim', f), '')
-    assert.deepEqual(mediaFiles(tmp), ['assets/anim/idle.webm'])
-    assert.deepEqual(mediaFiles(path.join(tmp, 'nope')), [])
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
-  // 仓库里提交的片子（真片子才提交，假片子别提交）：得是认得的动画名
-  const known = new Set(animNames())
-  for (const f of mediaFiles()) assert.ok(known.has(path.basename(f, '.webm')), `${f}：不认得的动画名`)
+test('clips names: every name has the right first/last pose, bad names throw, committed files are known', () => {
+  const names = animNames()
+  assert.equal(new Set(names).size, names.length, '名字不重复')
+  for (const pose of SPRITE_NAMES) {
+    assert.deepEqual(animSpec(pose), { name: pose, kind: 'loop', loop: true, start: pose, end: pose })
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, SPRITE_DIR, `${pose}.png`)), pose)
+  }
+  for (const pose of ANIM_SEGMENT_POSES) {
+    assert.deepEqual(animSpec(`${pose}-in`), { name: `${pose}-in`, kind: 'in', loop: false, start: 'idle', end: pose })
+    assert.deepEqual(animSpec(`${pose}-out`), { name: `${pose}-out`, kind: 'out', loop: false, start: pose, end: 'idle' })
+  }
+  for (const action of IDLE_ACTIONS) assert.deepEqual(animSpec(`idle-${action}`), { name: `idle-${action}`, kind: 'action', loop: false, start: 'idle', end: 'idle' })
+  for (const bad of ['', 'nope', 'done-in', 'idle-in', 'sleep-loop', 'idle-dance', 'Idle', '../idle', 'idle.webm']) {
+    assert.throws(() => animSpec(bad), /不认识的动画名/, bad)
+  }
+  // 真片子才提交，假片子别提交：得是认得的动画名
+  for (const f of fs.readdirSync(path.join(REPO_ROOT, ANIM_DIR))) if (f.endsWith('.webm')) assert.ok(names.includes(path.basename(f, '.webm')), f)
+})
+
+test('clips canvas: poseRect puts a sprite at the bottom centre of the box, contained', () => {
+  const idle = poseRect(328, 406)
+  assert.equal(idle.height, 500)
+  assert.equal(idle.y, 100)
+  assert.ok(Math.abs(idle.x + idle.width / 2 - 240) < 1e-9, '水平居中')
+  const wide = poseRect(1000, 500)
+  assert.equal(wide.width, 480)
+  assert.equal(wide.y + wide.height, 600, '贴底')
 })
 
 // ───────── 命令行 ─────────

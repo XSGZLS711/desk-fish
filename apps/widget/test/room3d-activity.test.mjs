@@ -203,9 +203,9 @@ test('进度满格和旧任务回调不能代替当前任务的输出或落座',
   p.report('complete')
   const next = p.current()
   assert.notEqual(old.id, next.id)
-  const phases = p.events('fish:writing-phase').length
+  const phases = p.events('fish:progress').length
   a.progress({ stage: '旧任务', percent: 50 })
-  assert.equal(p.events('fish:writing-phase').length, phases)
+  assert.equal(p.events('fish:progress').length, phases)
   p.win.webContents.send('room:activity', previous)
   assert.deepEqual(p.current(), next, '旧稿的成功通知不得结束新稿')
   await b.finish()

@@ -1,13 +1,18 @@
-// 写译稿的先后和笔尖走过的路。只推演时钟和坐标，不载入模型，不读真的译稿。
+// 写译稿的先后、笔尖走过的路，和桌上几张纸各在哪。只推演时钟和坐标，不载入模型，不读真的译稿。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import '../alias.mjs'
-const {writer,tipAt}=await import('./draft.mjs')
+// 信头和字画在画布上。这里只量位置，画笔落空即可。
+const brush=new Proxy({},{get:()=>()=>{},set:()=>true})
+globalThis.document={createElement:()=>({getContext:()=>brush})}
+const T=await import('three')
+const {writer,tipAt,markAt,onDesk,manuscript}=await import('./draft.mjs')
+const {papers,finished}=await import('../../art/workbench/papers.mjs')
 const dt=1/60,idle={age:0,ink:0}
 const job=(activity,id=4)=>({activity,id})
 
-function sitting(star=idle) {
-  const pen=writer(),frames=[]
+function sitting(star=idle,desk) {
+  const pen=writer(desk),frames=[]
   let time=0
   const go=(want,done,limit=70)=>{
     for(let i=0;i<limit*60;i++) {
@@ -130,4 +135,104 @@ test('画星星时来了译稿，从笔停下的地方接过去，不回笔座�
   const down=drawing.go(job('translate'),s=>s.mix===1)
   assert.ok(down.time<1)
   for(let i=1;i<drawing.frames.length;i++)assert.ok(drawing.frames[i].mix-drawing.frames[i-1].mix<.04)
+})
+
+test('写到一半离开，那一页留在本子上。还是同一份就接着写，换了一份先翻过去，写好的一张不少',()=>{
+  const desk=onDesk(),first=sitting(idle,desk)
+  first.wait(9,job('translate'))
+  const left=first.go(null,s=>!s.busy).page
+  assert.deepEqual([desk.pages,desk.page.id,left.row],[0,4,1])
+  // 起身、坐回来，是同一份。
+  const again=sitting(idle,desk),sat=again.wait(dt,job('translate')).page
+  assert.deepEqual([sat.row,sat.u],[left.row,left.u],'本子上还是走的时候那些字')
+  again.go(job('translate'),s=>s.page.row===3)
+  assert.ok(again.frames.every(s=>!s.turn&&!s.pages),'没写完的不翻页')
+  again.go(null,s=>!s.busy)
+  // 再坐回来，换了一份。
+  const other=sitting(idle,desk),turned=other.go(job('translate',5),s=>s.turn>0)
+  assert.deepEqual([turned.pages,turned.page.row,turned.ready],[0,3,false])
+  const fresh=other.go(job('translate',5),s=>s.page.kind==='write')
+  assert.deepEqual([fresh.pages,fresh.page.row],[1,0])
+  other.go(job('deliver',5),s=>!s.busy&&s.pages===2)
+  assert.equal(desk.page,null,'交出去的那页收走了，本子上是空白的一页')
+  // 看原稿、想词的半路停下，下回直接换行，不倒回去重看一遍。
+  const pause=onDesk(),looking=sitting(idle,pause)
+  looking.go(job('translate'),s=>s.page.check>.5)
+  looking.go(null,s=>!s.busy)
+  assert.equal(sitting(idle,pause).go(job('translate'),s=>s.age>=2.68-1e-6).page.kind,'back')
+})
+
+test('闲着时画的星星在段末空出来的地方，上下几行字都碰不到它',()=>{
+  const star=Array.from({length:121},(_,i)=>markAt(i/120))
+  assert.ok(star[0].distanceTo(star.at(-1))<1e-6,'首尾接上')
+  const {go,frames}=sitting()
+  go(job('translate'),s=>s.turn>0,40)
+  const ink=frames.filter(s=>s.page.kind==='write'&&s.mix===1)
+  const near=ink.reduce((best,{tip})=>star.reduce((best,p)=>Math.min(best,Math.hypot(p.x-tip.x,p.z-tip.z)),best),1)
+  assert.ok(near>.0022,'离最近的字 '+(near*1000).toFixed(1)+' 毫米，笔画有一毫米半宽')
+})
+
+// 桌面上一张纸的四个角。
+const corners=({x,z,yaw,w=papers.pad.w,d=papers.pad.d})=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>
+  [x+u*w/2*Math.cos(yaw)+v*d/2*Math.sin(yaw),z-u*w/2*Math.sin(yaw)+v*d/2*Math.cos(yaw)])
+// 两张纸离多远，重叠时是负数。顺着各自的边把两张都投下来看。
+function between(a,b) {
+  const [p,q]=[a,b].map(corners)
+  return Math.max(...[p,q].flatMap(shape=>[0,1].map(i=>{
+    const x=shape[i+1][0]-shape[i][0],z=shape[i+1][1]-shape[i][1],l=Math.hypot(x,z)
+    const [m,n]=[p,q].map(s=>s.map(c=>(c[0]*x+c[1]*z)/l))
+    return Math.max(Math.min(...n)-Math.max(...m),Math.min(...m)-Math.max(...n))
+  })))
+}
+test('画、本子、原稿和写好的一摞各有各的地方，不叠在一起',()=>{
+  const all={...papers,finished},names=Object.keys(all)
+  for(const [i,a] of names.entries())for(const b of names.slice(i+1)) {
+    assert.ok(between(all[a],all[b])>-.0005,a+' 和 '+b+' 叠了 '+(-1000*between(all[a],all[b])).toFixed(1)+' 毫米')
+  }
+})
+
+test('写好的一页从本子上起，落到那一摞上。哪一张纸、哪一个字都不凭空出来，也不凭空不见',()=>{
+  const desk=onDesk(),table=new T.Group(),letter=manuscript(table),{go,wait,frames}=sitting({age:2.68,ink:1},desk)
+  const find=name=>{const found=[];table.traverse(o=>{if(o.name===name)found.push(o)});return found}
+  const always=find('译稿和原稿')[0].children.filter(o=>o.geometry.type==='BoxGeometry')
+  const leaves=find('写好的一页'),[heap]=find('写好的一摞'),[star]=find('稿纸上的星'),[text]=find('译稿上的字')
+  assert.deepEqual([always.length,leaves.length],[3,2],'本子一本，原稿两张')
+  const from=[papers.pad.x,.4102,papers.pad.z],flat=o=>o.position.toArray()
+  const apart=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]))
+  let before=leaves.map(()=>null),written=0,drawn=0
+  const check=state=>{
+    letter.update(state,Math.max(desk.star,state.ink))
+    assert.ok([...always,...leaves,heap].every(o=>!o.material.transparent&&o.material.opacity===1),'纸不变淡')
+    assert.ok(always.every(o=>o.visible))
+    const now=leaves.map(o=>o.visible?flat(o):null),at=state.time.toFixed(2)+' 秒 '
+    for(const [i,p] of now.entries()) {
+      const was=before[i],other=now[1-i]
+      if(p&&was)assert.ok(apart(p,was)<.02,at+'这一页跳了 '+(1000*apart(p,was)).toFixed(0)+' 毫米')
+      if(p&&!was)assert.ok(apart(p,from)<.001,at+'新的一页要从本子上揭起来')
+      if(!p&&was)assert.ok(other&&apart([other[0],other[2]],[was[0],was[2]])<.001&&other[1]>was[1]-1e-6,at+'只有被上面那张盖住才看不见')
+    }
+    // 字和星星只在那一页离开本子时一起走。
+    const leaving=now.some((p,i)=>p&&!before[i]),{count}=text.geometry.drawRange,mark=star.geometry.drawRange.count
+    if(!leaving)assert.ok(count>=written&&mark>=drawn,at+'字和星星不能自己没了')
+    if(leaving)assert.deepEqual([count,mark],[0,0],'揭走的那一页带着字和星星')
+    before=now;written=count;drawn=mark
+  }
+  const watch=(want,done,limit)=>{const start=frames.length;const end=go(want,done,limit);frames.slice(start).forEach(check);return end}
+  watch(job('translate'),s=>s.pages===3,120)
+  watch(job('deliver'),s=>!s.busy,20)
+  assert.deepEqual([desk.pages,before.filter(Boolean).length,heap.visible],[4,1,true])
+  assert.ok(apart([before.find(Boolean)[0],before.find(Boolean)[2]],[finished.x,finished.z])<.001)
+  // 又写了几行走开。没有译稿的钟了，桌上还是这些。画面收回再打开，也照这样摆出来。
+  watch(job('translate',5),s=>s.page.row===2&&s.mix===1,30)
+  watch(null,s=>!s.busy,20)
+  const seen=()=>[...leaves,heap].map(o=>o.visible&&[...flat(o),o.scale.y])
+  const last=seen()
+  letter.update(undefined,0)
+  assert.deepEqual(seen(),last)
+  const other=new T.Group(),same=[]
+  manuscript(other,desk)
+  other.traverse(o=>{if(o.isMesh)same.push(o)})
+  const again=name=>same.filter(o=>o.name===name)
+  assert.deepEqual(again('译稿上的字')[0].geometry.drawRange.count,written)
+  assert.deepEqual([...again('写好的一页'),...again('写好的一摞')].map(o=>o.visible&&[...flat(o),o.scale.y]),last)
 })

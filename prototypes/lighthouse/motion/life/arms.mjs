@@ -90,6 +90,16 @@ export function handover(rig,side,wrist,palm,amount){
  hand.quaternion.copy(fore.getWorldQuaternion(Q()).invert().multiply(keep))
  alignPalm(rig,side,1,wristRoll,foreRoll)
 }
+// 肘尖绕着肩和腕的连线往下收 angle 这么多，手腕的位置和手掌的朝向都不变。
+export function lowerElbow(rig,side,angle){
+ if(!angle)return
+ const upper=joint(rig,'UpperArm'+side),fore=joint(rig,'Forearm'+side),hand=joint(rig,'Hand'+side)
+ const keep=hand.getWorldQuaternion(Q())
+ const axis=hand.getWorldPosition(V()).sub(upper.getWorldPosition(V())).normalize()
+ const world=upper.getWorldQuaternion(Q()).premultiply(Q().setFromAxisAngle(axis,side==='L'?-angle:angle))
+ upper.quaternion.copy(upper.parent.getWorldQuaternion(Q()).invert().multiply(world))
+ hand.quaternion.copy(fore.getWorldQuaternion(Q()).invert().multiply(keep))
+}
 export function easeBend(rig,side,limit,weight){
  if(!weight)return
  const hand=joint(rig,'Hand'+side)
@@ -148,8 +158,8 @@ export function restHands(rig,p,a){
      const wrist=V(n*(.238-.003*breathe-.039*tug),.004+.003*settle+.042*tug,(n>0?.062:.070)-n*.009*settle+.057*tug)
      // 叠手的位置和桌面版同一份，那边从模型原点量，这里从胯量。
      const folded=place(side,grips[n>0?'foldOver':'foldUnder'])
-     // 房间里站着时胯会慢慢扭，比桌面多离开围裙 3 毫米，小臂才不会蹭进去。
-     wrist.lerp(folded.at.sub(rig.hip).multiplyScalar(rig.root.scale.x).add(V(0,.006*settle,.003)),touch)
+     // 围裙上缝着小兜，手机揣在里面时兜面又鼓出来一点，站着时胯还会慢慢扭。比桌面多离开 1 厘米，手和小臂才不会蹭进去。
+     wrist.lerp(folded.at.sub(rig.hip).multiplyScalar(rig.root.scale.x).add(V(0,.006*settle,.010)),touch)
      // 从裙侧收到身前要绕过撑开的裙摆，走直线会擦过围裙。左手绕得更远，合上、分开时不从右手里穿过去。
      wrist.addScaledVector(V(n*.35,.55,.80),(n>0?.075:.045)*Math.sin(Math.PI*touch))
      // 手掌顺着裙子的坡度略往外斜，指尖不会先戳到裙子。叠着时两只手掌也跟着胯转，不会互相错开。

@@ -9,11 +9,8 @@
  *    BabelDOC 本身不进包，仍然在本机 ~/Projects/Large_Projects/BabelDOC 里由 `uv run` 调用。
  * 2. 调 @electron/packager 打到 dist/啾啾-darwin-<arch>/啾啾.app；Info.plist 加 LSUIElement=true（没有 Dock 图标）。
  *
- * 动画素材跟着 assets/ 整个进包：挂件动画 assets/anim/*.webm（tools/clips/ 做出来的，见 docs/clips.md）。
- * 误放进 assets/ 的源视频（mp4/mov）和没编完的 *.part.webm 不进包；打完核对包里的 .webm 一个不少。
- *
- * 三维素材在私有仓 desk-fish-assets（docs/ASSETS.md）。都在就打三维版，连同灯塔房间的代码一起放进应用并逐个核对；
- * 一个都没有就警告并打只用经典原画的版本；只有一部分多半是没还原完，直接报错，免得悄悄打出降级的包。
+ * 三维素材在私有仓 desk-fish-assets（docs/ASSETS.md），连同灯塔房间的代码一起放进应用并逐个核对。
+ * 桌面上只有三维这一种画面，缺一个素材都直接报错，不打没有啾啾的包。
  *
  * @electron/packager 只在这里按需 import：CI 不装依赖，只对本文件 `node --check`。
  */
@@ -32,18 +29,13 @@ const ICON = path.join(WIDGET_DIR, 'assets', 'icon.icns') // 仓库里暂时没�
 const APP_NAME = '啾啾'
 const BUNDLE_ID = 'com.lucian.desk-fish.widget'
 const ARCHS = ['arm64', 'x64']
-/** 进包的动画目录（相对 apps/widget）。 */
-const MEDIA_DIRS = ['assets/anim']
 /** 灯塔房间的代码在挂件目录外面，进包后和 room/ 平级，由 room3d/controller.mjs 打开。 */
 const LIGHTHOUSE = 'prototypes/lighthouse'
 
-/** 打三维版还是经典原画版：{ full, missing }。素材只还原了一部分时抛错。 */
-export function edition(root = REPO_ROOT) {
+/** 三维素材缺一个都抛错。 */
+export function checkModels(root = REPO_ROOT) {
   const missing = missingModels(root, 'source')
-  if (missing.length && missing.length < MODELS.length) {
-    throw new Error(`三维素材不完整，缺少 ${missing.join('、')}。请按 docs/ASSETS.md 还原后再打包`)
-  }
-  return { full: !missing.length, missing }
+  if (missing.length) throw new Error(`三维素材不完整，缺少 ${missing.join('、')}。请按 docs/ASSETS.md 还原后再打包`)
 }
 
 function copyInto(buildPath, root, files) {
@@ -98,18 +90,6 @@ function copyTranslator() {
   console.log(`[dist] 翻译模块 → vendor/pdf-translate/（${copied.join('、')}）`)
 }
 
-/** 动画目录里要进包的 .webm（没编完的 *.part.webm 不算）。 */
-export function mediaFiles(root = WIDGET_DIR) {
-  const out = []
-  for (const dir of MEDIA_DIRS) {
-    const abs = path.join(root, dir)
-    if (!fs.existsSync(abs)) continue
-    for (const name of fs.readdirSync(abs).sort()) if (/\.webm$/i.test(name) && !/\.part\.webm$/i.test(name)) out.push(`${dir}/${name}`)
-  }
-  return out
-}
-
-
 async function loadPackager() {
   try {
     const mod = await import('@electron/packager')
@@ -121,17 +101,10 @@ async function loadPackager() {
 
 async function main() {
   const arch = parseArch(process.argv.slice(2))
-  let kind
-  try { kind = edition() } catch (err) { fail(err.message) }
-  const warnClassic = () => {
-    if (!kind.full) console.warn(`[dist] 警告：没有私有三维素材，这个包只用经典原画，没有三维啾啾和灯塔房间。要打三维版请先按 docs/ASSETS.md 还原：${kind.missing.join('、')}`)
-  }
-  warnClassic()
+  try { checkModels() } catch (err) { fail(err.message) }
   copyTranslator()
   const packager = await loadPackager()
-  const media = mediaFiles()
-  const room = kind.full ? lighthouseFiles() : []
-  console.log(`[dist] 动画：挂件 ${media.length} 段${media.length ? '' : '（还没有，挂件用静态图）'}`)
+  const room = lighthouseFiles()
   const icon = fs.existsSync(ICON) ? ICON : undefined
   console.log(`[dist] 图标：${icon ? path.relative(WIDGET_DIR, icon) : '没有 assets/icon.icns，用 Electron 默认图标'}`)
   console.log(`[dist] 开始打包 ${APP_NAME}.app（darwin/${arch}）…`)
@@ -145,7 +118,7 @@ async function main() {
     appCategoryType: 'public.app-category.utilities',
     platform: 'darwin',
     electronZipDir: process.env.DESK_FISH_ELECTRON_ZIP_DIR,
-    afterCopy: kind.full ? [({ buildPath }) => { copyModels(buildPath); copyInto(buildPath, REPO_ROOT, room) }] : [],
+    afterCopy: [({ buildPath }) => { copyModels(buildPath); copyInto(buildPath, REPO_ROOT, room) }],
     arch,
     icon,
     overwrite: true,
@@ -167,8 +140,7 @@ async function main() {
       /(^|\/)__pycache__(\/|$)/,
       /\.pyc$/,
       /(^|\/)\.DS_Store$/,
-      /\.(mp4|mov|m4v|mkv)$/i, // 误放进 assets/ 的 AI 源视频（素材链的输入，只要编好的 .webm）
-      /\.part\.webm$/i, // tools/clips 没编完的临时文件
+      /\.(mp4|mov|m4v|mkv)$/i, // 误放进来的源视频
     ],
     extendInfo: {
       LSUIElement: true, // 菜单栏常驻、没有 Dock 图标（main.mjs 里的 app.dock.hide() 是双保险）
@@ -182,20 +154,15 @@ async function main() {
     console.log(`[dist] 打好了：${path.relative(process.cwd(), app) || app}`)
     const vendored = path.join(app, 'Contents', 'Resources', 'app', 'vendor', 'pdf-translate', 'index.mjs')
     if (!fs.existsSync(vendored)) fail(`包里没找到翻译模块：${vendored}`)
-    const missing = media.filter((f) => !fs.existsSync(path.join(app, 'Contents', 'Resources', 'app', f)))
-    if (missing.length) fail(`包里少了动画：${missing.join('、')}`)
     const runtime = path.join(app, 'Contents/Resources/app')
-    if (kind.full) {
-      const lost = missingModels(runtime, 'packaged')
-      if (lost.length) fail(`包里少了模型：${lost.join('、')}`)
-      for (const { source, packaged } of room) {
-        const dest = path.join(runtime, packaged)
-        if (!fs.existsSync(dest) || !fs.readFileSync(dest).equals(fs.readFileSync(path.join(REPO_ROOT, source)))) fail(`灯塔房间的文件不一致：${packaged}`)
-      }
-      console.log(`[dist] 三维版：啾啾、手机、小电脑和灯塔房间的模型已装入应用，房间代码核对了 ${room.length} 个文件`)
+    const lost = missingModels(runtime, 'packaged')
+    if (lost.length) fail(`包里少了模型：${lost.join('、')}`)
+    for (const { source, packaged } of room) {
+      const dest = path.join(runtime, packaged)
+      if (!fs.existsSync(dest) || !fs.readFileSync(dest).equals(fs.readFileSync(path.join(REPO_ROOT, source)))) fail(`灯塔房间的文件不一致：${packaged}`)
     }
+    console.log(`[dist] 啾啾、手机、小电脑和灯塔房间的模型已装入应用，房间代码核对了 ${room.length} 个文件`)
   }
-  warnClassic()
   console.log('[dist] 试跑：open dist/*/啾啾.app；装成登录自启：bash mac/install-widget.sh')
 }
 

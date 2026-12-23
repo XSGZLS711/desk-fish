@@ -3,7 +3,9 @@ import {upholstery} from '../motion/upholstery.mjs'
 import * as T from 'three'
 import {staticSet,part} from '../art/studio/index.mjs'
 import {tableContact} from '../art/workbench/contact.mjs'
+import {papers} from '../art/workbench/papers.mjs'
 import {shade} from '../art/kit.mjs'
+import {attachStands} from './stands.mjs'
 export function attachDesk({parts,scene,layout,register,m}){
   const root=parts.desk,find=key=>part(root,'desk_'+key)
   const bench=find('Bench'),stool=find('Stool'),lamp=find('Projector'),hot=find('Hot')
@@ -25,6 +27,9 @@ export function attachDesk({parts,scene,layout,register,m}){
   const press=upholstery('desk',[['desk',find('Cushion')]])
   // 笔记本随桌子合并成一整块，先记下它占的地方，点到这一块就是点它。
   const laptop=new T.Box3().setFromObject(find('Laptop')).expandByScalar(.004)
+  // 画着鲸鱼的纸往桌子里侧挪，面前让给写译稿的本子。
+  const {whale}=papers,sheet=find('Sheet')
+  sheet.position.set(whale.x+.06,sheet.position.y,whale.z-.304);sheet.rotation.y=whale.yaw
   staticSet(lamp);staticSet(bench);staticSet(stool)
   if(upper)register(staticSet(upper),'wall',{azimuth:-Math.PI/2})
   const contact=new T.Group()
@@ -34,6 +39,7 @@ export function attachDesk({parts,scene,layout,register,m}){
   tableContact(contact,layout.desk.y)
   shade(stool,m.shadow,0,.002,0,.592,.592)
   for(const x of [-.765,.765])shade(bench,m.shadow,x,.0012,.12,.747,.675)
+  attachStands(bench,m,layout.desk.y)
   register(bench,'desk')
   register(stool,'stool')
   return {laptop,update:({pose})=>press(pose)}

@@ -58,7 +58,9 @@ export function ledger({rest=REST,batch=BATCH}={}) {
   }
 }
 
+// 返回一个函数，每帧画之前叫一次，保证接着。拷底图要 WebGL 2，没有就照引擎原来的画。
 export function stillShadows(renderer) {
+  if(!renderer.capabilities.isWebGL2)return ()=>{}
   const survey=ledger(),bases=new Map()
   const only=n=>{const layers=new T.Layers();layers.set(n);return {layers}}
   const still=only(STILL),moving=only(MOVING)

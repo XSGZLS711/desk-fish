@@ -7,7 +7,6 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { lighthouse, main, renderer, roomRenderer } from './harness.mjs'
 import { mapStatus, statusLive, extractNote } from '../lib/state.mjs'
-import { embedDesk } from '../desktop3d/embed.mjs'
 
 const settle = () => new Promise(setImmediate)
 function report(state = 'awake', tool) {
@@ -17,8 +16,8 @@ function report(state = 'awake', tool) {
 }
 const events = (win, channel) => win.sent.filter(([name]) => name === channel).map(([, payload]) => payload)
 
-function mount(t, { classic = false } = {}) {
-  const ui = renderer(classic ? { deskFactory: embedDesk } : {})
+function mount(t) {
+  const ui = renderer()
   const app = main(ui)
   const power = new EventEmitter(), intervals = new Map()
   const calls = [], menus = [], opened = []
@@ -50,7 +49,6 @@ function mount(t, { classic = false } = {}) {
     createTray = () => { tray = { setContextMenu() {}, setToolTip() {}, isDestroyed: () => false } }
   `)
   app.appHandlers.ready()
-  if (classic) app.run('useDesk = false')
   const win = app.windows[0]
   win.showInactive()
   const set = body => { current = body }
@@ -144,7 +142,7 @@ test('休眠停止读取，开盖立即显示待机，不等前后两次请求�
   const first = win.sent.length
   set(fresh.promise)
   power.emit('resume')
-  assert.equal(desk().enabled, true)
+  assert.ok(!desk().hidden)
   assert.equal(desk().command.activity, 'idle')
   assert.equal(desk().command.shareId, null)
   assert.equal(desk().command.chat, null)
@@ -194,24 +192,6 @@ test('手动隐藏挂件再合盖，恢复联网后仍保持隐藏，用户叫�
   win.emit('show')
   assert.equal(desk().command.activity, 'subtitles')
   assert.equal(desk().command.chat, null)
-})
-
-test('开盖后原画也立即可见，等待网络时不显示过去的平板动作', async t => {
-  const { app, ui, power, set } = mount(t, { classic: true })
-  set(report('busy', 'bili.mjs feed'))
-  app.handlers['fish:ready']()
-  await settle()
-  assert.equal(ui.sprite.dataset.sprite, 'watch')
-  power.emit('suspend')
-  assert.ok(ui.body.classList.contains('desk-hidden'))
-  const fresh = Promise.withResolvers()
-  set(fresh.promise)
-  power.emit('resume')
-  assert.ok(!ui.body.classList.contains('desk-hidden'))
-  assert.equal(ui.sprite.dataset.sprite, 'idle')
-  fresh.resolve(report('sleep'))
-  await settle()
-  assert.equal(ui.sprite.dataset.sprite, 'sleep')
 })
 
 test('开盖时仅挂件暂时待机，小屋保留手动关灯，真正失联时才跟随离线状态', async t => {
@@ -276,25 +256,21 @@ test('开盖后无论哪一路先返回，小屋只收到同一次恢复的作�
   }
 })
 
-test('原画锁定开心，递稿期间收到相同状态时仍在 2.6 秒后恢复锁定姿势', async t => {
-  const { app, win, ui, time, poll } = mount(t, { classic: true })
+test('调试锁定开心时翻完一份，递稿结束后仍是锁定的状态，不反复推送', async t => {
+  const { app, win, time, poll } = mount(t)
+  app.handlers['fish:ready']()
+  await settle()
   app.handlers['fish:set-state']({}, 'happy')
   const task = app.run("translate('/tmp/example.pdf')")
   await settle()
   app.run("resolveTranslation({ outputPath: '/tmp/translated.pdf' })")
   await task
-  assert.equal(ui.sprite.dataset.sprite, 'done')
-  time.advance(1000)
-  await poll(report())
-  time.advance(1599)
-  assert.equal(ui.sprite.dataset.sprite, 'done')
-  time.advance(1)
-  assert.equal(ui.sprite.dataset.sprite, 'happy')
+  time.advance(2600)
+  assert.equal(events(win, 'fish:state').at(-1).state, 'happy')
   const count = events(win, 'fish:state').length
   for (let i = 0; i < 6; i++) {
     time.advance(5000)
     await poll(report())
   }
   assert.equal(events(win, 'fish:state').length, count)
-  assert.equal(ui.sprite.dataset.sprite, 'happy')
 })

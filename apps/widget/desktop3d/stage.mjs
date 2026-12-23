@@ -27,9 +27,12 @@ function disposeScene(scene) {
   }
 }
 
+// 系统开了「减少动态效果」时，隔这么久换一张站定的画面，换道具的过程不画。
+const STILL_EVERY = 2000
+
 // 预览和正式挂件共用骨骼、道具、时间线和绘制。窗口只负责输入和状态。
 export async function createStage(canvas, {
-  initial, packaged = false, deferred = false, onPaint, onPlaying, onFailure,
+  initial, packaged = false, deferred = false, calm, onPaint, onPlaying, onFailure,
 }) {
   const models = packaged ? new URL('./models/', import.meta.url) : new URL('../../../docs/blender/tripo/', import.meta.url)
   const modelFile = new URL('standing/jiujiu-h35.glb', models)
@@ -70,7 +73,7 @@ export async function createStage(canvas, {
       size()
       sheets.forget()
     }
-    const still = show.still
+    const still = calm?.matches ? 0 : show.still
     if (still) {
       sheets.plan(show.clock, still, ahead => draw(ahead, true))
       pose.emblems(show.frame())
@@ -87,9 +90,9 @@ export async function createStage(canvas, {
   // 用实际间隔推进整条时间线，卡顿或切到后台时不追赶积压帧。
   function advance(ms) {
     if (ms <= last) return
-    const step = Math.min((ms - last) / 1000, .25)
-    elapsed += step
-    show.advance(step)
+    let span = Math.min((ms - last) / 1000, calm?.matches ? STILL_EVERY / 1000 : .25)
+    elapsed += span
+    for (; span > 0; span -= .25) show.advance(Math.min(span, .25))
     last = ms
   }
   function schedule() {
@@ -104,11 +107,11 @@ export async function createStage(canvas, {
     if (ms < due - 5) { schedule(); return }
     try {
       advance(ms)
-      paint()
+      if (!calm?.matches || !show.moving) paint()
     } catch (error) { fail(error); return }
     if (!started) started = ms
     if (++frames === 60) onPlaying?.(Math.round(59000 / (ms - started)))
-    due = ms + 1000 / show.fps
+    due = ms + (calm?.matches ? STILL_EVERY : 1000 / show.fps)
     schedule()
   }
   function cancel() {
