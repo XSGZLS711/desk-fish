@@ -50,7 +50,8 @@ const light=`
   }
   }
 `
-export function linkSurfaces(scene) {
+// tiles 是阴影的小格，有就让每种材质先看小格再决定要不要取阴影贴图。
+export function linkSurfaces(scene,tiles) {
   const seen=new Set(),actor=actorLight(scene),contact=fabricContact(scene)
   scene.traverse(node=>{
     const m=node.material
@@ -64,6 +65,10 @@ export function linkSurfaces(scene) {
       old.call(m,shader,renderer)
       shader.uniforms.dayMix=colors
       shader.fragmentShader='uniform vec3 dayMix;\n'+shader.fragmentShader
+      if(tiles){
+        Object.assign(shader.uniforms,tiles)
+        shader.fragmentShader='#define SHADOW_TILES\nuniform highp sampler2D sunTiles,lampTiles;\n'+shader.fragmentShader
+      }
       if(kind!=='room')return actor.apply(shader,kind)
       if(kind==='room'){
         shader.vertexShader='varying vec3 sampleWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',`
@@ -75,5 +80,5 @@ export function linkSurfaces(scene) {
       contact.connect(shader)
     }
   })
-  return ({sunset,night,rain})=>{colors.value.set(sunset,night,rain);actor.update();contact.update()}
+  return {contact,update({sunset,night,rain}){colors.value.set(sunset,night,rain);actor.update();contact.update()}}
 }

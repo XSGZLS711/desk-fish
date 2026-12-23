@@ -36,6 +36,8 @@ export function lantern({scene,m,register},g,hot){
   register(g,'lamp')
   const halo=sprite(scene,m.glow,g.position.x+.1,g.position.y+.1,g.position.z+.1,.68,.67,0xff902b,.49)
   const light=point(g,.166,.19,.069,0xffac4e,.77,2.31)
+  // 一直忽明忽暗，画面的底图要单独算它。
+  light.userData.breathes=true
   const beam=new T.ShaderMaterial({
     transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
     uniforms:{power:{value:1}},

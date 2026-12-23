@@ -1,14 +1,9 @@
 // 全部画面来自同一场景。先存线性光和真实深度，再由附近表面的距离、朝向估算间接光遮蔽。
 // 半分辨率计算遮蔽与亮源，显示时按深度重新采样，避免把桌沿的影子拖到窗外。
 import * as T from 'three'
-const vertex=`
-varying vec2 coord;
-void main(){
-  coord=uv;
-  gl_Position=vec4(position.xy,0.,1.);
-}`
+import {sheet} from './quad.mjs'
+import {stillPicture} from './still-picture.mjs'
 const common=`
-varying vec2 coord;
 uniform vec2 texel;
 uniform sampler2D image;
 uniform highp sampler2D depthImage;
@@ -93,21 +88,16 @@ void main(){
   }
   gl_FragColor=vec4(c,1.);
 }`
-export function optics(renderer,scene,camera) {
+// still 是影子的底图、小格和坐卧的压痕，画面的底图要用。
+export function optics(renderer,scene,camera,still) {
   if(!renderer.capabilities.isWebGL2||!renderer.extensions.has('EXT_color_buffer_float'))return ()=>renderer.render(scene,camera)
   const make=(depthBuffer=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer,generateMipmaps:false})
   const main=make(true),near=make(),h=make(),v=make()
+  const picture=stillPicture(renderer,scene,camera,still)
   main.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
-  const quad=new T.OrthographicCamera(-1,1,1,-1,0,1)
-  const plane=new T.PlaneGeometry(2,2)
   const texel=new T.Vector2(),lens=new T.Vector4(),size=new T.Vector2()
   const uni={texel:{value:texel},lens:{value:lens},image:{value:main.texture},depthImage:{value:main.depthTexture}}
-  function pass(fragment,extra={}){
-    const m=new T.ShaderMaterial({depthWrite:false,depthTest:false,vertexShader:vertex,fragmentShader:common+fragment,uniforms:{...uni,...extra}})
-    const mesh=new T.Mesh(plane,m)
-    mesh.frustumCulled=false
-    return target=>{renderer.setRenderTarget(target);renderer.render(mesh,quad)}
-  }
+  const pass=(fragment,extra)=>sheet(renderer,common+fragment,{...uni,...extra})
   const ambient=pass(sample)
   const ax=new T.Vector2(),ay=new T.Vector2()
   const horizontal=pass(blur,{glow:{value:near.texture},axis:{value:ax}})
@@ -127,10 +117,9 @@ export function optics(renderer,scene,camera) {
     const tan=Math.tan(camera.fov*Math.PI/360)
     lens.set(f*n/(f-n),f/(f-n),tan*aspect,tan)
     renderer.info.reset()
-    renderer.setRenderTarget(main)
     // 同一渲染目标下预编译一次，包括开场由近墙遮住的材质。
-    if(!ready){renderer.compile(scene,camera);ready=true}
-    renderer.render(scene,camera)
+    if(!ready){renderer.setRenderTarget(main);renderer.compile(scene,camera);ready=true}
+    picture(main)
     ambient(near);horizontal(h);vertical(v);canvas(null)
   }
 }

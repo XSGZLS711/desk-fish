@@ -86,6 +86,24 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 
 画室的代码留在 `prototypes/lighthouse/`，打包时复制到应用的 `lighthouse/`。打包脚本从入口顺着 `import` 找要带的文件，新增模块不用登记。模块里的 `three` 和 `@desk/` 由 [room/index.html](../apps/widget/room/index.html) 的 import map（模块对照表）指到挂件自带的 Three.js 和挂件目录。改了这张表，要同时更新同一页内容安全策略里的 SHA-256，[测试](../apps/widget/test/room.test.mjs)会核对。
 
+## 每一帧画什么
+
+镜头停着时，屋里大半东西每一帧都一样。不动的只画一次，存成底图，往后每帧铺上底图，再画会动的。画出来和整屋重画的一样，最多有零星几个颜色差 1 级（一共 256 级）。
+
+| 位置 | 管什么 |
+| --- | --- |
+| [still-picture.mjs](../prototypes/lighthouse/still-picture.mjs) | 画面的底图。她、海、天和透明的东西每帧照画，她的影子盖住的地方、她压着的被褥也从底图上挖掉照画。镜头、灯或天色在变时整屋重画，停下的第二帧就存好 |
+| [still-shadow.mjs](../prototypes/lighthouse/still-shadow.mjs) | 影子的底图，太阳和画灯各一张 |
+| [ledger.mjs](../prototypes/lighthouse/ledger.mjs) | 认出哪些东西没动。挪了、换了样子的当帧就重画，停稳几秒再收回底图。老是走走停停的，每回多等一倍 |
+| [shadow-tiles.mjs](../prototypes/lighthouse/shadow-tiles.mjs) | 影子贴图缩成小格。整块亮或整块暗的地方看一眼小格就够，不用再取二十五次贴图 |
+
+添东西时记住四条，不然底图存不住，或者画面会错：
+
+- **灯**在开门时就放进场景。中途才加的灯，底图里没有它。
+- **一直忽明忽暗的灯**只能有一盏，现在是灯笼，标着 `userData.breathes`。别的灯亮度变着的时候整屋重画。
+- **只在显卡里变样子的东西**，例如着色器自己会动的，用 `ShaderMaterial` 或透明材质，否则会被当成不动的。
+- **慢慢靠近目标的数**用 [approach.mjs](../prototypes/lighthouse/approach.mjs)，差得看不出来就到位。一直逼近、永远到不了的数会让底图每帧作废。
+
 ## 改动作和陈设
 
 - **写译稿**的节奏、每行长短、抬笔和举稿时间在 [draft.mjs](../prototypes/lighthouse/motion/seat/draft.mjs)，手机和平板的拿放在 [device.mjs](../prototypes/lighthouse/motion/device.mjs)，戳她的反应在 [poke.mjs](../prototypes/lighthouse/motion/life/poke.mjs)。

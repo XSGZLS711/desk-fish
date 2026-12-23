@@ -4,6 +4,7 @@ import {linkSurfaces} from './surface.mjs'
 import {penumbra} from './penumbra.mjs'
 import {facing} from './facing.mjs'
 import {stillShadows} from './still-shadow.mjs'
+import {shadowTiles} from './shadow-tiles.mjs'
 const palettes=[
   [0xffb463,0xb8c4f2,0xffcfad,0x8a5860,0xffdfbc,0xffc292],
   [0x91bfff,0x98aeed,0xd5959f,0x182649,0xdddfff,0xa1caff],
@@ -17,7 +18,7 @@ export function lighting(scene,renderer) {
   renderer.toneMappingExposure=.94
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
-  const attach=stillShadows(renderer)
+  const tiles=shadowTiles(renderer),shadows=stillShadows(renderer,tiles)
   const sun=new T.DirectionalLight()
   sun.name='海窗的直射光'
   sun.position.set(6*Math.sin(.172),1.91,-6*Math.cos(.172))
@@ -51,7 +52,7 @@ export function lighting(scene,renderer) {
   scene.background=new T.Color()
   let reflections=[],atmosphere
   function update({sunset:s,night:n,rain:r}) {
-    atmosphere?.({sunset:s,night:n,rain:r})
+    atmosphere?.update({sunset:s,night:n,rain:r})
     function shade(i,color) {
       const [a,b,c]=[palettes[0][i],palettes[1][i],palettes[2][i]]
       color.copy(a).multiplyScalar(s)
@@ -78,7 +79,7 @@ export function lighting(scene,renderer) {
     const fixtures=[]
     scene.traverse(node=>{if(node.isPointLight&&node.parent!==scene)fixtures.push(node)})
     for(const light of fixtures)scene.attach(light)
-    atmosphere??=linkSurfaces(scene)
+    atmosphere??=linkSurfaces(scene,tiles?.uniforms)
     desk.shadow.needsUpdate=true
     const weather={sunset:1,night:0,rain:0}
     if(!reflections.length){
@@ -96,10 +97,11 @@ export function lighting(scene,renderer) {
   }
   let deskActive=true
   function shadow(p) {
-    attach()
+    shadows?.attach()
     const active=p.x<-.61 && Math.abs(p.z)<1.62
     if(active||deskActive)desk.shadow.needsUpdate=true
     deskActive=active
   }
-  return {update,prepare,shadow}
+  // 画面的底图要用影子的底图、影子的小格和坐卧的压痕。
+  return {update,prepare,shadow,still:()=>({shadows,tiles,contact:atmosphere.contact})}
 }

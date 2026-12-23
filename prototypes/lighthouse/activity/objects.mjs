@@ -1,6 +1,7 @@
 // 点灯的光束和亮面同步变化。雪景球的雪片限定在球壳里，灯塔与海水同轴转动。
 // 明信片绕挂钉左右轻摆，回落时不改变原件在墙上的位置。
 import * as T from 'three'
+import {approach} from '../approach.mjs'
 import {props} from './routine.mjs'
 const V=(...a)=>new T.Vector3(...a)
 const phase=(x,a,b)=>T.MathUtils.smoothstep(x,a,b)
@@ -54,7 +55,7 @@ function lamp(scene,objects,key) {
     get on(){return on},
     get value(){return f},
     frame(dt) {
-      f+=(Number(on)-f)*(1-Math.exp(-dt*9.8))
+      f=approach(f,Number(on),1-Math.exp(-dt*9.8))
       if(bulb)bulb.intensity=power*f
       for(const [m,intensity,c] of surfaces){
         m.emissiveIntensity=f*intensity
