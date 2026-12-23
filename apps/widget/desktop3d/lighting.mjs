@@ -364,13 +364,24 @@ export function lightDesk(renderer, scene, model) {
   const seen = new Set()
   model.traverse(mesh => {
     if (!mesh.isMesh || mesh.material.isMeshBasicMaterial) return
-    mesh.castShadow = true
+    // 鞋扣和腰带上的小饰物投不出看得见的影子。
+    mesh.castShadow = !/^(皮鞋|腰带)_/.test(mesh.name)
     mesh.receiveShadow = true
     if (seen.has(mesh.material)) return
     seen.add(mesh.material)
     shadeMaterial(mesh.material, pad, category(mesh.material), contactPass.uniforms)
   })
   trace(model)
+  // 同一种材质，有没有形变要用两个着色程序。形变一样的挨着画，每帧少换近一半。投影照部件在骨架下的先后画，也这样排。
+  const kind = ({ isMesh, isSkinnedMesh, geometry }) => {
+    const shapes = geometry?.morphAttributes
+    return isMesh ? (isSkinnedMesh ? 0 : 8) + 2 * (shapes.position?.length ?? 0) + !!shapes.normal : 0
+  }
+  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder ||
+    kind(a.object) - kind(b.object) || a.material.id - b.material.id || a.z - b.z || a.id - b.id)
+  const holders = new Set()
+  model.traverse(mesh => { if (mesh.isSkinnedMesh) holders.add(mesh.parent) })
+  for (const { children } of holders) children.sort((a, b) => kind(a) - kind(b))
   function illuminate(camera) {
     contactPass.draw(camera)
     camera.updateMatrixWorld()

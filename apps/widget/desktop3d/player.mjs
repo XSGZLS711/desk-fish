@@ -358,7 +358,7 @@ export function player(initial, { random } = {}) {
       if (route || previous || tap < .64 || time - touched < 2.33 || demo || cue >= 0) return 30
       if (activity === 'idle' && small.act) return 30
       if (activity === 'sleep' || (activity === 'drowse' && time >= ASLEEP_AT)) return 6
-      if (activity === 'idle') return small.shifting ? 30 : 12
+      if (activity === 'idle') return small.pace
       if (activity === 'celebrate' && time > 3.42) return 12
       if (['browse', 'view', 'subtitles', 'comments', 'confirm'].includes(activity)) return 15
       return 30

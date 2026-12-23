@@ -465,8 +465,12 @@ export function idler(random = Math.random) {
     later() { wait = delay() },
     get act() { return act?.name },
     get now() { return { act: act && { ...act }, since, stand, seed, done: done && since < 1.5 ? { name: done, t: since } : null } },
-    // 正在换重心。这几秒手和头发还在晃，按平常的帧数画，停住以后再慢下来。
-    get shifting() { return stand - changeAt(latest(stand, seed), seed) < 3.4 },
+    // 每秒画几帧才看得出连贯。换手时指尖走得快，要三十帧；只挪重心时二十帧；其余时间轻轻地摇，十二帧就够。
+    get pace() {
+      const n = latest(stand, seed), s = stand - changeAt(n, seed)
+      if (holding(n, seed) !== holding(n - 1, seed)) return s > .2 && s < 1.95 ? 30 : 12
+      return s < 1.6 ? 20 : 12
+    },
     advance(dt, waiting) {
       since += dt
       if (act) {
