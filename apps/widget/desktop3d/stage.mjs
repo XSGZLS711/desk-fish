@@ -4,6 +4,7 @@ import { lightDesk } from './lighting.mjs'
 import { paintPortrait } from './portrait.mjs'
 import { seated } from './pose.mjs'
 import { player } from './player.mjs'
+import { weld } from './weld.mjs'
 
 // 描边和原模型共用几何体和骨架。只销毁一次，连同贴图、骨骼纹理和光源投影一起回收。
 function disposeScene(scene) {
@@ -154,6 +155,7 @@ export async function createStage(canvas, {
     scene.add(model.scene)
     pose = seated(model, { phone: phone.scene, laptop: laptop.scene })
     tint = paintPortrait(model.scene)
+    weld(model.scene)
     lighting = lightDesk(three, scene, model.scene)
     canvas.addEventListener('webglcontextlost', fail, { once: true })
     window.addEventListener('resize', resize)

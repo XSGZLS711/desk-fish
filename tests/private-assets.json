@@ -14,6 +14,9 @@
     ],
     "apps/widget/test/desktop3d-marks.test.mjs": [
       "每个符号都整个在窗口里，不挡住她的脸"
+    ],
+    "apps/widget/test/desktop3d-weld.test.mjs": [
+      "真模型接好以后一个顶点不少，没有两块还能再接"
     ]
   }
 }

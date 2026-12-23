@@ -8,6 +8,7 @@ import vm from 'node:vm'
 import * as three from '../spike3d/vendor/three.module.js'
 import { lightDesk } from '../desktop3d/lighting.mjs'
 import { player } from '../desktop3d/player.mjs'
+import { weld } from '../desktop3d/weld.mjs'
 import { clock, read, renderer } from './harness.mjs'
 
 // 只替换图形设备、输入素材和骨骼摆放。两个网格故意共用几何体和贴图，模拟模型与描边。
@@ -55,7 +56,7 @@ function stageLab(seed = 14) {
   const create = vm.runInNewContext(source + '\ncreateStage', {
     ...time, URL, window, document, devicePixelRatio: 2, performance: { now: time.now },
     requestAnimationFrame: fn => time.requestAnimationFrame(fn),
-    T: { ...three, WebGLRenderer }, GLTFLoader, lightDesk,
+    T: { ...three, WebGLRenderer }, GLTFLoader, lightDesk, weld,
     player: initial => { let n = 0; return player(initial, { random: () => n++ === 1 ? (seed + .5) / 1000 : .5 }) },
     paintPortrait: () => () => {},
     seated: () => (elapsed, pose) => frames.push({ elapsed, pose }),
