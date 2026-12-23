@@ -40,10 +40,20 @@ test('旧长发换干净，正面的头发还在，新的几块和头共用一�
     for(const a of [position,normal,skinWeight])assert.ok(a.array.every(Number.isFinite),name)
     for(let i=0;i<skinWeight.count;i++)assert.ok(abs(skinWeight.getX(i)+skinWeight.getY(i)+skinWeight.getZ(i)+skinWeight.getW(i)-1)<.003,name+' 权重')
   }
-  // 坐下、躺下才换上的那一副，先藏着。
-  const spare=named(/^散开/)
+  // 坐下、躺下才换上的那一副，先藏着。一进房间先用同样的材质、网格画一个看不见的点，头一回坐下时才不会顿一下。
+  const spare=named(/^散开·\S+$/)
   assert.equal(spare.length,4)
-  for(const mesh of spare)assert.ok(!mesh.visible&&mesh.skeleton===hair.skeleton,mesh.name)
+  for(const mesh of spare) {
+    assert.ok(!mesh.visible&&mesh.skeleton===hair.skeleton,mesh.name)
+    const dot=actor.root.getObjectByName(mesh.name+' · 先画一遍'),{index,attributes}=dot.geometry
+    assert.ok(dot.visible&&dot.castShadow&&dot.material===mesh.material&&dot.customDepthMaterial===mesh.customDepthMaterial,dot.name)
+    assert.ok(Object.entries(mesh.geometry.attributes).every(([k,a])=>attributes[k]===a)&&index.array.every(i=>i===0),dot.name)
+    // 先画远近的那一遍换了材质，不算画过。
+    dot.onAfterRender(null,null,null,null,new T.Material())
+    assert.ok(dot.parent,'影子和远近还没画就拿掉了')
+    dot.onAfterRender(null,null,null,null,mesh.material)
+    assert.equal(dot.parent,null)
+  }
   // 原来垂在长发外面的细丝不要了，只留眉边的几缕。
   const {index,attributes:{uv}}=named(/^游丝/)[0].geometry
   for(let i=0;i<index.count;i++)assert.ok(uv.getX(index.getX(i))>=24)

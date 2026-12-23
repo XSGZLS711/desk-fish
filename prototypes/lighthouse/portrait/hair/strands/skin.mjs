@@ -92,6 +92,19 @@ function edit(shader,kind,rows,uniforms,painted){
     .replace('#include <skinning_vertex>',held(where))
 }
 
+// 头一回画要现编着色器，还要把网格搬到显卡上，画面会顿一下。所以一进房间就用同样的材质和网格先画一个看不见的点，连影子一起，
+// 画过就拿掉。等她坐下，换上就能画。
+function rehearse(mesh){
+  const {name,material,skeleton,bindMatrix,customDepthMaterial,boundingSphere}=mesh,dot=new T.SkinnedMesh(new T.BufferGeometry(),material)
+  Object.assign(dot.geometry.attributes,mesh.geometry.attributes)
+  dot.geometry.setIndex([0,0,0])
+  dot.bind(skeleton,bindMatrix)
+  Object.assign(dot,{name:name+' · 先画一遍',customDepthMaterial,boundingSphere,castShadow:true,receiveShadow:true,frustumCulled:false,raycast(){}})
+  // 有的地方会先换一种材质只画远近，要等上过颜色才算画过。
+  dot.onAfterRender=(renderer,scene,camera,geometry,material)=>{if(material===dot.material)dot.removeFromParent()}
+  mesh.parent.add(dot)
+}
+
 // meshes 和 materials 按 kinds 里的名字给。bed、nook 是床和飘窗的面。
 export function dress({meshes,materials,skeleton,parent,rows,chains,bed,nook}){
   const wide=2*rows+2,table=new Float32Array(4*wide*chains),lines=new T.DataTexture(table,wide,chains,T.RGBAFormat,T.FloatType)
@@ -113,6 +126,7 @@ export function dress({meshes,materials,skeleton,parent,rows,chains,bed,nook}){
     mesh.raycast=kind==='spread'?touched:()=>{}
     mesh.getVertexPosition=(i,to)=>place(kind,mesh,i,to)
     parent.add(mesh)
+    rehearse(mesh)
     return mesh
   })
   const [spread,ears,inner]=worn,home=new T.Matrix4(),V=()=>new T.Vector3(),a=V(),b=V(),near=V()
