@@ -56,9 +56,10 @@ export async function createStage(canvas, {
   let pose, tint, lighting, sheets
   let last = 0, lastMask = -1, next = 0, elapsed = 0, due = 0, timer
   let frames = 0, started = 0
-  // 摆好从此刻起 ahead 秒后的她，画到画布上。
-  function draw(ahead = 0) {
+  // 摆好从此刻起 ahead 秒后的她，画到画布上。bare 时不画身边的漫画符号。
+  function draw(ahead = 0, bare) {
     const state = show.frame(ahead)
+    if (bare) state.marks = []
     tint(state)
     pose(show.clock + ahead, state)
     lighting(camera)
@@ -71,7 +72,7 @@ export async function createStage(canvas, {
     }
     const still = show.still
     if (still) {
-      sheets.plan(show.clock, still, draw)
+      sheets.plan(show.clock, still, ahead => draw(ahead, true))
       pose.emblems(show.frame())
       sheets.show(show.clock, camera)
     } else {

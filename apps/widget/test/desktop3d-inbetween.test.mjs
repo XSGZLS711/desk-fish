@@ -12,7 +12,7 @@ function lab() {
   const pictures = new Map(), freed = [], drawn = []
   // 画布上是她的哪个姿势（一个数），上面有没有符号。
   const canvas = { her: null, marks: false }
-  const lab = { marks, canvas, size, freed, drawn, now: 0, broken: false }
+  const lab = { marks, canvas, size, freed, drawn, now: 0 }
   lab.renderer = {
     autoClear: true,
     getDrawingBufferSize: target => target.set(...size),
@@ -36,9 +36,7 @@ function lab() {
   // 她每秒匀速走 30 格，每张走一格。照舞台的用法换一张，返回画布上看到她走到第几格。
   lab.step = still => {
     sheets.plan(lab.now, still, ahead => {
-      if (lab.broken) throw new Error('绘制中断')
-      Object.assign(canvas, { her: 30 * (lab.now + ahead), marks: marks.visible })
-      assert.equal(canvas.marks, false, '符号不能收进画里')
+      Object.assign(canvas, { her: 30 * (lab.now + ahead), marks: false })
       drawn.push(Math.round(canvas.her))
     })
     sheets.show(lab.now, camera)
@@ -80,26 +78,17 @@ test('屏幕偶尔漏一两次刷新，接着已经画好的那一张走，不�
   assert.deepEqual(late.drawn, [0, 5, 11])
 })
 
-test('符号不收进画里，每一张都画在她上面，没有符号时只画她', () => {
+test('符号每一张都另外画在她上面，没有符号时只画她', () => {
   const { marks, canvas, step, renderer } = lab()
   times(7, i => {
     step(3 / 30)
     assert.equal(canvas.marks, true)
     assert.notEqual(canvas.her, null, '画符号时不能把她擦掉')
-    assert.equal(marks.visible, true)
     assert.equal(renderer.autoClear, true, '下一次真画之前要照常擦干净')
   })
   marks.visible = false
   step(3 / 30)
   assert.equal(canvas.marks, false)
-  assert.equal(marks.visible, false)
-})
-
-test('真画那一下出了错，符号也要放回来，错误照样报出去', () => {
-  const lost = lab()
-  lost.broken = true
-  assert.throws(() => lost.step(5 / 30), /绘制中断/)
-  assert.equal(lost.marks.visible, true)
 })
 
 test('窗口变大变小就换新的画，旧的当场释放，关掉时全部释放', () => {

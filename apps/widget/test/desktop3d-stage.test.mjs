@@ -8,6 +8,7 @@ import vm from 'node:vm'
 import * as three from '../spike3d/vendor/three.module.js'
 import { inbetween } from '../desktop3d/inbetween.mjs'
 import { lightDesk } from '../desktop3d/lighting.mjs'
+import { marks } from '../desktop3d/marks.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { weld } from '../desktop3d/weld.mjs'
 import { clock, read, renderer } from './harness.mjs'
@@ -44,8 +45,9 @@ function stageLab(seed = 14, shift = () => 0) {
     setPixelRatio() {}
     setOpaqueSort() {}
     getDrawingBufferSize(size) { return size.set(480, 560) }
-    copyFramebufferToTexture() {}
+    copyFramebufferToTexture() { assert.equal(this.zzz, false, 'zzz 收进画里会有重影') }
     render(scene) {
+      this.zzz = scene.getObjectByName('漫画符号')?.visible
       // 换到画布上的每一张，连叠出来的也算。
       if (!this.target && shown.at(-1) !== time.now()) shown.push(time.now())
       if (!this.target || this.observed) return
@@ -69,9 +71,11 @@ function stageLab(seed = 14, shift = () => 0) {
     T: { ...three, WebGLRenderer }, GLTFLoader, inbetween, lightDesk, weld,
     player: initial => { let n = 0; return player(initial, { random: () => n++ === 1 ? (seed + .5) / 1000 : .5 }) },
     paintPortrait: () => () => {},
-    seated: ({ scene }) => {
-      scene.add(Object.assign(new three.Group(), { name: '漫画符号' }))
-      return Object.assign((elapsed, pose) => frames.push({ elapsed, pose }), { emblems: ({ marks }) => zzz.push(marks[0]?.y) })
+    seated({ scene }) {
+      const emblems = marks(scene, { Head: scene })
+      const pose = (elapsed, state) => { frames.push({ elapsed, pose: state }); emblems(state) }
+      pose.emblems = state => { zzz.push(state.marks[0]?.y); emblems(state) }
+      return pose
     },
   })
   const start = options => create(canvas, { initial: 'sleep', onFailure: error => failures.push(error), ...options })

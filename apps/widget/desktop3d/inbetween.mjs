@@ -19,11 +19,8 @@ export function inbetween(renderer, marks) {
   // kept 是前后两张，画面在 start 到 end 之间从前一张过到后一张。
   let kept = [], start, end
   const drop = () => { for (const picture of kept) picture.dispose() }
-  // 画的时候先把符号藏起来，画好的收进来当后一张，原来的后一张变成前一张。
-  function keep(draw, ahead) {
-    const shown = marks.visible
-    marks.visible = false
-    try { draw(ahead) } finally { marks.visible = shown }
+  // 画好的收进来当后一张，原来的后一张变成前一张。
+  function keep() {
     renderer.getDrawingBufferSize(size)
     if (kept[0]?.image.width !== size.x || kept[0].image.height !== size.y) {
       drop()
@@ -33,12 +30,16 @@ export function inbetween(renderer, marks) {
     renderer.copyFramebufferToTexture(corner, kept[1])
   }
   return {
-    // still 秒以内她几乎不动。draw(k) 把从此刻起 k 秒后的她画到画布上。
+    // still 秒以内她几乎不动。draw(k) 把从此刻起 k 秒后的她画到画布上，不带符号。
     plan(now, still, draw) {
       if (now >= start && now < end - .008) return
       // 正好走到后一张，它就是下一段的开头。刚慢下来，或者隔得太久，眼前这一张也要重新画。
-      if (!(now >= start && now < end + .06)) keep(draw, 0)
-      keep(draw, still)
+      if (!(now >= start && now < end + .06)) {
+        draw(0)
+        keep()
+      }
+      draw(still)
+      keep()
       start = now
       end = now + still
     },
