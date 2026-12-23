@@ -81,13 +81,13 @@ export function quiltWarp({weight=0,side=0,breath=0,peel=0,low=0}={}){
       return out.set(x,y,z)
     }
 }
-// 烘焙模型的原始裁片坐标，见 bedcloth.py 的 pattern()。位置和法线均转到世界坐标。
-export function quiltAt(cover,kind,a,b){
-  const cols=({Top:62,Turn:13,HeadHem:6})[kind]
-  if(!cols||!(a>=0&&a<=1&&b>=0&&b<=1))throw RangeError('无效的被面或经纬坐标')
+// 每块裁片横着分几格，竖着都是 46 格。
+export const quiltCols={Top:62,Turn:13,HeadHem:6}
+// 盖成 cover 这样时，某块裁片第 (i,j) 个格点在屋里的什么地方。
+export function quiltNodes(cover){
   const bend=quiltWarp(cover)
-  const pointAt=(i,j)=>{
-    const p=i/cols,v=j/46,u=kind==='Turn'?p*.144:kind==='HeadHem'?0:p
+  return (kind,i,j)=>{
+    const p=i/quiltCols[kind],v=j/46,u=kind==='Turn'?p*.144:kind==='HeadHem'?0:p
     let x=.593+u*(.774-.593)+.011*sin(7.1*v+.21)*(1-u)**3
     const z=.142+(2*v-1)*.414+.015*sin(9*u+2*v)
     const drape=.007*sin(14*u+4*v)+.009*sin(43*v+4*u+.93*cos(8*u))+.003*cos(52*u-9*v)
@@ -97,6 +97,12 @@ export function quiltAt(cover,kind,a,b){
     const q=bend(new T.Vector3(),x,y,z,u,v,p,1/1.125-v,undefined,undefined,kind)
     return q.set(layout.bed.x-q.z,q.y,layout.bed.z+q.x)
   }
+}
+// 烘焙模型的原始裁片坐标，见 bedcloth.py 的 pattern()。位置和法线均转到世界坐标。
+export function quiltAt(cover,kind,a,b){
+  const cols=quiltCols[kind]
+  if(!cols||!(a>=0&&a<=1&&b>=0&&b<=1))throw RangeError('无效的被面或经纬坐标')
+  const node=quiltNodes(cover),pointAt=(i,j)=>node(kind,i,j)
   const i=Math.min(cols-1,Math.floor(a*cols)),j=Math.min(45,Math.floor(b*46))
   const du=a*cols-i,dv=b*46-j
   let A=pointAt(i,j),B=pointAt(i+1,j),C=pointAt(i,j+1),D=pointAt(i+1,j+1)

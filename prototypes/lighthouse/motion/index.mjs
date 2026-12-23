@@ -2,7 +2,6 @@
 // 单位为米。局部 +Z 是身体正前方，+X 是啾啾本人的左边。
 import {trial as floatingLocks} from '../portrait/fringe/inertia/inertia.mjs'
 import * as T from 'three'
-import {strideHair} from '../portrait/fringe/stride.mjs'
 import { createRig, rotate } from '@desk/room3d/actor/rig.mjs'
 import { createHair } from '@desk/room3d/actor/hair.mjs'
 import { flatHand } from '@desk/desktop3d/desk-hands.mjs'
@@ -27,11 +26,12 @@ import { fitPortrait, attend } from '../portrait/eyes/index.mjs'
 import { attachFringe } from '../portrait/fringe/index.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
+import { attachHair } from '../portrait/hair/index.mjs'
 import { shadeActor } from './finish.mjs'
 import { deskVisit,applyDesk,study,drawingDuration } from './seat/visit.mjs'
 import { stationery } from './seat/paint.mjs'
 import { onDesk } from './seat/draft.mjs'
-import { lapHands,turnHair } from './seat/move.mjs'
+import { lapHands } from './seat/move.mjs'
 
 export const gestureDurations = { plush: 5.75, wave: 3.25, notice:4.4, gaze: 7, window: 7, bed: 4, desk: drawingDuration, device: Infinity }
 const release = .42
@@ -139,7 +139,6 @@ function poseBody(rig,hair,pose,time,a) {
   rig.orient('Head',head.clone())
   const flick=Math.sin(8.4*time-.39)*(.025+.047*active)+.12*pose.look+a.twitch
   hair(1+5.4*pose.sit+1.2*pose.sit**2,{head,headYaw:yaw,breath,flick,seconds:time,strands:pose.strands})
-  if(pose.visit) turnHair(rig,pose)
   // 裙摆随转胯甩开，比胯慢半拍。走路和招手点步时，大腿抬到身前就把这一侧往前顶，膝盖不会从裙边里钻出来。
   const stroll=active*(1-run),swish=.13*Math.cos(cycle-.55)*stroll,lean=.06*Math.sin(cycle-.35)*stroll
   const place=name=>rig.root.worldToLocal(rig.bones[name].getWorldPosition(vec()))
@@ -211,6 +210,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const gait={start:layout.start}
   const route=reachWalk((from,to)=>gait.depart?planExit(gait.depart,from,to,planWalk):to.trail?[from,...to.trail(from)]:planWalk(from,to))
   const hair=createHair(rig,()=>({p:vec(0,.475,0),yaw:0,active:0,sway:0,beat:0}))
+  const mane=attachHair(rig,parts?.hair,layout)
   const light=shadeActor(rig,layout)
   pouch.stitch()
   fitPortrait(rig,parts?.eyes)
@@ -293,7 +293,6 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(activity?.site==='bed')response?.rest?.(a,pose,time)
     if(parts?.eyes)attend(a,activity,pose,time,walk.moving?null:previous)
     poseBody(rig,hair,pose,time,a)
-    strideHair(rig,pose,time)
     poseArms(rig,pose,a)
     if(held){
       if(!activity)device.hands(held,pose)
@@ -306,7 +305,6 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
       loungeLegs(activity)
       const {routine}=activity
       routine.arms(rig,activity)
-      routine.drape?.(rig,activity)
       if(held)device.hands(held,pose,{seat:activity.desk,weight:activity.sit,reach:(...a)=>handover(rig,...a)})
     }
     if(seat) lapHands(rig,pose)
@@ -321,6 +319,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     rig.hands.apply()
     rig.root.updateMatrixWorld(true)
     cloth(pose)
+    mane?.follow(time,activity)
     cushion(activity,pose,walk)
     // 手指按本帧床面与身体坐标测量，早一帧的逆矩阵会把上一帧的速度再叠给指尖。
     if(activity?.finishHands){

@@ -222,7 +222,7 @@ npm run dist -- --arch=x64      # 或 --arch=arm64
 open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼托盘图标、桌面出现啾啾，Dock 里没有图标
 ```
 
-打包要用到私有仓里的三维素材，还原办法见 [ASSETS.md](ASSETS.md)。运行时用 15 件（清单在 `lib/models.mjs`：`docs/blender/tripo/` 三个模型，`prototypes/lighthouse/` 九个模型、两张贴图和一份倒影数据），缺一件就报错退出并列出缺的文件，打完再逐个核对包里都在。
+打包要用到私有仓里的三维素材，还原办法见 [ASSETS.md](ASSETS.md)。运行时用 16 件（清单在 `lib/models.mjs`：`docs/blender/tripo/` 三个模型，`prototypes/lighthouse/` 十个模型、两张贴图和一份倒影数据），缺一件就报错退出并列出缺的文件，打完再逐个核对包里都在。
 
 `scripts/dist.mjs` 做三件事：
 
@@ -238,7 +238,7 @@ open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼
 |---|---|
 | `啾啾.app/Contents/MacOS/啾啾` | 可执行文件（launchd 指向这里） |
 | `啾啾.app/Contents/Resources/app/` | `main.mjs`、`preload.cjs`、`index.html`、`fish.css`、`renderer.js`、`lib/`、`room/`、`room3d/`、`desktop3d/`（动作、三维画面和模型）、`hands/` |
-| `啾啾.app/Contents/Resources/app/lighthouse/` | 灯塔画室的代码、九个模型、贴图和倒影数据 |
+| `啾啾.app/Contents/Resources/app/lighthouse/` | 灯塔画室的代码、十个模型、贴图和倒影数据 |
 | `啾啾.app/Contents/Resources/app/vendor/pdf-translate/` | 翻译模块副本 |
 
 **BabelDOC 不进包**：翻译模块仍然是到本机 `~/Projects/Large_Projects/BabelDOC` 仓库里 `uv run babeldoc`（见 [pdf-translate.md](pdf-translate.md)），

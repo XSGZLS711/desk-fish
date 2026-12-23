@@ -8,7 +8,8 @@ export const weave=/* glsl */`
  float skirtLine=smoothstep(112.,191.,-weaveP.y)*(1.-smoothstep(348.,403.,-weaveP.y));
  vec2 thread=vec2(weaveP.x+.23*weaveP.z,weaveP.y+.26*weaveP.z);
  thread.x+=skirtLine*(pleat*3.3+.14*weaveP.y*sin(arc));
- vec2 density=thread*vec2(1.77,2.29);
+ // 脑后的蝴蝶结是胸前那只放大一倍多做的，布纹跟着加密，看起来仍是同一块料子。
+ vec2 density=thread*vec2(1.77,2.29)*(1.+1.05*step(23.1,cutID)*step(cutID,23.3));
  vec2 resolve=1.-smoothstep(vec2(1.2),vec2(3.9),fwidth(density));
  float linen=dot(.043*sin(density+sin(density.yx)*.4),resolve);
  float rib=sin(.33*thread.y+.25*sin(.096*thread.x))*.012*(1.-smoothstep(2.,5.,fwidth(.33*thread.y)));

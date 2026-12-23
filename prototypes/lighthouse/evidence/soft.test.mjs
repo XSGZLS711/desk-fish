@@ -5,7 +5,7 @@ import {T,glb} from '../motion/model-test.mjs'
 import {layout} from '../layout.mjs'
 const {dressBed}=await import('../motion/studio/linens.mjs')
 const {quiltAt}=await import('../motion/studio/quilt.mjs')
-const {loadSeat}=await import('../motion/support.mjs')
+const {loadSeat,deformSupport}=await import('../motion/support.mjs')
 const {upholstery}=await import('../motion/upholstery.mjs')
 const get=async name=>{
   const scene=(await glb(new URL('../studio/models/'+name+'.glb',import.meta.url))).scene
@@ -52,6 +52,41 @@ test('画凳有支撑面，翻身移重时垫面随之偏移，椅脚固定',asy
  assert.deepEqual(xyz(leg).array,b.array)
  press()
  assert.deepEqual(xyz(m).array,a.array)
+})
+test('垫子只重算她压着的一圈，形状和法线同整块重算逐位相同',async()=>{
+ const {part,staticSet}=await import('../art/studio/index.mjs')
+ const bay=await get('bay'),desk=await get('desk'),bed=await get('bed')
+ const seat=name=>staticSet(part(bay,'bay_'+name)),{x,z}=layout.stool
+ for(const [site,cx,cz,groups] of [
+   ['window',-.64,-1.65,[['window',seat('Pad05')],['window',seat('Pad06')],['window',seat('StripedThrow')],['indigo',seat('IndigoRest')],['sailor',seat('SailorRest')]]],
+   ['desk',x,z,[['desk',desk.getObjectByName('desk_Cushion')]]],
+   ['bed',1.893,-.046,[['bed',bed.getObjectByName('bed_FeatherBed')],['pillow',bed.getObjectByName('bed_HeadRest')]]],
+ ]){
+   for(const [,group] of groups)group.updateWorldMatrix(true,true)
+   const cloth=groups.flatMap(([kind,group])=>group.getObjectsByProperty('isMesh',true).map(m=>({kind,m,world:xyz(m)})))
+   const press=upholstery(site,groups),v=new T.Vector3()
+   // 刚压上、挪一点、挪远到要重新圈、躺倒，最后一次离开后再坐回来。
+   for(const at of [[0,0,.4,0],[.02,-.03,1,0],[.01,-.24,1,.6],[0,-.3,1,1],null,[0,-.1,.7,.2]]){
+     if(!at){press();continue}
+     const [dx,dz,load,recline]=at
+     const support={site,x:cx+dx,z:cz+dz,load,sink:.015*load,recline}
+     press({support})
+     for(const {kind,m,world} of cloth){
+       const whole=m.geometry.clone(),p=whole.attributes.position,back=m.matrixWorld.clone().invert()
+       for(let i=0;i<p.count;i++){
+         deformSupport(kind,v.fromBufferAttribute(world,i),support).applyMatrix4(back)
+         p.setXYZ(i,v.x,v.y,v.z)
+       }
+       whole.computeVertexNormals()
+       for(const name of ['position','normal']){
+         const a=m.geometry.attributes[name].array,b=whole.attributes[name].array
+         assert.equal(a.findIndex((n,i)=>n!==b[i]),-1,[site,kind,m.name,name,at].join(' '))
+       }
+       const {center,radius}=m.geometry.boundingSphere
+       for(let i=0;i<p.count;i++)assert.ok(v.fromBufferAttribute(p,i).distanceTo(center)<=radius)
+     }
+   }
+ }
 })
 test('手部查询、近侧被面在盖上和推开时贴合同一条曲面',()=>{
  let worst=0

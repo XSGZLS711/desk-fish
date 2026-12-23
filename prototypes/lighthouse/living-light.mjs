@@ -1,6 +1,7 @@
 // 用人物实际的世界坐标、房间光源和蒙皮法线计算反光。直接光、遮挡与天气来自同一帧。
 // 眼白、瞳孔和脸颊仍使用画像本身的颜料，不对整张画面套色。
 import * as T from 'three'
+import {light as satin} from './portrait/hair/paint.mjs'
 
 const common=`
   vec3 actorView=inverseTransformDirection(geometryViewDir,viewMatrix);
@@ -77,6 +78,12 @@ const iris=`
   float highlight=smoothstep(.80,.99,min(pigment.g,pigment.b));
   outgoingLight*=mix(vec3(.80,.779,.77)+.13*totalDiffuse+.19*reflected,vec3(1.04),highlight);
 `
+// 耳下两绺离脸越远，灯光越只分明暗，不改头发自己的颜色，和背后的半扎接得上。
+const side=fiber+`
+  float own=mix(.45,.74,1.-smoothstep(.35,1.25,strand.y));
+  const vec3 weight=vec3(.2126,.7152,.0722);
+  outgoingLight=mix(outgoingLight,diffuseColor.rgb*dot(outgoingLight,weight)/max(.0004,dot(diffuseColor.rgb,weight)),own);
+`
 const accent='outgoingLight*=vec3(.895)+.14*reflected;outgoingLight+=readingPool*(.045+.154*sideRoll);'
 
 export function actorLight(scene){
@@ -100,7 +107,7 @@ export function actorLight(scene){
       shader.vertexShader='varying float collarHeight;\n'+shader.vertexShader.replace('#include <project_vertex>','collarHeight=uv.y;\n#include <project_vertex>')
       shader.fragmentShader='varying float collarHeight;\n'+shader.fragmentShader
     }
-    const coat=kind==='studio-neck'?neck:(kind==='studio-hair'||kind==='studio-fringe')?fiber:kind==='studio-clothes'?cloth:kind==='studio-skin'?skin:
+    const coat=kind==='studio-neck'?neck:(kind==='studio-hair'||kind==='studio-fringe')?fiber:kind==='studio-side'?side:kind==='studio-satin'?satin:kind==='studio-clothes'?cloth:kind==='studio-skin'?skin:
       kind==='studio-portrait-face'?face:kind==='studio-portrait-iris'?iris:accent
     shader.fragmentShader='uniform vec3 chinBase; uniform vec4 roomLamps[6];\n'+shader.fragmentShader
       .replace('vec3 moonDirection=vec3(.42,.7,-.84);','vec3 moonDirection=vec3(.173,.33,-.985);')

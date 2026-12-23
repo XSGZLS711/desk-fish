@@ -97,7 +97,7 @@ export function seatFrame(time,layout,out=false){
   const fold=phase(t,2.21,3.56)
   const lift=phase(t,1.98,2.67)
   return loadSeat({p:pos,x:pos.x,z:pos.z,yaw,L,R,active:activity,beat,sway,twist:0,cycle,
-    sit:body.sit,bow,fold,lift,press:body.press,pushOff:body.pushOff,comb:pulse(t,1.69,2.53,4.2,5.26),tilt:.25*bow+.09*sit,head:.115*bow+.155*sit+.115*pulse(t,2.81,3.46,4.02,4.79)},'desk')
+    sit:body.sit,bow,fold,lift,press:body.press,pushOff:body.pushOff,tilt:.25*bow+.09*sit,head:.115*bow+.155*sit+.115*pulse(t,2.81,3.46,4.02,4.79)},'desk')
 }
 export function lapHands(rig,seat){
   if(!seat.lift)return
@@ -108,12 +108,4 @@ export function lapHands(rig,seat){
     rig.hold(side,wrist,palm,seat.lift)
     rig.hands[side].toward('lap',seat.fold)
   }
-}
-
-export function turnHair(rig,seat){
-  if(!seat.comb)return
-  const bone=rig.bones.CurlL
-  const before=bone.quaternion.clone()
-  rig.orient('CurlL',rotate(.40,.52,-.44))
-  bone.quaternion.slerp(before,1-seat.comb)
 }

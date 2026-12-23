@@ -1,4 +1,4 @@
-// 生产装配路径读取九个实际 GLB。Node 中替代纹理解码和画布，不启动应用，不改动源文件。
+// 生产装配路径读取十个实际 GLB。Node 中替代纹理解码和画布，不启动应用，不改动源文件。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -158,4 +158,20 @@ test('眼眶六件、额发二十五束和独立游丝原生输入齐备，各�
    assert.deepEqual(Object.keys(obj.morphTargetDictionary),['Blink','Smile','Wide','Read','Joy'])
  }
  assert.ok(!scene.getObjectByName('eyes_Left')&&!scene.getObjectByName('fringe_Forelock'))
+})
+test('头发的几块网格共用一副骨架，随人物挂上去，不单独摆进房间',()=>{
+ const {hair}=art.parts,names=['半扎长发','半扎两侧','脑后蝴蝶结']
+ const skins=names.map(name=>hair.getObjectByName(name))
+ for(const mesh of skins)assert.ok(mesh?.isSkinnedMesh)
+ const {bones}=skins[0].skeleton,{columns,rows,tips}=skins[0].userData
+ assert.ok(skins.every(mesh=>mesh.skeleton.bones.every((bone,i)=>bone===bones[i])))
+ assert.equal(bones[0].name,'Head')
+ assert.equal(bones.length,1+columns.length*rows)
+ assert.equal(tips.length,columns.length)
+ for(const name of ['_hair','_comb','_flow'])assert.ok(skins[0].geometry.attributes[name],'画头发要用的数缺了 '+name)
+ // 坐下、躺下时换上的那一副，和它要照着铺的床面、窗面。每一缕存着三种躺姿。
+ const spare=['长发','侧发','里层','头顶','骨节','床面','窗面'].map(name=>'散开·'+name)
+ for(const name of [...names,...spare])assert.ok(hair.getObjectByName(name)&&!scene.getObjectByName(name),name)
+ const {geometry,userData:{rows:joints,ways,heads,covers}}=hair.getObjectByName('散开·骨节')
+ assert.deepEqual([heads.length,covers.length,geometry.attributes.position.count],[3,3,ways.length*joints])
 })
