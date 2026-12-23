@@ -2,6 +2,7 @@
 import * as T from 'three'
 import {upholstery} from '../upholstery.mjs'
 import {quiltWarp} from './quilt.mjs'
+import {all,smoothNormals} from '../normals.mjs'
 import {batch,shade,sprite} from '../../art/kit.mjs'
 import {point} from '../../art/details.mjs'
 const {sin,cos,abs,exp,PI,sqrt}=Math
@@ -13,7 +14,7 @@ function folded(quilt,layout){
     if(!piece.isMesh)continue
     const kind=piece.name.slice('bed_Fold_'.length)
     const geo=piece.geometry
-    const {uv,position:p}=geo.attributes
+    const {uv,position:p,normal:n}=geo.attributes
     const vertices=p.array.slice()
     const coords=new Float32Array(p.count*4)
     for(let i=0;i<p.count;i++){
@@ -24,7 +25,8 @@ function folded(quilt,layout){
     }
     // 原生模型床尾的叠被压缝与侧边共用支点。打断、翻身和拉被均使用无累积的初始坐标。
     piece.frustumCulled=false
-    cuts.push({geo,p,coords,vertices,kind})
+    const index=geo.index.array
+    cuts.push({geo,p,n,uv:uv.array,coords,vertices,kind,index,faces:all(index.length/3),points:all(p.count)})
   }
   if(cuts.length!==7)throw Error('缺少床尾裁片')
   quilt.userData.keep=true
@@ -34,16 +36,16 @@ function folded(quilt,layout){
     if(state===before)return
     before=state
     const bend=quiltWarp({weight,side,breath,peel,low}),vtx=new T.Vector3()
-    for(const {geo,p,coords,vertices,kind} of cuts){
-      for(let i=0;i<p.count;i++){
-        const j=i*4,k=i*3,u=coords[j],v=coords[j+1],edge=v*2-1
-        bend(vtx,vertices[k],vertices[k+1],vertices[k+2],u,v,geo.attributes.uv.getX(i)/1.25,
-          geo.attributes.uv.getY(i)/1.125,coords[j+2],coords[j+3],kind)
-        p.setXYZ(i,vtx.x,vtx.y,vtx.z)
-
+    for(const {geo,p,n,uv,coords,vertices,kind,index,faces,points} of cuts){
+      const xyz=p.array
+      for(let i=0;i<points.length;i++){
+        const j=i*4,k=i*3
+        bend(vtx,vertices[k],vertices[k+1],vertices[k+2],coords[j],coords[j+1],uv[2*i]/1.25,uv[2*i+1]/1.125,coords[j+2],coords[j+3],kind)
+        xyz[k]=vtx.x;xyz[k+1]=vtx.y;xyz[k+2]=vtx.z
       }
-      p.needsUpdate=true
-      geo.computeVertexNormals();geo.computeBoundingSphere()
+      smoothNormals(n.array,xyz,index,faces,points)
+      p.needsUpdate=n.needsUpdate=true
+      geo.computeBoundingSphere()
     }
   }
 }
