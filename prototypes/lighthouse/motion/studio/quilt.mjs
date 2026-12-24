@@ -74,6 +74,12 @@ export function quiltWarp({weight=0,side=0,breath=0,peel=0,low=0}={}){
         y+=roll*.021*smooth(a,.12,.95)
       }
     }
+    // 被头卷过大腿和膝盖时搭在腿上滑过去，不从腿里穿过。几层一起抬，原来的褶子和厚薄都留着。
+    if(peel){
+      const lap=smooth(peel*(1-smooth(weight,.712,.926)),0,.35)*smooth(x,.06,.13)*(1-smooth(x,.25,.34))*(1-smooth(abs(z-.18),.12,.17))
+      const over=.565-.45*Math.max(0,x-.235)-(.367+y-y0)
+      y+=.5*lap*(over+sqrt(over*over+.0003))
+    }
     const scarf=smooth(x,.185,.272)*(1-smooth(x,.655,.721))*smooth(z,.183,.376)
     const seam=kind==='Liner'?.039+.003*cos(v*PI):kind==='NearHem'||kind==='FarHem'?.061*(1/1.125-inv):0
     const rise=.393+.005*sin(41*x+7*z)+.003*cos(16*x-z*7)-y-seam
