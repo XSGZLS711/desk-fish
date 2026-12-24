@@ -8,10 +8,10 @@ import {floorY,planWalk} from '../navigation.mjs'
 const {createMotion}=await import('../motion/index.mjs')
 const {createSocial}=await import('@desk/room3d/social.mjs')
 const {surface,distance}=await import('../motion/life/readproof/mesh.mjs')
-const V=(...a)=>new T.Vector3(...a),hz=60,things={tablet:'desk',phone:'pocket'}
+const V=(...a)=>new T.Vector3(...a),hz=60,full={tablet:'desk',phone:'pocket'},empty={tablet:'desk',phone:'desk'}
 const handset=(await glb('docs/blender/tripo/props/phone.glb')).scene.getObjectByName('Phone')
 
-async function enter(start) {
+async function enter(start,things=full) {
   const model=await glb('docs/blender/tripo/standing/jiujiu-h35.glb'),scene=new T.Scene(),skins=[]
   const actor=createMotion({model,scene,layout:{...layout,start},floorY,planWalk,painting:false,
     social:(rig,pack)=>createSocial({rig,phone:handset.clone(),pack})})
@@ -73,8 +73,9 @@ function judge(her) {
   }}
 }
 
-for(const [site,label] of [['window','坐在飘窗看书'],['bed','躺到床上'],['desk','坐到画桌前']])test(label+'，从坐下到起身，小鲸鱼一直露着，兜边一直缝在围裙上',async()=>{
-  const spot=layout.spots[site],her=await enter(spot),seen=judge(her),gesture={name:site,at:0,hold:site!=='desk',variant:'read'},leave=10
+// 小兜空着的时候兜面是瘪的，离围裙更近。
+for(const [site,label,things=full] of [['window','坐在飘窗看书'],['bed','躺到床上'],['bed','手机没带在身上，躺到床上',empty],['desk','坐到画桌前']])test(label+'，从坐下到起身，小鲸鱼一直露着，兜边一直缝在围裙上',async()=>{
+  const spot=layout.spots[site],her=await enter(spot,things),seen=judge(her),gesture={name:site,at:0,hold:site!=='desk',variant:'read'},leave=10
   let state=null
   for(let frame=0;frame<=(leave+11)*hz;frame++) {
     const time=frame/hz,going=time>=leave
@@ -83,7 +84,7 @@ for(const [site,label] of [['window','坐在飘窗看书'],['bed','躺到床上'
     if(frame%15===0)seen.add(time)
   }
   assert.ok(!state.busy,'要量到站起来为止')
-  seen.check(site)
+  seen.check(label)
 })
 
 test('快走、小跑时裙摆甩起来，小鲸鱼一直露着，兜边一直缝在围裙上',async()=>{
@@ -92,7 +93,7 @@ test('快走、小跑时裙摆甩起来，小鲸鱼一直露着，兜边一直�
   for(const style of ['hurry','run'])for(const target of [ends[1],ends[0]]) {
     const seen=judge(her)
     for(let i=0;i<8*hz;i++) {
-      const state=her.actor.update({time:time+=1/hz,things,style,target})
+      const state=her.actor.update({time:time+=1/hz,things:full,style,target})
       if(i>20&&!state.moving)break
       if(i%7===0)seen.add(i/hz)
     }
