@@ -62,7 +62,7 @@ async function enter(gesture,things){
       bed.updateMatrixWorld(true)
       actor.root.updateMatrixWorld(true)
       for(const s of [...body,...quilt,sheet])s.refresh()
-      // 被子穿过去：头顶上没有被子，紧挨着脚底下却有。
+      // 被子穿过去：这一点上面没有被子，紧挨着下面却有。
       let through=0
       if(state.cover.weight>.5)for(const s of [...apron,...skirt,...legs])for(let i=0;i<s.vs.length;i+=5){
         const under=reach(quilt,s.vs[i],down,.12)
