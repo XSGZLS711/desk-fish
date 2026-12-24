@@ -1,5 +1,5 @@
 // 盖着被子时衣服是压低的，不然会从被子里顶出来。被头推到哪，露出来的就要恢复原样，不能还压着，让腿和衣身从围裙里冒出来。
-// 被子从腿上滑过去，不从腿里穿过。裙边摊在床单上，不陷进床单。用真实的骨架、衣服和床，隔几格量一次。
+// 被子从腿和鞋上滑过去，不从里面穿过。裙边摊在床单上，不陷进床单。用真实的骨架、衣服和床，隔几格量一次。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {glb,T} from '../motion/model-test.mjs'
@@ -38,7 +38,7 @@ async function enter(gesture,things){
   actor.root.updateMatrixWorld(true)
   actor.root.traverse(o=>{if(o.isSkinnedMesh)skins.push(o)})
   const pick=pattern=>skins.filter(o=>pattern.test(o.name)).map(o=>surface(o,o.name))
-  const apron=pick(/^06__|小兜$/),skirt=pick(/^(02|05|24)__/),legs=pick(/^1[02]__/),front=pick(/^25__/),bow=pick(/^23__/),body=[...apron,...skirt,...legs,...front,...bow]
+  const apron=pick(/^06__|小兜$/),skirt=pick(/^(02|05|24)__/),legs=pick(/^1[02]__/),feet=pick(/^(2[0189]|32)__/),front=pick(/^25__/),bow=pick(/^23__/),body=[...apron,...skirt,...legs,...feet,...front,...bow]
   const quilt=['Turn','Top'].map(k=>surface(bed.getObjectByName('bed_Fold_'+k),k)),sheet=surface(bed.getObjectByName('bed_FittedSheet'),'床单'),at=name=>actor.root.getObjectByName(name).getWorldPosition(V())
   // 站着时从正面看得见的那些点，躺下以后也该看得见。
   const facing=V(Math.sin(layout.spots.bed.yaw),.2,Math.cos(layout.spots.bed.yaw)).normalize()
@@ -64,7 +64,7 @@ async function enter(gesture,things){
       for(const s of [...body,...quilt,sheet])s.refresh()
       // 被子穿过去：这一点上面没有被子，紧挨着下面却有。
       let through=0
-      if(state.cover.weight>.5)for(const s of [...apron,...skirt,...legs])for(let i=0;i<s.vs.length;i+=5){
+      if(state.cover.weight>.2)for(const s of [...apron,...skirt,...legs,...feet])for(let i=0;i<s.vs.length;i+=5){
         const under=reach(quilt,s.vs[i],down,.12)
         if(under<Infinity&&under>through&&reach(quilt,s.vs[i],up,.3)===Infinity)through=under
       }
@@ -99,7 +99,7 @@ for(const [label,extra,things] of [
     for(const key of ['bare','torn','through','sunk'])if(seen[key]>worst[key])Object.assign(worst,{[key]:seen[key],[key+'At']:time})
   }
   const at=key=>worst[key]?'在 '+worst[key+'At'].toFixed(2)+' 秒':''
-  console.log(label,'围裙被腿盖住 %',(100*worst.bare).toFixed(1),at('bare'),'领结陷进衬衫 %',(100*worst.torn).toFixed(1),at('torn'),'衣服高出被子 mm',(1000*worst.through).toFixed(1),at('through'),'裙边陷进床单 %',(100*worst.sunk).toFixed(1),at('sunk'),'量了几格',worst.checked)
+  console.log(label,'围裙被腿盖住 %',(100*worst.bare).toFixed(1),at('bare'),'领结陷进衬衫 %',(100*worst.torn).toFixed(1),at('torn'),'衣服和鞋高出被子 mm',(1000*worst.through).toFixed(1),at('through'),'裙边陷进床单 %',(100*worst.sunk).toFixed(1),at('sunk'),'量了几格',worst.checked)
   assert.ok(worst.checked>40,'只量到 '+worst.checked+' 格')
   assert.ok(worst.bare<.02,at('bare')+'腿从围裙里露出来')
   assert.ok(worst.torn<.03,at('torn')+'领结陷进衬衫里')

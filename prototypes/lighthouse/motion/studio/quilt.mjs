@@ -66,9 +66,9 @@ export function quiltWarp({weight=0,side=0,breath=0,peel=0,low=0}={}){
       x+=roll*(.082-.021*cuff)
       y+=roll*(-.146+.021*cuff-.012*cos(v*9.13))
       y-=released*drop*.091*bell(u-.275,.328)*bell(weight-.568,.307)
-      // 膝脚上方留出一掌宽小帐篷，松开的被角绕过去、内侧顺势趴平。
-      const shoe=bell(x-.373,.119)*bell(z-.14,.195)
-      y+=released*shoe*(1-smooth(y,.422,.526))*.046
+      // 膝脚上方留出一掌宽小帐篷，松开的被角绕过去、内侧顺势趴平。右脚尖翘着，那里多抬一点。
+      const shoe=bell(x-.373,.119)*bell(z-.14,.195),toe=bell(x-.49,.075)*bell(z-.2,.08)
+      y+=released*(shoe*(1-smooth(y,.422,.526))*.046+.05*toe)
       if(kind==='HeadHem'){
         x+=roll*.026*sin(a*PI*.56)
         y+=roll*.021*smooth(a,.12,.95)
