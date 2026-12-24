@@ -12,6 +12,7 @@ uniform float pleat;
 uniform vec3 ankleL;
 uniform vec3 ankleR;
 uniform vec4 seatShape;
+uniform float tucked;
 uniform float compression;
 uniform float byWindow;
 uniform vec4 whaleCore;
@@ -29,6 +30,15 @@ float shinCloth(vec2 pt,vec3 a,vec3 b){
  vec3 joint=mix(a,b,s);
  float crown=a.y+.073-.132*smoothstep(.042,.119,distance(pt,a.xz));
  return max(crown,joint.y+.074-.018*s-.184*smoothstep(.038,.093,distance(pt,joint.xz)));
+}
+// 平躺时裙子贴着一条腿的哪个高度。大腿根最厚，到膝盖收细，过了膝盖顺着小腿下去，往两边落开。
+float lapCloth(vec2 pt,vec3 hip,vec3 knee,vec3 foot){
+ vec2 thigh=knee.xz-hip.xz,calf=foot.xz-knee.xz;
+ float s=clamp(dot(pt-hip.xz,thigh)/max(.0001,dot(thigh,thigh)),0.,1.);
+ float r=clamp(dot(pt-knee.xz,calf)/max(.0001,dot(calf,calf)),0.,1.);
+ vec3 joint=mix(mix(hip,knee,s),foot,r);
+ float d=distance(pt,joint.xz);
+ return joint.y+.105-.053*s*s-.006*r-8.*d*d;
 }
 // 裙底内衬向膝间和侧边落下，不把膝盖外接矩形当作一整块硬板。
 float calfEdge(vec2 pt,vec3 a,vec3 b){
@@ -95,7 +105,16 @@ if((seatShape.x>.00001&&supportKind>.1)||(byWindow>.00001&&supportKind==1.)){
    vec2 left=vec2(forward.y,-forward.x);
    float fan=.023*smoothstep(.062,.143,across)*smoothstep(.032,.147,along);
    pt.xz+=left*seatShape.z*fan*sign(dot(left,pt.xz-pelvis.xz));
-   pt.y-=seatShape.w*max(0.,pt.y-.485)*.81*smoothstep(-.15,-.037,pt.z);
+   // 躺下时裙子和围裙塌下来，贴着两条腿，腿不会从围裙里露出来。被头掀过以后腰上这一圈先鼓回来，不然和上衣之间会裂开一道缝。
+   vec3 hipL=pelvis,hipR=pelvis;
+   hipL.xz+=left*dot(left,kneeL.xz-pelvis.xz);
+   hipR.xz+=left*dot(left,kneeR.xz-pelvis.xz);
+   float lap=max(.485,max(lapCloth(pt.xz,hipL,kneeL,ankleL),lapCloth(pt.xz,hipR,kneeR,ankleR)));
+   float waist=-.03-.12*tucked;
+   float press=.81*seatShape.w*smoothstep(waist,waist+.113,pt.z);
+   pt.y-=press*max(0.,pt.y-lap);
+   // 压扁以后几层布只隔一两毫米，围裙往上、里衬往下各让一点，蓝裙才不从围裙里透出来。
+   pt.y+=press*(hemPart>8.5?.004:hemPart==8.?-.004:0.);
    if(hemPart>9.)pt.y+=.02*(hemPart-9.)*seatShape.w;
    pt.xz-=left*(.051*seatShape.z*smoothstep(.139,.288,dot(left,pt.xz-pelvis.xz)));
    if(!windowSeat){
@@ -239,7 +258,7 @@ if((seatShape.x>.00001&&supportKind>.1)||(byWindow>.00001&&supportKind==1.)){
    height=.332-compression*(1.-smoothstep(.09,.242,distance(pt.xz,pelvis.xz)))+.006*sin(12.*a+6.*t)+.006*cos(8.*a-2.*t)+.004*sin(22.*a+4.*t);
    height=mix(height,face,strength);
  }
- if(!windowSeat && supportKind>5.5)pt.y-=seatShape.w*(supportKind<6.5?.021:.011)*smoothstep(.521,.602,y);
+ if(!windowSeat && supportKind>5.5)pt.y-=tucked*(supportKind<6.5?.021:.011)*smoothstep(.521,.602,y);
  float soft=supportKind<1.5?.036:supportKind==5.?.021:supportKind<2.5?.015:.0055;
  float bound=height+(supportKind<1.5?.005:.001);
  float gap=pt.y-bound;
@@ -256,6 +275,11 @@ function shinCloth(v,a,b){
  const d=hypot(v.x-a.x-f*x,v.z-a.z-f*z)
  const crown=a.y+.073-.132*smooth(hypot(v.x-a.x,v.z-a.z),.042,.119)
  return max(crown,a.y+(b.y-a.y)*f+.074-.018*f-.184*smooth(d,.038,.093))
+}
+function lapCloth(v,hip,knee,foot){
+ const at=(a,b)=>{const x=b.x-a.x,z=b.z-a.z;return min(1,max(0,((v.x-a.x)*x+(v.z-a.z)*z)/max(.0001,x*x+z*z)))}
+ const s=at(hip,knee),r=at(knee,foot),joint=hip.clone().lerp(knee,s).lerp(foot,r),d=hypot(v.x-joint.x,v.z-joint.z)
+ return joint.y+.105-.053*s*s-.006*r-8*d*d
 }
 function calfEdge(v,a,b){
  const x=b.x-a.x,z=b.z-a.z
@@ -285,7 +309,7 @@ export function settle(rig,layout){
    v.set(tuft.x+x*d,tuft.y+y*d,tuft.z+z*d).applyMatrix4(backToActor.value)
  }
  const facing={value:new T.Vector2(0,1)}
- const byWindow={value:0},compression={value:0},seatShape={value:new T.Vector4(0,0,0,0)},kneeL={value:V()},kneeR={value:V()},pelvis={value:V()},backToActor={value:new T.Matrix4()}
+ const tucked={value:0},byWindow={value:0},compression={value:0},seatShape={value:new T.Vector4(0,0,0,0)},kneeL={value:V()},kneeR={value:V()},pelvis={value:V()},backToActor={value:new T.Matrix4()}
  const pleat={value:0},seated={value:0},sag={value:new T.Vector2(0,0)},ankleL={value:V()},ankleR={value:V()}
  const world=o=>o.getWorldPosition(V())
  const touched=new Set(),skirts=[]
@@ -297,7 +321,7 @@ export function settle(rig,layout){
    m.customProgramCacheKey=()=>key
    m.onBeforeCompile=(shader,r)=>{
      hook.call(m,shader,r)
-     Object.assign(shader.uniforms,{whaleCore,whaleAxes,facing,pleat,seated,ankleL,ankleR,compression,byWindow,seatShape,kneeL,kneeR,pelvis,sag,backToActor})
+     Object.assign(shader.uniforms,{whaleCore,whaleAxes,facing,pleat,seated,ankleL,ankleR,compression,byWindow,seatShape,tucked,kneeL,kneeR,pelvis,sag,backToActor})
      shader.vertexShader=support+shader.vertexShader.replace('#include <skinning_vertex>','#include <skinning_vertex>\n'+bend)
    }
  }
@@ -370,7 +394,12 @@ export function settle(rig,layout){
        v.x-=ax*hem;v.z-=az*hem
        const fan=.023*smooth(across,.062,.143)*smooth(along,.032,.147)*t*Math.sign(az*x1-ax*z1)
        v.x+=az*fan;v.z-=ax*fan
-       v.y-=seatShape.value.w*max(0,v.y-.485)*.81*smooth(v.z,-.15,-.037)
+       if(seatShape.value.w){
+         const leg=(knee,foot)=>{const P=pelvis.value,o=az*(knee.x-P.x)-ax*(knee.z-P.z);return lapCloth(v,new T.Vector3(P.x+az*o,P.y,P.z-ax*o),knee,foot)}
+         const lap=max(.485,leg(kneeL.value,ankleL.value),leg(kneeR.value,ankleR.value)),waist=-.03-.12*tucked.value
+         const press=.81*seatShape.value.w*smooth(v.z,waist,waist+.113)
+         v.y+=press*((part===9?.004:part===8?-.004:0)-max(0,v.y-lap))
+       }
        v.y+=above*seatShape.value.w
        const pin=.051*t*smooth(az*x1-ax*z1,.139,.288)
        v.x-=az*pin;v.z+=ax*pin
@@ -493,7 +522,7 @@ export function settle(rig,layout){
        h=.332-compression.value*(1-smooth(hypot(v.x-pelvis.value.x,v.z-pelvis.value.z),.09,.242))+.006*sin(12*a+6*t)+.006*cos(8*a-2*t)+.004*sin(22*a+4*t)
        h+=strength*(top-h)
      }
-     if(!window&&type>5)v.y-=seatShape.value.w*(type===6?.021:.011)*smooth(y,.521,.602)
+     if(!window&&type>5)v.y-=tucked.value*(type===6?.021:.011)*smooth(y,.521,.602)
      const soft=type===1?.036:type===5?.021:type===2?.015:.0055,gap=v.y-h-(type===1?.005:.001)
      if(gap<soft)v.y+=edge*(soft*exp((gap-soft)/soft)-gap)
      if(window&&part===7)v.y+=.0047*seated.value*(1-smooth(v.y,.213,.248))
@@ -521,6 +550,8 @@ export function settle(rig,layout){
    seated.value=smooth(s.at,2.34,3.025)
    pleat.value=s.site==='window'?smooth(s.at,2.82,3.3)*(1-smooth(s.at,5.65,6.31)):0
    compression.value=s.sink??0
+   // 盖着被子时腰身、前襟和蝴蝶结都压低一点，被头掀过胸口就松开。
+   tucked.value=(s.recline??0)*smooth(s.cover?.weight??0,.7,.95)
    seatShape.value.set(w,s.site==='window'?.20:.322,smooth(s.at,3.21,4.34),s.recline??0)
    ankleL.value.copy(world(rig.bones.FootL));ankleR.value.copy(world(rig.bones.FootR))
    kneeL.value.copy(world(rig.bones.ShinL));kneeR.value.copy(world(rig.bones.ShinR))

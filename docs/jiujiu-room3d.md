@@ -129,6 +129,7 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 - **围裙上的小兜**在 [pouch.mjs](../prototypes/lighthouse/portrait/pouch.mjs)：兜口在哪、多宽多深、鼓多高都是开头几个数，针脚和影子照同样的数画。她坐下、躺下时裙子会按层重新叠过，小兜的 `loft` 记着每一点要比围裙高多少，缝边不动，往里才松开。改了裙子、坐姿或步态，跑 [pouch.test.mjs](../prototypes/lighthouse/evidence/pouch.test.mjs)，它查小鲸鱼有没有被围裙盖住、兜边有没有翘起来。
 - **弯腰时的围裙**在 [apron.mjs](../prototypes/lighthouse/portrait/apron.mjs)。原模型的围裙整片跟着胯走，弯腰时会贴到腿上，底下的蓝裙从花边里顶出来，所以多接了一根骨头，让它照样往下垂。从家具跟前退开的那半步，[walk.mjs](../prototypes/lighthouse/motion/walk.mjs) 让身子先往后让，围裙才不会荡到平板上。抱着平板走时，[device.mjs](../prototypes/lighthouse/motion/device.mjs) 的 `against` 照小兜过来的快慢让平板提前斜开。改了这几处或步态，也跑 [handling.test.mjs](../prototypes/lighthouse/evidence/handling.test.mjs)，它查蓝裙有没有露到围裙外面、布有没有从平板里穿过去。
 - **坐下、起身时的裙子**在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。大腿还斜着往下时，前片贴着大腿的斜度垂，放平了才摊到膝上。同一套算法在着色器和脚本里各有一份，要一起改。改完跑 [hem.test.mjs](../prototypes/lighthouse/evidence/hem.test.mjs)，它查裙边有没有自己往上掀、大腿有没有露出来。
+- **躺下时的裙子和被子**也在这个文件里。裙子和围裙塌下来贴着两条腿，腿有多粗写在 `lapCloth`。盖着被子时腰身和前襟再压低一点（`tucked`），被头掀过胸口就松开。掀被子时被头从膝盖和脚尖上越过去，抬多高在 [quilt.mjs](../prototypes/lighthouse/motion/studio/quilt.mjs) 的 `peel` 那一段。改了躺下的姿势、被子或裙子，也跑 [hem.test.mjs](../prototypes/lighthouse/evidence/hem.test.mjs)，它查衣服有没有顶出被面、腿有没有从围裙里露出来。
 - **镜头**在 [camera.mjs](../prototypes/lighthouse/camera.mjs) 的 `presets`，`device` 是看手机和平板时的近景。
 - **陈设和鲸鱼**用 Blender 分区重建，见[样屋说明](../prototypes/lighthouse/README.md#blender-建模)。软墩上的鲸鱼是[蓝鲸版](../prototypes/lighthouse/blue-whale/README.md)。
 
