@@ -896,13 +896,15 @@ function cmdDoctor(args) {
   lines.push(`会带：${p.totals.files} 个文件，${fmtBytes(p.totals.bytes)}`, whatLine(p))
   lines.push(...warnLines(p, { verb: false }))
   const all = listBackups()
-  if (!all.length) lines.push(`备份目录 ${BACKUPS}：还没有备份`)
+  const named = listDir(BACKUPS).filter((d) => d.isFile() && /\.zip$/i.test(d.name) && !all.includes(d.name)).map((d) => d.name).sort()
+  if (!all.length) lines.push(`备份目录 ${BACKUPS}：还没有${named.length ? '按日期起名的' : ''}备份`)
   else {
     const last = all[all.length - 1]
     let extra = ''
     try { const st = fs.statSync(path.join(BACKUPS, last)); extra = `，${when(st.mtime)}，${fmtBytes(st.size)}` } catch { /* 不要紧 */ }
     lines.push(`备份目录 ${BACKUPS}：${all.length} 份，最新 ${last}${extra}`)
   }
+  if (named.length) lines.push(`  另有自己起名的 ${named.length} 份（不会自动清理）：${named.join('、')}`)
   const ts = tailscaleBin()
   lines.push(`tailscale：${ts ? ts : '找不到（send 用不了；装了的话设 TAILSCALE_BIN）'}`)
   if (WIN) {
@@ -923,7 +925,9 @@ const HELP = `用法：node backup.mjs <命令>
   doctor                                                  三处目录在不在、会带什么、已有几份
 规矩：只读原文件；钥匙文件不带，配置脱敏；整段对话在包里，只放自己的机器上；恢复永远不覆盖。`
 
-const RUN_AS_MAIN = process.argv[1] && path.resolve(process.argv[1]) === SELF
+// 两边都换成真实路径再比：从带符号链接的路径跑（Mac 的 /var/folders）时 argv[1] 和 import.meta.url 对不上，会什么都不做却退出码 0
+const realPath = (p) => { try { return fs.realpathSync.native(p) } catch { return path.resolve(p) } }
+const RUN_AS_MAIN = process.argv[1] && realPath(process.argv[1]) === realPath(SELF)
 if (RUN_AS_MAIN) {
   const [cmd, ...rest] = process.argv.slice(2)
   const table = { pack: cmdPack, list: cmdList, verify: cmdVerify, restore: cmdRestore, send: cmdSend, schedule: cmdSchedule, doctor: cmdDoctor }
