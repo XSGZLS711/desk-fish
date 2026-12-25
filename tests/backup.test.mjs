@@ -825,3 +825,19 @@ test('缓存不带；persona 的旧副本和她画的画带上，whale-work 里�
   assert.ok(list.includes('dsh/whale-work/draw/小鱼.png'))
   assert.ok(!list.includes('dsh/whale-work/2026-11/cover.jpg'))
 })
+
+test('从带符号链接的路径跑也真的干活，不是什么都不做就退出码 0', { skip: WIN }, (t) => {
+  const sb = sandbox(t)
+  const link = path.join(sb.home, 'link')
+  fs.symlinkSync(path.dirname(TOOL), link)
+  const r = spawnSync(process.execPath, [path.join(link, 'backup.mjs'), 'verify', path.join(sb.home, 'nope.zip')], { encoding: 'utf8', env: sb.env })
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /找不到/)
+})
+
+test('doctor 也列出自己起名的备份', (t) => {
+  const sb = sandbox(t)
+  const named = path.join(sb.F, 'backups', 'before-upgrade.zip')
+  assert.equal(run(sb, 'pack', '--out', named).code, 0)
+  assert.match(run(sb, 'doctor').out, /另有自己起名的 1 份（不会自动清理）：before-upgrade\.zip/)
+})
