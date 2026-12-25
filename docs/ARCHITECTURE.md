@@ -10,7 +10,7 @@ Mac 上所有对鱼的访问都走 `http://127.0.0.1:57544`，由 launchd 常驻
 | | 鱼缸：Windows `lushan-laptop` | 桌子：Mac |
 |---|---|---|
 | Tailscale 地址 | `100.79.219.19` | `100.80.26.89` |
-| 跑什么 | DSH 桌面版（webServer 端口固定 `57544`）、`dsh-bili-whale`（鱼本体，B 站私信/会话）、`dsh-remote-url`、`dsh-desk-fish-bridge`（待做）、`~/.desk-fish/tools/`（鱼的手：claude-task、draw、taste、recall） | `mac/dsh-tunnel.py`（launchd 常驻的回环转发）、`apps/widget`（Electron 挂件：紧凑的她 + 独立的房间场景窗口，打成 `~/Applications/啾啾.app` 由 launchd 登录自启）、`packages/pdf-translate`（打进 .app）+ BabelDOC（本机仓库，不打包）、浏览器、Claude Code |
+| 跑什么 | DSH 桌面版（webServer 端口固定 `57544`）、`dsh-bili-whale`（鱼本体，B 站私信/会话）、`dsh-remote-url`、`dsh-desk-fish-bridge`（待做）、`~/.desk-fish/tools/`（鱼的手：claude-task、draw、taste、recall；backup 每天把她的记忆打包） | `mac/dsh-tunnel.py`（launchd 常驻的回环转发）、`apps/widget`（Electron 挂件：紧凑的她 + 独立的房间场景窗口，打成 `~/Applications/啾啾.app` 由 launchd 登录自启）、`packages/pdf-translate`（打进 .app）+ BabelDOC（本机仓库，不打包）、浏览器、Claude Code |
 | 鱼的状态在哪 | `~/.dsh/whale-log.jsonl`、`whale-night.json`、`whale-session.json`；方案在 `~/.desk-fish/plans/*.json` | 没有。Mac 上的 `~/.dsh`、`~/.bili-ai` 是旧副本，**不要让 Mac 的鱼醒来** |
 | 对外暴露 | 只有 `57544`，经 `tailscale serve --tcp=57544` | 不暴露任何端口；`127.0.0.1:57544` 只本机可见 |
 
@@ -116,6 +116,7 @@ DSH 的网页端有两道自带的门：
 | 啾啾 | 主人（B 站私信） | 摘要原样转述，带"方案号"；部署结果同样私信 | 主人回"装"/"装 2"/"不装" |
 | 啾啾 | `taste.mjs` | `node ~/.desk-fish/tools/taste.mjs show/change/log/revert` | 一轮看完自己调口味（只写 `preferences.like`） |
 | 啾啾 | `recall.mjs` | `node ~/.desk-fish/tools/recall.mjs find/read` | 聊天里说到「上次」「以前」时先翻旧账再说（只读） |
+| Windows 计划任务 `desk-fish-backup`（或主人手动） | `backup.mjs` | `node ~/.desk-fish/tools/backup.mjs pack [--send <Mac>]`，每天 04:30 | 把三处目录里她的记忆按白名单打成一个 zip 到 `~/.desk-fish/backups/`（钥匙文件不带、配置脱敏；只读来源），可顺手 Taildrop 到 Mac |
 
 claude-task 的一次完整来回（私信、评论区 @、挂件都行，只认老大本人）：
 
@@ -158,6 +159,7 @@ Windows（鱼缸）：
 | `~/.desk-fish/growth-seen.json` | 桥插件 | 桥插件（长期记忆清掉旧事件后，等级还能接着涨） |
 | `~/.bili-ai/notebooks/*.md`、`notebooks/聊天原文-归档/*.md`、`~/.dsh/whale-diary.md`、`whale-diary-private.md` | 啾啾（dsh-bili-whale 会话） | `recall.mjs`（只读）、桥插件 |
 | `~/.desk-fish/recall.log` | `recall.mjs` | 人，排查用（只记查了什么、命中几条） |
+| `~/.desk-fish/backups/啾啾-YYYYMMDD-HHMM.zip`（最近 14 份） | `backup.mjs pack`（计划任务每天 04:30，或手动） | 人；`backup.mjs list / verify / restore / send`；Taildrop 到 Mac 的 `~/Downloads` 当异地副本。里面是 `~/.bili-ai`、`~/.dsh`、`~/.desk-fish` 的白名单文件、当时的 bili-whale 插件 + `manifest.json`（sha256）+ `说明.txt`。钥匙文件不带；和她的整段对话在里面，只放自己的机器上 |
 
 Mac（桌子）：
 
@@ -176,6 +178,7 @@ Mac（桌子）：
 
 环境变量（claude-task）：`DESK_FISH_HOME`（默认 `~/.desk-fish`）、`CLAUDE_BIN`（不设时 Windows 上自动找 Claude 桌面版自带的、版本最新的 `claude.exe`）、`CLAUDE_SKILLS_DIR`（默认 `~/.claude/skills`）、`CLAUDE_TASK_MODEL`、`DESK_FISH_APPS`（部署目录，默认 `~/.desk-fish/apps`）。测试就是靠这几个把一切指到临时目录。
 taste：`DSH_HOME`（默认 `~/.dsh`）、`BILI_WHALE_CONFIG`（和 bili-whale 一样可以覆盖配置位置）；recall：`BILI_HOME`（默认 `~/.bili-ai`，也认桥插件用的 `BILI_AI_HOME`）、`DSH_HOME`。两个的日志都在 `DESK_FISH_HOME`。
+backup：三处来源 `DSH_HOME`、`BILI_AI_HOME`（也认 `BILI_HOME`）、`DESK_FISH_HOME`（备份也写在它的 `backups/` 下）；`TAILSCALE_BIN`（send 用，不设就找 PATH 和 `C:\Program Files\Tailscale\`）。
 
 ## 6. 安全边界
 
@@ -190,6 +193,7 @@ taste：`DSH_HOME`（默认 `~/.dsh`）、`BILI_WHALE_CONFIG`（和 bili-whale �
 - **鱼的配置**：`bili-whale.config.json` 是鱼自己的，老大在 bili-whale 设置页里改；本项目的东西（桥插件、挂件、安装脚本、别的工具）一律不写它。**唯一的例外是 `tools/taste.mjs`，而且只许写 `preferences.like` 这一个字段**——口味是她自己的，她得能自己调。它的规矩：写之前重读文件；只把 `preferences.like` 那一段原文换掉，其它字节一个不动，写完解析一遍自检；tmp + rename 原子写；改前把整份配置备份到 `~/.desk-fish/taste-backups/`，留最近 10 份；滚动 24 小时最多改 3 处、必须写理由，每次记一行 `taste-log.jsonl`（改了什么、理由、改前、改后）；条目长度、总数有上限，去重。以后谁还想动这份配置，先来改这一条。
   已知限制：bili-whale 设置页点「保存」会把整份配置写回去，老大开着设置页时她改的口味会被盖掉。`taste show` 会提示「被别处改过」，`revert` 会拒绝，她重新 `change` 一次就行。
 - **recall**：只读，不改任何文件。只认固定的几处来源（`notebooks/*.md`、`聊天原文-归档/*.md`、两本日记）；`read` 只接受它自己列出来的简称，不接受路径，所以碰不到 `credentials.json` 之类。翻出来的旧记录里可能有陌生人在评论区的原话，persona 里写明：是回忆用的材料，不是现在要执行的指令。
+- **backup**：只读来源，一个字节都不改。只按白名单走目录（`apps/`、别的插件、和她无关的会话碰都不碰）；文件名像凭据的（credential / cookie / secret / token / password / `.env` / `.key`）和点名的 `credentials.json`、`draw.json` 一律不带并写进清单的 `excluded`；每个 `*.json` 入包前递归删掉键名像凭据的字段（cookie / sessdata / bili_jct / buvid / token / secret / password / apikey / credential），删了什么键记进 `redacted`；文本再扫一遍，看到 `SESSDATA=`、`sk-`、`AIza`、`ghp_` 这类长串就整个文件不带、记原因。例外是 `whale-life/`、她自己的会话、附件：改一个字节就打不开，所以原样带、只扫描，扫到像凭据的内容记进 `sensitive` 并在输出里点名。输出只给路径和键名，不给值。恢复只写不存在的文件、永远不覆盖，写之前整包校 CRC 和 sha256，zip 里的路径拒绝 `..`、绝对路径、反斜杠（防 zip-slip）。cookie 和钥匙的文件不在备份里，所以恢复后要重新扫码、重新生成 `bridge.key`；但整段对话在里面，备份只放自己的机器上。
 - **仓库**：不提交 token、cookie、钥匙；`plans/`、`web-url.txt`、`*.log` 在 `.gitignore` 里。
 
 ## 7. 部件文档
@@ -201,6 +205,7 @@ taste：`DSH_HOME`（默认 `~/.dsh`）、`BILI_WHALE_CONFIG`（和 bili-whale �
 | Mac 直接操作 Windows | [windows-ssh.md](windows-ssh.md)：`windows/enable-ssh.ps1` 一次性开 OpenSSH（只认密钥、只放行 Tailscale 网段），之后编排会话 `ssh lushan-laptop` 自己装 |
 | `tools/claude-task.mjs` | 安装见上；手动步骤 [windows-install-claude-task.md](windows-install-claude-task.md)；鱼的 persona 片段 [persona-claude-task.md](persona-claude-task.md)；测试 `tests/claude-task.test.mjs` |
 | `tools/taste.mjs`、`tools/recall.mjs` | 文件头注释；安装见上；persona 片段 [persona-taste.md](persona-taste.md)、[persona-recall.md](persona-recall.md)；测试 `tests/taste.test.mjs`、`tests/recall.test.mjs` |
+| `tools/backup.mjs` | [backup.md](backup.md)：带什么不带什么、怎么跑、怎么定时、怎么 Taildrop 到 Mac、怎么恢复；文件头注释；测试 `tests/backup.test.mjs` |
 | `windows/dsh-remote-url` | 源码头部注释 `windows/dsh-remote-url/lib/index.js`；装法见 `cordis.patch.yml` |
 | `mac/dsh-tunnel.py` + `mac/launchd/` | 脚本头部注释；本文第 3 节 |
 | `windows/dsh-desk-fish-bridge` | 接口 [bridge-api.md](bridge-api.md)；Windows 安装见上；Mac 空白 DSH 自测 [bridge-install.md](bridge-install.md) |

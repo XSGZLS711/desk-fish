@@ -1,6 +1,6 @@
 # Windows 侧安装（一条命令）
 
-这一页讲完鱼所在的 Windows 机器上要装的全部东西：桥插件、鱼的手（claude-task、draw、taste、recall）、persona 片段，以及怎么把 `bridge.key` 带到 Mac。
+这一页讲完鱼所在的 Windows 机器上要装的全部东西：桥插件、鱼的手（claude-task、draw、taste、recall、backup）、persona 片段，以及怎么把 `bridge.key` 带到 Mac。
 桥插件的接口在 [bridge-api.md](bridge-api.md)；Mac 上用空白 DSH 自测桥插件的办法在 [bridge-install.md](bridge-install.md)；整体分工在 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ## 前提
@@ -40,9 +40,9 @@ node windows\install.mjs
   `dsh plugin --profile desktop add "link:%USERPROFILE%\.dsh\plugins\dsh-desk-fish-bridge"`。
 - 找不到 dsh 或 add 失败：目录照样复制好，屏幕上打印要你手动跑的那条命令，最后退出码 1。
 
-**2. task（鱼的手：claude-task + draw + taste + recall）**
+**2. task（鱼的手：claude-task + draw + taste + recall + backup）**
 
-- 把 `tools\` 下的 `claude-task.mjs`、`draw.mjs`、`taste.mjs`、`recall.mjs` 复制到 `%USERPROFILE%\.desk-fish\tools\`。
+- 把 `tools\` 下的 `claude-task.mjs`、`draw.mjs`、`taste.mjs`、`recall.mjs`、`backup.mjs` 复制到 `%USERPROFILE%\.desk-fish\tools\`。
 - 跑 `node %USERPROFILE%\.desk-fish\tools\claude-task.mjs doctor`，输出原样打印：claude 版本、git、gh（没有也行）、skills 目录、方案目录、登录令牌、部署目录、这台电脑的情况。不设 `CLAUDE_BIN` 时它自己找 Claude 桌面版自带的、版本最新的 `claude.exe`（`%LOCALAPPDATA%\Claude-Data\…\claude-code\<版本>\<hash>\claude.exe`），桌面版升级换了路径也跟得上。
 - **登录令牌（一次性，主人自己做）**：桌面版自带的 claude.exe 单独跑会报 `Not logged in`（2026-11-08 实测），所以 claude-task 要一个长期令牌。在 Mac 上跑 `claude setup-token`（会开浏览器登录，最后打印一串 `sk-ant-oat01-…`），把它写进 Mac 的 `~/.desk-fish/claude.env`：
   ```
@@ -54,6 +54,7 @@ node windows\install.mjs
   - taste 只改 `%USERPROFILE%\.dsh\bili-whale.config.json` 里的 `preferences.like` 这一栏，别的字节不动；24 小时最多改 3 处、必须写理由；改前备份到 `%USERPROFILE%\.desk-fish\taste-backups\`（留 10 份），改动记在 `taste-log.jsonl`。这是本项目唯一会写鱼配置的地方，见 [ARCHITECTURE.md 第 6 节](ARCHITECTURE.md#6-安全边界)。
   - 已知限制：bili-whale 设置页点「保存」会整份写配置，老大开着设置页时她改的口味会被盖掉（`taste show` 会提示，她重新改一次就行）。
   - recall 只读 `%USERPROFILE%\.bili-ai\notebooks\*.md`（含 `聊天原文-归档\`）和 `%USERPROFILE%\.dsh\` 下的两本日记，不改任何文件。
+- `backup.mjs`（她的记忆备份）也不用配置：`node %USERPROFILE%\.desk-fish\tools\backup.mjs pack` 把 `.bili-ai`、`.dsh`、`.desk-fish` 里的记忆按白名单打成一个 zip 到 `%USERPROFILE%\.desk-fish\backups\`（钥匙文件不带、配置脱敏；整段对话在里面，别发给别人），`schedule --go` 建每天 04:30 的计划任务，`--send <Mac 的 Tailscale 名>` 顺手 Taildrop 过去。装完跑一次 `doctor` 看会带什么。详见 [backup.md](backup.md)。
 
 **3. persona（教鱼五件事）**
 
@@ -126,15 +127,16 @@ node $env:USERPROFILE\.desk-fish\tools\claude-task.mjs apply   # 演练，不加
 成功的标志：打印一段给主人的摘要，末尾有「方案号 2026xxxx-xxxx」；要部署的项目下面多一行「部署：用 …，端口 …；装好以后：…」。
 后台那条路（鱼平时走的）：`research "…" --bg` 马上返回方案号，几分钟后 `%USERPROFILE%\.desk-fish\notices\<方案号>-research.json` 出现、桥把通知投进她的会话；后台输出在 `jobs\<方案号>-research.log`。
 
-taste / recall 冒烟（都不改东西）：
+taste / recall / backup 冒烟（都不改东西）：
 
 ```powershell
 node $env:USERPROFILE\.desk-fish\tools\taste.mjs show
 node $env:USERPROFILE\.desk-fish\tools\recall.mjs files
 node $env:USERPROFILE\.desk-fish\tools\recall.mjs find "老大"
+node $env:USERPROFILE\.desk-fish\tools\backup.mjs doctor
 ```
 
-`taste show` 列出她现在的口味，前 6 个后面写着搜哪个词、按热度还是按最新，应该和 bili-whale 设置页里的「爱看」一致；`recall files` 列出聊天原文、小本本、两本日记，`find` 有结果、行号用 `recall.mjs read <简称> --line <行号>` 打开对得上就行。
+`taste show` 列出她现在的口味，前 6 个后面写着搜哪个词、按热度还是按最新，应该和 bili-whale 设置页里的「爱看」一致；`recall files` 列出聊天原文、小本本、两本日记，`find` 有结果、行号用 `recall.mjs read <简称> --line <行号>` 打开对得上就行。`backup doctor` 三处都该是 ✓，「不带」那一栏里应该能看到 `credentials.json`、`bridge.key`、`claude.env`，「会脱敏」里有 `bili-whale.config.json`；觉得对就 `backup.mjs pack` 打第一份，再 `schedule --go` 让它每天自动打。
 
 ## 更新
 
@@ -150,7 +152,7 @@ Remove-Item -Recurse "$env:USERPROFILE\.desk-fish\tools"
 ```
 
 persona.md 里的几段：把 `<!-- desk-fish:… start -->` 到 `<!-- desk-fish:… end -->` 之间（含标记）删掉，或从 `persona.md.bak-*` 恢复。然后重启 DSH。
-`%USERPROFILE%\.desk-fish\bridge.key`、`plans\`、`apps\`（部署好的项目；先 `claude-task.mjs stop <名字>` 停掉服务）、`notices\`、`jobs\`、`claude.env`（登录令牌）、`claude-task.log`、`taste-log.jsonl`、`taste-backups\`、`recall.log` 要不要留随你。她改过的口味留在 bili-whale 配置里，不会因为卸载回滚；想回到某个时候，从 `taste-backups\` 里挑一份抄回 `preferences.like`。
+`%USERPROFILE%\.desk-fish\bridge.key`、`plans\`、`apps\`（部署好的项目；先 `claude-task.mjs stop <名字>` 停掉服务）、`notices\`、`jobs\`、`claude.env`（登录令牌）、`claude-task.log`、`taste-log.jsonl`、`taste-backups\`、`recall.log`、`backups\`（她的记忆备份，建议留着或先 Taildrop 一份到 Mac）要不要留随你；计划任务用 `schtasks /Delete /F /TN desk-fish-backup` 删。她改过的口味留在 bili-whale 配置里，不会因为卸载回滚；想回到某个时候，从 `taste-backups\` 里挑一份抄回 `preferences.like`。
 
 ## 鱼的工作流（装好之后）
 
