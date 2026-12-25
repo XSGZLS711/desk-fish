@@ -13,7 +13,7 @@ const {smoothstep:smooth,clamp}=T.MathUtils
 // 往后靠到几成时开始落下、落好，前两个数是发根，后两个是发梢。起身倒着来，发根先离开。
 const DOWN=[0,.6,.3,1],UP=[.35,1,0,.75]
 // 发根、发梢各用这么多秒跟上。
-const LATE=[.02,.12]
+const LATE=[.02,.17]
 // 耳下两绺和里层在发根落下这么多以前缩进去。
 const TUCK=.35
 // 往后靠到几成之间把头压实，换成躺着的画法，把外面那一层翻过来。
@@ -23,7 +23,7 @@ const AWAKE=[.1,1]
 // 半路上往外侧、往上、往床头各鼓出这么多米，不从她身子底下抄近路。依次是躺下、起身、搭过肩膀的。
 const ROUND_IN=[.12,0,-.08],ROUND_OUT=[.04,0,0],ROUND_OVER=[.16,.05,0]
 // 半路上最短缩到原来的几成，离布面至少多远，来回调几遍。
-const SLACK=.85,CLEAR=.006,PASSES=8
+const SLACK=.75,CLEAR=.006,PASSES=8
 // 除了跟着她走，每秒最多自己挪这么多米，绕着自己拧这么多弧度。
 const RUSH=2.2,SPIN=9
 // 离平时那一副不到这么远，就算合上了。
@@ -91,7 +91,7 @@ export function createStrands({meshes,materials,joints,bed,nook,skeleton,parent}
         if(!w)continue
         const i=3*j,o=4*j,s=w*(1-laid[o+3]),x=laid[o],y=laid[o+1],z=laid[o+2],a=side[o],b=side[o+1],c=side[o+2]
         roll[j]+=w*side[o+3]
-        L[i]+=w*x;L[i+1]+=w*y;L[i+2]+=w*z;La[i]+=w*a;La[i+1]+=w*b;La[i+2]+=w*c
+        L[i]+=w*x;L[i+1]+=w*(y+laid[o+3]*surfaces.bed.rise(x,z));L[i+2]+=w*z;La[i]+=w*a;La[i+1]+=w*b;La[i+2]+=w*c
         if(!s)continue
         for(let r=0;r<3;r++){
           L[i+r]+=s*(e[r]*x+e[4+r]*y+e[8+r]*z+e[12+r]-laid[o+r])
@@ -222,6 +222,7 @@ export function createStrands({meshes,materials,joints,bed,nook,skeleton,parent}
       const v=ways[c].quilt?viewed+(1-viewed)*off:viewed,t=turned*(1-v)
       share[3*c]=1-v-t;share[3*c+1]=t;share[3*c+2]=v
     }
+    surfaces.bed.rest(support.nest)
     surfaces.bed.pressed.set(smooth(recline,...SINK)*(support.load??1),turned,1-smooth(cover?.weight||0,0,.25))
     for(let j=0;j<n;j++){
       const x=(j%rows)/(rows-1),to=fall(DOWN,recline,x)*(1-out)+fall(UP,recline,x)*out

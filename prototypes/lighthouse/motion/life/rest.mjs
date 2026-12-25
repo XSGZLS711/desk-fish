@@ -1,6 +1,7 @@
 // 进出窗湾、卧榻共用支撑时序。走近时被叫停，只完成正在进行的落脚。
 // 已躺下或已经持书时，先还原到起身姿势，再归还给地板导航。
 import {standFrom} from './rising.mjs'
+import {SLIP,slip} from './shoes.mjs'
 import * as T from 'three'
 import {interruptStep, settleStep, handoff, atSeat, resumeSeat} from '../depart.mjs'
 import {plant} from '../walk.mjs'
@@ -55,7 +56,7 @@ function approach(mark,steps,t,stop,centered){
   limitHeight(p,shoe.L,shoe.R,yaw,sway,active)
   return {p,...shoe,yaw,active,sway,beat,cycle}
 }
-export function sitStart(mark,route,t,edge,level,centered=false,out=0){
+export function sitStart(mark,route,t,edge,level,centered=false,out=0,bare=0){
   const stop=route.at(-1)[0]
   const f=approach(mark,route,t,stop,centered)
   f.base=f.p.clone()
@@ -67,6 +68,7 @@ export function sitStart(mark,route,t,edge,level,centered=false,out=0){
   f.sit=u;f.bow=sin(PI*u);f.twist=-.045*f.beat
   standFrom(f,level>.26?'bed':'window',t,stop,edge,level+.072,out)
   f.x=f.p.x;f.z=f.p.z
+  slip(f,bare,level<.26)
   return f
 }
 export function landing(shoe,end,yaw,pitch,u,h=.09){
@@ -74,6 +76,10 @@ export function landing(shoe,end,yaw,pitch,u,h=.09){
  pos.y+=h*sin(u*PI)
  return {position:pos,yaw:mix(shoe.yaw,yaw,u),pitch:mix(shoe.pitch,pitch,u)}
 }
+// 坐稳、脚还踩着地时停在这一刻脱鞋，前后的动作照旧，只是晚一段。
+export const DOFF=3.42
+/** 上去这一趟连脱鞋一共多少秒。 */
+export const whole=r=>r.enter+SLIP
 // 躺着看困了，平板落回怀里，过一会儿才合上眼。手里有东西就不翻身，也不拉被子。
 const nod=[.52,2.55]
 export function restCycle(layout,actions){
@@ -81,7 +87,7 @@ export function restCycle(layout,actions){
  const routineOf=(site,variant)=>variant==='tablet'?actions[site].view:actions[site]
  function sample(t,progress){
    const {at,cut,routine:r}=s
-   const {enter,stay}=r
+   const {stay}=r,enter=whole(r)
    const limit=s.hold?Infinity:enter+stay
    const end=Math.min(cut,limit)
    const exiting=t>=end&&end>=enter?r.release?.(end-enter,t-end):null
@@ -106,7 +112,9 @@ export function restCycle(layout,actions){
      else {elapsed=stop-tick;tick=Math.max(stop,tick)}
    }
    const doze=s.tablet?phase(t-(s.nap??Infinity),...nod):0
-   const pose=r.body(Math.max(tick,0),rest,fade,layout,s.variant,exiting,t>=end?phase(t-end,0,.49):0,+s.tablet,doze)
+   const bare=T.MathUtils.clamp((tick-DOFF)/SLIP,0,1)
+   tick=tick<DOFF?tick:Math.max(DOFF,tick-SLIP)
+   const pose=r.body(Math.max(tick,0),rest,fade,layout,s.variant,exiting,t>=end?phase(t-end,0,.49):0,+s.tablet,doze,bare)
    pose.routine=r
    pose.enter=tick;pose.restAge=rest;pose.fade=fade
    pose.returning=t>=end;pose.at=Math.max(tick,0)

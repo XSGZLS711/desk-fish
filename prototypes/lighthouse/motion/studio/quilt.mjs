@@ -1,130 +1,107 @@
-// 被口与手指共同查同一裁片。平面坐标照 Blender 的经纬顺序，相邻采样沿原生三角形插值。
+// 被子。手、头发、网格都从这里问它此刻在哪，所以大家看到的是同一床被子。
+// 它从床尾叠着拉到胸口的每一刻是照她真实的身子用布料模拟算好的（quilt/build/），这里按动作的进度取出来。
 import * as T from 'three'
-import {layout} from '../../layout.mjs'
-const {sin,cos,abs,exp,PI,sqrt}=Math
+import {cols,rows,size,begin,every,end,frames,scale,use,data} from './quilt/shape.mjs'
+const {min,max,exp,abs,sin,cos,PI,floor,hypot}=Math
 const smooth=T.MathUtils.smoothstep
-const bell=(x,s)=>exp(-x*x/(s*s))
-// low 是被头比睡觉时低多少米。躺着看平板时只盖到腰，肩和袖子旁不用让位，也不用为胸口鼓起来。
-export function quiltWarp({weight=0,side=0,breath=0,peel=0,low=0}={}){
-    const top=layout.contact.bed.coverZ-layout.bed.z+low,snug=1-smooth(low,0,.12)
-    const lift=sin(PI*weight)
-    // 先将被头的指袢挑高，再越过鞋头。被面、里衬与整圈包缝共用位移，归被时沿同一路径放回。
-    const toes=smooth(weight,.003,.046)*(1-smooth(weight,.063,.288))
-    const hand=smooth(weight,.408,.493)*(1-smooth(weight,.645,.753))
-    const catchEdge=smooth(weight,.145,.275)*(1-smooth(weight,.286,.49))
-
-    return function bend(out,x0,y0,z0,u,v,a,inv,bow=bell(u,.516),drop=1-smooth(abs(v*2-1),.647,1),kind='Top'){
-      const edge=v*2-1
-    let x=x0+weight*((top-.593)*(1-u)-.014*(1-u)**3)+.003*side*(1-u)
-    const z=z0+.017*side*weight
-    let y=y0+.243*lift*bow*drop
-    if(weight>0){
-      x-=.108*catchEdge*bell(z-.297,.135)*bell(u,.206)
-      y+=.133*toes*bell(z-.183,.238)*bell(u,.462)
-      const chest=bell(x+.106,.151),knees=bell(x-.209,.143)
-      const center=.139+weight*side*.023+.013*sin(x*5)
-      const volume=exp(-(((z-center)/(.245+.019*knees))**4))
-      const profile=.151+(.056+.053*snug)*chest+.046*knees-.101*smooth(x,.463,.704)
-      // 侧卧时膝盖上方的被里一起抬起，保持格纹外层和里衬有相同折线。
-      y+=weight*.013*side*bell(x-.172,.12)*bell(z-.084,.137)
-      y+=weight*(.027*bell(z-.302,.079)*bell(x+.214,.118)-.0056*sin(PI*10*u)+abs(edge)*.009*sin(21*u+8*v))
-      y+=weight*drop*(.031+profile*volume+.012*side*edge+.0081*breath*bell(x+.027,.251))*(1-smooth(x,.59,.792))
-    }
-    // 被头随右前臂滑向床尾，肩峰和面颊之间自然留出空隙。
-    const notch=snug*smooth(weight,.465,.834)*bell(u,.216)*bell(z-.385-.046*side,.112)
-    // 被头沿着泡袖根外绕。整圈连同里衬使用同一平滑裁量，不挪指尖或关节。
-    const shoulder=2.03-z+.047*side
-    const alongSleeve=smooth(shoulder,1.664,1.77)*(1-smooth(shoulder,1.779,1.865))
-    const rim=snug*smooth(weight,.827,.968)*bell(u,.221)*alongSleeve
-    x+=.118*notch+.085*rim
-    // 袖子贴在被头内侧，翻边外侧向手掌方向卷起留出指腹支点。
-    const curl=snug*bell(shoulder-1.742,.062)*bell(u,.104)*smooth(weight,.931,.997)
-    y+=.037*curl
-    // 双层包边在腋下弯回床垫。只增加折边垂量，不挪动表层和手的接触带。
-    if(kind==='HeadHem'){
-      const bend=smooth(a,.07,1)
-      const hang=snug*bell(shoulder-1.751,.098)*smooth(weight,.923,.996)*(1-smooth(side,.019,.52))
-      y-=.092*hang*bend
-      x+=.003*hang*bend
-    }
-    y-=.029*notch+.016*hand*bell(z-.304,.128)*bell(u,.237)
-    // 靠近惯用手处自然折成卷搭。卷口、里衬和明线用同一经纬参数，抓起时先收褶再摊平。
-    const lap=(1-smooth(weight,0,.26))*bell(u,.281)*bell(v-.685,.174)
-    x-=.238*lap
-    y+=.055*lap
-    // 醒来时手把被口朝膝盖推送，反折朝外落下，外层、翻边、封边及里衬维持相同轨迹。
-    if(peel){
-      const grip=peel*smooth(v,.235,.62)*(1-.55*smooth(v,.811,1))
-      const wave=grip*(1-smooth(u,.021,.318))
-      x+=.095*wave+.008*grip*bell(u-.14,.082)
-      y+=grip*.026*bell(u-.159,.058)-wave*.101
-      if(kind==='Turn')y-=.020*grip*sin(a*PI)
-      // 离手后被头向脚端卷落。褶峰逐步向床尾传，不让整个门襟维持一片竖直硬板。
-      const released=peel*(1-smooth(weight,.712,.926))
-      const roll=released*(.32+.68*drop)*bell(u,.38)
-      const cuff=bell(u-.127-.072*(1-weight),.138)
-      x+=roll*(.082-.021*cuff)
-      y+=roll*(-.146+.021*cuff-.012*cos(v*9.13))
-      y-=released*drop*.091*bell(u-.275,.328)*bell(weight-.568,.307)
-      // 膝脚上方留出一掌宽小帐篷，松开的被角绕过去、内侧顺势趴平。右脚尖翘着，那里多抬一点。
-      const shoe=bell(x-.373,.119)*bell(z-.14,.195),toe=bell(x-.49,.075)*bell(z-.2,.08)
-      y+=released*(shoe*(1-smooth(y,.422,.526))*.046+.05*toe)
-      if(kind==='HeadHem'){
-        x+=roll*.026*sin(a*PI*.56)
-        y+=roll*.021*smooth(a,.12,.95)
-      }
-    }
-    // 被头卷过大腿和膝盖时搭在腿上滑过去，不从腿里穿过。几层一起抬，原来的褶子和厚薄都留着。
-    if(peel){
-      const lap=smooth(peel*(1-smooth(weight,.712,.926)),0,.35)*smooth(x,.06,.13)*(1-smooth(x,.25,.34))*(1-smooth(abs(z-.18),.12,.17))
-      const over=.565-.45*Math.max(0,x-.235)-(.367+y-y0)
-      y+=.5*lap*(over+sqrt(over*over+.0003))
-    }
-    const scarf=smooth(x,.185,.272)*(1-smooth(x,.655,.721))*smooth(z,.183,.376)
-    const seam=kind==='Liner'?.039+.003*cos(v*PI):kind==='NearHem'||kind==='FarHem'?.061*(1/1.125-inv):0
-    const rise=.393+.005*sin(41*x+7*z)+.003*cos(16*x-z*7)-y-seam
-    y+=.5*scarf*(rise+sqrt(rise*rise+.000048))
-      return out.set(x,y,z)
-    }
+const count=cols*rows,modes=scale.length-1
+// 后面补几份空的，凑成四的倍数，铺的时候四份一起加。
+const drawn=(()=>{
+  const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0)),raw=new Int16Array(bytes.buffer),out=new Float32Array(3*count*(1+4*Math.ceil(modes/4)))
+  for(let k=0;k<=modes;k++)for(let i=0;i<3*count;i++)out[k*3*count+i]=raw[k*3*count+i]/32767*scale[k]
+  return out
+})()
+const [settled,viewing,turned]=[frames-1,2*frames,2*frames+1].map(i=>use[i])
+// 某一趟的第 t 秒：which 0 是躺下，1 是起身。相邻几张之间走圆滑的线。
+function moment(which,t){
+  const x=min(frames-1,max(0,(t-begin)/every)),i=min(frames-2,floor(x)),f=x-i,at=k=>use[which*frames+min(frames-1,max(0,k))]
+  const [a,b,c,d]=[at(i-1),at(i),at(i+1),at(i+2)]
+  return b.map((y,k)=>y+.5*f*(c[k]-a[k]+f*(2*a[k]-5*y+4*c[k]-d[k]+f*(3*(y-c[k])+d[k]-a[k]))))
 }
-// 每块裁片横着分几格，竖着都是 46 格。
+const blend=(a,b,w)=>w?a.map((x,k)=>x+w*(b[k]-x)):a
+// 松手后被头自己落下去很快，倒着放就成了被子蹦进手里。起身时改成手捏着它慢慢提起来，提到 lifted 这一刻的样子再往下推。
+const lifted=7.68
+const raised=t=>t>lifted?blend(moment(1,lifted),settled,smooth(t,lifted,8.30)):moment(1,t)
+/** cover 里 clock 是躺下动作的第几秒，out 是起身占几成，view 是躺着看平板，side 是侧过身几成。只给 weight 时按盖上几成估。 */
+function amounts({weight=0,clock=begin+weight*(end-begin),out=0,view=0,side=0}){
+  // 看平板时只拉到腰，就停在那儿。
+  const over=view*smooth(clock,6.92,7.70),t=clock-over*max(0,clock-6.95)
+  let now=blend(moment(0,t),out?raised(t):[],out)
+  now=blend(now,viewing,over)
+  const roll=side*(1-view)*smooth(clock,7.55,8.15)
+  return roll?now.map((x,k)=>x+roll*(turned[k]-settled[k])):now
+}
+// 胸口跟着呼吸起伏，越往胸口越明显。照盖稳时每一点离胸口多近。
+const heave=Float32Array.from({length:count},(_,i)=>{
+  let [x,z]=[0,2].map(c=>{let s=drawn[3*i+c];for(let k=0;k<modes;k++)s+=settled[k]*drawn[(k+1)*3*count+3*i+c];return s})
+  return exp(-(((x-1.89)/.17)**4))*(.0028+.0060*(1-smooth(z,-.18,.03)))*(1-smooth(z,.05,.22))
+})
+/** 中面上每个点的位置，屋里的坐标。i 从被头数起，j 从靠墙那边数起，挨着排。 */
+let kept=[]
+export function quiltSheet(cover={}){
+  const {weight=0,clock=-1,out=0,view=0,side=0,breath=0}=cover,key=[weight,clock,out,view,side,breath]
+  const found=kept.find(k=>k.key.every((v,i)=>v===key[i]))
+  if(found)return found.x
+  const now=amounts(cover),n=3*count,x=drawn.slice(0,n)
+  for(let k=0;k<modes;k+=4){
+    const [p,q=0,r=0,s=0]=now.slice(k,k+4),a=(k+1)*n,b=a+n,c=b+n,d=c+n
+    for(let i=0;i<n;i++)x[i]+=p*drawn[a+i]+q*drawn[b+i]+r*drawn[c+i]+s*drawn[d+i]
+  }
+  if(breath)for(let i=0;i<count;i++)x[3*i+1]+=breath*heave[i]
+  kept=[{key,x},...kept.slice(0,1)]
+  return x
+}
+// 绗缝的针脚把被子分成一格一格，格子中间鼓，针脚处收着，四边收成一道边。band 是被头那条翻边有多宽。
+export const band=.16,stitch={long:(size.long-band)/7,wide:size.wide/7}
+const seam=(x,every)=>abs(x-every*Math.round(x/every))
+/** 被面在这一点比中面高多少。u、v 是离被头、离靠墙那一边多少米。 */
+export function loft(u,v){
+  const line=u<band?band-u:min(seam(u-band,stitch.long),seam(v,stitch.wide)),rim=min(u,size.long-u,v,size.wide-v)
+  return .0065+(.0025+.0085*(1-exp(-line/.020)))*(1-exp(-rim/.011))+(u<band?.0030*(1-exp(-(band-u)/.004)):0)
+}
+// 包边像真的滚边：从被面上压住布边，绕过边沿，再压到里子底下。每一格写着往外多少、比中面高多少。被头那条翻边厚一点，跟着高一点。
+export const rim=[[-.0085,.0062],[-.0045,.0086],[.0010,.0095],[.0062,.0072],[.0086,.0012],[.0070,-.0044],[.0015,-.0072],[-.0050,-.0068],[-.0085,-.0044]]
+export const rimHigh=(off,u)=>off+(u<band?max(0,.0025*(1-abs(off-.0095)/.004)):0)
+// 双三次插值要用到的四个点和各自的份量，slope 是沿这个方向变多快。
+function weights(x,n){
+  const i=min(n-2,max(0,floor(x))),f=x-i,clamp=k=>min(n-1,max(0,k))
+  return {at:[i-1,i,i+1,i+2].map(clamp),
+    w:[-.5*f+f*f-.5*f**3,1-2.5*f*f+1.5*f**3,.5*f+2*f*f-1.5*f**3,-.5*f*f+.5*f**3],
+    slope:[-.5+2*f-1.5*f*f,-5*f+4.5*f*f,.5+4*f-4.5*f*f,-f+1.5*f*f]}
+}
+/** 中面上一点的位置和朝外的方向。 */
+export function quiltPoint(x,u,v,point=new T.Vector3(),normal=new T.Vector3()){
+  const a=weights(min(size.long,max(0,u))/size.gap,cols),b=weights(min(size.wide,max(0,v))/size.gap,rows)
+  const du=[0,0,0],dv=[0,0,0],p=[0,0,0]
+  for(let i=0;i<4;i++)for(let j=0;j<4;j++){
+    const k=3*(a.at[i]*rows+b.at[j]),w=a.w[i]*b.w[j],s=a.slope[i]*b.w[j],t=a.w[i]*b.slope[j]
+    for(let c=0;c<3;c++){p[c]+=w*x[k+c];du[c]+=s*x[k+c];dv[c]+=t*x[k+c]}
+  }
+  normal.set(dv[1]*du[2]-dv[2]*du[1],dv[2]*du[0]-dv[0]*du[2],dv[0]*du[1]-dv[1]*du[0]).normalize()
+  return {point:point.set(...p),normal,along:new T.Vector3(...du).normalize(),across:new T.Vector3(...dv).normalize()}
+}
+// 手和头发要问的三块表面：Top 是整个被面，Turn 是被头那条翻边，HeadHem 是被头包边，从上绕到下。
 export const quiltCols={Top:62,Turn:13,HeadHem:6}
-// 盖成 cover 这样时，某块裁片第 (i,j) 个格点在屋里的什么地方。
-export function quiltNodes(cover){
-  const bend=quiltWarp(cover)
-  return (kind,i,j)=>{
-    const p=i/quiltCols[kind],v=j/46,u=kind==='Turn'?p*.144:kind==='HeadHem'?0:p
-    let x=.593+u*(.774-.593)+.011*sin(7.1*v+.21)*(1-u)**3
-    const z=.142+(2*v-1)*.414+.015*sin(9*u+2*v)
-    const drape=.007*sin(14*u+4*v)+.009*sin(43*v+4*u+.93*cos(8*u))+.003*cos(52*u-9*v)
-    let y=.367+drape+.0085*sin(10*PI*u)+.022*bell(x-.445,.171)*bell(z-.317,.237)+.0047*sin(6*PI*u+6*v)*bell(v-.5,.28)
-    if(kind==='Turn'){y+=.003+.018*sin(PI*p);x-=.004*sin(PI*p)}
-    if(kind==='HeadHem'){x-=.009*sin(PI*p);y+=.004-p*.058}
-    const q=bend(new T.Vector3(),x,y,z,u,v,p,1/1.125-v,undefined,undefined,kind)
-    return q.set(layout.bed.x-q.z,q.y,layout.bed.z+q.x)
+function surface(x,kind,a,v){
+  if(kind==='HeadHem'){
+    const {point,normal,along}=quiltPoint(x,0,v),k=min(rim.length-1.001,a*(rim.length-1)),i=floor(k),f=k-i
+    const [out,off]=[0,1].map(c=>rim[i][c]*(1-f)+rim[i+1][c]*f)
+    return {point:point.addScaledVector(normal,rimHigh(off,0)).addScaledVector(along,-out),normal:normal.multiplyScalar(cos(PI*a)).addScaledVector(along,-sin(PI*a))}
   }
+  const u=a*(kind==='Turn'?band:size.long),{point,normal}=quiltPoint(x,u,v)
+  return {point:point.addScaledVector(normal,loft(u,v)),normal}
 }
-// 烘焙模型的原始裁片坐标，见 bedcloth.py 的 pattern()。位置和法线均转到世界坐标。
-export function quiltAt(cover,kind,a,b){
-  const cols=quiltCols[kind]
-  if(!cols||!(a>=0&&a<=1&&b>=0&&b<=1))throw RangeError('无效的被面或经纬坐标')
-  const node=quiltNodes(cover),pointAt=(i,j)=>node(kind,i,j)
-  const i=Math.min(cols-1,Math.floor(a*cols)),j=Math.min(45,Math.floor(b*46))
-  const du=a*cols-i,dv=b*46-j
-  let A=pointAt(i,j),B=pointAt(i+1,j),C=pointAt(i,j+1),D=pointAt(i+1,j+1)
-  const hemi=kind==='HeadHem'
-  const origin=hemi?(du>=dv?B:C):(du+dv<=1?A:D)
-  let X,Y,dx,dy
-  if(hemi){
-    X=B.clone().sub(A);Y=D.clone().sub(B)
-    if(du<dv){X=D.clone().sub(C);Y=C.clone().sub(A)}
-    dx=du-(du>=dv?1:0);dy=dv-(du<dv?1:0)
-  }else{
-    X=B.clone().sub(A);Y=C.clone().sub(A)
-    if(du+dv>1){X=D.clone().sub(C);Y=D.clone().sub(B)}
-    dx=du-(du+dv>1?1:0);dy=dv-(du+dv>1?1:0)
-  }
-  const point=origin.addScaledVector(X,dx).addScaledVector(Y,dy)
-  const normal=(hemi?X.cross(Y):Y.cross(X)).normalize()
-  return {point,normal}
+/** 盖成 cover 这样时的被子。at 给出某块表面横着 a、竖着 b（都从 0 到 1）的一点和它朝外的方向。一帧里要问很多点时先取这个。 */
+export function quiltFor(cover){
+  const x=quiltSheet(cover)
+  return {at(kind,a,b){
+    if(!quiltCols[kind]||!(a>=0&&a<=1&&b>=0&&b<=1))throw RangeError('无效的被面或经纬坐标')
+    return surface(x,kind,a,b*size.wide)
+  }}
+}
+export const quiltAt=(cover,kind,a,b)=>quiltFor(cover).at(kind,a,b)
+/** 同上，横着第 i 格、竖着第 j 格（共 46 格），只要位置。 */
+export function quiltNodes(cover){
+  const {at}=quiltFor(cover)
+  return (kind,i,j)=>at(kind,i/quiltCols[kind],j/46).point
 }

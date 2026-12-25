@@ -13,7 +13,7 @@ from relief import banked, heights
 POSES = ('sleep', 'turned', 'tablet')
 
 # 绕着头心定落点：角度从正往外量起，朝床头为正；离头心多远。
-around = lambda angle, far=.16: (1.93 - far * np.cos(rad(angle)), -.46 - far * np.sin(rad(angle)))
+around = lambda angle, far=.16: (1.90 - far * np.cos(rad(angle)), -.555 - far * np.sin(rad(angle)))
 
 # 靠屋子的一边从枕头淌过床沿，像扇子一样从床头铺到肩旁。先写的压在下面。
 NEAR = [

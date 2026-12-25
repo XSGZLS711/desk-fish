@@ -1,7 +1,9 @@
 // 头发不许穿过去的面：床，和飘窗。高低由 build/ 从画室里量好，存在模型里。着色器照它托住发面，这里照它托住发面里的线。
 // 每一处给出同样几样：lift 把一点推到面外，above 说一点离面多远，陷进去是负的。家具挪了要重做头发模型。
 import * as T from 'three'
+import {dent,dentGLSL,pads} from '../../../motion/support.mjs'
 const {hypot,max,min,sqrt}=Math
+const smooth=T.MathUtils.smoothstep
 const f=x=>x.toFixed(4)
 // 头发离布面至少多远。
 export const GAP=.0015
@@ -12,6 +14,10 @@ const RAIL=[1.418,.232,.012]
 export const EDGE=SIDE+ROUND
 // 墙角立着的那只抱枕，从上往下看是个椭圆：中间在哪（x、z），半宽，半长，多高。留出了一缕头发的半宽。
 const CUSHION={x:2.40,z:-.58,wide:.122,long:.162,top:.64}
+// 枕头靠床尾的那条边在哪，从这里匀到床垫。
+const PILLOW=[-.30,-.24]
+// 床垫到床头这里为止。再过去是床头板前的缝，发梢垂在里面，不跟着垫子起落。
+const HEAD=[-.87,-.83]
 // 飘窗的窗框离塔心多远。
 export const PANE=2.62
 
@@ -30,15 +36,24 @@ export function bedding({geometry,userData:{x:x0,z:z0,step,columns}}){
   const high=Float32Array.from(geometry.attributes._high.array,v=>v/65535),rows=high.length/4/columns
   // 压下去几成，头翻过去几成，被子掀开以后又落回来几成。
   const pressed=new T.Vector3()
-  // 这一处多高。loose 只问没人压的时候。
-  function top(x,z,loose=false){
-    const u=min(columns-1.001,max(0,(x-x0)/step)),v=min(rows-1.001,max(0,(z-z0)/step)),i=u|0,j=v|0,a=u-i,b=v-j
-    const k=4*(j*columns+i),d=4*columns,down=loose?0:pressed.x
-    const at=k=>{
-      const y=high[k+2]+(high[k+3]-high[k+2])*pressed.z
-      return down?y+(high[k]+(high[k+1]-high[k])*pressed.y-y)*down:y
-    }
+  // 头枕稳了几成。枕稳以前枕头跟着头一点点陷，照头此刻压在哪、压多深现算，见 motion/bearing.mjs。
+  const nested={value:1},pressA={value:[new T.Vector4()]},pressB={value:[new T.Vector3()]}
+  let cup=null
+  function read(which,share,k,a,b){
+    const d=4*columns,at=k=>high[k+which]+(high[k+which+1]-high[k+which])*share
     return (at(k)*(1-a)+at(k+4)*a)*(1-b)+(at(k+d)*(1-a)+at(k+d+4)*a)*b
+  }
+  // 这一处多高。how 是 loose 时只问没人压的，full 时只问压到底的。
+  function top(x,z,how){
+    const u=min(columns-1.001,max(0,(x-x0)/step)),v=min(rows-1.001,max(0,(z-z0)/step)),i=u|0,j=v|0,k=4*(j*columns+i)
+    const free=how==='full'?0:read(2,pressed.z,k,u-i,v-j)
+    if(how==='loose')return free
+    const full=read(0,pressed.y,k,u-i,v-j)
+    if(how==='full')return full
+    const pad=free+(full-free)*pressed.x,on=1-smooth(z,...PILLOW)
+    if(!on)return pad
+    const pillow=nested.value<1?max(full,free-(cup?dent([cup],x,free,z,pads.pillow.far):0)):full
+    return pad+(pillow+(full-pillow)*nested.value-pad)*on
   }
   // 推到圆角方块外面至少 gap。方块在右下方，(cx,cy) 是没磨圆时的那个角。
   function outside(p,i,cx,cy,r,gap,share){
@@ -47,7 +62,14 @@ export function bedding({geometry,userData:{x:x0,z:z0,step,columns}}){
     if(l>0){p[i]-=short*c/l;p[i+1]+=short*d/l}else if(a>b)p[i]-=short;else p[i+1]+=short
   }
   return {top,pressed,
-    uniforms:{bedTop:{value:picture(high,columns,rows)},bedGrid:{value:framed(x0,z0,step,columns,rows)},pressed:{value:pressed}},
+    // nest 是枕头上的窝，见 motion/life/bed.mjs。没有就当作枕稳了。
+    rest(nest){
+      nested.value=nest?nest.k:1;cup=nest?.cup??null
+      if(cup){pressA.value[0].set(cup.ax,cup.ay,cup.az,cup.round);pressB.value[0].set(cup.bx,cup.by,cup.bz)}else pressA.value[0].w=0
+    },
+    // 铺在这一处的头发，这时还比枕稳以后高多少。
+    rise:(x,z)=>(nested.value<1||pressed.x<1)&&x>SIDE?max(0,top(x,z)-top(x,z,'full'))*smooth(x,SIDE,EDGE)*smooth(z,...HEAD):0,
+    uniforms:{nested,pressA,pressB,bedTop:{value:picture(high,columns,rows)},bedGrid:{value:framed(x0,z0,step,columns,rows)},pressed:{value:pressed}},
     // 数组 p 里从第 i 个数起的那一点。share 是推几成。
     lift(p,i,gap=GAP,share=1){
       outside(p,i,SIDE,top(max(p[i],EDGE),p[i+2]),ROUND,gap,share)
@@ -96,7 +118,9 @@ export const glsl=/* glsl */`
   uniform sampler2D bedTop,nookFaces;
   uniform vec4 bedGrid,padGrid,backGrid;
   uniform vec3 pressed;
+  uniform float nested;
   uniform bool byWindow;
+  ${dentGLSL(1)}
   // 离一个圆角方块多远，朝外的方向写进 way。
   float outside(vec2 p,vec2 corner,float r,out vec2 way){
     vec2 q=vec2(corner.x+r-p.x,p.y-corner.y+r),m=max(q,0.);
@@ -108,7 +132,9 @@ export const glsl=/* glsl */`
   bool bedAt(vec3 p,out vec2 corner){
     vec2 uv=(vec2(max(p.x,${f(EDGE)}),p.z)-bedGrid.xy)*bedGrid.zw;
     vec4 top=texture2D(bedTop,uv);
-    corner=vec2(${f(SIDE)},mix(mix(top.z,top.w,pressed.z),mix(top.x,top.y,pressed.y),pressed.x)+${f(GAP)});
+    float free=mix(top.z,top.w,pressed.z),full=mix(top.x,top.y,pressed.y),pad=mix(free,full,pressed.x),on=1.-smoothstep(${f(PILLOW[0])},${f(PILLOW[1])},p.z);
+    if(on>0.)pad=mix(pad,nested<1.?mix(max(full,free-dent(vec3(max(p.x,${f(EDGE)}),free,p.z),${f(pads.pillow.far)})),full,nested):full,on);
+    corner=vec2(${f(SIDE)},pad+${f(GAP)});
     return uv.y>=0.&&uv.y<=1.&&uv.x<=1.;
   }
   float seatAt(vec3 p){return texture2D(nookFaces,(p.xz-padGrid.xy)*padGrid.zw).x+${f(GAP)};}

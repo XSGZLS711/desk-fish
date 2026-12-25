@@ -95,7 +95,7 @@ const scenes={
   画画:{start:'desk',seconds:30,input:sit('desk',Infinity)},
   坐飘窗:{start:'window',seconds:34,input:sit('window',22),furniture:byWindow,settled:[12,17]},
   上床睡觉:{start:'bed',seconds:36,input:sit('bed',22),furniture:inBed,settled:[11,17]},
-  躺着看平板:{start:'bed',seconds:28,input:sit('bed',14,'tablet'),furniture:inBed,settled:[10,14]},
+  躺着看平板:{start:'bed',seconds:28,input:sit('bed',14,'tablet'),furniture:inBed,settled:[11,14]},
 }
 // 实物网格照她这时坐着、躺着的样子压好，返回一组量陷进去多深的函数。
 const load=async name=>{const {scene}=await glb(new URL('../studio/models/'+name+'.glb',import.meta.url));scene.updateMatrixWorld(true);return scene}
@@ -137,10 +137,34 @@ function edges({geometry:{index,attributes:{_still,_stilln}}}) {
   }
   return [...rows.values()].filter((_,k)=>k%4===0).map(({i})=>i)
 }
+// 拆开的每一缕，梢头取一点，往回三节再取一点，用来看梢头是不是竖着。
+function ends({geometry:{index,attributes:{_still,_stilln}}}) {
+  const found=new Map()
+  for(const i of new Set(index.array)) {
+    const c=_stilln.getW(i),at=16*_still.getW(i),[tip,back]=found.get(c)??found.set(c,[{at:0},{at:0}]).get(c)
+    if(at>tip.at)Object.assign(tip,{at,i})
+    if(at<10&&at>back.at)Object.assign(back,{at,i})
+  }
+  return [...found.values()].map(pair=>pair.map(({i})=>i))
+}
+// 搭在被子上的那几缕离底下多高，底下是布面还是她的身子都行。一行取最低的点，整缕平均，返回最高的一缕。只有梢头搭上去的不算。
+function floating({mesh,quilt,solids}) {
+  const {index,attributes:{_still,_stilln}}=mesh.geometry,rows=new Map(),locks=new Map(),p=V(),gap=d=>d>0?0:d<0&&d>-1?-d:9
+  for(const i of new Set(index.array)) {
+    mesh.getVertexPosition(i,p).applyMatrix4(mesh.matrixWorld)
+    if(gap(quilt(p))===9)continue
+    const lock=_stilln.getW(i),row=lock+'/'+_still.getW(i)
+    rows.set(row,{lock,high:min(rows.get(row)?.high??9,...solids.map(depth=>gap(depth(p))))})
+  }
+  for(const {lock,high} of rows.values())locks.set(lock,[...locks.get(lock)??[],high])
+  const long=[...locks.values()].filter(rows=>rows.length>=15)
+  assert.ok(long.length>=5,'搭在被子上的头发只有 '+long.length+' 缕')
+  return max(...long.map(rows=>rows.reduce((a,b)=>a+b)/rows.length))
+}
 const arms=[['UpperArmL','ForearmL',.036],['ForearmL','HandL',.030],['UpperArmR','ForearmR',.036],['ForearmR','HandR',.030]]
 for(const [name,{start,seconds,input,furniture,settled}] of Object.entries(scenes))test(name+'时头发不陷进身子和家具，不会一帧弹开',async()=>{
   const {actor,hair,bones,places}=await enter(start?layout.spots[start]:layout.start),bone=n=>actor.root.getObjectByName(n)
-  const loose=['长发','里层','侧发','头顶'].map(n=>bone('散开·'+n)),shape=await furniture?.(),pairs=edges(loose[0])
+  const loose=['长发','里层','侧发','头顶'].map(n=>bone('散开·'+n)),shape=await furniture?.(),pairs=edges(loose[0]),tails=ends(loose[0])
   // 身子的几个球和胶囊。代码里一步只往外挪一点，这里用库里原来的算法，按骨头真正在的地方量实际陷了多深。
   const body=[]
   actor.root.traverse(o=>{if(o.shape?.calculateCollision&&o.parent.isBone)body.push([o,Object.getPrototypeOf(o.shape).calculateCollision,new T.Matrix4()])})
@@ -152,7 +176,7 @@ for(const [name,{start,seconds,input,furniture,settled}] of Object.entries(scene
   const note=(what,depth,time)=>{if(depth>(deep[what]?.[0]??0))deep[what]=[depth,time]}
   // 发面上隔几个面取一个角。几块发面共用一份点，没有画出来的点不算。
   const every=(mesh,step,visit)=>{const {index}=mesh.geometry;for(let j=0;j<index.count;j+=3*step)visit(mesh.getVertexPosition(index.getX(j),p).applyMatrix4(mesh.matrixWorld))}
-  let before,facing,peak=0,when=0,quick=0,flashed=0,pierced=0,worn=0
+  let before,facing,peak=0,when=0,quick=0,flashed=0,pierced=0,worn=0,stood=0,arched=0
   for(let i=0;i<=seconds*60;i++) {
     const time=i/60,state=actor.update({time,...input(time)}),whole=hair.visible
     assert.equal(loose[0].visible,!whole,'两副头发要正好穿着一副')
@@ -169,6 +193,12 @@ for(const [name,{start,seconds,input,furniture,settled}] of Object.entries(scene
     const faces=whole?undefined:pairs.map(([i,j])=>loose[0].getVertexPosition(j,V()).sub(loose[0].getVertexPosition(i,p)).normalize())
     if(facing&&faces)flashed=max(flashed,faces.filter((v,k)=>v.angleTo(facing[k])>PI/4).length/faces.length)
     facing=faces
+    // 躺下、起身时发梢拖在床上，不会自己立起来。
+    if(!whole&&start==='bed')for(const [i,j] of tails) {
+      for(const [q,v] of [[p,i],[a,j]])loose[0].getVertexPosition(v,q).applyMatrix4(loose[0].matrixWorld)
+      p.sub(a)
+      if(p.y>1.2*hypot(p.x,p.z))stood=max(stood,p.y)
+    }
     for(const [o,,here] of body) {
       here.copy(o.parent.matrixWorld).setPosition(p.copy(o.shape.offset).applyMatrix4(o.parent.matrixWorld))
       assert.ok(p.distanceTo(out.setFromMatrixPosition(o.colliderMatrix))<1e-6,'挡头发的身子没有跟着她走')
@@ -212,6 +242,7 @@ for(const [name,{start,seconds,input,furniture,settled}] of Object.entries(scene
         if(own.some(depth=>depth(p)>.002))cut++
       })
       worn=max(worn,cut/seen)
+      if(name==='上床睡觉'&&time===14)arched=floating({mesh:loose[0],quilt:solid.find(([what])=>what==='被子')[1],solids:[...solid.map(([,depth])=>depth),...own]})
       if(calm&&start==='bed') {
         const [low,middle]=[tip,swept].map(list=>list.map(i=>on(i).y).sort((a,b)=>a-b)[list.length>>1])
         assert.ok(low<middle+.02,'右鬓角的梢头没有落下去，支在脸颊上')
@@ -221,10 +252,13 @@ for(const [name,{start,seconds,input,furniture,settled}] of Object.entries(scene
   }
   assert.ok(before.every(q=>q.toArray().every(Number.isFinite)))
   const list=o=>Object.entries(o).map(([k,[d,t]])=>`${k} ${(d*1000).toFixed(1)} mm（${t.toFixed(1)} 秒）`).join('，')||'哪里都没陷进去'
-  console.log(name,'最快 m/s',peak.toFixed(2),'在 '+when.toFixed(1)+' 秒，快过 3 m/s 的 ‰',(quick*1000).toFixed(1),shape?'一帧里翻面的 ‰ 最多 '+(flashed*1000).toFixed(1):'',list(deep),'在手臂里的发面 ‰',(pierced*1000).toFixed(1),settled?'停稳时切进她身上的 ‰ '+(worn*1000).toFixed(1):'')
+  console.log(name,'最快 m/s',peak.toFixed(2),'在 '+when.toFixed(1)+' 秒，快过 3 m/s 的 ‰',(quick*1000).toFixed(1),shape?'一帧里翻面的 ‰ 最多 '+(flashed*1000).toFixed(1):'',list(deep),'在手臂里的发面 ‰',(pierced*1000).toFixed(1),settled?'停稳时切进她身上的 ‰ '+(worn*1000).toFixed(1):'',arched?'搭在被子上的离底下 mm '+(arched*1000).toFixed(0):'')
   // 一缕打着弯翻过去时，外面零星几个点会快一点。
   assert.ok(peak<(furniture?7:3)&&quick<.01,'头发弹了一下')
   assert.ok(flashed<.007,'头发闪了一下')
+  // 头落枕那一下有一缕会翘起六厘米，马上落平。
+  assert.ok(stood<.08,`发梢竖起来 ${(stood*100).toFixed(1)} 厘米`)
+  assert.ok(arched<.04,`搭在被子上的头发悬在半空 ${(arched*100).toFixed(1)} 厘米`)
   // 趴在画桌上时几缕搭着胳膊，算进来最多。
   assert.ok(pierced<.02,'头发从手臂里穿过')
   assert.ok(worn<.005,'停稳以后头发切进了衣服、手臂或者脖子')

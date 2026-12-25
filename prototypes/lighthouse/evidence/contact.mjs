@@ -27,7 +27,7 @@ function offsets(){
   const v=all[i].array,base=before[i]
   for(let j=1;j<v.length;j+=3){const diff=v[j]-base[j];min=Math.min(min,diff);max=Math.max(max,diff)}
  }
- return [min,max].map(v=>Math.round(v*1e5)/100)
+ return [min,max].map(v=>Math.round(v*1e5)/100+0)
 }
 const report=[]
 for(let i=0;i<=32*60;i++){

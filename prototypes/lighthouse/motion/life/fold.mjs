@@ -1,41 +1,44 @@
-// 跟随真实翻边的表面。只检查右手可达的几列布面和指腹的外轮廓，不改手指蒙皮或布面顶点。
-import {quiltAt} from '../studio/quilt.mjs'
-import {phase} from '@desk/room3d/actor/steps.mjs'
+// 跟随真实翻边的表面。只检查手底下那几格布面和指腹的外轮廓，不改手指蒙皮或布面顶点。
+import {Vector3} from 'three'
+import {quiltFor} from '../studio/quilt.mjs'
 import {outline,touch} from '@desk/hands/touch.mjs'
-export function restOnFold(rig,s,amount,adjust){
+// 手宽不到这么多格，竖着每格两厘米出头。
+const SPAN=5
+/** near 是手搭在竖着第几成。 */
+export function restOnFold(rig,s,amount,near,adjust){
  if(!amount)return
- const rows=[]
- for(let j=25;j<=36;j++){
+ const {at}=quiltFor(s.cover),middle=Math.round(near*46),rows=[]
+ for(let j=middle-SPAN;j<=middle+SPAN;j++){
    const row=[]
-   for(let i=3;i>0;i--)row.push(quiltAt(s.cover,'HeadHem',i/6,j/46).point)
-   for(let i=0;i<=13;i++)row.push(quiltAt(s.cover,'Turn',i/13,j/46).point)
+   for(let i=3;i>0;i--)row.push(at('HeadHem',i/6,j/46).point)
+   for(let i=0;i<=13;i++)row.push(at('Turn',i/13,j/46).point)
    rows.push(row)
- }
- const surfaces=[]
- function add(A,B,C){
-   const bx=B.x-A.x,bz=B.z-A.z,cx=C.x-A.x,cz=C.z-A.z
-   const det=bx*cz-bz*cx
-   if(Math.abs(det)<1e-10)return
-   const low=Math.min(A.x,B.x,C.x),high=Math.max(A.x,B.x,C.x)
-   surfaces.push(p=>{
-     if(p.x<low||p.x>high)return Infinity
-     const x=p.x-A.x,z=p.z-A.z
-     const b=(x*cz-z*cx)/det,c=(z*bx-x*bz)/det
-     return b<0||c<0||b+c>1?Infinity:p.y-A.y-b*(B.y-A.y)-c*(C.y-A.y)
-   })
- }
- for(let j=0;j<rows.length-1;j++)for(let i=0;i<rows[j].length-1;i++){
-   const a=rows[j],b=rows[j+1]
-   add(a[i],a[i+1],b[i]);add(b[i+1],a[i+1],b[i])
  }
  const arm=rig.root.getObjectByName('30__右臂和手')
  const fingers=rig.fingertips??=outline(arm,/^(Index|Thumb|Middle|Ring|Little)0[23]/)
+ const tips=rig.fingerspots??=fingers.map(()=>new Vector3())
  for(let pass=0;pass<2;pass++){
    rig.bones.UpperArmR.updateWorldMatrix(true,true)
-   let gap=Infinity
-   touch(arm,fingers,p=>{for(const d of surfaces)gap=Math.min(gap,d(p))})
+   let n=0,x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity,gap=Infinity
+   touch(arm,fingers,p=>{
+     tips[n++].copy(p)
+     x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);z0=Math.min(z0,p.z);z1=Math.max(z1,p.z)
+   })
+   const under=(A,B,C)=>{
+     if(Math.max(A.x,B.x,C.x)<x0||Math.min(A.x,B.x,C.x)>x1||Math.max(A.z,B.z,C.z)<z0||Math.min(A.z,B.z,C.z)>z1)return
+     const bx=B.x-A.x,bz=B.z-A.z,cx=C.x-A.x,cz=C.z-A.z,det=bx*cz-bz*cx
+     if(Math.abs(det)<1e-10)return
+     for(let i=0;i<n;i++){
+       const p=tips[i],x=p.x-A.x,z=p.z-A.z,b=(x*cz-z*cx)/det,c=(z*bx-x*bz)/det
+       if(b>=0&&c>=0&&b+c<=1)gap=Math.min(gap,p.y-A.y-b*(B.y-A.y)-c*(C.y-A.y))
+     }
+   }
+   for(let j=0;j<rows.length-1;j++)for(let i=0;i<rows[j].length-1;i++){
+     const a=rows[j],b=rows[j+1]
+     under(a[i],a[i+1],b[i]);under(b[i+1],a[i+1],b[i])
+   }
    if(!Number.isFinite(gap))return
-   const correction=amount*Math.max(-.012,Math.min(.012,.00143+.0008*phase(s.cover.weight,.82,1)+.00086*phase(s.cover.weight,.1,.15)*(1-phase(s.cover.weight,.21,.29))-gap))
+   const correction=amount*Math.max(-.012,Math.min(.012,.0022-gap))
    if(Math.abs(correction)<.00015)break
    adjust(correction)
  }

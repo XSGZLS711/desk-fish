@@ -85,13 +85,15 @@ for(const [label,extra,things] of [
   ['睡着了',{},{tablet:'desk',phone:'pocket'}],
   ['躺着看平板',{variant:'tablet',job:video},{tablet:'hand',phone:'desk'}],
 ])test(label+'，躺下拉上被子、起身掀开被子，衣服都是整片的，被子不从腿里穿过，裙边不陷进床单',async()=>{
-  const gesture={name:'bed',at:0,hold:true,...extra},her=await enter(gesture,things),leave=10,worst={bare:0,torn:0,through:0,sunk:0,checked:0}
-  let state=null
-  for(let frame=1;frame<=(leave+4.2)*hz;frame++){
+  const gesture={name:'bed',at:0,hold:true,...extra},her=await enter(gesture,things),leave=12.5,worst={bare:0,torn:0,through:0,sunk:0,checked:0}
+  let state=null,before=null
+  for(let frame=1;frame<=(leave+7)*hz;frame++){
     const time=frame/hz,going=time>=leave
     if(going)gesture.until??=time
     state=her.step(time,{target:going?{x:0,z:.3}:layout.spots.bed,...(going&&!state?.busy?{gesture:null}:{})})
-    const {weight=0,peel=0}=state.cover??{},still=!weight||weight===1&&!peel
+    // 只有呼吸在动，就当被子没动。
+    const cover=state.cover,still=!!cover&&Object.keys(cover).every(k=>k==='breath'||cover[k]===before?.[k])
+    before=cover&&{...cover}
     // 被子在动的时候隔六格量一次，不动的时候隔一秒。
     if(!state.cover||frame%(still?hz:6))continue
     const seen=her.look()

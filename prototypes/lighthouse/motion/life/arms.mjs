@@ -25,6 +25,11 @@ export function alignPalm(rig,side,w,wrist=.29,elbow=.67){
  twist(b,c,n*wrist,w)
  twist(a,b,n*elbow,w)
 }
+// 不让胳膊绷到最直：越接近伸直，腕动一点肘就甩出去一大截。one 是这套坐标里的一米。
+function slacken(wrist,shoulder,amount,one=1){
+ const d=wrist.distanceTo(shoulder)/one
+ if(d>.237)wrist.lerp(shoulder,(1-(.237+.014*(1-Math.exp((.237-d)/.014)))/d)*amount)
+}
 // 接力时把腕点沿弧线送到目标，掌面直接在角色空间插值，不在互相运动的三个关节上各取最短路。
 export function guideArm(rig,side,goal,palm,amount,support=.3,elbow=-.026,arc=.02,flare=0){
  if(!amount)return
@@ -33,12 +38,8 @@ export function guideArm(rig,side,goal,palm,amount,support=.3,elbow=-.026,arc=.0
  const mix=Math.sin(Math.PI*amount)
  const v=hand.getWorldPosition(V()).lerp(goal,amount)
  v.addScaledVector(V(sign*.42,1,.75).applyQuaternion(rig.root.quaternion),arc*mix)
- const d=v.distanceTo(shoulder)
- // 不让胳膊绷到最直。刚接手时原来的手臂可能正绷着，要慢慢收，一帧收完肘会跳一厘米。
- if(d>.237){
-   const length=.237+.014*(1-Math.exp((.237-d)/.014))
-   v.lerp(shoulder,(1-length/d)*phase(amount,0,.3))
- }
+ // 刚接手时原来的手臂可能正绷着，要慢慢收，一帧收完肘会跳一厘米。
+ slacken(v,shoulder,phase(amount,0,.3))
  const q=hand.getWorldQuaternion(Q()).premultiply(rig.root.quaternion.clone().invert()).slerp(palm,amount)
  const wrist=rig.root.worldToLocal(v)
  const upper=joint(rig,'UpperArm'+side),fore=joint(rig,'Forearm'+side)
@@ -77,6 +78,7 @@ export function handover(rig,side,wrist,palm,amount){
  if(!(amount<1))return
  const bent=elbow(),end=line(),near=(a,b)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*amount,wristRoll=near(h,roll(hand)),foreRoll=near(f,roll(fore))
  from.lerp(wrist,amount).addScaledVector(V(n*.8,.7,.1),.35*Math.sin(Math.PI*amount))
+ slacken(from,at(upper),phase(1-amount,0,.3),1/rig.root.scale.x)
  rig.hold(side,from,q.slerp(palm,amount),1)
  const axis=line(),now=elbow()
  // 两头的肘尖各自平移到眼下这条肩腕线上，再按夹角匀着转过去。

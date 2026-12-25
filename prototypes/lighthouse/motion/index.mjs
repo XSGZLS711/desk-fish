@@ -11,9 +11,11 @@ import { hello,notice,presence } from './life/performance.mjs'
 import { fond,petArms } from './life/fish.mjs'
 import { bedVisit } from './life/bed.mjs'
 import { windowVisit,windowView } from './life/window.mjs'
-import { restCycle,blendRest } from './life/rest.mjs'
+import { restCycle,blendRest,whole } from './life/rest.mjs'
+import { watchFeet } from './life/shoes.mjs'
 import { limbAngles } from './life/fit.mjs'
 import { settle } from './life/cushion.mjs'
+import { bearing } from './bearing.mjs'
 import { fitNeck } from './life/neck.mjs'
 import { yielding } from './life/ribbon.mjs'
 import {canStand,planExit,exits} from '../navigation.mjs'
@@ -26,6 +28,7 @@ import { fitPortrait, attend } from '../portrait/eyes/index.mjs'
 import { attachFringe } from '../portrait/fringe/index.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
+import { loosenShoes } from '../portrait/shoes.mjs'
 import { attachHair } from '../portrait/hair/index.mjs'
 import { shadeActor } from './finish.mjs'
 import { deskVisit,applyDesk,study,drawingDuration } from './seat/visit.mjs'
@@ -37,7 +40,7 @@ export const gestureDurations = { plush: 5.75, wave: 3.25, notice:4.4, gaze: 7, 
 const release = .42
 // view 是在那里看平板的一套动作。
 const routines={window:{...windowVisit,view:windowView},bed:{...bedVisit,view:bedVisit}}
-for(const [k,r] of Object.entries(routines))gestureDurations[k]=2*r.enter+r.stay+(r.leave??.83)
+for(const [k,r] of Object.entries(routines))gestureDurations[k]=2*whole(r)+r.stay+(r.leave??.83)
 const vec = (x,y,z) => new T.Vector3(x,y,z)
 const pulse = (t,a,b,c,d) => phase(t,a,b) * (1 - phase(t,c,d))
 const clamp = T.MathUtils.clamp
@@ -149,12 +152,13 @@ function poseBody(rig,hair,pose,time,a) {
     rig.poseLeg(side,pose[side])
     const thigh=place('Shin'+side).sub(place('Thigh'+side)),raise=Math.atan2(thigh.z,-thigh.y)-.33
     const push=-.36*(raise*stroll+Math.max(0,raise)*(a.pointing??0))
-    rig.orient('Skirt'+side,rotate(push-.105*sign*beat*run,swish,lean-.042*sway*run))
+    // 躺下时裙子跟着胯一起放平，像站着时一样顺着腿铺，不再是坐着的样子。
+    rig.orient('Skirt'+side,rotate(push-.105*sign*beat*run+(a.lay?a.hipTilt:0),swish,lean-.042*sway*run))
     hem+=push/2
   }
   // 平时围裙跟着髋。弯腰时下半截不跟着往后贴，和蓝裙一样垂着、一样被大腿往前顶。
   rig.orient('Apron',pose.hips.clone().multiply(rotate(a.apron?hem-a.apron:0,0,0)))
-  rig.expression({...a,bed:a,gaze:clamp(7*yaw+a.eyes,-11,11),sit:pose.sit})
+  rig.expression({...a,bed:a,gaze:clamp(7*yaw+a.eyes,-11,11),sit:pose.sit*(1-(a.lay??0))})
 }
 
 function poseArms(rig,pose,a) {
@@ -204,6 +208,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const life=restCycle(layout,routines)
   const pouch=sewPouch(model.scene)
   hangApron(model.scene)
+  const shoes=loosenShoes(model.scene)
   const rig=createRig(model,.2)
   rig.neck=fitNeck(rig,parts?.neck)
   const loungeLegs=limbAngles(rig)
@@ -218,7 +223,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const flow=fringeInertia&&fringe?floatingLocks(fringe,parts.fringe):null
   const part=(zone,name)=>parts?.[zone]?.getObjectByName(name)
   const device=social?carry({rig,social:social(rig,pack),scene,pouch,hosts:{desk:part('desk','desk_Bench'),bed:part('bed','bed_Suite')}}):null
-  const cushion=settle(rig,layout)
+  const cushion=settle(rig,layout),weigh=bearing(rig)
   const cloth=yielding(rig)
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
   scene.add(rig.root)
@@ -270,7 +275,6 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(!seat&&!activity)activity=life.update(time,gesture,gait,walk)
     if(activity){blendRest(pose,walk,activity);previous=null}
     if(seat){applyDesk(pose,walk,seat);previous=null}
-    walk.support=activity?.support??seat?.support
     if(previous && previous.cameraYaw==null && !walk.moving && cameraPosition) previous.cameraYaw=lookYaw(cameraPosition,pose)
     pose.lifeTime=time
     // 刚从座位交还导航时先站稳。小动作只在真正闲置后出现，不能从全局时钟中途跳入。
@@ -281,7 +285,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     pose.idleWeight=engaged?1-phase(time-lastStill,0,.37):1
     if(engaged&&time-lastStill>.37)freeSince=time
     const a=expression(pose,time,walk.moving?null:previous,lookAt,cameraPosition,floorY)
-    if(activity)activity.routine.expression(a,activity)
+    if(activity){activity.routine.expression(a,activity);watchFeet(a,activity)}
     if(seat) study(a,pose,lookYaw(cameraPosition,pose))
     presence(a,pose,time,previous)
     flinch(a,poke,time)
@@ -315,15 +319,17 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
       // 扶裙与拿笔时，保留一段袖口包住上臂，避免屈肘后蕾丝越过上臂网格起点。
       m.morphTargetInfluences[0]*=1-.72*seat.lift
     }
+    shoes(activity?.shoes)
     // 手臂和手势都定了，再把手指写进骨架，翻掌的扭转也在这时分给小臂。
     rig.hands.apply()
     rig.root.updateMatrixWorld(true)
+    walk.support=weigh(activity?.support??seat?.support,time)
     cloth(pose)
     mane?.follow(time,activity)
     cushion(activity,pose,walk)
     // 手指按本帧床面与身体坐标测量，早一帧的逆矩阵会把上一帧的速度再叠给指尖。
     if(activity?.finishHands){
-      activity.finishHands()
+      activity.finishHands(held?held.loose:1)
       rig.bones.UpperArmR.updateWorldMatrix(true,true)
     }
     flow?.follow(time)

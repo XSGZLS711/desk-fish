@@ -12,7 +12,7 @@
 | 新留言和回复 | 先[把手机拿到手里](#平板和手机放在哪)，站在屋子中间读信、打字、等待，再抬眼回应 | 只有对应的非空回复写进记录才显示「已写下回复」。读信后去查视频时先收起手机 |
 | 视频、字幕和评论 | 先去把平板拿来，再挑视频、看视频、读字幕、翻评论、写草稿或评论。看久了会[换地方](#看视频时换着地方看) | 按已有工具状态区分。写评论的动作不能证明已发送 |
 | 新分享 | 把平板转向你 | 只认明确标记、时间有效、视频编号和原话齐全的新分享。普通聊天里的链接不会触发 |
-| 睡觉 | 上床盖好被子，屋里熄灯，窗外是月夜 | 有作息时以作息为准，桥说的休眠也可能只是白天发呆 |
+| 睡觉 | 坐到床边脱了鞋，上床拉好被子，屋里熄灯，窗外是月夜。鞋留在床边，起身再穿上 | 有作息时以作息为准，桥说的休眠也可能只是白天发呆 |
 
 左上角写着她在忙什么，闲着和睡着时不写。断线、等待确认或调试锁定时写「等候同步」，相关动作收起来。她闲着时照画室原来的样子自己过日子，去窗边看书、摸小鲸或画画。
 
@@ -128,8 +128,11 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 - **拿、放、掏和揣**的快慢在 [handling.mjs](../prototypes/lighthouse/motion/handling.mjs)，弯腰在 [reach.mjs](../prototypes/lighthouse/motion/life/reach.mjs)。东西始终是同一件，先定它在哪，手再按它身上的握点跟过去。坐下和躺下时平板怎么让开，由飘窗和床的 `roomy`（怀里放得下）、`spare`（右手腾得开）和 `desk` 里的 `cup`、`elbows`（手腕和胳膊肘）定。改完跑 [handling.test.mjs](../prototypes/lighthouse/evidence/handling.test.mjs)，它查东西是不是等手捏住才动、放得准不准、一路上手腕歪没歪。
 - **围裙上的小兜**在 [pouch.mjs](../prototypes/lighthouse/portrait/pouch.mjs)：兜口在哪、多宽多深、鼓多高都是开头几个数，针脚和影子照同样的数画。她坐下、躺下时裙子会按层重新叠过，小兜的 `loft` 记着每一点要比围裙高多少，缝边不动，往里才松开。改了裙子、坐姿或步态，跑 [pouch.test.mjs](../prototypes/lighthouse/evidence/pouch.test.mjs)，它查小鲸鱼有没有被围裙盖住、兜边有没有翘起来。
 - **弯腰时的围裙**在 [apron.mjs](../prototypes/lighthouse/portrait/apron.mjs)。原模型的围裙整片跟着胯走，弯腰时会贴到腿上，底下的蓝裙从花边里顶出来，所以多接了一根骨头，让它照样往下垂。从家具跟前退开的那半步，[walk.mjs](../prototypes/lighthouse/motion/walk.mjs) 让身子先往后让，围裙才不会荡到平板上。抱着平板走时，[device.mjs](../prototypes/lighthouse/motion/device.mjs) 的 `against` 照小兜过来的快慢让平板提前斜开。改了这几处或步态，也跑 [handling.test.mjs](../prototypes/lighthouse/evidence/handling.test.mjs)，它查蓝裙有没有露到围裙外面、布有没有从平板里穿过去。
-- **坐下、起身时的裙子**在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。大腿还斜着往下时，前片贴着大腿的斜度垂，放平了才摊到膝上。同一套算法在着色器和脚本里各有一份，要一起改。改完跑 [hem.test.mjs](../prototypes/lighthouse/evidence/hem.test.mjs)，它查裙边有没有自己往上掀、大腿有没有露出来。
-- **盖着被子时的衣服**也在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。睡着时压低，免得从被子里顶出来。掀开时照被头推到哪算每一处留多高（`headroom`），露出来的恢复原样，边下的斜着压下去。摊在床单上的裙边由 `bedding` 照床单的起伏托着。被子自己的形状在 [quilt.mjs](../prototypes/lighthouse/motion/studio/quilt.mjs)，掀的时候搭着腿和鞋滑过去。改了被子、躺姿或裙子，跑 [quilt.test.mjs](../prototypes/lighthouse/evidence/quilt.test.mjs)，它查躺下和起身时腿有没有从围裙里冒出来、领结有没有陷进衬衫、被子有没有从腿和鞋里穿过去、裙边有没有陷进床单。
+- **坐下、起身时的裙子**在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。大腿还斜着往下时，前片贴着大腿的斜度垂，放平了才摊到膝上。同一套算法在着色器和脚本里各有一份，要一起改。改完跑 [hem.test.mjs](../prototypes/lighthouse/evidence/hem.test.mjs)，它查裙边有没有自己往上掀、大腿有没有露出来，弯腰脱鞋时腿根和缝在里面的白花边有没有从外面冒出来。
+- **盖着被子时的衣服**也在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。躺下以后裙子和围裙软下来，顺着腿铺开，两边垂到床单上，腿面有多高由 `overLeg` 算。摊在床单上的裙边由 `bedding` 照床单的起伏托着。改了被子、躺姿或裙子，跑 [quilt.test.mjs](../prototypes/lighthouse/evidence/quilt.test.mjs)，它查躺下和起身时腿有没有从围裙里冒出来、领结有没有陷进衬衫、被子有没有从腿和鞋里穿过去、裙边有没有陷进床单。
+- **被子**从床尾拉到胸口、起身时推回去，每一刻的样子都是照她真实的身子用布料模拟事先算好的，存在 [shape.mjs](../prototypes/lighthouse/motion/studio/quilt/shape.mjs)，[quilt.mjs](../prototypes/lighthouse/motion/studio/quilt.mjs) 按动作的进度取出来。布料的解法移植自 [Ten Minute Physics](https://github.com/matthias-research/pages/tree/master/tenMinutePhysics) 第 14、15 课（[MIT 许可](../prototypes/lighthouse/motion/studio/quilt/build/LICENSE)）。改了床、裙子、躺下或起身的动作，要还原私有素材后重算：`node prototypes/lighthouse/motion/studio/quilt/build/bake.mjs`，云端约一分钟。手要捏着被头，所以动作也会问被子在哪，重算一遍动作跟着变一点，再算又会不一样，算不到头。挑一版测试都过、褶子顺眼的留下就停。留下以后，躺着的头发要照新被子[重铺一遍](../prototypes/lighthouse/portrait/hair/build/README.md)。
+- **脱鞋和穿鞋**的快慢和脚怎么抽出来在 [life/shoes.mjs](../prototypes/lighthouse/motion/life/shoes.mjs)，起身时倒着放一遍。原模型的鞋和脚长在一起，[portrait/shoes.mjs](../prototypes/lighthouse/portrait/shoes.mjs) 给每只鞋另接一根骨头，鞋里补一只穿袜子的脚。脱下的鞋留在她坐下时的两个脚印上。改完跑 [rest.test.mjs](../prototypes/lighthouse/evidence/rest.test.mjs)，它查鞋在地上有没有自己挪、穿回去时跳不跳，还有躺稳了身子离床单多远。
+- **床垫、坐垫和枕头有多软**分三处。她身上哪几截压着垫子在 [bearing.mjs](../prototypes/lighthouse/motion/bearing.mjs)，照真实骨架取，翻身、呼吸时坑会跟着变，不用另外写压多深。一截身子压出多大的坑、坑边鼓多高在 [support.mjs](../prototypes/lighthouse/motion/support.mjs)，着色器里也有同一份，要一起改。[upholstery.mjs](../prototypes/lighthouse/motion/upholstery.mjs) 照它改布面、画坑里的暗影。坐下时的那一颠是 `window.mjs` 和 `bed.mjs` 里的 `bounce`，床上的玩偶和窗边的靠垫跟着晃在 [nudge.mjs](../prototypes/lighthouse/motion/nudge.mjs)。改完跑 [soft.test.mjs](../prototypes/lighthouse/evidence/soft.test.mjs)。
 - **镜头**在 [camera.mjs](../prototypes/lighthouse/camera.mjs) 的 `presets`，`device` 是看手机和平板时的近景。
 - **陈设和鲸鱼**用 Blender 分区重建，见[样屋说明](../prototypes/lighthouse/README.md#blender-建模)。软墩上的鲸鱼是[蓝鲸版](../prototypes/lighthouse/blue-whale/README.md)。
 
@@ -163,4 +166,17 @@ node --test "prototypes/lighthouse/**/*.test.mjs"
 
 真的打开画室，让她走一圈、小跑一圈，屏幕每次刷新都画上了，稳 60 帧。歇着时按设计是 30 帧（[pace.mjs](../prototypes/lighthouse/pace.mjs)）。量的时候锁着屏，没有人在用电脑。
 
-耗电和长时间运行还没有量过。睡着时有约 10 毫秒花在脚本里，大半在算被子和手的形状，再省要从 [quilt.mjs](../prototypes/lighthouse/motion/studio/quilt.mjs) 和 [fold.mjs](../prototypes/lighthouse/motion/life/fold.mjs) 下手。
+耗电和长时间运行还没有量过。上表是 2026-12-23 量的，睡着时那一项有约 10 毫秒花在脚本里。
+
+2026-12-25 床垫变软、被子换成事先算好的以后，在同一台云端机器上把新旧两版每一帧的脚本耗时各量了两遍，取中间那一帧。画面不算在内，主要看新旧之比，单位是毫秒：
+
+| 她在做什么 | 原来 | 现在 |
+| --- | --- | --- |
+| 睡着 | 10 | 4 |
+| 坐到床沿 | 2 | 4 到 5 |
+| 把腿挪上床 | 3 | 8 |
+| 拉被子 | 13 | 13 |
+| 坐上飘窗、挪腿 | 6 | 8 到 11 |
+| 在飘窗上坐稳以后 | 1.2 | 1.3 |
+
+最贵的仍是拉被子，和原来一样。坐上飘窗时最慢的那一帧，新旧都是 18 上下。垫子软了以后，她一挪身子就要重算几万个点，所以[改布面的地方](../prototypes/lighthouse/motion/upholstery.mjs)有几处省法：碰不到垫子的手脚怎么动都不重算；针织毯和两只靠垫的线很密，先在两厘米一格的网上算，再照着插值；床单只在她坐得到、躺得到的地方细分。再改这里，先在云端量一遍，中间那一帧别超过 16.6。Mac 上还没有量过。

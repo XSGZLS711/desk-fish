@@ -115,7 +115,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   }
   marker.visible=false
   scene.add(marker)
-  // 细小接触影跟鞋底，主体投影由真实网格计算。
+  // 细小接触影跟鞋底，脱在地上的鞋也有，主体投影由真实网格计算。
   const shade=document.createElement('canvas')
   shade.width=shade.height=64
   const paint=shade.getContext('2d')
@@ -123,16 +123,16 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   grad.addColorStop(0,'rgba(6,4,3,1)');grad.addColorStop(.38,'rgba(11,8,6,.81)');grad.addColorStop(.70,'rgba(14,10,9,.24)');grad.addColorStop(1,'rgba(17,13,11,0)')
   paint.fillStyle=grad;paint.fillRect(0,0,64,64)
   const texture=new T.CanvasTexture(shade)
-  const footShadows=['FootL','FootR'].map(id=>{
-    const foot=actor.root.getObjectByName(id)
+  const footShadows=['ShoeL','ShoeR'].map(id=>{
+    const shoe=actor.root.getObjectByName(id)
     const pad=new T.Mesh(new T.PlaneGeometry(.29,.415),new T.MeshBasicMaterial({map:texture,depthWrite:false,transparent:true,toneMapped:false}))
     pad.userData.passThrough=true;pad.rotation.order='YXZ';pad.rotation.x=-Math.PI/2
     scene.add(pad)
     return ()=> {
-      const p=foot.localToWorld(vec(0,.22,0))
+      const p=shoe.localToWorld(vec(0,.22,0)),heel=shoe.getWorldPosition(vec())
       const height=floorY(p.x,p.z)
       pad.position.set(p.x,height+.003,p.z)
-      pad.rotation.y=pose.yaw
+      pad.rotation.y=shoe.position.lengthSq()?Math.atan2(p.x-heel.x,p.z-heel.z):pose.yaw
       pad.material.opacity=.84*(1-T.MathUtils.smoothstep(p.y-height,.072,.161))
     }
   })
