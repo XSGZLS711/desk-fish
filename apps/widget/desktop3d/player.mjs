@@ -45,6 +45,8 @@ export function player(initial, { random = Math.random } = {}) {
   // 等你确认时问过一遍，照平常站这么多秒再问。你可能好一会儿才来，她不能一直招手。零是正在问。
   let rest = 0
   const standing = () => activity === 'idle' || rest > 0
+  // 她正一心看着什么，这会儿先站稳，不换条腿，也不东张西望。
+  let steady = false
   // ahead 只在睡熟以后用，看稍后的样子。
   function state(ahead = 0) {
     if (route) return route.frame(elapsed, arriving, beat)
@@ -191,7 +193,7 @@ export function player(initial, { random = Math.random } = {}) {
     if (time - changed >= blend) previous = null
     if (standing()) {
       if (solo && !previous) { small.start(solo); solo = null }
-      else small.advance(dt, !rest && (cue < 0 || cue >= (demo ?? reel).length))
+      else small.advance(dt, !rest && (cue < 0 || cue >= (demo ?? reel).length), steady)
     }
     // 问和歇之间换过去时，你刚点她引出的回应接着做完。
     if (activity === 'confirm' && cue < 0 && time >= (rest || ASKING) && !blinking()) {
@@ -344,6 +346,16 @@ export function player(initial, { random = Math.random } = {}) {
     cue++
     play(remainder)
   }
+  // 正陪你玩的时候别去做小动作。做到一半的放下，手沿原来的路收回来，下一个重新等。
+  function hush() {
+    if (activity !== 'idle' || route || settling) return
+    if (!small.act) { small.later(); return }
+    part()
+    previous = leaving()
+    changed = time
+    blend = .92
+    small.stop()
+  }
   function touch() {
     if (route || settling) {
       if (tap >= .64) tap = 0
@@ -358,13 +370,8 @@ export function player(initial, { random = Math.random } = {}) {
       stopped = time - penTime(time, touched, stopped)
     }
     // 小动作做到一半被点到，手沿原来的路收回来，同时抬头看过去。
-    if (activity === 'idle' && small.act) {
-      part()
-      previous = leaving()
-      changed = time
-      blend = .92
-      small.stop()
-    } else small.later()
+    if (activity === 'idle') hush()
+    else small.later()
     touched = time
   }
   const busy = () => route || previous || tap < .64 || time - touched < 2.33 || demo || cue >= 0
@@ -380,10 +387,15 @@ export function player(initial, { random = Math.random } = {}) {
     return k
   }
   return {
-    frame, request, advance: tick, touch,
+    frame, request, advance: tick, touch, hush,
+    steady(on) { steady = on },
+    // 站定以后还有几秒才接着动。正在动、正在做小动作时是零。
+    get lull() { return standing() && !route ? small.lull : 0 },
     get clock() { return time + phase },
     get activity() { return activity },
     get moving() { return !!route },
+    // 站着、手上没有事、也没在做小动作，眼神和表情才归她自己，见 attention.mjs。连播时照样片演。
+    get free() { return standing() && !route && !small.act && !demo && cue < 0 },
     // 正在做的待机小动作。发呆和换场时为空。
     get small() { return activity === 'idle' && !route ? small.act ?? null : null },
     // 只改变采样密度。换道具、同一场景内的过渡、触碰和连播保持原来的绘制速度。

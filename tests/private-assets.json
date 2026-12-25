@@ -2,6 +2,7 @@
   "files": [
     "apps/widget/test/desktop3d-contact.test.mjs",
     "apps/widget/test/desktop3d-devices.test.mjs",
+    "apps/widget/test/desktop3d-flow.test.mjs",
     "apps/widget/test/desktop3d-pages.test.mjs",
     "apps/widget/test/desktop3d-passage.test.mjs",
     "apps/widget/test/desktop3d-quiet.test.mjs",
@@ -11,6 +12,10 @@
   "tests": {
     "apps/widget/test/desktop3d-collection.test.mjs": [
       "所有道具在水面中点用同一副骨骼接力，换场不会把手臂留在原来的姿势"
+    ],
+    "apps/widget/test/desktop3d-face.test.mjs": [
+      "模型上原来凸起的眉毛抹平了，不留洞，眉毛以外的头发和脸一点没动",
+      "画上去的眉毛贴着额头，不陷进去，也不飘在前面。眼珠偏到头，瞳仁也没钻到眼皮底下"
     ],
     "apps/widget/test/desktop3d-marks.test.mjs": [
       "每个符号都整个在窗口里，不挡住她的脸"

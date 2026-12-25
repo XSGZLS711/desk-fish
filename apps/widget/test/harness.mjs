@@ -12,6 +12,7 @@ import { resolveTranslatorUrl } from '../lib/translator-path.mjs'
 import * as asks from '../lib/ask.mjs'
 import * as room from '../lib/room.mjs'
 import * as shares from '../lib/shares.mjs'
+import { watchPointer } from '../lib/pointer.mjs'
 import { widgetDesk } from '../desktop3d/widget.mjs'
 import { statusInterval } from '../desktop3d/follow.mjs'
 import { roomSignals, roomActivity } from '../room3d/activity.mjs'
@@ -76,7 +77,7 @@ const withBubble = (context) => vm.runInContext(read('lib/bubble.mjs').replace(/
  * 在 vm 里跑 renderer.js（挂件窗口，只有紧凑模式）。默认不画三维，要看画面就传真的 embedDesk 或替身。
  * @param {{ deskFactory?: Function }} options
  */
-export function renderer({ deskFactory = () => ({ onHead: () => false, touch() {} }) } = {}) {
+export function renderer({ deskFactory = () => ({ onHead: () => false, touch() {}, point() {}, grab() {}, carry() {}, drop() {} }) } = {}) {
   const time = clock()
   const body = element(), fish = element(), bubble = element(), text = element(), go = element()
   fish.hidden = false // 真实 DOM 里 #fish 和 #bubble 不是 hidden；替身默认 hidden 是给输入框用的
@@ -89,6 +90,7 @@ export function renderer({ deskFactory = () => ({ onHead: () => false, touch() {
     onState: (cb) => { callbacks['fish:state'] = cb },
     onBubble: (cb) => { callbacks['fish:bubble'] = cb },
     onDesk: (cb) => { callbacks['fish:desk'] = cb },
+    onPointer: (cb) => { callbacks['fish:pointer'] = cb },
     deskReady: (ok) => { api.deskLoaded = ok },
     ...Object.fromEntries(['ChatIncoming', 'ChatReply', 'OpenChat'].map(name => ['on'+name, cb => { callbacks[name] = cb; callbacks['fish:' + name.replace(/[A-Z]/g, (s, i) => (i ? '-' : '') + s.toLowerCase())] = cb }])),
     say: async () => ({ ok: true }),
@@ -202,10 +204,11 @@ export function main(ui, argv = ['electron', '.'], { packaged = false, models = 
     fs: { ...pdf.fs, readFileSync }, writePdf: pdf.writePdf,
     missingModels: () => models ? [] : ['desktop3d/models/standing/jiujiu-h35.glb'],
     signalTranslation: () => () => {}, widgetDesk, statusInterval, roomSignals,
+    watchPointer: host => watchPointer({ ...host, ...ui.time }),
     process: { argv, env: {}, platform: 'darwin' },
     app: { isPackaged: packaged, requestSingleInstanceLock: () => true, on(name, fn) { appHandlers[name] = fn }, whenReady: () => ({ then(fn) { appHandlers.ready = fn } }), getAppPath: () => here, exit(code) { exits.push(code) }, quit() { exits.push('quit') } },
     ipcMain: { on(ch, fn) { handlers[ch] = fn }, handle(ch, fn) { handlers[ch] = fn }, once(ch, fn) { onceHandlers[ch] = fn } }, shell: { showItemInFolder() {} },
-    screen: { on() {} },
+    screen: { on() {}, getCursorScreenPoint: () => ui.cursor ?? { x: 0, y: 0 } },
     STATES: ['idle', 'sleep', 'watch', 'translate', 'wait', 'happy', 'offline'],
     dispatch: ui.send,
   })
@@ -214,7 +217,7 @@ export function main(ui, argv = ['electron', '.'], { packaged = false, models = 
   vm.runInContext(source, context)
   vm.runInContext(`
     rendererReady = true
-    win = { isDestroyed: () => false, webContents: { send: dispatch } }
+    win = { isDestroyed: () => false, getBounds: () => ({ x: 0, y: 0, width: 250, height: 310 }), webContents: { send: dispatch } }
     let resolveTranslation, rejectTranslation
     loadTranslator = async () => ({ fake: false, translatePdf: async (_file, options) => {
       options.onProgress({ stage: 'Translate Paragraphs', percent: 10, message: 'hidden' })

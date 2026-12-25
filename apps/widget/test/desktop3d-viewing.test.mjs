@@ -6,9 +6,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Quaternion, Raycaster, Vector3 } from '../spike3d/vendor/three.module.js'
 import { motion } from '../desktop3d/motion.mjs'
-import { seated } from '../desktop3d/pose.mjs'
 import { player } from '../desktop3d/player.mjs'
-import { open } from './models.mjs'
+import { open, seated } from './models.mjs'
 
 const model = await open()
 const pose = seated(model)

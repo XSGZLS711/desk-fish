@@ -1,11 +1,13 @@
 // 桌面上只有三维这一种画面。载入和出错重来的空当里留着她上一帧，头一次载入还没有上一帧，就先空着。
 const RETRY = [1000, 5000, 15_000, 60_000]
 const KEEP_EVERY = 10_000
+// 画布按多大设计，两眼正中在哪儿。
+const WIDTH = 250, EYES = { x: 107, y: 145 }
 
 export function embedDesk({ canvas, still, api, reduced, visible, load = () => import('./stage.mjs') }) {
   let desired, stage, loading = false, showing = false, hidden = false
   let drawn = false, kept = 0, misses = 0
-  let releaseTimer, retryTimer, steadyTimer
+  let releaseTimer, retryTimer, steadyTimer, held = false
   // stuck：打不开，手上又没有上一帧可留，桌上是空的，得用文字说一声。
   function display(value, stuck = false) {
     showing = value
@@ -75,6 +77,7 @@ export function embedDesk({ canvas, still, api, reduced, visible, load = () => i
       // 撑过一分钟才算稳住。刚画出来又断的，下次仍然多等一会儿。
       clearTimeout(steadyTimer)
       steadyTimer = setTimeout(() => { misses = 0 }, 60_000)
+      steadyTimer.unref?.()
       api.deskReady(true)
     } catch (error) {
       broken(error)
@@ -96,8 +99,18 @@ export function embedDesk({ canvas, still, api, reduced, visible, load = () => i
     onHead(y) {
       if (!showing) return false
       const rect = canvas.getBoundingClientRect()
-      return y >= rect.top && y < rect.top + rect.height * .56
+      return y >= rect.top && y < rect.top + rect.height * .605
     },
     touch() { if (showing) stage.change({ look: true }) },
+    // 鼠标在页面上的位置，在窗口外面也算。看不到鼠标时不给。
+    point(at) {
+      if (!showing) return
+      const rect = canvas.getBoundingClientRect(), scale = rect.width / WIDTH
+      stage.point(at && scale ? { x: (at.x - rect.left) / scale - EYES.x, y: (at.y - rect.top) / scale - EYES.y } : null)
+    },
+    // 拖起来、正以每秒多少像素移动、放下。
+    grab() { if (showing) { held = true; stage.change({ grab: true }) } },
+    carry(x, y) { if (showing) stage.carry(x, y) },
+    drop() { if (held && showing) stage.change({ drop: true }); held = false },
   }
 }

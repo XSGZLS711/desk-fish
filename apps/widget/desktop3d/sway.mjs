@@ -1,44 +1,91 @@
-// 站着时身子轻轻的摇摆。曲线取自 pixiv ChatVRM 的站立待机 idle_loop.vrma（MIT，见 LICENSE-chatvrm.txt），
-// Amica 和 AIRI 用的也是这一段。每个量减去平均值，只留前四个谐波，长度换到啾啾的腿长和臂长上。
-// 每行依次是第一到第四个谐波的余弦、正弦系数，单位是弧度或模型的长度。
-const { sin, cos, PI } = Math
+// 平时站着：安安静静站几秒，照真人的样子动一段，再站几秒。动的那几段是换条腿站、往旁边看看、回头，见 takes.mjs。
+// 真人站着时多半是不动的，动起来又整个人一起动，两段之间一定要歇，不能从头晃到尾。歇着也不是定住，喘着气，身子微微地晃。
+// 每轮次序不同，左右也随手翻过来，所以看不出在循环。歇着的时候偶尔换换手放的地方。
+import { enact, length, lids } from './enact.mjs'
+import { REST } from './gaze.mjs'
 
-const curves = {
-  shift: [-.0347, .0044, .0249, -.0064, .0041, -.0016, .0033, -.0018],
-  push: [.0026, -.0003, .0040, -.0010, .0004, -.0002, .0010, -.0006],
-  hipX: [-.0168, .0021, .0048, -.0012, .0026, -.0010, -.0012, .0007],
-  hipY: [.0134, -.0017, -.0061, .0016, -.0106, .0042, -.0027, .0015],
-  lean: [-.0089, .0011, .0024, -.0006, .0010, -.0004, -.0013, .0007],
-  twist: [.0140, -.0018, -.0059, .0015, -.0112, .0045, -.0017, .0010],
-  bend: [.0124, -.0016, -.0058, .0015, -.0044, .0018, -.0001, .0000],
-  tiltX: [.0163, -.0021, -.0033, .0008, -.0084, .0033, .0005, -.0003],
-  tiltY: [.0135, -.0017, -.0052, .0014, -.0106, .0042, -.0036, .0020],
-  tiltZ: [.0165, -.0021, -.0066, .0017, -.0050, .0020, -.0013, .0007],
-  hangLX: [.0010, -.0001, -.0014, .0004, -.0055, .0022, -.0001, .0001],
-  hangLY: [.0021, -.0003, .0000, -.0000, -.0010, .0004, .0002, -.0001],
-  hangLZ: [.0392, -.0050, -.0022, .0006, -.0038, .0015, .0052, -.0028],
-  hangRX: [.0012, -.0002, .0017, -.0004, .0033, -.0013, .0007, -.0004],
-  hangRY: [.0056, -.0007, .0002, -.0000, -.0000, .0000, .0006, -.0003],
-  hangRZ: [.0401, -.0051, -.0041, .0011, -.0046, .0018, .0037, -.0021],
-}
-const all = Object.keys(curves), body = all.filter(key => !key.startsWith('hang')), seconds = 10.4
+const { abs, floor, max, sin, tanh } = Math
 
-// 原来的幅度是给占满屏幕的角色用的，挂件小，放大一点才看得出来。
-const gain = 1.5
+const list = ['wait1', 'wait2', 'wait3', 'wait4', 'wait5', 'wait6', 'wait7', 'wait8', 'wait9', 'lean', 'move']
+// 两段之间歇多久：平均这么多秒，长短差最多这么多。
+const PAUSE = 4.4, VARY = 3.2
+const round = list.reduce((sum, name) => sum + length(name) + PAUSE, 0)
+// 换手要多久才全部停稳。歇得最短的一次也来得及换完。
+export const SETTLED = 2.2
 
-/**
- * 第 t 秒时各个姿势量偏开多少。原来的一圈十秒，这里时快时慢，幅度也时大时小，看不出在循环。
- * 只要身子、不要手时 hands 给 false。
- */
-export function swaying(t, seed = 0, hands = true) {
-  const angle = 2 * PI * (t + 1.9 * sin(.173 * t + seed)) / seconds
-  const depth = gain * (.75 + .25 * sin(.113 * t + 2.3 * seed))
-  const waves = [1, 2, 3, 4].flatMap(n => [cos(n * angle), sin(n * angle)])
-  const out = {}
-  for (const key of hands ? all : body) {
-    let sum = 0
-    for (let i = 0; i < 8; i++) sum += curves[key][i] * waves[i]
-    out[key] = depth * sum
+const noise = n => { const x = sin(n * 127.1 + 311.7) * 43758.5453; return x - floor(x) }
+
+// 第 n 轮的次序。后一轮的头一段不和前一轮的末一段相同。
+function shuffled(n, seed) {
+  const order = list.slice()
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = floor(noise(17 * n + i + seed + .29) * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]]
   }
-  return out
+  return order
+}
+// 手放哪：'' 是垂着，clasp 叠在身前，behind 背在身后。隔一次有时换个地方，下一次再放回来。
+const place = (k, seed) => {
+  if (k % 2 === 0) return ''
+  const pick = noise(k + seed + .47)
+  return pick < .3 ? '' : pick < .68 ? 'clasp' : 'behind'
+}
+const dealt = new Map()
+function deck(n, seed) {
+  const id = seed + '/' + n
+  if (!dealt.has(id)) {
+    const order = shuffled(n, seed)
+    if (n && order[0] === shuffled(n - 1, seed).at(-1)) [order[0], order[1]] = [order[1], order[0]]
+    const longer = order.map((_, i) => noise(17 * n + i + seed + .91)), mean = longer.reduce((a, b) => a + b, 0) / longer.length
+    let at = n * round
+    if (dealt.size > 40) dealt.clear()
+    dealt.set(id, order.map((name, i) => {
+      const from = at, start = from + PAUSE + VARY * (longer[i] - mean), k = n * list.length + i
+      at = start + length(name)
+      return { k, from, start, to: at, name, flip: noise(17 * n + i + seed + .73) < .5, hold: place(k, seed) }
+    }))
+  }
+  return dealt.get(id)
+}
+
+/** 站到第 t 秒时轮到哪一段：from 起先歇着，start 开始动，to 收住。hold 是这一段手放在哪，before 是上一段。 */
+export function turnAt(t, seed = 0) {
+  const n = max(0, floor(t / round)), cards = deck(n, seed), card = cards.find(({ to }) => t < to) ?? cards.at(-1)
+  return { ...card, before: card.k ? place(card.k - 1, seed) : '' }
+}
+
+// 头往旁边转得太远，脸就被头发挡住了：离镜头越偏越难再转，剩下的交给眼睛。
+const MOST = .8, front = tanh(REST / MOST)
+/** 把头的朝向收进看得到脸的范围，返回少转了多少。 */
+export function facing(yaw) {
+  const seen = MOST * (tanh((REST + yaw) / MOST) - front)
+  return [seen, yaw - seen]
+}
+
+/** 站到第 t 秒时每个量比站直时多多少。同一个 seed 总是同一套次序。only 只要名字对得上的几样。 */
+export function swaying(t, seed = 0, only) {
+  const { name, start, flip } = turnAt(t, seed)
+  return t > start ? enact(name, t - start, { flip, only }) : {}
+}
+/** 站着喘气时身子微微的晃动，一直都有。两段长短不一的叠着放，听不出拍子。 */
+export function wavering(t, seed = 0) {
+  const s = t + 97 * noise(seed + .37)
+  return enact('breath2', (s + 5) % length('breath2'), { gain: 1.4, flip: true, out: enact('breath1', s % length('breath1'), { gain: 1.4 }) })
+}
+/** 这一刻眼睛闭了几成。歇着的时候给 null，由平常的眨眼来管。 */
+export function blinks(t, seed = 0) {
+  const { name, start } = turnAt(t, seed)
+  return t > start ? lids(name, t - start) : null
+}
+
+// 各个量动一个单位，挂件上最显眼的地方大约挪几个像素。没写的都在挪脚、挪胯、挪手这一类，一个单位是 38.6 像素。
+const pixels = {
+  push: 13, hipX: 6, hipY: 14, hipZ: 14, lean: 14, twist: 14, bend: 60, tiltX: 20, tiltY: 26, tiltZ: 40, shrugL: 4, shrugR: 4,
+  stepLZ: 14, stepRZ: 14, heelL: 20, heelR: 20, turnL: 12, turnR: 12, wristLZ: 14, wristRZ: 14,
+}
+const seen = /^(shift|push|squat|hip|lean|twist|bend|tilt|shrug|step|heel|turn|wrist)/
+/** 此刻动得最快的地方每秒走几个像素。用来决定画多密。 */
+export function restless(t, seed = 0) {
+  const a = swaying(t, seed, seen), b = swaying(t + .1, seed, seen)
+  return max(0, ...Object.keys({ ...a, ...b }).map(key => (pixels[key] ?? 38.6) * abs((a[key] ?? 0) - (b[key] ?? 0)))) / .1
 }

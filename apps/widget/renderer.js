@@ -85,7 +85,7 @@ import { embedDesk } from './desktop3d/embed.mjs'
   fishEl.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
     press = {
-      x: e.screenX, y: e.screenY, moved: false, id: e.pointerId,
+      x: e.screenX, y: e.screenY, moved: false, id: e.pointerId, last: e,
       badge: Boolean(e.target?.closest?.('.badge')), head: desk.onHead(e.clientY),
     }
     fishEl.setPointerCapture?.(e.pointerId)
@@ -96,8 +96,16 @@ import { embedDesk } from './desktop3d/embed.mjs'
     if (!press.moved && Math.hypot(e.screenX - press.x, e.screenY - press.y) >= CLICK_SLOP_PX) {
       press.moved = true
       fishEl.classList.add('dragging')
+      desk.grab()
     }
-    if (press.moved) api.dragMove()
+    if (!press.moved) return
+    api.dragMove()
+    // 拖得快慢决定她吊着晃多大。
+    const seconds = (e.timeStamp - press.last.timeStamp) / 1000
+    if (seconds > .004) {
+      desk.carry((e.screenX - press.last.screenX) / seconds, (e.screenY - press.last.screenY) / seconds)
+      press.last = e
+    }
   })
   function endPress(e, cancelled) {
     if (!press || e.pointerId !== press.id) return
@@ -105,6 +113,7 @@ import { embedDesk } from './desktop3d/embed.mjs'
     press = null
     fishEl.classList.remove('dragging')
     api.dragEnd()
+    if (p.moved) desk.drop()
     if (cancelled || p.moved) return
     if (Math.hypot(e.screenX - p.x, e.screenY - p.y) >= CLICK_SLOP_PX) return
     if (p.badge && bubble.repeat()) return
@@ -162,6 +171,8 @@ import { embedDesk } from './desktop3d/embed.mjs'
   api.onChatIncoming(bubble.rest)
   api.onChatReply(reply)
   api.onOpenChat(openChat)
+  // 她会看鼠标，被来回摸头也认得出。
+  api.onPointer(desk.point)
   api.onState(applyState)
   api.onBubble((b) => bubble.say(b?.text, b?.ms))
 

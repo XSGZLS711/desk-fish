@@ -1,6 +1,7 @@
 /**
  * 正式挂件中使用本地虚构的桥状态、可控时钟、窗口和绘制替身。
  * 检查同一次读取如何驱动三维和小屋，验证不重复读信和完整结果动作。
+ * 鼠标的位置和拖动用虚构的指针事件，看它们怎么传到画面里。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -178,7 +179,7 @@ test('加载时只取最新动作，点头部只让她回应', async () => {
   let listener, resolveStage
   const commands = [], shown = []
   const api = { onDesk: l => { listener = l }, deskReady() {} }
-  const canvas = { getBoundingClientRect: () => ({ top: 30, height: 278 }) }
+  const canvas = { getBoundingClientRect: () => ({ top: 0, height: 310 }) }
   const stage = { reset: c => commands.push(c), change: c => commands.push(c) }
   const desk = embedDesk({ canvas, api, visible: view => shown.push(view.showing), load: async () => ({
     createStage: () => new Promise(resolve => { resolveStage = resolve }),
@@ -202,6 +203,72 @@ test('加载时只取最新动作，点头部只让她回应', async () => {
   assert.equal(commands.at(-1).paused, true)
   await send('diary')
   assert.equal(commands.at(-1).activity, 'diary')
+})
+
+// 画面替身，记下鼠标的事是怎么告诉它的。canvas 是画布在页面上的位置和大小。
+function touchable({ left = 0, top = 0, width = 250, height = 310 } = {}) {
+  const told = []
+  const ui = renderer({ deskFactory: given => embedDesk({
+    ...given, canvas: { getBoundingClientRect: () => ({ left, top, width, height }), cloneNode() {}, replaceWith() {} },
+    load: async () => ({ createStage: async () => ({
+      reset() {}, dispose() {}, point: at => told.push(['point', at]), carry: (x, y) => told.push(['carry', x, y]),
+      change(data) { for (const key of ['grab', 'drop', 'look']) if (data[key]) told.push([key]) },
+    }) }),
+  }) })
+  const show = () => ui.send('fish:desk', { command: { activity: 'idle' } })
+  const event = (name, x, y, ms = 0) => ui.fish.listeners[name]({ button: 0, pointerId: 1, screenX: x, screenY: y, clientX: x, clientY: y, timeStamp: ms })
+  return { ui, told, show, event }
+}
+
+test('鼠标在哪儿从两眼正中算起，她缩小时跟着换算。画面没好或看不到鼠标时不乱说', async () => {
+  const { ui, told, show } = touchable()
+  ui.send('fish:pointer', { x: 10, y: 10 })
+  assert.deepEqual(told, [])
+  await show()
+  ui.send('fish:pointer', { x: 107, y: 145 })
+  ui.send('fish:pointer', { x: 207, y: 45 })
+  ui.send('fish:pointer', null)
+  assert.deepEqual(told, [['point', { x: 0, y: 0 }], ['point', { x: 100, y: -100 }], ['point', null]])
+  // 气泡有话时她缩到一半，两眼正中也跟着挪。
+  const small = touchable({ left: 62.5, top: 155, width: 125, height: 155 })
+  await small.show()
+  small.ui.send('fish:pointer', { x: 62.5 + 53.5 + 20, y: 155 + 72.5 - 30 })
+  assert.deepEqual(small.told, [['point', { x: 40, y: -60 }]])
+})
+
+test('按住拖动才算把她拎起来，她知道走得多快，松手就放下。只是点一下不算', async () => {
+  const { ui, told, show, event } = touchable()
+  await show()
+  event('pointerdown', 100, 100)
+  event('pointermove', 102, 100, 10)
+  event('pointerup', 102, 100, 20)
+  assert.deepEqual(told, [['look']], '点在头上只是打招呼')
+  told.length = 0
+  event('pointerdown', 100, 100, 1000)
+  event('pointermove', 110, 100, 1020)
+  event('pointermove', 130, 90, 1070)
+  // 同一时刻来的两条消息不能算出无穷快。
+  event('pointermove', 131, 90, 1070)
+  event('pointerup', 131, 90, 1100)
+  assert.deepEqual(told, [['grab'], ['carry', 500, 0], ['carry', 400, -200], ['drop']])
+  assert.equal(ui.api.rooms ?? 0, 0, '拖完不进房间')
+  told.length = 0
+  event('pointerdown', 100, 100, 2000)
+  event('pointermove', 140, 100, 2040)
+  event('pointercancel', 140, 100, 2050)
+  assert.deepEqual(told.map(([name]) => name), ['grab', 'carry', 'drop'], '系统打断了拖动也要放下')
+})
+
+test('拎着的时候画面藏起来了，松手不去找已经收走的画面', async () => {
+  const { ui, told, show, event } = touchable()
+  await show()
+  event('pointerdown', 100, 100)
+  event('pointermove', 140, 100, 40)
+  await ui.send('fish:desk', { hidden: true })
+  event('pointermove', 180, 100, 80)
+  event('pointerup', 180, 100, 90)
+  ui.send('fish:pointer', { x: 107, y: 145 })
+  assert.deepEqual(told, [['grab'], ['carry', 1000, 0]])
 })
 
 test('真实流程中只有翻译成功才进入递稿，失败和下一份翻译都能中断旧动作', async () => {

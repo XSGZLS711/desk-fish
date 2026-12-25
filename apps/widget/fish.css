@@ -16,8 +16,9 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 /* ───────── 人物：三维画面，见 desktop3d/embed.mjs ───────── */
 #fish { position: absolute; width: 240px; height: 270px; left: 5px; bottom: 7px; cursor: pointer; -webkit-app-region: no-drag; transition: filter .2s; }
 #fish.dragging { cursor: grabbing; }
-/* 三维画面真的画出一帧才换上来，在那以前露出来的是她上一帧（#still）。 */
-#desk, #still { position: absolute; width: 250px; height: 278px; bottom: -7px; left: -5px; transform-origin: center bottom; transition: transform .25s; }
+/* 三维画面真的画出一帧才换上来，在那以前露出来的是她上一帧（#still）。
+   画布和窗口一样高，她站着时头顶上空着 32 像素，踮脚、蹦起来时呆毛才不会被切掉。 */
+#desk, #still { position: absolute; width: 250px; height: 310px; bottom: -7px; left: -5px; transform-origin: center bottom; transition: transform .25s; }
 body:not(.desk) #desk, body.desk #still { visibility: hidden; }
 #chat-form:not([hidden]) ~ #fish :is(#desk, #still) { transform: translateY(-49px) scale(.86); }
 /* 她等你的那句话要一直挂着：她缩小一点，别让字挡住头 */

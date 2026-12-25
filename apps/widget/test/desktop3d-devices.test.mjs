@@ -7,9 +7,8 @@ import assert from 'node:assert/strict'
 import { Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { motion } from '../desktop3d/motion.mjs'
 import { player } from '../desktop3d/player.mjs'
-import { seated } from '../desktop3d/pose.mjs'
 import { outline, touch } from '../hands/touch.mjs'
-import { open } from './models.mjs'
+import { open, seated } from './models.mjs'
 
 const [model, { scene: phone }, { scene: laptop }] = await Promise.all(
   ['standing/jiujiu-h35', 'props/phone', 'props/laptop'].map(open))

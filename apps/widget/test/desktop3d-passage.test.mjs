@@ -6,13 +6,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Box3, Quaternion, Ray, Vector3 } from '../spike3d/vendor/three.module.js'
 import { motion } from '../desktop3d/motion.mjs'
-import { seated } from '../desktop3d/pose.mjs'
 import { passage } from '../desktop3d/passage.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { crossing } from '../desktop3d/surf.mjs'
 import { sceneOf } from '../desktop3d/routine.mjs'
 import { tips } from './arms.mjs'
-import { open } from './models.mjs'
+import { open, seated } from './models.mjs'
 
 const model = await open()
 const pose = seated(model)

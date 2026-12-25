@@ -78,15 +78,16 @@ const zzz = t => [0, 1, 2].map(i => {
 
 // 待机小动作里反应最强的那一下。
 const small = {
-  // 使劲往上伸的时候，两手外侧的短线跟着一颤一颤；松下来以后神清气爽。
+  // 使劲往两边撑的时候，两手外侧的短线跟着一颤一颤；松下来以后神清气爽。
   stretch: t => [...['L', 'R'].flatMap((side, i) => [0, 1].map(k => {
-    const sign = i ? -1 : 1, s = pop(t, 2.42 + .05 * k + .06 * i, 3.8) * (.86 + .14 * sin(38 * t + 2 * k + i))
-    return mark('stroke', 'sea', .36 * min(1, s * 4), sign * (.54 + .16 * k), .64 - .42 * k, { at: 'Hand' + side, turn: sign * (-.62 - .52 * k), tall: s, wide: min(1, .3 + .7 * s) })
-  })), star(t, 6.6, 7.7, 1.72, 1.34, .56), star(t, 6.74, 7.6, 2.24, .9, .3, { ink: 'rose' })],
-  yawn: t => [puff(t, 4.32, 5.7, -1.02, -.72, .6)],
+    const sign = i ? -1 : 1, s = pop(t, 3.58 + .05 * k + .06 * i, 4.92) * (.86 + .14 * sin(38 * t + 2 * k + i))
+    return mark('stroke', 'sea', .36 * min(1, s * 4), sign * (.5 + .06 * k), .3 - .44 * k, { at: 'Hand' + side, turn: sign * (-1.03 - .72 * k), tall: s, wide: min(1, .3 + .7 * s) })
+  })), star(t, 5.9, 7, 1.72, 1.34, .56), star(t, 6.04, 6.9, 2.24, .9, .3, { ink: 'rose' })],
+  // 掩着嘴慢慢合上，气从手边呼出来。
+  yawn: t => [puff(t, 3.95, 5.3, -1.02, -.72, .6)],
   curtsy: t => [star(t, 2.62, 4.1, -1.86, .98, .46), star(t, 2.76, 3.98, -2.26, .5, .26, { ink: 'rose' }), star(t, 2.7, 4.16, 1.92, 1.16, .5), star(t, 2.86, 4.04, 2.4, .66, .28, { ink: 'rose' })],
   bubbles: t => burst(t, 6.72, 7.36),
-  look: t => [...burst(t, .1, .66, { size: .46, count: 2, from: .94 }), ask(t, 2, 3.36, 1.92, 1.3, .7)],
+  look: t => [...burst(t, .1, .66, { size: .46, count: 2, from: .94 }), ask(t, 1.3, 2.96, 1.92, 1.3, .7)],
   ear: t => buzz(t, .3, 1.16, 'FinL', 1),
 }
 // 每段活动里反应最强的那一下，时间照着 motion.mjs 里张口、挑眉的那几拍。
@@ -111,6 +112,8 @@ const scenes = {
   sleep: zzz,
   drowse: t => zzz(t - ASLEEP_AT),
 }
+// 被摸头时一颗一颗飘起来的小爱心。age 是这一颗冒出来多久了，side 是在头的哪一边。
+export const hearts = list => list.map(({ age, side, size = .44 }) => heart(age, 0, 1.6, side * 1.86, 1.02, size)).filter(Boolean)
 // 被点到时先一惊，认出是你，笑眼弯起来时飘出爱心。
 const tapped = t => [...burst(t, .07, .8), heart(t, 1, 2.35, -1.98, .96, .54), heart(t, 1.14, 2.2, -2.36, .6, .3)]
 // 换场路上的反应，零是道具交接的时刻：听见手机响时耳边一抖，被浪花惊醒时一惊。
@@ -130,8 +133,8 @@ export const faded = (list, k) => k > .01 ? list.map(one => ({ ...one, alpha: on
 
 // 桌面镜头的方向，和 stage.mjs 里一样。符号都摆在面朝镜头的平面上，画在人物前面。
 const eye = new Vector3(6.9, 2.214, 19).normalize(), right = new Vector3(0, 1, 0).cross(eye).normalize(), up = eye.clone().cross(right)
-// 窗口上下各留这么高、左右各留这么宽，再远就被窗口边缘切掉。
-const edge = { x: 2.93, y: 3.52 }
+// 往上最高到这里，左右最远到这里，再远就被窗口边缘切掉。
+const edge = { x: 2.93, y: 4.34 }
 
 function print(kind, { top, low, line }) {
   const { d, middle, span, width = 0, cap, shine } = shapes[kind], canvas = document.createElement('canvas'), g = canvas.getContext('2d')

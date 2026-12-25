@@ -1,22 +1,40 @@
 /**
  * 用可控时钟跑真正的动作时间线、灯光和舞台。图形设备和模型读取换成替身，
  * 计数绘制和各类资源的释放，另外在挂件页检查藏起、释放和出错重来时，桌面上留着的是她上一帧。
+ * 两个页面的导入表和镜头也在这里核对。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
 import vm from 'node:vm'
 import * as three from '../spike3d/vendor/three.module.js'
+import { company } from '../desktop3d/attention.mjs'
 import { inbetween } from '../desktop3d/inbetween.mjs'
 import { lightDesk } from '../desktop3d/lighting.mjs'
 import { marks } from '../desktop3d/marks.mjs'
 import { player } from '../desktop3d/player.mjs'
+import { SETTLED, turnAt } from '../desktop3d/sway.mjs'
+import { deskView, fit } from '../desktop3d/view.mjs'
 import { weld } from '../desktop3d/weld.mjs'
-import { clock, read, renderer } from './harness.mjs'
+import { clock, here, read, renderer } from './harness.mjs'
+
+// 每次跑都一样的随机数。
+function dice(seed) {
+  return () => {
+    seed = seed + 0x6D2B79F5 | 0
+    let n = Math.imul(seed ^ seed >>> 15, 1 | seed)
+    n = n + Math.imul(n ^ n >>> 7, 61 | n) ^ n
+    return ((n ^ n >>> 14) >>> 0) / 4294967296
+  }
+}
 
 // 只替换图形设备、输入素材和骨骼摆放。两个网格故意共用几何体和贴图，模拟模型与描边。
 // seed 决定站着时什么时候换重心、手放哪，每次跑都一样。
 // shift 是第几次屏幕刷新早到或晚到几毫秒，late 是刷新以后过几毫秒才轮到页面。
-function stageLab(seed = 14, { shift = () => 0, late = 0 } = {}) {
+// mind 管她看哪儿、什么表情。
+function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({ random: dice(seed) }) } = {}) {
   const time = clock(), window = new EventTarget(), document = new EventTarget()
   // frames 是真画的，shown 是换到画布上的，zzz 是单独挪符号的那几次。
   const frames = [], shown = [], zzz = [], woken = [], freed = [], failures = []
@@ -70,9 +88,9 @@ function stageLab(seed = 14, { shift = () => 0, late = 0 } = {}) {
       const at = tick / .06 + shift(tick)
       return time.setTimeout(() => { woken.push(tick); fn(at) }, at + late - time.now())
     },
-    T: { ...three, WebGLRenderer }, GLTFLoader, inbetween, lightDesk, weld,
+    T: { ...three, WebGLRenderer }, GLTFLoader, inbetween, lightDesk, weld, deskView, fit,
     player: initial => { let n = 0; return player(initial, { random: () => n++ === 1 ? (seed + .5) / 1000 : .5 }) },
-    paintPortrait: () => () => {},
+    company: mind, paintPortrait: () => () => {}, liven: () => () => {},
     seated({ scene }) {
       const emblems = marks(scene, { Head: scene })
       const pose = (elapsed, state) => { frames.push({ elapsed, pose: state }); emblems(state) }
@@ -152,24 +170,61 @@ test('屏幕刷新有早有晚，每两张之间隔的次数也一样，换一�
   }
 })
 
-test('站着时轻轻地摇每秒十二帧，挪重心二十帧，换手三十帧，手一放好就回落', async () => {
-  const pace = async (seed, spans) => {
-    const { start, time, frames } = stageLab(seed), stage = await start({ initial: 'idle' })
-    let now = 0
-    for (const [from, to, fps, what] of spans) {
-      time.advance(1000 * (from - now))
-      const before = frames.length
-      time.advance(1000 * (to - from))
-      now = to
-      const drawn = (frames.length - before) / (to - from)
-      assert.ok(Math.abs(drawn - fps) < 1.2, `${what}，每秒画了 ${drawn.toFixed(1)} 帧`)
-    }
-    stage.dispose()
+test('站定时每秒二十张，换手和动得快的时候三十张，手一放好就回落', async () => {
+  // 这里只看身子和手，不让她东张西望。
+  const seed = 14, length = 90, { start, time, frames } = stageLab(seed, { mind: () => ({ advance() {}, dress: p => p, fps: 0 }) })
+  const stage = await start({ initial: 'idle' })
+  time.advance(1000 * length)
+  stage.dispose()
+  const rate = (from, to, fps, what) => {
+    const drawn = frames.filter(({ elapsed }) => elapsed >= from && elapsed < to).length / (to - from)
+    assert.ok(Math.abs(drawn - fps) < 1.6, `第 ${from.toFixed(1)} 秒${what}，每秒画了 ${drawn.toFixed(1)} 张`)
   }
-  // 第 12.3 秒叠手，第 21.2 秒放下来。
-  await pace(14, [[4, 12, 12, '手垂着轻轻地摇'], [12.6, 14.1, 30, '手叠上去'], [14.6, 20.8, 12, '叠着手轻轻地摇'], [21.5, 23, 30, '手放下来']])
-  // 第 10.5 秒只挪重心，手不动。
-  await pace(28, [[10.7, 12, 20, '只挪重心'], [12.4, 22, 12, '挪完回落']])
+  let moved = 0, rested = 0
+  for (let turn = turnAt(0, seed); turn.to < length; turn = turnAt(turn.to + .01, seed)) {
+    const { from, start, hold, before } = turn, still = from + SETTLED
+    if (hold !== before) { rate(from + .3, from + 1.8, 30, '换手'); moved++ }
+    if (start - still > .8) { rate(still, start, 20, '站定'); rested++ }
+  }
+  assert.ok(moved > 1 && rested > 3)
+  // 头转得快的那几下，隔的时间都是三十张的一格。
+  const quick = frames.flatMap(({ elapsed, pose }, i) => {
+    const last = frames[i - 1], gap = i && elapsed - last.elapsed
+    return gap && Math.abs(pose.tiltY - last.pose.tiltY) / gap > .6 ? [gap] : []
+  })
+  assert.ok(quick.length > 20, `头只快转了 ${quick.length} 张`)
+  assert.ok(quick.every(gap => gap < .045), `转头时隔了 ${Math.max(...quick)} 秒才画一张`)
+})
+
+test('摸头、看鼠标和拎起来都传到画面上。手上有事时摸头，她抬眼看你一下，手里的事不丢', async () => {
+  const { start, time, frames } = stageLab(), stage = await start({ initial: 'idle' })
+  // 在头上来回摸几秒，每四十毫秒来一次消息。返回这段时间画的那些。
+  const drawn = (seconds, act) => {
+    const from = frames.length
+    for (let i = 0; i < seconds * 25; i++) { act?.(i / 25); time.advance(40) }
+    return frames.slice(from).map(({ pose }) => pose)
+  }
+  const rub = s => stage.point({ x: 40 * Math.sin(10 * s), y: -50 })
+  drawn(3)
+  const petted = drawn(3, rub).at(-1)
+  assert.ok(petted.delight > .9 && petted.face.flush > .3)
+  stage.point(null)
+  drawn(12)
+  stage.change({ activity: 'stretch', manual: true })
+  assert.ok(drawn(3).at(-1).raiseL > .3)
+  stage.change({ grab: true })
+  const lifted = drawn(1, () => stage.carry(1200, 0)).at(-1)
+  assert.ok(lifted.hang.lift > .2 && Math.abs(lifted.hang.angle) > .05)
+  assert.ok(Math.abs(lifted.raiseL) < .05, '伸到一半的懒腰放下了')
+  stage.change({ drop: true })
+  assert.ok(drawn(2).at(-1).heelL < .05)
+  drawn(5)
+  stage.change({ activity: 'draw' })
+  drawn(9)
+  const busy = drawn(3, rub)
+  assert.ok(busy.some(({ look }) => look > .9), '抬眼看你')
+  assert.ok(busy.every(({ script }) => script?.draw), '手里的画还在')
+  stage.dispose()
 })
 
 test('页面隐藏、暂停或已销毁时不绘制，恢复后不追赶数小时的帧，图形资源只释放一次', async () => {
@@ -354,4 +409,31 @@ test('一次都没画出来时用文字说明，藏起时不重试，叫回来�
   time.advance(5000)
   await settle()
   assert.ok(live() && !stuck())
+})
+
+test('挂件页和预览页的导入表和安全策略里的摘要对得上，指到的文件都在，没有放开别的内联脚本', () => {
+  for (const page of ['index.html', 'desktop3d/index.html']) {
+    const html = read(page), scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
+    const inline = scripts.filter(([, attributes]) => !/ src=/.test(attributes))
+    assert.deepEqual(inline.map(([, attributes]) => attributes.trim()), ['type="importmap"'], page)
+    const map = inline[0][2], hash = createHash('sha256').update(map).digest('base64')
+    const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1]
+    assert.ok(policy.split('; ').includes(`script-src 'self' 'sha256-${hash}'`), `${page} 的导入表改过，摘要要换成 sha256-${hash}`)
+    for (const [name, target] of Object.entries(JSON.parse(map).imports)) assert.ok(existsSync(path.join(here, path.dirname(page), target)), name)
+  }
+})
+
+test('画布多高她都一样大，脚踩在同一个高度，高出来的都留在头顶上', () => {
+  // 一点在画布上离左边、离底边多少像素。
+  const spot = (camera, width, height, x, y) => {
+    const { x: across, y: up } = new three.Vector3(x, y, 0).project(camera)
+    return [(across + 1) / 2 * width, (up + 1) / 2 * height]
+  }
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < .01)
+  const low = deskView(250, 278), high = deskView(250, 310)
+  for (const [x, y] of [[0, 0], [1.4, -3.4], [-1.1, 2.6]]) assert.ok(near(spot(low, 250, 278, x, y), spot(high, 250, 310, x, y)))
+  // 窗口宽一倍，她也大一倍。
+  const [x, y] = spot(high, 250, 310, .8, 1.5)
+  fit(high, 500, 620)
+  assert.ok(near(spot(high, 500, 620, .8, 1.5), [2 * x, 2 * y]))
 })

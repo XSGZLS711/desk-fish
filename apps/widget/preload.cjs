@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('fish', {
   onRoomSound: (cb) => on('fish:room-sound', cb),
   /** 房间页：和她互动了一下（poke / lamp / laptop），主进程去抖后上报桥插件 */
   interact: (kind) => ipcRenderer.send('room:interact', String(kind)),
+  /** 鼠标在窗口里的位置 { x, y }，窗口外面也算。离得太远、看不到时是 null */
+  onPointer: (cb) => on('fish:pointer', cb),
   onOpenChat: (cb) => on('fish:open-chat', cb),
   say: (text) => ipcRenderer.invoke('fish:say', text),
   openDsh: () => ipcRenderer.send('fish:open-dsh'),

@@ -1,6 +1,6 @@
 # 桌面挂件（apps/widget）
 
-2026-12-25 更新。桌面上只有三维啾啾，没有 2D 画面可以退回。[查看实机结果和 68 秒回放](jiujiu-live-widget.md)。轻点头部回应，点身体打开房间。
+2026-12-25 更新。桌面上只有三维啾啾，没有 2D 画面可以退回。她看得见你的鼠标，能摸头、能拎起来。[查看实机结果和 68 秒回放](jiujiu-live-widget.md)。轻点头部回应，点身体打开房间。
 
 挂件分两块：**挂件 = 紧凑版的她**（250×310 透明置顶小窗，只有人物、状态、气泡、说话），**房间 = [灯塔画室](jiujiu-room3d.md)**（点身体打开一个普通窗口，她在灯塔里走动、写译稿、看手机，见下文「房间」）。两边共用主进程推的状态。
 
@@ -139,7 +139,8 @@ npx electron . --translate=/path/a.pdf --skip-translation
 
 ## 原有交互与翻译
 
-- 轻点三维啾啾的头部让她回应，点身体打开房间。移动超过 4 像素算拖动，也可拖动窗口里的空白处。
+- 轻点三维啾啾的头部让她回应，点身体打开房间。移动超过 4 像素算拖动，也可拖动窗口里的空白处。按住她拖，她会被拎起来荡着走，松手落地。拖空白处只挪窗口。
+- 鼠标在她旁边动她会看，在头上来回摸她会眯起眼睛，见[她怎么留意你](../apps/widget/desktop3d/README.md#她怎么留意你)。
 - 右键或托盘打开菜单：显示/隐藏、跟她说话、打开房间、打开 DSH、翻译 PDF、立即刷新状态、调试和退出。
 - 房间窗口显示着的时候挂件自动藏起来（她在房间里，桌上就不再站一个），关掉房间（其实是藏起来）再回来；自己点过「隐藏啾啾」藏掉的不碰，房间开着时点「显示啾啾」也能提前叫回来（2026-11-10）。
 - 将 PDF 放到角色身上，或通过菜单选 PDF，调用 `packages/pdf-translate`。一次只翻一份。
@@ -147,13 +148,21 @@ npx electron . --translate=/path/a.pdf --skip-translation
 - 真正成功时她双手递出译稿，同时显示「翻好了」，并在 Finder 里选中结果。2.6 秒后主进程回 idle，递稿的动作会演完，下一次轮询恢复桥插件状态。
 - 翻译模块加载失败时仍用三秒假实现，明确提示「翻译模块还没接上」；假实现或失败不会递文件。错误以气泡显示。
 
+### 她看得见鼠标
+
+主进程隔一会儿问一次系统鼠标在屏幕上哪儿（`lib/pointer.mjs`），换算成离窗口左上角多远，推给挂件页。只有这一个位置，不看点了什么、在用哪个程序，不记下来，也不发给桥。
+
+- 离窗口中心 700 像素以外当作看不见。她只理会离脸三百来像素以内的动静。
+- 鼠标正在附近动时每秒问 25 次，平常每秒 6 次，10 秒没动就每秒 2 次。位置没变不推。
+- 她藏起来、电脑睡眠、退出以及 `--smoke`、`--capture` 时不问。
+
 ## 文件与进程通信
 
 `main.mjs` 管理窗口大小和位置、托盘、桥请求、翻译、演示及截图。`preload.cjs` 在 Context isolation（上下文隔离）开启、Node integration（Node 集成）关闭的渲染层中提供受限接口。
 
 新增的 IPC（进程间通信）接口为：
 
-- 主 → 渲染：`fish:chat-incoming` / `onChatIncoming(cb)`、`fish:chat-reply` / `onChatReply(cb)`、`fish:open-chat` / `onOpenChat(cb)`。订阅均可取消。
+- 主 → 渲染：`fish:chat-incoming` / `onChatIncoming(cb)`、`fish:chat-reply` / `onChatReply(cb)`、`fish:open-chat` / `onOpenChat(cb)`、`fish:pointer` / `onPointer(cb)` 鼠标在窗口里的位置 `{ x, y }`，窗口外面也算，看不见时是 `null`。订阅均可取消。
 - 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:open-room` / `openRoom()` 打开房间窗口；`fish:room-config` / `roomConfig()` 返回 `{ packaged, has3d }`（是不是打包版、有没有房间模型）；`room:ready` / `roomReady()` 房间页的握手；`room:interact` / `interact(kind)` 房间里的一次互动（主进程去抖后上报桥插件）；`fish:answer` / `answer(go)` 点了她等你的那句话，`true` 是按钮，`false` 是「知道了」。
 - 主 → 房间页：`room:activity` / `onRoomActivity(cb)` 当前活动（只有状态、阶段和编号）；`fish:life` / `onLife(cb)` 作息；`fish:growth` / `onGrowth(cb)` 成长；`fish:room-sound` / `onRoomSound(cb)` 音效开关 `{ enabled }`。
 
@@ -176,7 +185,7 @@ npx electron . --translate=/path/a.pdf --skip-translation
 | `fish.live` 是 error | `idle` | 气泡说一句「这一轮出错了」 |
 | `fish.state === 'sleep'` | `sleep` | 抱着小鲸鱼睡、zzz 往上飘 |
 | `fish.state` 是 `watching` 或 `busy` | `watch` | 抱着平板 |
-| `fish.state === 'awake'`（以及不认识的状态） | `idle` | 站着，身子轻轻地摇 |
+| `fish.state === 'awake'`（以及不认识的状态） | `idle` | 站着，偶尔换条腿、看看旁边 |
 | `plans` 里有 `status: 'pending'`，你还没点过 | 叠加 `ask` | 头顶红色"!"，刚冒出来时跳几下。醒着时先说一遍 |
 | `fish.lastLog.note` 和上次弹过的不同（首尾空白不算） | 弹气泡 | 少女上方的白色气泡，6 秒后淡出 |
 | 主进程：翻译中 | `translate` | 坐在小桌前写字 |
