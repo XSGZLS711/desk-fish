@@ -1,8 +1,13 @@
 // 桌面上只有三维这一种画面。载入和出错重来的空当里留着她上一帧，头一次载入还没有上一帧，就先空着。
 const RETRY = [1000, 5000, 15_000, 60_000]
 const KEEP_EVERY = 10_000
-// 画布按多大设计，两眼正中在哪儿。
-const WIDTH = 250, EYES = { x: 107, y: 145 }
+// 她有多大只看画布多宽，脚总是踩着画布底边。画布 250 宽时，两眼正中离左边、离底边各多少像素。
+const WIDTH = 250, EYES = { x: 107, y: 165 }
+/** 页面上的一点在两眼正中的右边、下边多远，都折算成画布 250 宽时的像素。rect 是画布此刻在页面上的位置。 */
+export function fromEyes({ left, top, width, height }, { x, y }) {
+  const scale = width / WIDTH
+  return { x: (x - left) / scale - EYES.x, y: (y - top - height) / scale + EYES.y }
+}
 
 export function embedDesk({ canvas, still, api, reduced, visible, load = () => import('./stage.mjs') }) {
   let desired, stage, loading = false, showing = false, hidden = false
@@ -105,8 +110,8 @@ export function embedDesk({ canvas, still, api, reduced, visible, load = () => i
     // 鼠标在页面上的位置，在窗口外面也算。看不到鼠标时不给。
     point(at) {
       if (!showing) return
-      const rect = canvas.getBoundingClientRect(), scale = rect.width / WIDTH
-      stage.point(at && scale ? { x: (at.x - rect.left) / scale - EYES.x, y: (at.y - rect.top) / scale - EYES.y } : null)
+      const rect = canvas.getBoundingClientRect()
+      stage.point(at && rect.width ? fromEyes(rect, at) : null)
     },
     // 拖起来、正以每秒多少像素移动、放下。
     grab() { if (showing) { held = true; stage.change({ grab: true }) } },

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { watchPointer } from '../lib/pointer.mjs'
 import { translatingNow } from '../lib/translation-signal.mjs'
 import { isDemo, isSmall, previewArg, previews, smallActions } from './routine.mjs'
 import { follower, playbackCommand, statusInterval } from './follow.mjs'
@@ -19,6 +20,11 @@ let current = follow({ mode, translating: translationActive() }), localTimer
 const scales = { 小: 244, 中: 310, 大: 394 }
 let win, paused = false, polling, drag, draggingTimer, startup
 let scale = '中', pass = false
+// 和正式挂件一样，她会看鼠标，能摸头，能拎起来。
+const pointer = watchPointer({
+  cursor: () => screen.getCursorScreenPoint(), box: () => win.getBounds(),
+  tell: at => { if (win && !win.isDestroyed()) win.webContents.send('pet:pointer', at) },
+})
 app.setName('啾啾桌边预览')
 app.setPath('userData', smoke ? join(tmpdir(), 'jiujiu-check-' + process.pid) : join(app.getPath('appData'), 'desk-fish-3d-preview'))
 app.dock?.hide()
@@ -59,17 +65,24 @@ function resize(key) {
 }
 function dragToCursor() {
   if (!drag || !win) return
-  const p = screen.getCursorScreenPoint()
+  const p = screen.getCursorScreenPoint(), now = performance.now(), seconds = (now - drag.at) / 1000
   const dx = p.x - drag.cursor.x, dy = p.y - drag.cursor.y
   if (!drag.moved && Math.hypot(dx, dy) < 4) return
+  if (!drag.moved) send({ grab: true })
   drag.moved = true
+  // 拖得快慢决定她吊着晃多大。
+  if (seconds > .004) {
+    win.webContents.send('pet:carry', (p.x - drag.last.x) / seconds, (p.y - drag.last.y) / seconds)
+    Object.assign(drag, { last: p, at: now })
+  }
   const r = limit({ ...drag.box, x: drag.box.x + dx, y: drag.box.y + dy }, screen.getDisplayNearestPoint(p).workArea)
   win.setPosition(r.x, r.y, false)
 }
 function finishDrag(tap) {
   if (!drag) return
   clearInterval(draggingTimer)
-  if (tap && !drag.moved) send({ look: true })
+  if (drag.moved) send({ drop: true })
+  else if (tap) send({ look: true })
   drag = null
 }
 
@@ -175,7 +188,8 @@ function openPet() {
   })
   ipcMain.on('pet:drag', (_event, phase) => {
     if (phase === 'begin' && !drag) {
-      drag = { box: win.getBounds(), cursor: screen.getCursorScreenPoint(), moved: false }
+      const cursor = screen.getCursorScreenPoint()
+      drag = { box: win.getBounds(), cursor, last: cursor, at: performance.now(), moved: false }
       draggingTimer = setInterval(dragToCursor, 16)
     } else if (phase === 'end') {
       dragToCursor()
@@ -192,6 +206,7 @@ function openPet() {
     if (smoke) { console.log('桌边预览首帧通过'); app.quit(); return }
     send({ ...playbackCommand(current), paused })
     win.showInactive()
+    pointer.start()
     console.log('[啾啾] 已显示', win.isVisible(), win.getBounds(), app.getGPUFeatureStatus().webgl)
     if (localTimer) return
     localTimer = setInterval(refresh, 1000)
@@ -205,4 +220,5 @@ app.on('before-quit', () => {
   clearTimeout(polling)
   clearTimeout(startup)
   finishDrag(false)
+  pointer.stop()
 })

@@ -11,6 +11,7 @@ import path from 'node:path'
 import vm from 'node:vm'
 import * as three from '../spike3d/vendor/three.module.js'
 import { company } from '../desktop3d/attention.mjs'
+import { fromEyes } from '../desktop3d/embed.mjs'
 import { inbetween } from '../desktop3d/inbetween.mjs'
 import { lightDesk } from '../desktop3d/lighting.mjs'
 import { marks } from '../desktop3d/marks.mjs'
@@ -436,4 +437,10 @@ test('画布多高她都一样大，脚踩在同一个高度，高出来的都�
   const [x, y] = spot(high, 250, 310, .8, 1.5)
   fit(high, 500, 620)
   assert.ok(near(spot(high, 500, 620, .8, 1.5), [2 * x, 2 * y]))
+  // 预览窗口有大中小三档，鼠标指着她身上同一处，离两眼正中多远算出来都一样。
+  const [first, ...rest] = [[250, 310], [203, 244], [257, 310], [327, 394]].map(([width, height]) => {
+    const [across, up] = spot(deskView(width, height), width, height, .3, 1.1), left = 12, top = 7
+    return Object.values(fromEyes({ left, top, width, height }, { x: left + across, y: top + height - up }))
+  })
+  for (const at of rest) assert.ok(near(at, first), `${at} 和 ${first}`)
 })

@@ -1,3 +1,4 @@
+import { fromEyes } from './embed.mjs'
 import { createStage } from './stage.mjs'
 
 const pet = window.deskPet
@@ -57,6 +58,8 @@ async function start() {
     onPaint: updateHitMask, onPlaying: fps => pet.playing(fps), onFailure: failed,
   })
   pet.onChange(stage.change)
+  pet.onPointer(at => stage.point(at && fromEyes(canvas.getBoundingClientRect(), at)))
+  pet.onCarry(stage.carry)
   pet.ready()
 }
 start().catch(failed)
