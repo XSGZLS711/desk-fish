@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * windows/install.mjs —— Windows 侧一键安装：桥插件 + 鱼的手（claude-task、draw、taste、recall）+ persona 片段。
+ * windows/install.mjs —— Windows 侧一键安装：桥插件 + 鱼的手（claude-task、draw、taste、recall、backup）+ persona 片段。
  *
  * 在鱼所在的 Windows 机器上，仓库根目录里跑：
  *   node windows\install.mjs
@@ -8,7 +8,7 @@
  * 三步，每步可单独跳过：
  *   bridge   把 windows/dsh-desk-fish-bridge 拷到 <home>/.dsh/plugins/dsh-desk-fish-bridge，
  *            再 dsh plugin --profile desktop add "link:<目录>"（已装过就跳过）
- *   task     把 tools/ 下的 claude-task.mjs、draw.mjs、taste.mjs、recall.mjs 拷到 <home>/.desk-fish/tools/，跑一次 doctor
+ *   task     把 tools/ 下的 claude-task.mjs、draw.mjs、taste.mjs、recall.mjs、backup.mjs 拷到 <home>/.desk-fish/tools/，跑一次 doctor
  *   persona  把 docs/ 下的 persona-claude-task、persona-chat-widget、persona-draw、persona-taste、persona-recall
  *            追加到 <home>/.bili-ai/persona.md 末尾（HTML 注释做标记，重复跑原地替换；先备份；persona.md 不存在就报错退出）
  *
@@ -35,7 +35,7 @@ const STEPS = ['bridge', 'task', 'persona']
 const PLUGIN = 'dsh-desk-fish-bridge'
 const PERSONA_SNIPPETS = ['persona-claude-task', 'persona-chat-widget', 'persona-draw', 'persona-taste', 'persona-recall']
 /** 鱼的手：都复制到 <home>/.desk-fish/tools/ */
-const TOOLS = ['claude-task.mjs', 'draw.mjs', 'taste.mjs', 'recall.mjs']
+const TOOLS = ['claude-task.mjs', 'draw.mjs', 'taste.mjs', 'recall.mjs', 'backup.mjs']
 
 // ---------- 参数 ----------
 const argv = process.argv.slice(2)
@@ -178,11 +178,12 @@ function stepTask() {
   for (const f of TOOLS) fs.copyFileSync(path.join(P.toolsSrc, f), path.join(P.toolsDst, f))
   if (fs.existsSync(P.drawRefSrc)) fs.copyFileSync(P.drawRefSrc, P.drawRefDst)
   else console.log(`  （没有 ${P.drawRefSrc}，画图时没有形象参考图，只靠文字描述）`)
-  console.log(`✓ 已复制（draw.mjs 要有 ${path.join(P.fishHome, 'image-api.env')} 里的 ARK_API_KEY / GEMINI_API_KEY，或 ${path.join(P.fishHome, 'draw.json')} 才能画，见 docs/draw.md；taste、recall 不用配置）。doctor：`)
+  console.log(`✓ 已复制（draw.mjs 要有 ${path.join(P.fishHome, 'image-api.env')} 里的 ARK_API_KEY / GEMINI_API_KEY，或 ${path.join(P.fishHome, 'draw.json')} 才能画，见 docs/draw.md；taste、recall、backup 不用配置）。doctor：`)
   const r = spawnSync(process.execPath, [P.taskDst, 'doctor'], { encoding: 'utf8', windowsHide: true, env: childEnv() })
   const out = ((r.stdout || '') + (r.stderr || '')).replace(/\s+$/, '')
   console.log(out.replace(/^/gm, '    ') || '    （doctor 没有输出）')
   if (r.error || r.status !== 0) { console.log(`✗ doctor 退出码 ${r.status ?? r.error?.message}`); failed++ }
+  console.log(`  备份她的记忆：node ${quote(path.join(P.toolsDst, 'backup.mjs'))} pack；每天自动：… schedule --go（见 docs/backup.md）`)
 }
 
 /** 把一段内容放进 text 里：有标记就原地替换，没有就追加到末尾。返回新文本（没变就返回原文） */
