@@ -30,6 +30,7 @@
 | `tools/draw.mjs` | Windows（鱼的手） | 鱼要配图时调生图模型画她自己（Gemini 参考图模式，或任何 OpenAI 兼容接口），不再用代码拼椭圆；key 在 `~/.desk-fish/image-api.env` 或 `draw.json` | [draw.md](docs/draw.md) |
 | `tools/taste.mjs` | Windows（鱼的手） | 她自己调口味：只改 bili-whale 配置里的 `preferences.like`（本项目唯一会写鱼配置的地方），`show` 标出哪 6 个在当搜索词；24 小时最多改 3 处、必须写理由，有备份、有日志、能撤回 | [persona-taste.md](docs/persona-taste.md)、[ARCHITECTURE.md 第 6 节](docs/ARCHITECTURE.md#6-安全边界) |
 | `tools/recall.mjs` | Windows（鱼的手） | 翻旧账：在聊天原文、两本日记、小本本里按原话找（几个词同时出现、不分全半角），带文件、行号、日期标题，再按行号读前后文；只读 | [persona-recall.md](docs/persona-recall.md) |
+| `tools/backup.mjs` | Windows（每天的计划任务，或手动） | 她的人生能打包带走：把 `~/.bili-ai`、`~/.dsh`、`~/.desk-fish` 里的记忆（含和她的整段对话、长期记忆、当时的 bili-whale 插件）按白名单打成一个 zip（钥匙文件不带、配置脱敏），能列、能校验、能恢复（只写不存在的，不覆盖）、能 Taildrop 到 Mac；只读来源 | [backup.md](docs/backup.md) |
 | `docs/persona-claude-task.md` 等 | 追加到 `~/.bili-ai/persona.md` | 教鱼什么时候、怎么用 claude-task / 挂件 / draw | [persona-claude-task.md](docs/persona-claude-task.md)、[persona-draw.md](docs/persona-draw.md) |
 | `tests/` | 云端 CI 和本机 | `claude-task.mjs` 的 node:test 用例，带一个假的 claude | 本文"测试"一节 |
 
@@ -78,6 +79,7 @@ CI（`.github/workflows/ci.yml`）在每个 PR 和 main 的 push 上跑：`node 
 - [docs/windows-install-claude-task.md](docs/windows-install-claude-task.md)：claude-task 的手动安装步骤（已并入上面那份）
 - [docs/persona-claude-task.md](docs/persona-claude-task.md)、[docs/persona-chat-widget.md](docs/persona-chat-widget.md)、[docs/persona-draw.md](docs/persona-draw.md)：追加进鱼 persona 的片段
 - [docs/draw.md](docs/draw.md)：画图工具 `tools/draw.mjs` 的配置（接口、key、形象描述）和用法
+- [docs/backup.md](docs/backup.md)：备份工具 `tools/backup.mjs`：带什么不带什么、Windows 上怎么跑和定时、怎么 Taildrop 到 Mac、怎么恢复
 - [PLAN.md](PLAN.md)：架构决定、阶段与验收、约定
 - [STATUS.md](STATUS.md)：进度报告
 - 随各自 PR 到来：`docs/bridge-api.md`（桥插件）、`docs/widget.md`（挂件）、`docs/pdf-translate.md`（翻译模块）
