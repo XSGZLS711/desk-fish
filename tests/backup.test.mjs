@@ -184,12 +184,14 @@ test('redactJson：递归删掉键名像凭据的字段、记键路径；prefere
     preferences: { like: ['猫咪'], dislike: [] },
     night: { windows: [{ start: '08:00' }] },
     list: [{ ok: 1 }, { apiKey: 'k', name: 'n' }],
+    needs_secrets: [{ name: 'OPENAI_API_KEY', why: '画图' }],
     api_key: 'x', credentialsFile: 'y', refresh_token: 'z', secretWord: 'w', password: 'p',
   })
   assert.deepEqual(keys, ['auth.cookie', 'auth.SESSDATA', 'auth.bili_jct', 'auth.buvid3', 'list[1].apiKey', 'api_key', 'credentialsFile', 'refresh_token', 'secretWord', 'password'])
   assert.deepEqual(value, {
     persona: { name: '啾啾' }, auth: { mid: '1' }, preferences: { like: ['猫咪'], dislike: [] },
     night: { windows: [{ start: '08:00' }] }, list: [{ ok: 1 }, { name: 'n' }],
+    needs_secrets: [{ name: 'OPENAI_API_KEY', why: '画图' }],
   })
   assert.deepEqual(redactJson([1, 'a', null]), { value: [1, 'a', null], keys: [] })
   assert.deepEqual(redactJson('str'), { value: 'str', keys: [] })
@@ -663,9 +665,8 @@ test('send：用 TAILSCALE_BIN 指的假 tailscale，参数是 file cp <zip> <�
   assert.equal(fail1.code, 1, fail1.all)
   assert.match(fail1.err, /tailscale file cp 退出码 1/)
   delete sb.env.FAKE_TAILSCALE_EXIT
-  // 没有 tailscale
-  delete sb.env.TAILSCALE_BIN
-  sb.env.PATH = sb.home
+  // 没有 tailscale。指到一个不存在的路径，不能只清 PATH：装了 Tailscale 的 Windows 上会找到固定位置的真程序、真的发出去
+  sb.env.TAILSCALE_BIN = path.join(sb.home, 'no-tailscale')
   const nf = run(sb, 'send', 'latest', '--to', 'lucian-mac')
   assert.equal(nf.code, 1, nf.all)
   assert.match(nf.err, /找不到 tailscale/)
@@ -812,11 +813,15 @@ test('restore：长期记忆和会话按整份来，已有一份就整份跳过�
   assert.equal(unitParts(['dsh', 'whale-diary.md']), 0)
 })
 
-test('缓存不带，persona 的旧副本带上', (t) => {
+test('缓存不带；persona 的旧副本和她画的画带上，whale-work 里别的图不带', (t) => {
   const sb = sandbox(t)
+  fs.mkdirSync(path.join(sb.D, 'whale-work', 'draw'))
+  fs.writeFileSync(path.join(sb.D, 'whale-work', 'draw', '小鱼.png'), PNG)
   fs.writeFileSync(path.join(sb.B, 'api-cache.json'), '{"a":1}')
   fs.writeFileSync(path.join(sb.B, 'persona.md.bak-20261106'), '旧人设')
   const list = names(readZip(packOne(sb).buf))
   assert.ok(!list.includes('bili-ai/api-cache.json'))
   assert.ok(list.includes('bili-ai/persona.md.bak-20261106'))
+  assert.ok(list.includes('dsh/whale-work/draw/小鱼.png'))
+  assert.ok(!list.includes('dsh/whale-work/2026-11/cover.jpg'))
 })

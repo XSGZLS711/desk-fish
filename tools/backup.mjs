@@ -21,7 +21,7 @@
  *               stickers/**、ai-share/**、tools/** 里的脚本，以及顶层其它 *.md / *.json / *.jsonl / *.mjs（缓存除外）。
  *               永远不带 credentials.json（B 站 cookie）。
  *   dsh/        $DSH_HOME（默认 ~/.dsh）：顶层的 whale-*.md / .json / .jsonl（日记、作息、会话指针；1.x 的 whale-session-*、
- *               whale-delivery、whale-scheduler 也在内）、whale-session-archive/、whale-work/**（只要文字）、shots/subs/*.txt、
+ *               whale-delivery、whale-scheduler 也在内）、whale-session-archive/、whale-work/**（文字和脚本；whale-work/draw/ 是她画的画，全带）、shots/subs/*.txt、
  *               bili-whale.config.json 的脱敏副本；
  *               原样带的三样：whale-life/**（bili-whale 1.x 的长期记忆和日记）、sessions/ 里**她自己的**会话（按 whale-session*.json
  *               里的 id 找，别的会话不带）、attachments/**（会话里引用的图片和附件）。
@@ -108,7 +108,7 @@ export const WHITELIST = Object.freeze({
   dsh: [
     { top: /^whale-.*\.(md|json|jsonl)$/ }, { file: 'bili-whale.config.json' }, { file: 'video.json' },
     { tree: 'whale-session-archive', ext: ['.json'] },
-    { tree: 'whale-work', ext: ['.txt', '.md', '.json', '.mjs'] },
+    { tree: 'whale-work', ext: ['.txt', '.md', '.json', '.mjs', '.py'] }, { tree: 'whale-work/draw' },
     { flat: 'shots/subs', ext: ['.txt'] },
   ],
   deskFish: [
@@ -137,6 +137,8 @@ export const NEVER = Object.freeze({
 })
 export const SECRET_NAME_RE = /credential|cookie|secret|token|password|\.env$|\.key$/i
 export const SECRET_KEY_RE = /cookie|sessdata|bili_jct|buvid|token|secret|password|apikey|api_key|credential/i
+/** 键名撞上上面的规则、其实不是凭据：claude-task 方案里的 needs_secrets 只记「要哪个 key、干嘛用」，没有值 */
+export const SAFE_KEYS = Object.freeze(['needs_secrets'])
 /** 文本里一眼就是凭据的形状：发现就整个文件不带 */
 export const SECRET_PATTERNS = Object.freeze([
   ['SESSDATA 的值', /\bSESSDATA["']?\s*[=:]\s*["']?[A-Za-z0-9%*_-]{16,}/i],
@@ -178,6 +180,17 @@ function* walkTree(root, rel) {
     if (d.isDirectory()) yield* walkTree(root, r)
     else if (d.isFile()) yield r
   }
+}
+/**
+ * 删文件。不用 fs.rmSync：Windows 上的 Node 24.13 碰到路径里有中文，不报错也不删（2026-12-25 真机上遇到，unlinkSync 正常）。
+ * 返回删掉了没有；本来就不在也算删掉。
+ */
+export function rmFile(p) {
+  try { fs.unlinkSync(p); return true } catch (e) { return e.code === 'ENOENT' }
+}
+function rmTree(dir) {
+  for (const d of listDir(dir)) { const p = path.join(dir, d.name); if (d.isDirectory()) rmTree(p); else rmFile(p) }
+  try { fs.rmdirSync(dir) } catch { /* 清不掉就留着 */ }
 }
 /** 前 8KB 里没有 NUL 就当文本 */
 export function looksText(buf) { return !buf.subarray(0, 8192).includes(0) }
@@ -302,7 +315,7 @@ export function redactJson(value) {
     const out = {}
     for (const [k, x] of Object.entries(v)) {
       const kp = p ? `${p}.${k}` : k
-      if (SECRET_KEY_RE.test(k)) { keys.push(kp); continue }
+      if (SECRET_KEY_RE.test(k) && !SAFE_KEYS.includes(k)) { keys.push(kp); continue }
       out[k] = walk(x, kp)
     }
     return out
@@ -575,12 +588,10 @@ function readZipFile(p) {
 function listBackups(dir = BACKUPS) {
   return listDir(dir).filter((d) => d.isFile() && BACKUP_NAME_RE.test(d.name)).map((d) => d.name).sort()
 }
-/** 只留最新 keep 份 啾啾-*.zip；返回删掉的文件名 */
+/** 只留最新 keep 份 啾啾-*.zip；返回真的删掉了的文件名 */
 export function prune(dir, keep) {
   const all = listBackups(dir)
-  const gone = all.slice(0, Math.max(0, all.length - keep))
-  for (const f of gone) fs.rmSync(path.join(dir, f), { force: true })
-  return gone
+  return all.slice(0, Math.max(0, all.length - keep)).filter((f) => rmFile(path.join(dir, f)))
 }
 function resolveOut(out) {
   if (out && /\.zip$/i.test(out)) return { file: path.resolve(out), prune: false }
@@ -685,7 +696,7 @@ function cmdPack(args) {
   try {
     fs.mkdirSync(path.dirname(target.file), { recursive: true })
     const tmp = `${target.file}.tmp-${process.pid}-${crypto.randomBytes(3).toString('hex')}`
-    try { fs.writeFileSync(tmp, zip); fs.renameSync(tmp, target.file) } finally { fs.rmSync(tmp, { force: true }) }
+    try { fs.writeFileSync(tmp, zip); fs.renameSync(tmp, target.file) } finally { rmFile(tmp) }
   } catch (e) { fail(`写不了 ${target.file}：${e.message}`, 1) }
   const lines = [`✓ 打包好了：${p.totals.files} 个文件，${fmtBytes(p.totals.bytes)}，zip ${fmtBytes(zip.length)} → ${target.file}`]
   lines.push(whatLine(p))
@@ -693,7 +704,9 @@ function cmdPack(args) {
   lines.push(...warnLines(p))
   if (target.prune) {
     const gone = prune(path.dirname(target.file), keep)
-    if (gone.length) lines.push(`  旧备份：删了 ${gone.length} 份，这个目录里留着最新 ${keep} 份`)
+    const left = listBackups(path.dirname(target.file)).length
+    if (gone.length) lines.push(`  旧备份：删了 ${gone.length} 份，这个目录里留着最新 ${left} 份`)
+    if (left > keep) lines.push(`  ⚠ 有 ${left - keep} 份旧备份删不掉（被占用？），这个目录里有 ${left} 份，本来只留 ${keep} 份`)
   }
   console.log(lines.join('\n'))
   if (f['--send']) sendFile(target.file, f['--send'])
@@ -772,7 +785,7 @@ function cmdRestore(args) {
         for (const it of mine) write(path.join(tmp, path.relative(unit, it.dest)), it)
         fs.renameSync(tmp, unit)
       } catch (e) {
-        fs.rmSync(tmp, { recursive: true, force: true })
+        rmTree(tmp)
         console.log(lines.join('\n'))
         fail(`写 ${unit} 失败：${e.message}（之前写好的 ${written} 个留着，再跑一次会接着写）`, 1)
       }
@@ -809,7 +822,7 @@ function cmdRestore(args) {
 }
 
 function tailscaleBin() {
-  if (process.env.TAILSCALE_BIN) return process.env.TAILSCALE_BIN
+  if (process.env.TAILSCALE_BIN) return isFile(process.env.TAILSCALE_BIN) ? process.env.TAILSCALE_BIN : null // 指明了就只认它
   const names = WIN ? ['tailscale.exe', 'tailscale'] : ['tailscale']
   for (const dir of (process.env.PATH || '').split(path.delimiter)) {
     if (!dir) continue

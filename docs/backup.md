@@ -22,14 +22,14 @@ node backup.mjs doctor
 | zip 里 | 来自 | 带 | 故意不带 |
 |---|---|---|---|
 | `bili-ai/` | `~/.bili-ai` | `persona.md` 和它的旧副本（`persona.md.*`）、`notebooks/**`、`notebooks-backup/**`、`stickers/**`、`ai-share/**`、`tools/**` 里的脚本，顶层其它 `*.md` / `*.json` / `*.jsonl` / `*.mjs` | **`credentials.json`**（B 站 cookie 就在这里）、缓存（`api-cache.json`、`feed-search-cache.json`、`upload-cache.json`、`picture-uploads.json`）、`*.log` |
-| `dsh/` | `~/.dsh` | 顶层的 `whale-*.md` / `.json` / `.jsonl`（两本日记、日志、作息、会话指针；1.x 的 `whale-session-*.json`、`whale-delivery.json`、`whale-scheduler.json` 也在内）、`whale-session-archive/`、`whale-work/**` 里的文字、`shots/subs/*.txt`、**`bili-whale.config.json` 的脱敏副本**；**原样带**：`whale-life/**`、她自己的 `sessions/*/<会话 id>/`、`attachments/**` | 和她无关的会话、别的插件、`.credentials.yaml`、`web-url.txt`（带登录 token）、`shots/` 里的截图和视频（1.5 GB）、`cache/`、各种运行时、`whale-life` 里能重建的 `search.sqlite` |
+| `dsh/` | `~/.dsh` | 顶层的 `whale-*.md` / `.json` / `.jsonl`（两本日记、日志、作息、会话指针；1.x 的 `whale-session-*.json`、`whale-delivery.json`、`whale-scheduler.json` 也在内）、`whale-session-archive/`、`whale-work/**` 里的文字和脚本、她画的画（`whale-work/draw/**`）、`shots/subs/*.txt`、**`bili-whale.config.json` 的脱敏副本**；**原样带**：`whale-life/**`、她自己的 `sessions/*/<会话 id>/`、`attachments/**` | 和她无关的会话、别的插件、`.credentials.yaml`、`web-url.txt`（带登录 token）、`shots/` 里的截图和视频（1.5 GB）、`cache/`、各种运行时、`whale-life` 里能重建的 `search.sqlite` |
 | `desk-fish/` | `~/.desk-fish` | `growth.json`、`interact.json`、`plans/*.json`、`draw.log`、`taste-log.jsonl`、`taste-backups/*.json`（也脱敏）、`recall.log`、`weather.json`（也脱敏） | `bridge.key`、`claude.env`、`image-api.env`、`draw.json`（都是钥匙）、`inbox/`、`notices/`、`apps/`（部署的项目，几十到几百 MB）、`jobs/`、`tools/`、`backups/`、别的 `*.log` |
 | `whale-plugin/` | `~/.dsh/profiles/<名字>/node_modules/dsh-bili-whale` | 正在用的 bili-whale 插件本体，按版本号分目录 | 它的 `node_modules` |
 
 白名单之上还有几道硬规矩（「原样带」的三样例外，见第 6 条）：
 
 1. **文件名像凭据就不带**：匹配 `credential / cookie / secret / token / password / .env / .key`（不分大小写）的一律排除，写进清单的 `excluded`，带原因。
-2. **JSON 脱敏**：每个 `*.json` 入包前递归删掉键名匹配 `cookie / sessdata / bili_jct / buvid / token / secret / password / apikey / api_key / credential` 的字段，删了哪些键路径（例如 `auth.SESSDATA`）记进 `redacted`。`preferences.like`、`night.windows`、`persona` 这些不受影响。一个键都没删的文件原字节不动，`sha256` 和原文件一致；删过的会重新序列化（缩进、换行、BOM 照原样，超过 2^53 的整数会变）。
+2. **JSON 脱敏**：每个 `*.json` 入包前递归删掉键名匹配 `cookie / sessdata / bili_jct / buvid / token / secret / password / apikey / api_key / credential` 的字段，删了哪些键路径（例如 `auth.SESSDATA`）记进 `redacted`。`preferences.like`、`night.windows`、`persona`、方案里的 `needs_secrets`（只记要哪个 key，没有值）这些不受影响。一个键都没删的文件原字节不动，`sha256` 和原文件一致；删过的会重新序列化（缩进、换行、BOM 照原样，超过 2^53 的整数会变）。
 3. **内容再扫一遍**：文本里出现 `SESSDATA=`、`bili_jct=` 的值，或 `sk-`、`AIza`、`ghp_` 开头的长串，这个文件整个不带、记进 `excluded`，不静默。误伤了会在 `pack` / `doctor` 的「没带」里看到，自己处理那段文字再打。
 4. 单个文件超过 256MB 跳过并记原因；总量超过 2GB 报错退出（zip 不做 zip64）。
 5. **输出里只给路径和键名，从不打印值**；`说明.txt` 和 `manifest.json` 里也一样。
@@ -121,6 +121,12 @@ node tools\backup.mjs restore 啾啾-20261109-0430.zip --go       # 真写
 
 ### 退回旧版 bili-whale
 
+升级前单独打一份，起个自己的名字，免得哪天被「只留最新 14 份」清掉（清理只认 `啾啾-日期-时间.zip`）：
+
+```powershell
+node $env:USERPROFILE\.desk-fish\tools\backup.mjs pack --out $env:USERPROFILE\.desk-fish\backups\bili-whale-0.4.6-before-upgrade.zip
+```
+
 升级 bili-whale 之前打的那份包里有当时的插件（`whale-plugin/desktop/dsh-bili-whale-0.4.6/`）和旧对话（`bili-whale` 会话）。1.x 不删也不改旧会话、旧日记，所以一般只要换回插件：退出 DSH，用 npm 上的 `dsh-bili-whale@0.4.6` 重装。装不回来，或者本机的插件有自己改过的地方，再用包里这份。
 
 `restore --go` **不会**把插件写进 DSH，只放到 `~/.desk-fish/restored/whale-plugin/`：直接往 `node_modules` 里补文件，会把两个版本混在一起。要用就整个目录替换：先把 `profiles\desktop\node_modules\dsh-bili-whale` 改名挪开，再把恢复出来的目录拷过去、改名成 `dsh-bili-whale`。升级后攒的长期记忆旧版读不了，但留在 `whale-life` 里，再升回来还在。
@@ -152,7 +158,8 @@ node --test tests/backup.test.mjs
 - 恢复不合并：已有的文件整个跳过，已有的长期记忆和会话整份跳过。
 - 名单是照 bili-whale 0.4.6 和 1.1.0 的代码列的；它以后换地方存东西，这里要跟着改。
 - `schedule` 只管 Windows（schtasks）；电脑睡眠时任务不跑。
-- Windows 真机上的 `doctor` / `pack` / `verify` / `restore --home` 正在核对，结果补在这里。
+- 2026-12-25 在 Windows 真机（Node 24.13）上打过一份：444 个文件、34 MB，1.5 秒；恢复到临时目录逐个核对，除了一直在写的 `traffic-state.json` 都和原文件一字不差，会话 10695 帧全部解得开。**还没试过**：真实的 1.x 数据、Taildrop、计划任务。
+- `fs.rmSync` 在那台 Windows 上碰到中文文件名既不报错也不删，所以这个工具删文件一律用 `unlinkSync`，改的时候别换回去。
 
 ## 出处
 
