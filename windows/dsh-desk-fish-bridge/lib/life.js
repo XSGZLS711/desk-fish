@@ -9,7 +9,8 @@
  * - activity：几个来源各出"事件"，取最新的一条（latestActivity）：
  *   whale-log.jsonl 最后一条（每次醒来收工写的摘要）、聊天原文.md 的块（她回了谁）、两本日记里带时间的段落、
  *   dynamic-log.json（发过的动态）、whale-diary.md 的修改时间（刚在写日记）、whale-work 里 debrief 落下的
- *   deep-/screen-/frames-/watch-BV*.txt（正在看哪条视频）。最新一条超过 20 分钟就算「发呆」。
+ *   deep-/screen-/frames-/watch-BV*.txt（正在看哪条视频）；bili-whale 1.x 不写日志，改看它的长期记忆（lib/whale.js）。
+ *   最新一条超过 20 分钟就算「发呆」。
  * - weather：$DESK_FISH_HOME/weather.json 里写城市或经纬度，调 Open-Meteo（免费、不要 key）；没配置/拉不到 → 'unknown'。
  */
 import fs from 'node:fs'
@@ -296,8 +297,8 @@ function listDir(dir) {
 const TAIL_BYTES = 64 * 1024
 const tailText = (file) => { const lines = readTailLines(file, TAIL_BYTES); return lines ? lines.join('\n') : null }
 
-/** 从磁盘收集全部事件。每个来源读不到就跳过。 */
-export function readActivityEvents({ dshHome, biliHome, workDir = null }) {
+/** 从磁盘收集全部事件。每个来源读不到就跳过。whaleEvents：bili-whale 1.x 长期记忆里的事（whale.js 的 events()），0.x 是空的。 */
+export function readActivityEvents({ dshHome, biliHome, workDir = null, whaleEvents = [] }) {
   const events = []
   const add = (e) => { if (Array.isArray(e)) events.push(...e); else if (e) events.push(e) }
   add(logEvent(readLastLogLine(path.join(dshHome, 'whale-log.jsonl'))))
@@ -309,6 +310,7 @@ export function readActivityEvents({ dshHome, biliHome, workDir = null }) {
   if (diaryMtime !== null) add({ kind: 'diary', at: diaryMtime, detail: '写日记', source: 'diary-file' })
   add(dynamicEvents(readTextSafe(path.join(biliHome, 'dynamic-log.json'))))
   add(debriefEvent(listDir(workDir)))
+  add(whaleEvents.map(({ kind, at, detail }) => ({ kind, at, detail, source: 'whale-life' })))
   return events
 }
 
@@ -441,11 +443,11 @@ export function makeWeather({ configFile, fetchImpl = globalThis.fetch, clock = 
  * /desk-fish/life 的正文（不含 ok/at）。weather 是 makeWeather().current() 的结果，不传就是 unknown。
  * @returns {{ clock: object, activity: object, weather: object }}
  */
-export function readLife({ dshHome, biliHome, workDir = null, weather = null, now = Date.now() }) {
+export function readLife({ dshHome, biliHome, workDir = null, whaleEvents = [], weather = null, now = Date.now() }) {
   const schedule = parseSchedule(readTextSafe(path.join(dshHome, 'bili-whale.config.json')))
   return {
     clock: lifeClock({ schedule, now }),
-    activity: latestActivity(readActivityEvents({ dshHome, biliHome, workDir }), { now }),
+    activity: latestActivity(readActivityEvents({ dshHome, biliHome, workDir, whaleEvents }), { now }),
     weather: weather ?? { kind: 'unknown', updatedAt: null, city: null, reason: '没配置城市（weather.json）' },
   }
 }

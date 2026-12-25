@@ -10,6 +10,9 @@
  *   另在 $DESK_FISH_HOME/growth.json 记一份最高水位（每项计数的最大值、每个等级/称号第一次拿到的时间），
  *   她的文件被清理、聊天原文挪去归档、debrief 文件被删时也**不会倒退**。
  *
+ * bili-whale 1.x 看过的视频、写的日记改记在它的长期记忆里（lib/whale.js），那边过一阵会清掉旧的，
+ *   所以数到过的另抄一份在 $DESK_FISH_HOME/growth-seen.json（只有 BV 号和日期），不然清掉以后新的就加不上去了。
+ *
  * 读文件一律降级（缺哪个哪项就是 0），路由永远 200；每个文件按 mtime + 大小缓存解析结果，
  * 所有来源都没变、日期也没变时直接给上一次的结果，不每次全量读。
  * 不给老大看的那本日记（whale-diary-private.md）只数日期，不摘原话。
@@ -18,6 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { readTailLines, parseLogLine } from './state.js'
 import { DEBRIEF_FILE, diaryEvents } from './life.js'
+import { parseLifeDiary } from './whale.js'
 import { parseInteractLedger, creditedEvents, interactMemories, LEDGER_FILE as INTERACT_LEDGER } from './interact.js'
 
 // ───────────────────────── 曲线和称号（要调就改这里） ─────────────────────────
@@ -271,6 +275,17 @@ export function planSkills(plan) {
   return out
 }
 
+/** growth-seen.json 文本 → { videos: Map(BV → at), diaryDays: Map('YYYY-MM-DD' → at) }；坏了 → 空的 */
+export function parseSeen(text) {
+  const out = { videos: new Map(), diaryDays: new Map() }
+  let o
+  try { o = JSON.parse(stripBom(text)) } catch { return out }
+  for (const [key, re] of [['videos', /^BV[0-9A-Za-z]{10}$/], ['diaryDays', /^\d{4}-\d{2}-\d{2}$/]]) {
+    for (const [id, at] of Object.entries(o?.[key] ?? {})) if (re.test(id)) out[key].set(id, toMs(at))
+  }
+  return out
+}
+
 // ───────────────────────── 汇总 ─────────────────────────
 
 /** 按 id 去重，at 取最早的（没有 at 的排后） */
@@ -425,14 +440,15 @@ function readAll(file) {
 
 /**
  * 成长读取器：记着每个文件的解析结果（按 mtime + 大小），所有来源的签名和日期都没变时直接给上次的结果。
- * @param {{ dshHome: string, biliHome: string, fishHome: string, workDir?: () => string|null, log?: (msg: string) => void }} options
+ * @param {{ dshHome: string, biliHome: string, fishHome: string, workDir?: () => string|null, whale?: ReturnType<import('./whale.js').makeWhale>, log?: (msg: string) => void }} options
  *   workDir：鱼的工作目录（debrief 文件在里面），每次调用时再取（bili-whale.config.json 可能改 home）
  */
-export function makeGrowthReader({ dshHome, biliHome, fishHome, workDir = () => null, log = () => {} }) {
+export function makeGrowthReader({ dshHome, biliHome, fishHome, workDir = () => null, whale = null, log = () => {} }) {
   const fileCache = new Map() // 路径 → { sig, value }
   let last = null // { sig, day, growth }
   let lastWriteError = null
   const ledgerFile = path.join(fishHome, 'growth.json')
+  const seenFile = path.join(fishHome, 'growth-seen.json')
 
   /** 读 + 解析一个文件，没变就用缓存；文件没有 → fallback */
   function parsed(file, parse, fallback) {
@@ -475,6 +491,29 @@ export function makeGrowthReader({ dshHome, biliHome, fishHome, workDir = () => 
       events.diaryDays.push(...d.days)
       events.videos.push(...d.videos)
       memories.push(...d.memories)
+    }
+
+    // bili-whale 1.x：长期记忆里看过的视频 + 新日记；以前数到过、那边已经清掉的从 growth-seen.json 补
+    const diaries = whale?.diaryFiles() ?? null
+    if (diaries) {
+      const fresh = { videos: whale.events().filter((e) => e.bv).map((e) => ({ id: e.bv, at: e.at })), diaryDays: [] }
+      for (const file of [diaries.public, diaries.private]) {
+        const rows = take(file, (f) => parseLifeDiary(readAll(f)), [])
+        fresh.diaryDays.push(...rows.map((r) => ({ id: dayKey(r.at), at: r.at })))
+        if (file === diaries.public) memories.push(...rows.map((r) => ({ at: r.at, from: 'diary', text: memoryText(r.text) })).filter((m) => m.text))
+      }
+      const seen = parsed(seenFile, (f) => parseSeen(fs.readFileSync(f, 'utf8')), parseSeen('')).value
+      const merged = { videos: new Map(seen.videos), diaryDays: new Map(seen.diaryDays) }
+      let added = false
+      for (const key of ['videos', 'diaryDays']) {
+        for (const e of fresh[key]) if (!merged[key].has(e.id)) { merged[key].set(e.id, e.at); added = true }
+        events[key].push(...[...merged[key]].map(([id, at]) => ({ id, at })))
+      }
+      if (added) {
+        const plain = (map) => Object.fromEntries([...map].map(([id, at]) => [id, isoOf(at)]))
+        writeJson(seenFile, { version: 1, videos: plain(merged.videos), diaryDays: plain(merged.diaryDays) })
+      }
+      sigs.push(`seen:${merged.videos.size}:${merged.diaryDays.size}`)
     }
 
     // debrief 文件：只看文件名和修改时间（不读内容）
@@ -522,16 +561,16 @@ export function makeGrowthReader({ dshHome, biliHome, fishHome, workDir = () => 
     return { collected: { firstAt: logInfo.firstAt, events, memories }, sig: sigs.join('|') }
   }
 
-  function writeLedger(ledger) {
+  function writeJson(file, value) {
     try {
       fs.mkdirSync(fishHome, { recursive: true })
-      const tmp = `${ledgerFile}.${process.pid}.tmp`
-      fs.writeFileSync(tmp, JSON.stringify(ledger, null, 2) + '\n')
-      fs.renameSync(tmp, ledgerFile)
+      const tmp = `${file}.${process.pid}.tmp`
+      fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n')
+      fs.renameSync(tmp, file)
       lastWriteError = null
     } catch (e) {
       const msg = String(e?.message ?? e)
-      if (msg !== lastWriteError) { lastWriteError = msg; log(`成长账本写不进去（这次照算，下次再试）：${ledgerFile}：${msg}`) }
+      if (msg !== lastWriteError) { lastWriteError = msg; log(`成长账本写不进去（这次照算，下次再试）：${file}：${msg}`) }
     }
   }
 
@@ -544,7 +583,7 @@ export function makeGrowthReader({ dshHome, biliHome, fishHome, workDir = () => 
       const day = dayKey(now)
       if (last && last.sig === fullSig && last.day === day) return last.growth
       const { growth, ledger, changed } = computeGrowth(collected, ledgerEntry.value, { now })
-      if (changed) writeLedger(ledger)
+      if (changed) writeJson(ledgerFile, ledger)
       // 写了账本，它的 mtime 变了：下次签名对不上会再算一遍（结果一样），之后就稳定了
       last = { sig: fullSig, day, growth }
       return growth

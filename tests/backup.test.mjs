@@ -61,7 +61,7 @@ const EXPECTED = [
   'bili-ai/notebooks/聊天原文.md', 'bili-ai/notebooks/聊天原文-归档/2026-10.md', 'bili-ai/notebooks/老大.md', 'bili-ai/notebooks/一定要记住.md', 'bili-ai/notebooks/图.png',
   'dsh/whale-diary.md', 'dsh/whale-diary-private.md', 'dsh/whale-log.jsonl', 'dsh/whale-night.json', 'dsh/whale-session.json', 'dsh/bili-whale.config.json',
   'dsh/whale-work/2026-11/BV1-debrief.txt', 'dsh/whale-work/notes.md', 'dsh/shots/subs/BV1-debrief.txt',
-  'desk-fish/growth.json', 'desk-fish/plans/20261105-a1.json', 'desk-fish/draw.log', 'desk-fish/taste-log.jsonl',
+  'desk-fish/growth.json', 'desk-fish/growth-seen.json', 'desk-fish/plans/20261105-a1.json', 'desk-fish/draw.log', 'desk-fish/taste-log.jsonl',
   'desk-fish/taste-backups/bili-whale.config-20261107-120000-000.json', 'desk-fish/recall.log', 'desk-fish/weather.json',
 ]
 const REDACTED_PATHS = ['dsh/bili-whale.config.json', 'desk-fish/taste-backups/bili-whale.config-20261107-120000-000.json', 'desk-fish/weather.json']
@@ -108,6 +108,7 @@ function sandbox(t, { bili = true, dsh = true, fish = true } = {}) {
   }
   if (fish) {
     put(path.join(F, 'growth.json'), '{"level":2,"title":"见习鱼"}\n')
+    put(path.join(F, 'growth-seen.json'), '{"version":1,"videos":{},"diaryDays":{}}\n')
     put(path.join(F, 'plans', '20261105-a1.json'), '{"id":"20261105-a1","status":"pending"}\n')
     put(path.join(F, 'draw.log'), '2026-11-08 画了一张\n')
     put(path.join(F, 'taste-log.jsonl'), '{"at":"2026-11-07T12:00:00Z","kind":"change"}\n')
@@ -595,7 +596,7 @@ test('doctor：三处在不在、会带多少、会排除 / 脱敏什么、已�
   assert.match(r.out, /^来源：\n/)
   assert.match(r.out, new RegExp(`  ✓ .*\\.bili-ai  10 个文件`))
   assert.match(r.out, new RegExp(`  ✓ .*\\.dsh  9 个文件`))
-  assert.match(r.out, new RegExp(`  ✓ .*\\.desk-fish  7 个文件`))
+  assert.match(r.out, new RegExp(`  ✓ .*\\.desk-fish  8 个文件`))
   assert.match(r.out, new RegExp(`\\n会带：${EXPECTED.length} 个文件，[\\d.]+ KB\\n`))
   assert.match(r.out, /会脱敏（删掉的键）：\n\s+dsh\/bili-whale\.config\.json：auth\.cookie、auth\.SESSDATA、auth\.bili_jct、auth\.buvid3\n/)
   assert.match(r.out, /\s+desk-fish\/weather\.json：apiKey\n/)

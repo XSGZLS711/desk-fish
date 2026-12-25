@@ -41,7 +41,7 @@ Mac 上所有对鱼的访问都走 `http://127.0.0.1:57544`，由 launchd 常驻
        └─ dsh-desk-fish-bridge    注册 /desk-fish/status · /say · /plans（阶段 1 C，待做）
             ├─ 读 ~/.dsh/whale-log.jsonl 末尾、whale-night.json、whale-session.json
             ├─ 读 ~/.desk-fish/plans/*.json（claude-task 产出的方案）
-            ├─ /say → ctx.sessionController.prompt → 投进鱼的会话（会话 id 读 whale-session.json）
+            ├─ /say → ctx.sessionController.prompt → 投进鱼的会话（会话 id 读 whale-session.json；bili-whale 1.x 见 bridge-api.md）
             └─ 门禁：请求头 X-Desk-Fish-Key == ~/.desk-fish/bridge.key，且 Host 必须是回环
 ```
 
@@ -155,6 +155,8 @@ Windows（鱼缸）：
 | `~/.dsh/bili-whale.config.json` | `dsh-bili-whale`（设置页）；**本项目只有 `taste.mjs` 写它，而且只写 `preferences.like` 一个字段** | `dsh-bili-whale`（每次醒来、每次 feed 现读）、`taste.mjs`、桥插件（`night.windows`） |
 | `~/.desk-fish/taste-log.jsonl` | `taste.mjs` change / revert | `taste.mjs`（算 24 小时额度、撤回）、人 |
 | `~/.desk-fish/taste-backups/bili-whale.config-*.json`（最近 10 份） | `taste.mjs` 每次写配置之前 | 人，出事时手动恢复 |
+| `~/.dsh/whale-session-*.json`、`~/.dsh/whale-life/<指纹>/`（bili-whale 1.x 的会话和长期记忆） | `dsh-bili-whale`；桥插件只经它自己的代码记老大在挂件上说的话 | `dsh-bili-whale`、桥插件、`recall.mjs`（新日记）。见 [bridge-api.md](bridge-api.md#bili-whale-0x-和-1x) |
+| `~/.desk-fish/growth-seen.json` | 桥插件 | 桥插件（长期记忆清掉旧事件后，等级还能接着涨） |
 | `~/.bili-ai/notebooks/*.md`、`notebooks/聊天原文-归档/*.md`、`~/.dsh/whale-diary.md`、`whale-diary-private.md` | 啾啾（dsh-bili-whale 会话） | `recall.mjs`（只读）、桥插件 |
 | `~/.desk-fish/recall.log` | `recall.mjs` | 人，排查用（只记查了什么、命中几条） |
 | `~/.desk-fish/backups/啾啾-YYYYMMDD-HHMM.zip`（最近 14 份） | `backup.mjs pack`（计划任务每天 04:30，或手动） | 人；`backup.mjs list / verify / restore / send`；Taildrop 到 Mac 的 `~/Downloads` 当异地副本。里面是 `~/.bili-ai`、`~/.dsh`、`~/.desk-fish` 的白名单文件、当时的 bili-whale 插件 + `manifest.json`（sha256）+ `说明.txt`。钥匙文件不带；和她的整段对话在里面，只放自己的机器上 |

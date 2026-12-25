@@ -30,7 +30,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import {
-  deriveState, readLastLogLine, parseNight, parseSession,
+  deriveState, readLastLogLine, parseNight,
   listPlans, summarizePlan, keyMatches, readTextSafe,
   defaultBiliHome, clampChatLimit, readChat, readLastIncoming,
   sayMessage, writeInbox, countInbox, cleanInbox, makeRateLimiter, isLoopbackHost,
@@ -39,6 +39,8 @@ import { readLife, makeWeather } from './life.js'
 import { makeGrowthReader, emptyGrowth } from './growth.js'
 import { makeInteractStore, parseInteractBody } from './interact.js'
 import { makeLiveWatcher, DEFAULT_FISH_SESSION } from './live.js'
+import { makeWhale, newerLog } from './whale.js'
+import { makeWhaleSay } from './whale-say.js'
 import { makeNoticeCourier, noticeMessage, cleanNotices, countNotices, NOTICE_POLL_MS } from './notices.js'
 import {
   makeRestarter, restartCommand, cleanEnv, desktopBusy, findSessionFile, freshInbox, idleVerdict,
@@ -68,7 +70,6 @@ function homes() {
     restartLog: path.join(fishHome, 'restart.log'),
     logFile: path.join(dshHome, 'whale-log.jsonl'),
     nightFile: path.join(dshHome, 'whale-night.json'),
-    sessionFile: path.join(dshHome, 'whale-session.json'),
   }
 }
 
@@ -131,7 +132,7 @@ function fishWorkDir(dshHome) {
  * 投进鱼的会话。DSH 重启后、bili-whale 第一次投递前，会话还没载入控制器，prompt 会报
  * session "<id>" not found —— 这时照 bili-whale 的做法先 create({sessionId,cwd})（已有会话会被复用）再投一次。
  */
-async function deliver(controller, { sessionId, content, signal, dshHome, requestId }) {
+async function promptSession(controller, { sessionId, content, signal, dshHome, requestId }) {
   // 和 dsh-bili-whale 一样带 mode:'queue' + requestId：不带 mode 时 DSH 走 agent.followup（追加到进行中的回合），
   // 鱼空闲时就抛 "prompt rejected"（session/agent-busy）；queue 模式会排队开新回合。
   const request = { sessionId, content, mode: 'queue', requestId }
@@ -144,6 +145,17 @@ async function deliver(controller, { sessionId, content, signal, dshHome, reques
     await controller.create({ sessionId, cwd })
     try { return await controller.prompt(request, signal) } catch (e2) { throw withReason(e2) }
   }
+}
+
+/** 等 job 最多 SAY_ACCEPT_MS：{ value } 送到了 · { error } 没送到 · { pending } 还没回音（不等鱼把话说完） */
+async function accepted(job) {
+  let timer
+  const outcome = await Promise.race([
+    job.then((value) => ({ value }), (error) => ({ error })),
+    new Promise((r) => { timer = setTimeout(() => r({ pending: true }), SAY_ACCEPT_MS) }),
+  ])
+  clearTimeout(timer)
+  return outcome
 }
 
 /** DSH 的 RemoteError 把真正原因放在 data.reason（比如 "prompt rejected" 下面的 agent 状态），拼进 message 方便排错 */
@@ -196,13 +208,24 @@ export default {
       console.warn(`${TAG} 清理通知失败：${H.noticesDir}：${e?.message ?? e}`)
     }
     const sayLimiter = makeRateLimiter()
+    // 她住在哪：bili-whale 0.x 只有一个会话，1.x 私信和刷 B 站各一个，记事的地方也不一样
+    const whale = makeWhale({ dshHome: H.dshHome })
+    const say = makeWhaleSay({
+      whale, dshHome: H.dshHome,
+      prompt: (request) => promptSession(service(ctx, 'sessionController'), { ...request, dshHome: H.dshHome }),
+      controller: () => service(ctx, 'sessionController'),
+      // 没有这个服务时 DSH 的 getter 会抛错；只是用来登记工作区，没有就算了
+      workspaceController: () => { try { return service(ctx, 'workspaceController') } catch { return undefined } },
+      cwd: () => fishWorkDir(H.dshHome),
+      log: (msg) => console.warn(`${TAG} ${msg}`),
+    })
     // 天气：配了 weather.json 就在后台先拉一次；之后 /life 每次只拿缓存，到点了顺手再拉（不阻塞请求）
     const weather = makeWeather({ configFile: H.weatherFile, log: (msg) => console.log(`${TAG} ${msg}`) })
     weather.current()
     // 养成：每个文件按 mtime 缓存解析结果，没变就不重读
     const growth = makeGrowthReader({
       dshHome: H.dshHome, biliHome: H.biliHome, fishHome: H.fishHome,
-      workDir: () => fishWorkDir(H.dshHome),
+      workDir: () => fishWorkDir(H.dshHome), whale,
       log: (msg) => console.warn(`${TAG} ${msg}`),
     })
 
@@ -214,8 +237,8 @@ export default {
         // agents / jobs 没写进 inject（写了而 DSH 没有这两个服务，整个插件就起不来），用到时再取，取不到就退回看会话文件
         const optional = (name) => { try { return service(ctx, name) } catch { return undefined } }
         const busy = desktopBusy(optional('agents'), optional('jobs'))
-        const sf = busy === null ? findSessionFile(H.dshHome, parseSession(readTextSafe(H.sessionFile))) : null
-        return idleVerdict({ busy, sessionMtimeMs: sf?.mtimeMs ?? null, inboxFresh: freshInbox(H.inboxDir, { now }), now })
+        const mtimes = busy === null ? whale.sessionIds().map((id) => findSessionFile(H.dshHome, id)?.mtimeMs).filter(Number.isFinite) : []
+        return idleVerdict({ busy, sessionMtimeMs: mtimes.length ? Math.max(...mtimes) : null, inboxFresh: freshInbox(H.inboxDir, { now }), now })
       },
       launch: () => {
         const cmd = restartCmd()
@@ -233,10 +256,10 @@ export default {
         console.log(`${TAG} 已起重启小脚本（日志 ${H.restartLog}），DSH 马上会退出再打开`)
       },
     })
-    // 实时状态：只看鱼的会话（whale-session.json 的 id，bili-whale 换会话时跟着换），只放内存。
+    // 实时状态：只看鱼的会话（bili-whale 换会话时跟着换；1.x 有好几个，见 lib/whale.js），只放内存。
     // agents 服务拿得到时用它兜底：漏了 turn/end、agent 已经 idle 的就当这一轮结束了
     const live = makeLiveWatcher({
-      sessionId: () => parseSession(readTextSafe(H.sessionFile)) ?? DEFAULT_FISH_SESSION,
+      sessionId: () => { const ids = whale.sessionIds(); return ids.length ? ids : [DEFAULT_FISH_SESSION] },
       agentStatus: (id) => {
         let agents
         try { agents = service(ctx, 'agents') } catch { return null }
@@ -280,9 +303,9 @@ export default {
     route('/desk-fish/status', async (req, res) => {
       if (!onlyGet(req, res)) return
       const now = Date.now()
-      const lastLog = readLastLogLine(H.logFile)
+      const lastLog = newerLog(readLastLogLine(H.logFile), whale.lastLog())
       const night = parseNight(readTextSafe(H.nightFile))
-      const sessionId = parseSession(readTextSafe(H.sessionFile))
+      const sessionId = whale.privateSession()
       const allPlans = listPlans(H.plansDir)
       const plans = allPlans.filter((p) => p.status === 'pending').map(summarizePlan)
       const jobs = allPlans.filter((p) => p.status === 'researching' || p.status === 'deploying').map(summarizePlan)
@@ -329,7 +352,7 @@ export default {
       json(res, 200, {
         ok: true,
         at: new Date(now).toISOString(),
-        ...readLife({ dshHome: H.dshHome, biliHome: H.biliHome, workDir: fishWorkDir(H.dshHome), weather: weather.current(now), now }),
+        ...readLife({ dshHome: H.dshHome, biliHome: H.biliHome, workDir: fishWorkDir(H.dshHome), whaleEvents: whale.events(), weather: weather.current(now), now }),
       })
     })
 
@@ -379,8 +402,7 @@ export default {
       // 请求体合法才计数：每 60 秒最多 6 次（内存计数，DSH 重启归零）
       if (!sayLimiter.hit()) { json(res, 429, { ok: false, error: '说太快了，等一下' }); return }
 
-      const sessionId = parseSession(readTextSafe(H.sessionFile))
-      if (!sessionId) { json(res, 503, { ok: false, error: '鱼的会话还没建立' }); return }
+      if (!say.ready()) { json(res, 503, { ok: false, error: '鱼的会话还没建立' }); return }
 
       const controller = service(ctx, 'sessionController')
       if (!controller || typeof controller.prompt !== 'function') {
@@ -395,17 +417,11 @@ export default {
         json(res, 500, { ok: false, error: '来信写不进 inbox：' + String(e?.message ?? e) }); return
       }
       const { id } = letter
-      const content = [{ type: 'text', text: sayMessage(letter) }]
       // DSH 的 prompt 第二个参数必须是 AbortSignal（内部直接 signal.throwIfAborted()，不传会抛 TypeError）。
       // 这里给一个永不 abort 的：挂件断开连接不该打断鱼正在说的话。
       const signal = new AbortController().signal
-      const job = deliver(controller, { sessionId, content, signal, dshHome: H.dshHome, requestId: `desk-fish-${id}` })
-      let timer
-      const outcome = await Promise.race([
-        job.then(() => ({ done: true }), (error) => ({ error })),
-        new Promise((r) => { timer = setTimeout(() => r({ pending: true }), SAY_ACCEPT_MS) }),
-      ])
-      clearTimeout(timer)
+      const job = say.send({ text: sayMessage(letter), ownerText: text, messageId: id, signal, requestId: `desk-fish-${id}` })
+      const outcome = await accepted(job)
       if (outcome.error) {
         try { fs.unlinkSync(letter.file) } catch {} // 没投进去的来信不留着，免得 status 里一直 pending
         json(res, 500, { ok: false, error: '投递失败：' + String(outcome.error?.message ?? outcome.error) })
@@ -413,10 +429,10 @@ export default {
       }
       if (outcome.pending) {
         job.catch((e) => console.warn(`${TAG} 来信 #${id} 投递在后台失败：${e?.message ?? e}`))
-        json(res, 200, { ok: true, sessionId, id, pending: true })
+        json(res, 200, { ok: true, sessionId: whale.privateSession(), id, pending: true })
         return
       }
-      json(res, 200, { ok: true, sessionId, id })
+      json(res, 200, { ok: true, sessionId: outcome.value, id })
     })
 
     route('/desk-fish/restart', async (req, res) => {
@@ -443,22 +459,16 @@ export default {
     // claude-task 后台做完写的通知：投进鱼的会话（和 /say 一样只给 id 和路径；8 秒内没报错就算投进去了）
     const courier = makeNoticeCourier({
       dir: H.noticesDir,
-      sessionId: () => parseSession(readTextSafe(H.sessionFile)),
+      sessionId: () => (say.ready() ? 'ready' : null),
       log: (msg) => console.log(`${TAG} ${msg}`),
-      deliver: async (sessionId, notice) => {
+      deliver: async (_sessionId, notice) => {
         const controller = service(ctx, 'sessionController')
         if (!controller || typeof controller.prompt !== 'function') throw new Error('会话服务不可用')
-        const content = [{ type: 'text', text: noticeMessage(notice) }]
-        const job = deliver(controller, {
-          sessionId, content, signal: new AbortController().signal, dshHome: H.dshHome,
+        const job = say.send({
+          text: noticeMessage(notice), messageId: notice.id, signal: new AbortController().signal,
           requestId: `desk-fish-notice-${notice.id}-${Math.round(notice.mtimeMs)}`,
         })
-        let timer
-        const outcome = await Promise.race([
-          job.then(() => ({ done: true }), (error) => ({ error })),
-          new Promise((r) => { timer = setTimeout(() => r({ pending: true }), SAY_ACCEPT_MS) }),
-        ])
-        clearTimeout(timer)
+        const outcome = await accepted(job)
         if (outcome.error) throw outcome.error
         if (outcome.pending) job.catch((e) => console.warn(`${TAG} 通知 #${notice.id} 投递在后台失败：${e?.message ?? e}`))
       },

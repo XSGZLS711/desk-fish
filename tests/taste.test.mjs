@@ -353,3 +353,20 @@ test('没有命令打印用法、不认识的命令退出码 2', (t) => {
   assert.equal(run(sb, '--help').code, 0)
   assert.match(run(sb, 'log').out, /还没改过口味/)
 })
+
+test('bili-whale 1.x：整条拿去搜，去重后数前 6 个，都按最新；show 看装着的版本换说法', (t) => {
+  const plan = searchPlan(['养大肥鱼', '养大肥鱼 ', '猫咪', '科技', '动画/模型', 'DSH', '键盘', '红石'], { modern: true })
+  assert.deepEqual(plan[0], { pos: 1, item: '养大肥鱼', keyword: '养大肥鱼', order: 'pubdate' })
+  assert.equal(plan[1].sameAs, 1)
+  assert.equal(plan[6].keyword, '键盘', '重了的不占名额')
+  assert.equal(plan[7].scoreOnly, true)
+  assert.ok(plan.every((p) => p.order !== 'click'))
+
+  const sb = sandbox(t)
+  const dir = path.join(sb.env.DSH_HOME, 'profiles', 'desktop', 'node_modules', 'dsh-bili-whale')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"dsh-bili-whale","version":"1.1.0"}')
+  const r = run(sb, 'show')
+  assert.match(r.out, /5\. 养大肥鱼 → 搜「养大肥鱼」，按最新/)
+  assert.match(r.out, /不爱看：带货、擦边（feed 会按它筛掉标题/)
+})

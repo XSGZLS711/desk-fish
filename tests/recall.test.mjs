@@ -286,3 +286,24 @@ test('BILI_AI_HOME 也认（桥插件用的那个）；CRLF 和 BOM 的文件行
   assert.equal(r.code, 0, r.all)
   assert.deepEqual(refs(r.out), ['日记:14', '聊天原文:18'])
 })
+
+test('bili-whale 1.x 的新日记：和旧的两本一起翻，简称「新日记」「新私密日记」；只有新的也不提示缺旧的', (t) => {
+  const sb = sandbox(t)
+  const life = path.join(sb.dsh, 'whale-life', 'ab'.repeat(12))
+  fs.mkdirSync(life, { recursive: true })
+  const page = (body) => `# 日记\n\n## 2026-12-25 21:05（北京时间）\n\n${body}\n\n<!-- diary-event:e1 -->\n`
+  fs.writeFileSync(path.join(life, 'whale-diary.md'), page('老大又提缺氧了，新版本真热闹。'))
+  fs.writeFileSync(path.join(life, 'whale-diary-private.md'), page('缺氧我偷偷多看了两条。'))
+  let r = run(sb, 'find', '缺氧')
+  assert.equal(r.code, 0, r.all)
+  assert.match(r.out, /1\. 新(私密)?日记:5 · 2026-12-25 21:05/, '新的在前')
+  assert.match(r.out, /\d\. 日记:/, '旧日记还翻得到')
+  r = run(sb, 'find', '缺氧', '--in', 'private')
+  assert.deepEqual(refs(r.out), ['新私密日记:5'])
+  r = run(sb, 'read', '新日记')
+  assert.equal(r.code, 0, r.all)
+  assert.match(r.out, /新版本真热闹/)
+
+  fs.rmSync(path.join(sb.dsh, 'whale-diary.md'))
+  assert.doesNotMatch(run(sb, 'find', '缺氧').out, /没有这些文件/)
+})
