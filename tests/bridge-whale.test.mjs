@@ -194,9 +194,10 @@ function fakeWhale(dsh, tag, { broken = false, createFails = false, slowMemory =
   const dir = pluginDir(dsh)
   install(dsh, '1.1.0')
   const files = {
-    'tools/lib/config.mjs': `export const config = () => ({ self: { mid: '${SELF}' }, owner: { mid: '${OWNER}' }, persona: { name: '啾啾' } })`,
+    'tools/lib/config.mjs': `export const configPath = ${JSON.stringify(path.join(dsh, 'bili-whale.config.json'))}
+export const config = () => ({ self: { mid: '${SELF}' }, owner: { mid: '${OWNER}' }, persona: { name: '啾啾', diaryTitle: '补上的默认值' } })`,
     'tools/lib/paths.mjs': `export const personaPath = ${JSON.stringify(path.join(dsh, 'persona.md'))}`,
-    'tools/lib/session-boundary.mjs': `export const sessionBoundaryFingerprint = (s, cfg, text) => 'gen:' + text`,
+    'tools/lib/session-boundary.mjs': `export const sessionBoundaryFingerprint = (s, cfg, text) => 'gen:' + Object.keys(cfg.persona ?? {}) + ':' + text`,
     'tools/lib/life-runtime.mjs': `const rec = globalThis[${JSON.stringify(tag)}]
 export const lifeStore = () => ({
   read: () => ({}),
@@ -259,7 +260,7 @@ function scene(t, options) {
   const home = tmpdir(t), dsh = path.join(home, 'dsh'), tag = `whale-${path.basename(home)}`
   const rec = (globalThis[tag] = [])
   t.after(() => { delete globalThis[tag] })
-  configure(dsh)
+  configure(dsh, { persona: { name: '啾啾' } })
   write(path.join(dsh, 'persona.md'), '我是啾啾。\n')
   write(path.join(dsh, 'whale-session.json'), { id: 'bili-whale' })
   fakeWhale(dsh, tag, options)
@@ -298,7 +299,7 @@ test('/say（1.x，还没有私信会话）：用 bili-whale 自己的投递器�
   assert.equal(scoped.length, 1)
   assert.deepEqual(scoped[0].slice(1, 3), ['private-reply', 'private-main'])
   assert.match(scoped[0][3], /你是「啾啾」[\s\S]*我是啾啾。/)
-  assert.equal(scoped[0][4], 'gen:我是啾啾。', '人设去掉首尾空白再算，和 bili-whale 一样')
+  assert.equal(scoped[0][4], 'gen:name:我是啾啾。', '人设去掉首尾空白、设置不补默认值再算，和 bili-whale 一样')
   assert.equal(s.rec.filter((x) => x[0] === 'ingest').length, 2)
 })
 
@@ -423,10 +424,12 @@ test('真的 bili-whale：挂件来信投进它自己认的私信会话，记得
   const { createScopedDelivery } = await at(['lib', 'scoped-delivery.js'])
   const { sessionBoundaryFingerprint } = await at(['tools', 'lib', 'session-boundary.mjs'])
   const got = []
+  // 照它的 lib/scheduler.js：设置读原文件，不补默认值（老大没填 persona.diaryTitle 时两种读法算出的指纹不一样）
+  const raw = () => JSON.parse(fs.readFileSync(path.join(dsh, 'bili-whale.config.json'), 'utf8'))
   const own = createScopedDelivery({
     controller: { create: async () => assert.fail('不该再建会话'), prompt: async (r) => { got.push(r.sessionId) } },
-    dshHome: dsh, cwd: home, config: () => config({ fresh: true }), persona: () => '我是啾啾。',
-    contextGeneration: () => sessionBoundaryFingerprint(life.read(), config({ fresh: true }), '我是啾啾。'),
+    dshHome: dsh, cwd: home, config: raw, persona: () => '我是啾啾。',
+    contextGeneration: () => sessionBoundaryFingerprint(life.read(), raw(), '我是啾啾。'),
   })
   await own.send({ requestId: 'bili-whale-dm-1', content: [{ type: 'text', text: '在吗' }], memoryScene: 'private-reply' }, new AbortController().signal)
   assert.deepEqual(got, [id])
