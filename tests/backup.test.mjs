@@ -596,7 +596,7 @@ test('doctor：三处在不在、会带多少、会排除 / 脱敏什么、已�
   assert.match(r.out, /^来源：\n/)
   assert.match(r.out, new RegExp(`  ✓ .*\\.bili-ai  10 个文件`))
   assert.match(r.out, new RegExp(`  ✓ .*\\.dsh  9 个文件`))
-  assert.match(r.out, new RegExp(`  ✓ .*\\.desk-fish  7 个文件`))
+  assert.match(r.out, new RegExp(`  ✓ .*\\.desk-fish  8 个文件`))
   assert.match(r.out, new RegExp(`\\n会带：${EXPECTED.length} 个文件，[\\d.]+ KB\\n`))
   assert.match(r.out, /会脱敏（删掉的键）：\n\s+dsh\/bili-whale\.config\.json：auth\.cookie、auth\.SESSDATA、auth\.bili_jct、auth\.buvid3\n/)
   assert.match(r.out, /\s+desk-fish\/weather\.json：apiKey\n/)
