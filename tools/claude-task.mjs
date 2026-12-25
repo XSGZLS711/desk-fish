@@ -84,7 +84,7 @@ function loadPlan(id) {
 function readPlanOrNull(id) { try { return JSON.parse(fs.readFileSync(planPath(id), 'utf8')) } catch { return null } }
 function savePlan(plan) {
   fs.mkdirSync(PLANS, { recursive: true })
-  const p = planPath(plan.id), tmp = p + '.tmp'
+  const p = planPath(plan.id), tmp = `${p}.${process.pid}.tmp`   // 前台和后台可能同时在存
   fs.writeFileSync(tmp, JSON.stringify(plan, null, 2))
   fs.renameSync(tmp, p)
 }
@@ -659,6 +659,10 @@ function patchPlan(id, fn) {
   savePlan(plan)
   return plan
 }
+/** 起后台的那边还要把进程号记进方案（见 cmdResearch、cmdApply）。等它记好再动手：两边各自读了再写，晚写的会把后台的结果盖掉。 */
+async function recorded(id) {
+  for (const end = Date.now() + 10000; Date.now() < end && !readPlanOrNull(id)?.worker;) await new Promise(done => setTimeout(done, 20))
+}
 function jobNote(plan) {
   if (!['researching', 'deploying'].includes(plan.status) || !plan.worker) return ''
   return isAlive(plan.worker.pid) ? `（后台进程 ${plan.worker.pid} 在跑）` : `（后台进程 ${plan.worker.pid} 已经不在了，日志 ${plan.worker.log}）`
@@ -813,7 +817,10 @@ function cmdApply() {
   if (go) {
     plan.applied_at = nowIso()
     plan.status = deferred.length ? 'deploying' : okCount ? 'applied' : 'failed'
-    if (deferred.length) plan.deploy_options = { maxUsd, model: arg('--model', process.env.CLAUDE_TASK_MODEL) ?? null, skills_ok: okCount }
+    if (deferred.length) {
+      plan.deploy_options = { maxUsd, model: arg('--model', process.env.CLAUDE_TASK_MODEL) ?? null, skills_ok: okCount }
+      delete plan.worker   // 上一个后台任务的，下面换成新的
+    }
   }
   savePlan(plan)
   if (go && deferred.length) {
@@ -1065,6 +1072,7 @@ function cmdDoctor() {
 async function runWorker() {
   const [kind, id, extra] = process.argv.slice(3)
   try {
+    await recorded(id)
     if (kind === 'research') workerResearch(id)
     else if (kind === 'deploy') await workerDeploy(id, extra)
     else console.error('不认识的后台任务：' + kind)
