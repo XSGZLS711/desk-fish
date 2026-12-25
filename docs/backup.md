@@ -23,7 +23,7 @@ node backup.mjs doctor
 |---|---|---|---|
 | `bili-ai/` | `~/.bili-ai` | `persona.md` 和它的旧副本（`persona.md.*`）、`notebooks/**`、`notebooks-backup/**`、`stickers/**`、`ai-share/**`、`tools/**` 里的脚本，顶层其它 `*.md` / `*.json` / `*.jsonl` / `*.mjs` | **`credentials.json`**（B 站 cookie 就在这里）、缓存（`api-cache.json`、`feed-search-cache.json`、`upload-cache.json`、`picture-uploads.json`）、`*.log` |
 | `dsh/` | `~/.dsh` | 顶层的 `whale-*.md` / `.json` / `.jsonl`（两本日记、日志、作息、会话指针；1.x 的 `whale-session-*.json`、`whale-delivery.json`、`whale-scheduler.json` 也在内）、`whale-session-archive/`、`whale-work/**` 里的文字和脚本、她画的画（`whale-work/draw/**`）、`shots/subs/*.txt`、**`bili-whale.config.json` 的脱敏副本**；**原样带**：`whale-life/**`、她自己的 `sessions/*/<会话 id>/`、`attachments/**` | 和她无关的会话、别的插件、`.credentials.yaml`、`web-url.txt`（带登录 token）、`shots/` 里的截图和视频（1.5 GB）、`cache/`、各种运行时、`whale-life` 里能重建的 `search.sqlite` |
-| `desk-fish/` | `~/.desk-fish` | `growth.json`、`interact.json`、`plans/*.json`、`draw.log`、`taste-log.jsonl`、`taste-backups/*.json`（也脱敏）、`recall.log`、`weather.json`（也脱敏） | `bridge.key`、`claude.env`、`image-api.env`、`draw.json`（都是钥匙）、`inbox/`、`notices/`、`apps/`（部署的项目，几十到几百 MB）、`jobs/`、`tools/`、`backups/`、别的 `*.log` |
+| `desk-fish/` | `~/.desk-fish` | `growth.json`、`growth-seen.json`、`interact.json`、`plans/*.json`、`draw.log`、`taste-log.jsonl`、`taste-backups/*.json`（也脱敏）、`recall.log`、`weather.json`（也脱敏） | `bridge.key`、`claude.env`、`image-api.env`、`draw.json`（都是钥匙）、`inbox/`、`notices/`、`apps/`（部署的项目，几十到几百 MB）、`jobs/`、`tools/`、`backups/`、别的 `*.log` |
 | `whale-plugin/` | `~/.dsh/profiles/<名字>/node_modules/dsh-bili-whale` | 正在用的 bili-whale 插件本体，按版本号分目录 | 它的 `node_modules` |
 
 白名单之上还有几道硬规矩（「原样带」的三样例外，见第 6 条）：

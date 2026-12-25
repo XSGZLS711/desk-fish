@@ -25,7 +25,7 @@
  *               bili-whale.config.json 的脱敏副本；
  *               原样带的三样：whale-life/**（bili-whale 1.x 的长期记忆和日记）、sessions/ 里**她自己的**会话（按 whale-session*.json
  *               里的 id 找，别的会话不带）、attachments/**（会话里引用的图片和附件）。
- *   desk-fish/  $DESK_FISH_HOME（默认 ~/.desk-fish）：growth.json、interact.json、plans/*.json、draw.log、taste-log.jsonl、
+ *   desk-fish/  $DESK_FISH_HOME（默认 ~/.desk-fish）：growth.json、growth-seen.json、interact.json、plans/*.json、draw.log、taste-log.jsonl、
  *               taste-backups/*.json、recall.log、weather.json。不带 bridge.key、claude.env、image-api.env、draw.json、
  *               inbox/、notices/、apps/、jobs/、tools/、backups/ 和别的 *.log。
  *   whale-plugin/  正在用的 bili-whale 插件本体（$DSH_HOME/profiles/<名字>/node_modules/dsh-bili-whale），换版本后想退回去时用。
@@ -112,7 +112,7 @@ export const WHITELIST = Object.freeze({
     { flat: 'shots/subs', ext: ['.txt'] },
   ],
   deskFish: [
-    { file: 'growth.json' }, { file: 'interact.json' }, { file: 'draw.log' }, { file: 'taste-log.jsonl' }, { file: 'recall.log' }, { file: 'weather.json' },
+    { file: 'growth.json' }, { file: 'growth-seen.json' }, { file: 'interact.json' }, { file: 'draw.log' }, { file: 'taste-log.jsonl' }, { file: 'recall.log' }, { file: 'weather.json' },
     { flat: 'plans', ext: ['.json'] },
     { flat: 'taste-backups', ext: ['.json'] },
   ],
