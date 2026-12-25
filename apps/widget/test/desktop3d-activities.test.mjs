@@ -125,6 +125,49 @@ test('正在等回复时先处理等待提示。摸头只回应，恢复后能�
   assert.equal(show.activity, 'reply')
 })
 
+test('等你回应时问一遍就放下手，照平常站二三十秒再问，不一直招手。点她照样应你', () => {
+  let n = 0
+  const show = player('idle', { random: () => n++ % 2 ? .9 : .1 })
+  show.request({ activity: 'confirm' })
+  const spans = []
+  let shut = 0, longest = 0
+  for (let i = 0; i < 180 * 30; i++) {
+    show.advance(1 / 30)
+    const p = show.frame(), asking = p.cheek > .02 || p.offer > .02 || p.marks.length > 0
+    assert.equal(show.activity, 'confirm')
+    if (asking) assert.equal(show.fps, 30)
+    shut = p.close > .4 ? shut + 1 : 0
+    longest = Math.max(longest, shut)
+    if (spans.at(-1)?.asking !== asking) spans.push({ asking, seconds: 0 })
+    spans.at(-1).seconds += 1 / 30
+  }
+  const asks = spans.filter(span => span.asking), rests = spans.filter(span => !span.asking).slice(1, -1)
+  assert.ok(asks.length >= 4 && asks.slice(0, -1).every(span => span.seconds > 7 && span.seconds < 9))
+  assert.ok(rests.every(span => span.seconds > 20 && span.seconds < 42), rests.map(span => span.seconds).join())
+  assert.ok(new Set(rests.map(span => Math.round(span.seconds))).size > 1, '隔多久不是死的')
+  assert.ok(longest <= 7, `换过去时眼睛闭了 ${(longest / 30).toFixed(2)} 秒，像没睡醒`)
+
+  // 刚要放下手时点她一下，回应接着做完，不会中途断掉。
+  const other = player('idle')
+  other.request({ activity: 'confirm' })
+  tick(other, 8)
+  other.touch()
+  tick(other, 1)
+  assert.ok(other.frame().look > .9 && other.frame().delight > .7)
+  tick(other, 2)
+  assert.equal(other.frame().look, 0)
+
+  // 有事做就马上去做，下次再等你时从头问起。
+  tick(other, 6)
+  assert.ok(other.frame().cheek < .01)
+  other.request({ activity: 'browse' })
+  tick(other, 5)
+  assert.equal(other.activity, 'browse')
+  other.request({ activity: 'confirm' })
+  tick(other, 5)
+  assert.ok(other.frame().cheek > .9)
+})
+
 test('等待中写完回复不会再响铃或重新读信，等人回来才接续回信，久等就放下', () => {
   for (const [delay, hidden] of [[0, false], [10, false], [75, false], [75, true]]) {
     const follow = follower()

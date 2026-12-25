@@ -19,6 +19,8 @@
  * - 她此刻在干什么：status 的 fish.live（桥订阅 DSH 会话事件）新鲜时 mapStatus 优先用它选表情、拿 detail 弹气泡（最近弹过的同一句不再弹）；
  *   刚开始回话（replying）就接上看手机（fish:chat-incoming），她的回复照旧从 chat.latest 来；
  *   live 并进 fish:life 一起推给房间页（life.live，变了才推），小屋按它判断她醒没醒、笔记本上写什么。旧桥插件没有 live 时一切照旧。
+ * - 她有事等你：等你批准 / 回答，或者有方案等你说装不装时，状态里带着那句话（ask，见 lib/ask.mjs），由窗口的气泡说出来。
+ *   点按钮（fish:answer）去 DSH 或者打开输入框；方案那句点过就记进 widget.json 的 readPlans，感叹号不再为它亮。
  * - 养成：每 5 分钟 GET /desk-fish/growth（等级、称号、进度、计数、最近的回忆），normalizeGrowth 后推给房间页 fish:growth（右键她显示状态条）；
  * - 房间互动（2026-11-09）：房间页 room:interact 报上来的戳她、点台灯和笔记本攒着，去抖 3 秒后 POST /desk-fish/interact 给桥插件（成长 + 当日汇总记忆）；
  *   桥不在线就留着每分钟重试，退出前写进 widget.json 的 interact。托盘「房间音效」开关记在 widget.json 的 sound，推给房间页 fish:room-sound；
@@ -30,6 +32,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { askOf, pendingPlans } from './lib/ask.mjs'
 import { mapStatus, extractNote, statusLive, STATES } from './lib/state.mjs'
 import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS, READING_MS } from './lib/room.mjs'
 import { normalizeGrowth, normalizeGrowthRecord, growthNews, celebrationText, growthNextText, sampleGrowth, GROWTH_POLL_MS } from './lib/room.mjs'
@@ -107,6 +110,7 @@ let dragOrigin = null
 let saveTimer = null
 let activityTimer = null
 let floating = { x: 0, y: 0 } // 挂件窗口的位置（widget.json 的 x/y）
+let readPlans = [] // widget.json 的 readPlans：你已经知道的方案 id，感叹号不再为它们亮
 let growthSeen = null // widget.json 的 growth：庆祝过的 { level, titles: [id] }；null = 还没记过（第一次拿到只记不庆祝）
 let soundEnabled = true // widget.json 的 sound.enabled：托盘「房间音效」，默认开
 let interactPending = {} // widget.json 的 interact：还没报给桥插件的互动 { poke: 3, … }
@@ -191,7 +195,7 @@ const fish = {
   lastError: null, // 最近一次拉状态失败的原因（托盘里显示）
   prevNote: null, // 已经弹过的 note，去重用
   night: null,
-  pendingCount: 0,
+  pending: [], // 等你说装不装的方案 id
   activity: null, // 主进程自己的临时状态：'translate' | 'happy' | 'idle' | null
   debugState: STATES.includes(startStateArg) ? startStateArg : null, // 调试菜单锁定的状态
   live: null, // 最近一次 status 里还算数的 fish.live（statusLive）；null = 没有 / 不新鲜 / 回合结束
@@ -207,8 +211,12 @@ const LIVE_LABELS = { thinking: '在想事情', working: '在忙', watching: '�
 // ───────────────────────── 状态 ─────────────────────────
 
 function currentView() {
-  if (fish.debugState) return { state: fish.debugState, badge: fish.debugState === 'wait' }
+  if (fish.debugState) {
+    const wait = fish.debugState === 'wait'
+    return { state: fish.debugState, badge: wait, ...(wait && { ask: askOf({ phase: 'waiting', tool: 'edit' }) }) }
+  }
   const view = { state: fish.activity ?? fish.polled.state, badge: fish.polled.badge }
+  if (fish.polled.ask) view.ask = fish.polled.ask
   if (!fish.activity && view.state === 'watch' && fish.polled.tablet) view.tablet = fish.polled.tablet
   return view
 }
@@ -243,8 +251,11 @@ function pushWindowState(target) {
   if (!target || target.isDestroyed()) return
   const hour = new Date().getHours()
   // 开盖后的临时待机只属于桌面。不要改写小屋和托盘共用的状态，也不要打断本地任务。
-  const view = target === win && awaitingStatus && !fish.debugState && !fish.activity
-    ? { state: 'offline', badge: fish.polled.badge } : currentView()
+  const view = currentView()
+  if (target === win && awaitingStatus && !fish.debugState && !fish.activity) {
+    view.state = 'offline'
+    delete view.tablet
+  }
   const state = { ...view, night: hour < 7 || hour >= 19 }
   const key = JSON.stringify(state)
   if (sentState.get(target) === key) return
@@ -352,7 +363,7 @@ async function poll() {
     if (epoch !== pollEpoch || quitting) return
     const resumed = awaitingStatus
     awaitingStatus = false
-    const view = mapStatus(json, fish.prevNote, { seenLive: liveSeenTexts() })
+    const view = mapStatus(json, fish.prevNote, { seenLive: liveSeenTexts(), read: readPlans })
     fish.polled = view
     fish.lastError = view.state === 'offline' ? (error ?? '状态格式不对') : null
     const live = view.state !== 'offline' ? statusLive(json) : null
@@ -360,9 +371,9 @@ async function poll() {
       const note = extractNote(json)
       if (note && !live) fish.prevNote = note // 她在干活时日志的 note 先不算看过，忙完再弹
       fish.night = json.fish.night ?? null
-      fish.pendingCount = Array.isArray(json.plans) ? json.plans.filter((p) => p?.status === 'pending').length : 0
+      fish.pending = pendingPlans(json.plans).map((plan) => plan.id)
     } else {
-      fish.pendingCount = 0
+      fish.pending = []
     }
     if (view.bubble && live) rememberLiveBubble(view.bubble) // 这次被看手机、回复压下去没弹的也算过了，免得过后补一句旧的
     const liveChanged = updateLive(live, json?.at)
@@ -903,20 +914,36 @@ function openDsh() {
   shell.openExternal(DSH_URL)
 }
 
+/** 你点了她等你的那句话。go 是按钮：去 DSH，或者打开输入框回她。方案那句点过就算你知道了。 */
+function answer(go) {
+  const { ask } = currentView()
+  if (!ask) return
+  if (ask.stay) {
+    if (go) openDsh()
+    return
+  }
+  readPlans = fish.pending
+  fish.polled = { ...fish.polled, badge: false, ask: null }
+  saveWidgetState()
+  pushState()
+  if (go) openChat()
+}
+
 function onSomeDisplay(x, y) {
   const { width, height } = floatingSize()
   return screen.getAllDisplays().some(({ workArea: a }) => x >= a.x && y >= a.y && x + width <= a.x + a.width && y + height <= a.y + a.height)
 }
 
 /**
- * 读 ~/.desk-fish/widget.json：{ x, y, room, growth }。x/y 是挂件窗口的位置，room 是房间窗口的大小位置，
- * growth 是庆祝过的等级和称号（{ level, titles: [id] }）。
+ * 读 ~/.desk-fish/widget.json：{ x, y, room, growth, readPlans }。x/y 是挂件窗口的位置，room 是房间窗口的大小位置，
+ * growth 是庆祝过的等级和称号（{ level, titles: [id] }），readPlans 是你已经知道的方案 id。
  * 旧版本还写过 mode（另外两种挂件模式）和 appearance（换回 2D 原画），都已删掉：读到什么值都不管，下次保存时不再写。
  */
 function initialPosition() {
   try {
     const saved = JSON.parse(fs.readFileSync(POSITION_FILE, 'utf8'))
     growthSeen = normalizeGrowthRecord(saved?.growth)
+    if (Array.isArray(saved?.readPlans)) readPlans = saved.readPlans.map(String)
     soundEnabled = saved?.sound?.enabled !== false // 没写过就是开
     interactPending = normalizeInteractions(saved?.interact)
     const r = saved?.room
@@ -929,7 +956,7 @@ function initialPosition() {
   return { x: a.x + a.width - floatingSize().width - 24, y: a.y + a.height - floatingSize().height - 24 }
 }
 
-/** 把挂件位置、房间大小位置、庆祝过的成长、音效开关、没报出去的互动一起写进 widget.json（演示、截图、smoke 不写）。 */
+/** 把挂件位置、房间大小位置、庆祝过的成长、你已经知道的方案、音效开关、没报出去的互动一起写进 widget.json（演示、截图、smoke 不写）。 */
 function saveWidgetState() {
   if (SMOKE || CAPTURE_DIR || CHAT_DEMO) return
   try {
@@ -937,6 +964,7 @@ function saveWidgetState() {
     const saved = { x: floating.x, y: floating.y }
     if (roomBounds) saved.room = { x: roomBounds.x, y: roomBounds.y, width: roomBounds.width, height: roomBounds.height }
     if (growthSeen) saved.growth = { level: growthSeen.level, titles: [...growthSeen.titles] }
+    if (readPlans.length) saved.readPlans = readPlans
     saved.sound = { enabled: soundEnabled }
     if (hasInteractions(interactPending)) saved.interact = normalizeInteractions(interactPending)
     fs.writeFileSync(POSITION_FILE, `${JSON.stringify(saved)}\n`)
@@ -1101,21 +1129,22 @@ function statusText() {
   const { state } = currentView()
   let text = `啾啾：${LABELS[state] ?? state}`
   if (state === 'offline' && fish.lastError) text += `（${fish.lastError}）`
-  if (fish.pendingCount > 0) text += ` · ${fish.pendingCount} 个方案待确认`
+  if (fish.pending.length) text += ` · ${fish.pending.length} 个方案待确认`
   if (fish.debugState) text += ' · 调试锁定'
   return text
 }
 
 function menuLines(video) {
-  const { state } = currentView()
+  const { state, ask } = currentView()
   const lines = [{ label: statusText(), enabled: false }]
+  if (ask) lines.push({ label: `${ask.text}${ask.go}`, click: () => answer(true) })
   if (video) lines.push({ label: '在 B 站打开这条分享', click: async () => {
     if (desk.video() !== video) return
     if (!await openSharedVideo(video.bv)) bubble('暂时打不开这条分享')
   } })
   if (deskFailed) lines.push({ label: has3d ? '三维画面中断了，正在重试' : '没有三维素材，见 docs/ASSETS.md', enabled: false })
   if (state === 'sleep' && fish.night?.nextWakeText) lines.push({ label: `下次醒来：${fish.night.nextWakeText}`, enabled: false })
-  if (fish.live) lines.push({ label: `现在：${fish.live.detail ?? LIVE_LABELS[fish.live.phase] ?? fish.live.phase}`, enabled: false })
+  if (fish.live && !ask?.stay) lines.push({ label: `现在：${fish.live.detail ?? LIVE_LABELS[fish.live.phase] ?? fish.live.phase}`, enabled: false })
   for (const label of [lifeText(), growthText()]) if (label) lines.push({ label, enabled: false })
   return lines
 }
@@ -1212,6 +1241,7 @@ ipcMain.on('fish:desk-ready', (event, ok) => {
 })
 ipcMain.handle('fish:say', (_event, text) => say(text))
 ipcMain.on('fish:open-dsh', openDsh)
+ipcMain.on('fish:answer', (_event, go) => answer(go === true))
 ipcMain.on('fish:open-room', () => openRoom())
 ipcMain.handle('fish:room-config', () => ({ packaged: Boolean(app.isPackaged), has3d }))
 ipcMain.handle('room:shares', roomShares)

@@ -44,6 +44,7 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   left: var(--mid);
   top: max(62px, var(--y, 13vh + var(--h, 0px) + 16px) - var(--h, 0px) - 16px);
   z-index: 2;
+  width: max-content; /* 她站在右边时，不写会被窗口边挤窄 */
   max-width: min(360px, 74vw);
   padding: 10px 16px;
   border-radius: 16px;
@@ -66,10 +67,26 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   width: 20px;
   height: 20px;
   background: inherit;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%); /* 底是半透明的，只留露在外面的一半，免得叠出一块更白的 */
   transform: translateX(-50%) rotate(45deg);
   border-radius: 4px;
 }
 #bubble.show { opacity: 1; transform: translateX(-50%); pointer-events: auto; }
+/* 她有事等你时的按钮，见 lib/bubble.mjs。那句话折行时折匀，只在标点和空格后面折。 */
+#bubble:has(.go:not([hidden])) .text { text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
+#bubble .go {
+  display: block;
+  margin: 8px auto 0;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffd9a0;
+  color: #4c2d2c;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+#bubble .go[hidden] { display: none; }
 
 #laptop-screen {
   left: 50%;

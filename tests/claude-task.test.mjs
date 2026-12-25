@@ -15,7 +15,7 @@ import os from 'node:os'
 import net from 'node:net'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const TOOL = path.resolve(HERE, '..', 'tools', 'claude-task.mjs')
@@ -107,7 +107,7 @@ test('research：生成方案文件，摘要里有方案号', { skip: SKIP_FAKE 
   const plan = plans[0]
   assert.match(plan.id, /^\d{8}-[0-9a-f]{4}$/)
   assert.ok(fs.existsSync(path.join(sb.plans, plan.id + '.json')))
-  assert.ok(!fs.existsSync(path.join(sb.plans, plan.id + '.json.tmp')), '临时文件应被 rename 掉')
+  assert.deepEqual(fs.readdirSync(sb.plans), [plan.id + '.json'], '临时文件应被 rename 掉')
 
   // 摘要
   assert.match(r.stdout, /方案号/)
@@ -846,6 +846,30 @@ test('research --bg：失败也写通知（ok:false），方案记 research-fail
   const n = await readNotice(sb, `${id}-research`)
   assert.equal(n.ok, false)
   assert.match(n.text, /^调研没做完：claude 没登录/)
+})
+
+test('research --bg：前台记进程号时慢了半拍，也不和后台抢同一个文件，不盖掉它写的结果', { skip: SKIP_FAKE }, async t => {
+  const sb = sandbox(t, { FAKE_CLAUDE_MODE: 'notloggedin' })
+  // 前台第二次存方案（记下后台进程）时卡住 0.8 秒，够后台从启动走到调研失败。
+  const slow = path.join(sb.home, 'slow.mjs')
+  fs.writeFileSync(slow, `
+    import fs from 'node:fs'
+    const rename = fs.renameSync
+    let saves = 0
+    if (!process.argv.includes('_worker')) fs.renameSync = (from, to) => {
+      if (to.includes('plans') && ++saves === 2) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800)
+      return rename(from, to)
+    }
+  `)
+  const r = run(['research', '看看', '--bg'], { ...sb.env, NODE_OPTIONS: `--import=${pathToFileURL(slow)}` })
+  assert.equal(r.status, 0, r.stderr)
+  const id = /方案号 (\S+?)。/.exec(r.stdout)[1]
+  const n = await readNotice(sb, `${id}-research`)
+  assert.match(n.text, /^调研没做完：claude 没登录/)
+  const plan = loadPlan(sb, id)
+  assert.equal(plan.status, 'research-failed')
+  assert.ok(Number.isInteger(plan.worker.pid), '后台进程号也在')
+  assert.deepEqual(fs.readdirSync(sb.plans), [`${id}.json`])
 })
 
 // ---------- 读代码、部署、启停（真 git，离线）----------

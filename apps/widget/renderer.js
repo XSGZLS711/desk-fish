@@ -1,4 +1,5 @@
 import { REPLY_MS, truncateBubble } from './lib/room.mjs'
+import { createBubble } from './lib/bubble.mjs'
 import { embedDesk } from './desktop3d/embed.mjs'
 /*
  * 挂件渲染层：只管画和交互。所有对外动作（打开房间、翻译、拖窗口、菜单）都经 window.fish（preload.cjs）交给主进程。
@@ -12,8 +13,6 @@ import { embedDesk } from './desktop3d/embed.mjs'
 
   const body = document.body
   const fishEl = document.getElementById('fish')
-  const bubbleEl = document.getElementById('bubble')
-  const bubbleText = bubbleEl.querySelector('.text')
   const form = document.getElementById('chat-form')
   const input = document.getElementById('chat-input')
 
@@ -34,8 +33,14 @@ import { embedDesk } from './desktop3d/embed.mjs'
   function restOverlay() { body.classList.toggle('desk-hidden', Boolean(deskHidden || document.hidden)) }
   document.addEventListener('visibilitychange', restOverlay)
 
+  // ───────── 气泡 ─────────
+  // 她等你的那句话露着时，她缩小一点，把头顶让出来，感叹号也收起来。
+  const bubble = createBubble(document.getElementById('bubble'), {
+    answer: api.answer, asking: on => body.classList.toggle('asking', on),
+  })
+
   // ───────── 说话 ─────────
-  function reply(exchange) { showBubble(truncateBubble(exchange?.fish), REPLY_MS) }
+  function reply(exchange) { bubble.say(truncateBubble(exchange?.fish), REPLY_MS) }
   function openChat() {
     form.hidden = false
     input.focus()
@@ -59,7 +64,7 @@ import { embedDesk } from './desktop3d/embed.mjs'
       input.value = ''
       closeChat()
       // The main process emits fish:chat-incoming immediately after a successful POST.
-    } catch (error) { showBubble(error?.message || '发送失败', REPLY_MS) }
+    } catch (error) { bubble.say(error?.message || '发送失败', REPLY_MS) }
     finally { sending = false; form.querySelector('[type="submit"]').disabled = false }
   })
 
@@ -70,24 +75,8 @@ import { embedDesk } from './desktop3d/embed.mjs'
     body.dataset.state = state === 'wait' ? 'idle' : state
     body.classList.toggle('offline', state === 'offline')
     body.classList.toggle('wait', Boolean(view?.badge) || state === 'wait')
+    bubble.wait(view?.ask, state !== 'sleep')
   }
-
-  // ───────── 气泡 ─────────
-  let bubbleTimer = null
-  function showBubble(text, ms = 4000) {
-    const str = String(text ?? '').trim()
-    if (!str) return
-    bubbleText.textContent = str
-    bubbleEl.title = str
-    bubbleEl.classList.add('show')
-    clearTimeout(bubbleTimer)
-    bubbleTimer = setTimeout(hideBubble, Math.max(800, Number(ms) || 4000))
-  }
-  function hideBubble() {
-    clearTimeout(bubbleTimer)
-    bubbleEl.classList.remove('show')
-  }
-  bubbleEl.addEventListener('click', hideBubble)
 
   // ───────── 点鱼 / 拖鱼 ─────────
   // 拖动区域（-webkit-app-region: drag）收不到 mousedown/mouseup，所以鱼本身是 no-drag，
@@ -95,7 +84,10 @@ import { embedDesk } from './desktop3d/embed.mjs'
   let press = null
   fishEl.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
-    press = { x: e.screenX, y: e.screenY, moved: false, id: e.pointerId, head: desk.onHead(e.clientY) }
+    press = {
+      x: e.screenX, y: e.screenY, moved: false, id: e.pointerId,
+      badge: Boolean(e.target?.closest?.('.badge')), head: desk.onHead(e.clientY),
+    }
     fishEl.setPointerCapture?.(e.pointerId)
     api.dragStart()
   })
@@ -115,6 +107,7 @@ import { embedDesk } from './desktop3d/embed.mjs'
     api.dragEnd()
     if (cancelled || p.moved) return
     if (Math.hypot(e.screenX - p.x, e.screenY - p.y) >= CLICK_SLOP_PX) return
+    if (p.badge && bubble.repeat()) return
     if (p.head) desk.touch()
     else api.openRoom()
   }
@@ -153,28 +146,28 @@ import { embedDesk } from './desktop3d/embed.mjs'
     if (files.length === 0) return
     const pdf = files.find((f) => /\.pdf$/i.test(f.name))
     if (!pdf) {
-      showBubble('把 PDF 交给我就好啦')
+      bubble.say('把 PDF 交给我就好啦')
       return
     }
     const filePath = api.pathForFile(pdf)
     if (!filePath) {
-      showBubble('拿不到这个文件的路径')
+      bubble.say('拿不到这个文件的路径')
       return
     }
-    if (files.length > 1) showBubble('一次翻一份，先写这一份')
+    if (files.length > 1) bubble.say('一次翻一份，先写这一份')
     api.dropPdf(filePath)
   })
 
   // ───────── 接主进程 ─────────
-  api.onChatIncoming(hideBubble)
+  api.onChatIncoming(bubble.rest)
   api.onChatReply(reply)
   api.onOpenChat(openChat)
   api.onState(applyState)
-  api.onBubble((b) => showBubble(b?.text, b?.ms))
+  api.onBubble((b) => bubble.say(b?.text, b?.ms))
 
   // 调试口子：开发者工具里可以直接 showBubble('…') / hideBubble() / setFishState('sleep')
-  window.showBubble = showBubble
-  window.hideBubble = hideBubble
+  window.showBubble = bubble.say
+  window.hideBubble = bubble.rest
   window.setFishState = (s) => api.setState(s)
 
   api.ready()

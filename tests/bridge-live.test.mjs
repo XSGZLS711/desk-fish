@@ -186,10 +186,17 @@ test('reduceLive：问问题、等审批 → waiting；批完回到在跑的工�
   const running = fold([e.pwsh('c', 'node bili.mjs dm "晚安"')], reduceLive(asked, e.toolResult('q')))
   const approval = reduceLive(running, e.approvalAsked('ap1', 'pwsh', 'c'))
   assert.deepEqual(view(approval), { phase: 'waiting', tool: 'bili.mjs dm', detail: '在等你批准（bili.mjs dm）' })
+  assert.equal(liveView(approval).want, '给老大发私信', '挂件照着跟老大说')
   const decided = reduceLive(approval, e.approvalDecided('ap1'))
+  assert.ok(!('want' in liveView(decided)), '批完就不带了')
   assert.deepEqual(view(decided), { phase: 'posting', tool: 'bili.mjs dm', detail: '在给老大发私信' })
   const noCall = reduceLive(decided, e.approvalAsked('ap2', 'web_fetch'))
   assert.equal(view(noCall).detail, '在等你批准（web_fetch）')
+  assert.ok(!('want' in liveView(noCall)), '对不上是哪次调用')
+  const wants = (name, args) => liveView(fold([e.turnStart(), e.toolCall('w', name, args), e.approvalAsked('ap3', name, 'w')])).want
+  assert.equal(wants('edit', { file_path: 'C:\\Users\\x\\.bili-ai\\notebooks\\聊天原文.md' }), '给老大回话')
+  assert.equal(wants('edit', { file_path: 'C:\\x\\老大.md' }), '改 老大.md')
+  assert.equal(wants('web_search', { query: '番茄钟' }), '去网上查：番茄钟')
 })
 
 test('reduceLive：turn/end 的 reason.kind → idle / error；漏了 turn/start 也认得出在干活', () => {

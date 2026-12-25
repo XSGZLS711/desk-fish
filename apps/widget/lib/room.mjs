@@ -42,29 +42,33 @@ export function replyMatchesIncoming(chat) {
 // 主进程（lib/state.mjs 的 mapStatus）和小屋（lib/life.mjs 的 isAsleep）都用这里判断新不新鲜，口径一致。
 
 export const LIVE_PHASES = Object.freeze(['thinking', 'working', 'watching', 'drawing', 'researching', 'replying', 'posting', 'waiting', 'error', 'idle'])
-/** 跑工具、等审批时 DSH 不发事件（调研、看视频、画图都要几分钟），这些阶段多认一会儿。 */
-export const LIVE_TOOL_PHASES = Object.freeze(['working', 'watching', 'drawing', 'researching', 'replying', 'posting', 'waiting'])
+/** 跑工具时 DSH 不发事件（调研、看视频、画图都要几分钟），这些阶段多认一会儿。 */
+export const LIVE_TOOL_PHASES = Object.freeze(['working', 'watching', 'drawing', 'researching', 'replying', 'posting'])
 /** thinking / error：最后一条事件 2 分钟内才算数。 */
 export const LIVE_FRESH_MS = 2 * 60_000
 /** 工具阶段：最多认 30 分钟（桥那边 agent 已经 idle 的会自己改成 idle）。 */
 export const LIVE_TOOL_MS = 30 * 60_000
+/** 等你批准、回答：你不点，她就一直停在那儿，所以认一整天。你点了或这一轮断了，桥会自己改掉。 */
+export const LIVE_WAIT_MS = 24 * 60 * 60_000
 
 function liveIso(v) { return typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null }
 function liveStr(v) { return typeof v === 'string' && v.trim() ? v.trim() : null }
 
-/** fish.live → { phase, tool, detail, since, at }；不是合法的（旧桥没有、phase 不认识、没有 at）→ null。 */
+/** fish.live → { phase, tool, detail, since, at, want? }；不是合法的（旧桥没有、phase 不认识、没有 at）→ null。 */
 export function normalizeLive(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !LIVE_PHASES.includes(raw.phase)) return null
   const at = liveIso(raw.at)
   if (!at) return null
-  return { phase: raw.phase, tool: liveStr(raw.tool), detail: liveStr(raw.detail), since: liveIso(raw.since) ?? at, at }
+  const want = liveStr(raw.want)
+  return { phase: raw.phase, tool: liveStr(raw.tool), detail: liveStr(raw.detail), since: liveIso(raw.since) ?? at, at, ...(want && { want }) }
 }
 
 /** 这份 live 到什么时候不算数（毫秒）；不合法 → null。 */
 export function liveExpiresAt(raw) {
   const live = normalizeLive(raw)
   if (!live) return null
-  return Date.parse(live.at) + (LIVE_TOOL_PHASES.includes(live.phase) ? LIVE_TOOL_MS : LIVE_FRESH_MS)
+  const fresh = live.phase === 'waiting' ? LIVE_WAIT_MS : LIVE_TOOL_PHASES.includes(live.phase) ? LIVE_TOOL_MS : LIVE_FRESH_MS
+  return Date.parse(live.at) + fresh
 }
 
 /**

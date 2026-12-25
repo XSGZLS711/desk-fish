@@ -6,6 +6,11 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 #bubble { position: absolute; top: 5px; left: 50%; z-index: 3; width: max-content; min-width: 60px; max-width: 230px; box-sizing: border-box; padding: 6px 12px; border: 1.5px solid #92bed5; border-radius: 14px; background: #fff; color: var(--ink); font-size: 12px; line-height: 1.45; text-align: center; box-shadow: 0 2px 5px #34506d16; opacity: 0; transform: translate(-50%, 5px); transition: opacity .25s, transform .25s; pointer-events: none; -webkit-app-region: no-drag; }
 #bubble.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; cursor: pointer; }
 #bubble .text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* 她有事等你时的按钮，见 lib/bubble.mjs。那句话折行时折匀，只在标点和空格后面折。 */
+#bubble:has(.go:not([hidden])) .text { text-wrap: balance; word-break: keep-all; }
+#bubble .go { margin: 4px 0 1px; padding: 3px 11px; border: 0; border-radius: 999px; background: #d5eaf4; color: var(--ink); font: 600 12px/1.45 var(--font); cursor: pointer; }
+#bubble .go:hover { background: #c3e1ef; }
+#bubble .go[hidden] { display: none; }
 #bubble::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px; background: #fff; border-right: 1.5px solid #92bed5; border-bottom: 1.5px solid #92bed5; transform: rotate(45deg); }
 
 /* ───────── 人物：三维画面，见 desktop3d/embed.mjs ───────── */
@@ -15,6 +20,9 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 #desk, #still { position: absolute; width: 250px; height: 278px; bottom: -7px; left: -5px; transform-origin: center bottom; transition: transform .25s; }
 body:not(.desk) #desk, body.desk #still { visibility: hidden; }
 #chat-form:not([hidden]) ~ #fish :is(#desk, #still) { transform: translateY(-49px) scale(.86); }
+/* 她等你的那句话要一直挂着：她缩小一点，别让字挡住头 */
+body.asking :is(#desk, #still) { transform: scale(.82); }
+body.asking #chat-form:not([hidden]) ~ #fish :is(#desk, #still) { transform: translateY(-49px) scale(.65); }
 body.offline :is(#desk, #still) { filter: grayscale(.75); opacity: .8; }
 body.drop-hover #fish { filter: drop-shadow(0 0 8px #90d7ff); }
 #stuck { position: absolute; left: 20px; right: 20px; bottom: 24px; margin: 0; padding: 8px 12px; border: 1.5px solid #92bed5; border-radius: 14px; background: #fff; color: var(--ink); font-size: 12px; line-height: 1.45; text-align: center; }
@@ -28,9 +36,11 @@ body.drop-hover #fish { filter: drop-shadow(0 0 8px #90d7ff); }
 .plug { fill: #8998a6; }
 .disconnect { fill: none; stroke: #a6b1bb; stroke-width: 1.5; }
 .badge, .unplugged { display: none; }
+.badge { pointer-events: auto; }
 /* 刚冒出来时晃几下就停。一直晃的话，窗口每秒要重画六十次，比她睡着时整个人还费电。 */
 body.wait .badge { display: inline; transform-origin: 121px 21px; animation: badge 1.6s ease-in-out 4; }
 body.offline .unplugged { display: inline; }
+body.asking .badge { display: none; }
 /* 刚打开、她还没画出来时，不让插头和角标孤零零地先出现。窗口藏起时停下角标的循环动画。 */
 body:not(.drawn) #overlay, body.desk-hidden #overlay { display: none; }
 @keyframes badge { 50% { transform: translateY(-2px); } }

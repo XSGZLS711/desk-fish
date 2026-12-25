@@ -1,3 +1,4 @@
+import { createBubble } from '../lib/bubble.mjs'
 import { normalizeGrowth, growthCountsText, growthNextText, sampleGrowth, READING_MS, REPLY_MS } from '../lib/room.mjs'
 import { normalizeLife, isAsleep } from '../lib/life.mjs'
 import { WAKE_LINE, WAKE_PHONE_LINE, LAPTOP_SCREEN_MS, dayKey, createPokes, pokeStep, laptopText } from './lib/interact.mjs'
@@ -15,7 +16,7 @@ import { chooseWalkStyle } from '../room3d/walk-style.mjs'
   const api = window.fish ?? null
   const query = new URLSearchParams(typeof location !== 'undefined' ? location.search : '')
   const $ = (id) => document.getElementById(id)
-  const stage = $('stage'), bubbleEl = $('bubble'), bubbleText = bubbleEl.querySelector('.text')
+  const stage = $('stage'), bubbleEl = $('bubble')
   const growthEl = $('growth'), laptopEl = $('laptop-screen')
   const now = () => performance.now()
   const random = () => Math.random() // 不缓存引用，测试可以换
@@ -24,7 +25,7 @@ import { chooseWalkStyle } from '../room3d/walk-style.mjs'
   let cottage = null
   let view = { state: 'idle' }
   let readingUntil = 0 // 来了留言，这段时间算她醒着
-  let readingTimer = null, bubbleTimer = null, screenTimer = null
+  let readingTimer = null, screenTimer = null
   let life = null // 桥插件 /desk-fish/life（normalizeLife 之后）；null = 只跟状态走
   let lifeSync = null // { at, perf }：墙上时间 = life.at + 收到以后经过的时间
   let growth = null, growthParts = null, growthHover = false, growthShowUntil = 0, growthTimer = null, lastCelebrated = null
@@ -54,6 +55,7 @@ import { chooseWalkStyle } from '../room3d/walk-style.mjs'
     const state = typeof next?.state === 'string' ? next.state : 'idle'
     view = { state: state === 'wait' ? 'idle' : state }
     refresh()
+    bubble.wait(next?.ask?.stay ? next.ask : null, true) // 方案的事只在桌面上说，回话的输入框在那边
   }
   function applyLife(next) {
     life = next && typeof next === 'object' ? normalizeLife({ ...next, ok: true }) : null
@@ -68,12 +70,12 @@ import { chooseWalkStyle } from '../room3d/walk-style.mjs'
     refresh()
   }
   function incoming() {
-    hideBubble()
+    bubble.rest()
     setReading(READING_MS)
   }
   function reply(exchange) {
     setReading(0)
-    showBubble(exchange?.fish, REPLY_MS)
+    bubble.say(exchange?.fish, REPLY_MS)
   }
   function report(kind) {
     try { api?.interact?.(kind) } catch { /* 无所谓 */ }
@@ -90,22 +92,14 @@ import { chooseWalkStyle } from '../room3d/walk-style.mjs'
     crown = spot
     if (bubbleEl.classList.contains('show')) placeBubble()
   }
-  function showBubble(text, ms = 4000) {
-    const str = String(text ?? '').trim()
-    if (!str) return
-    bubbleText.textContent = str
-    bubbleEl.style.setProperty('--w', bubbleEl.offsetWidth + 'px')
-    bubbleEl.style.setProperty('--h', bubbleEl.offsetHeight + 'px')
-    placeBubble()
-    bubbleEl.classList.add('show')
-    clearTimeout(bubbleTimer)
-    bubbleTimer = setTimeout(hideBubble, Math.max(800, Number(ms) || 4000))
-  }
-  function hideBubble() {
-    clearTimeout(bubbleTimer)
-    bubbleEl.classList.remove('show')
-  }
-  bubbleEl.addEventListener('click', hideBubble)
+  const bubble = createBubble(bubbleEl, {
+    answer: api?.answer,
+    place() {
+      bubbleEl.style.setProperty('--w', bubbleEl.offsetWidth + 'px')
+      bubbleEl.style.setProperty('--h', bubbleEl.offsetHeight + 'px')
+      placeBubble()
+    },
+  })
 
   // ───────── 养成状态条 ─────────
   const GROWTH_LINGER_MS = 1200 // 指针离开以后再留这么久
@@ -206,12 +200,12 @@ import { chooseWalkStyle } from '../room3d/walk-style.mjs'
     sound.play('poke')
     report('poke')
     if (['message', 'write', 'waitReply'].includes(activity)) {
-      showBubble(WAKE_PHONE_LINE, 3000)
+      bubble.say(WAKE_PHONE_LINE, 3000)
       return false
     }
     const { pokes: next, line, wake } = pokeStep(pokes, { now: now(), day: dayKey(Date.now()), asleep: napping })
     pokes = next
-    showBubble(wake ? WAKE_LINE : line, wake ? 4000 : 2500)
+    bubble.say(wake ? WAKE_LINE : line, wake ? 4000 : 2500)
     return wake
   }
 
@@ -397,7 +391,7 @@ import { chooseWalkStyle } from '../room3d/walk-style.mjs'
   document.addEventListener('visibilitychange', () => setFocused(document.visibilityState !== 'hidden' && document.hasFocus?.() !== false))
   if (api) {
     api.onState?.(applyState)
-    api.onBubble?.((b) => showBubble(b?.text, b?.ms))
+    api.onBubble?.((b) => bubble.say(b?.text, b?.ms))
     api.onChatIncoming?.(incoming)
     api.onChatReply?.(reply)
     api.onTranslateDone?.(() => applyState({ state: 'happy' }))

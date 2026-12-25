@@ -4,7 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mapStatus, statusLive, liveBubbleText, LIVE_STATE_MAP, LIVE_BUBBLE_PHASES } from '../apps/widget/lib/state.mjs'
-import { LIVE_PHASES, LIVE_FRESH_MS, LIVE_TOOL_MS, normalizeLive, activeLive, liveExpiresAt } from '../apps/widget/lib/room.mjs'
+import { LIVE_PHASES, LIVE_FRESH_MS, LIVE_TOOL_MS, LIVE_WAIT_MS, normalizeLive, activeLive, liveExpiresAt } from '../apps/widget/lib/room.mjs'
 
 function status({ state = 'awake', note = null, plans = [], ok = true } = {}) {
   return {
@@ -86,7 +86,9 @@ test('note 首尾空白不算新话', () => {
 test('完整例子：睡觉 + 有待确认方案 + 新的一句话', () => {
   const json = status({ state: 'sleep', note: '晚安', plans: [{ id: 'p1', status: 'pending', brief: '装个 skill' }] })
   json.fish.night = { window: '01:00-08:00', nextWakeText: '明早 8 点' }
-  assert.deepEqual(mapStatus(json, '早安'), { state: 'sleep', badge: true, bubble: '晚安' })
+  const { ask, ...rest } = mapStatus(json, '早安')
+  assert.deepEqual(rest, { state: 'sleep', badge: true, bubble: '晚安' })
+  assert.match(ask.text, /装个 skill/)
 })
 
 // ───────── fish.live（桥订阅 DSH 会话事件得到的实时状态） ─────────
@@ -139,8 +141,8 @@ test('live：新鲜度按响应自己的 at（Windows 的钟）算；没带 at �
   assert.equal(statusLive(null), null)
 })
 
-test('live：气泡用 detail，只在看视频 / 画图 / 调研 / 发东西 / 等你 / 出错时弹；弹过的同一句不再弹', () => {
-  assert.deepEqual([...LIVE_BUBBLE_PHASES], ['watching', 'drawing', 'researching', 'posting', 'waiting', 'error'])
+test('live：气泡用 detail，只在看视频 / 画图 / 调研 / 发东西 / 出错时弹；弹过的同一句不再弹', () => {
+  assert.deepEqual([...LIVE_BUBBLE_PHASES], ['watching', 'drawing', 'researching', 'posting', 'error'])
   const watching = withLive({ phase: 'watching', tool: 'bili.mjs debrief', detail: '在看 BV1o1xC6DEAa' })
   assert.equal(mapStatus(watching).bubble, '在看 BV1o1xC6DEAa')
   assert.equal(mapStatus(watching, null, { seenLive: ['在画：鱼', '在看 BV1o1xC6DEAa'] }).bubble, null)
@@ -154,9 +156,14 @@ test('live：气泡用 detail，只在看视频 / 画图 / 调研 / 发东西 / 
   assert.equal(mapStatus(withLive({ phase: 'idle' }, { note: '收工：看了 MC 建筑' }), null).bubble, '收工：看了 MC 建筑')
 })
 
-test('live：等你批准 / 回答时亮角标；待确认方案照样亮', () => {
-  assert.deepEqual(mapStatus(withLive({ phase: 'waiting', tool: 'ask_user_question', detail: '在等你回答' })), { state: 'idle', badge: true, bubble: '在等你回答' })
-  assert.equal(mapStatus(withLive({ phase: 'watching' }, { plans: [{ id: 'p', status: 'pending' }] })).badge, true)
+test('live：等你批准 / 回答时亮角标，要说的话在 ask 里，不弹 detail；待确认方案照样亮，知道了就不亮', () => {
+  const { ask, ...rest } = mapStatus(withLive({ phase: 'waiting', tool: 'ask_user_question', detail: '在等你回答' }))
+  assert.deepEqual(rest, { state: 'idle', badge: true, bubble: null })
+  assert.equal(ask.stay, true)
+  const planned = withLive({ phase: 'watching' }, { plans: [{ id: 'p', status: 'pending' }] })
+  assert.equal(mapStatus(planned).badge, true)
+  assert.equal(mapStatus(planned, null, { read: ['p'] }).badge, false)
+  assert.ok(!('ask' in mapStatus(planned, null, { read: ['p'] })))
   assert.equal(mapStatus(withLive({ phase: 'watching' })).badge, false)
 })
 
@@ -165,6 +172,10 @@ test('normalizeLive / activeLive / liveExpiresAt（lib/room.mjs，主进程和�
   assert.deepEqual(normalizeLive({ phase: 'thinking', at: AT }), { phase: 'thinking', tool: null, detail: null, since: AT, at: AT }, 'since 缺了用 at')
   assert.equal(liveExpiresAt({ phase: 'thinking', at: AT }), Date.parse(AT) + LIVE_FRESH_MS)
   assert.equal(liveExpiresAt({ phase: 'posting', at: AT }), Date.parse(AT) + LIVE_TOOL_MS)
+  assert.equal(normalizeLive({ phase: 'waiting', at: AT, want: ' 改 日记.md ' }).want, '改 日记.md')
+  // 你不点，她就一直停在那儿。过一夜还算。
+  assert.equal(activeLive({ phase: 'waiting', at: AT }, Date.parse(AT) + 12 * 3600_000).phase, 'waiting')
+  assert.equal(liveExpiresAt({ phase: 'waiting', at: AT }), Date.parse(AT) + LIVE_WAIT_MS)
   assert.equal(liveExpiresAt(null), null)
   assert.equal(activeLive({ phase: 'idle', at: AT }, Date.parse(AT)), null)
   assert.equal(activeLive({ phase: 'thinking', at: AT }, Date.parse(AT) + LIVE_FRESH_MS), null)
