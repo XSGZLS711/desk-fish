@@ -46,11 +46,9 @@ function planAsk({ id, brief, projects = [], summary_for_owner: more }) {
   const names = truncateBubble((good.length ? good : projects).map(project => project.name).join('、') || brief, 20)
   const plan = `方案 ${id}（${names}）`
   const it = many ? '我' : `「${names.replaceAll('-', '-\u2060')}」` // 名字不在连字符那里折行
-  const ask = (text, ...yes) => ({
-    id, text, more, stay: false,
-    buttons: [...yes, { label: '不装', say: `不装，${plan}` }, { label: '先放着', then: '好，先放着～想装了右键点我' }],
-  })
-  if (!good.length) return ask(`${it}查过啦，没有值得装的～`)
+  const ask = (text, ...buttons) => ({ id, text, more, stay: false, buttons })
+  const no = { label: '不装', say: `不装，${plan}` }
+  if (!good.length) return ask(`${it}查过啦，没有值得装的～`, { ...no, label: '知道了' })
 
   const byHand = !good.some(project => AUTO.includes(project.kind))
   const gb = good.reduce((sum, project) => sum + (project.deploy?.disk_mb || 0), 0) / 1024
@@ -61,7 +59,7 @@ function planAsk({ id, brief, projects = [], summary_for_owner: more }) {
   const question = `${it}查好啦，${many ? `有\u00a0${good.length}\u00a0样值得装，` : ''}${byHand ? '要你自己装～' : '要装吗？'}`
   return ask(about ? `${question}\n${about}` : question, byHand
     ? { label: '把命令发我', say: `装，${plan}。要我自己跑的命令用私信发我，挂件上放不下` }
-    : { label: many ? '都装' : '装', say: `装，${plan}` })
+    : { label: many ? '都装' : '装', say: `装，${plan}` }, no, { label: '先放着', then: '好，先放着～想装了右键点我' })
 }
 
 /** 等你说装不装的方案，新的在前，每份是一句问你的话。 */

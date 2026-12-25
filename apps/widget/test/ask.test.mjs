@@ -72,8 +72,10 @@ test('方案一份一份地问：叫什么、是什么、占多大，按钮上�
     { summary: 'RVC 换声训练和推理的网页界面：用约 10 分钟干净人声训练。', deploy: { disk_mb: 12000 } }, { summary: 'UVR5 桌面程序，把歌曲分成主唱和伴奏。', deploy: { disk_mb: 8000 } })
   assert.deepEqual(says(singing), ['我查好啦，有 2 样值得装，要装吗？\nRVC 换声训练和推理的网页界面、UVR5 桌面程序，占 Windows 19.5 GB', '都装', '不装', '先放着'])
   assert.equal(say(singing), '装，方案 p（Retrieval-based-Voic…）')
-  assert.deepEqual(says(plan('p', ['a', 'app', false], ['b', 'mcp', false])), ['「a、b」查过啦，没有值得装的～', '不装', '先放着'])
-  assert.deepEqual(says(plan('p')), ['「帮我看看这个」查过啦，没有值得装的～', '不装', '先放着'], '一样都没查到，就说是你哪句话')
+  const useless = plan('p', ['a', 'app', false], ['b', 'mcp', false])
+  assert.deepEqual(says(useless), ['「a、b」查过啦，没有值得装的～', '知道了'])
+  assert.equal(say(useless), '不装，方案 p（a、b）', '知道了就让她把那份划掉')
+  assert.deepEqual(says(plan('p')), ['「帮我看看这个」查过啦，没有值得装的～', '知道了'], '一样都没查到，就说是你哪句话')
 
   for (const summary of ['番茄钟是一个在终端里跑的计时器，到点会响。', '番茄钟：在终端里跑的计时器。', '一款在终端里跑的计时器（到点会响）']) {
     assert.equal(says(full(plan('p', ['番茄钟', 'skill']), { summary }))[0], '「番茄钟」查好啦，要装吗？\n在终端里跑的计时器')
