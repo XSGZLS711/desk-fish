@@ -84,7 +84,7 @@ function stageLab(seed = 14, { shift = () => 0, late = 0 } = {}) {
   return { start, time, window, document, canvas, frames, shown, zzz, woken, failures, freed }
 }
 
-test('睡眠和浏览减少绘制且保持原节奏，摸头和换道具立即提速，结束后回落', async () => {
+test('睡眠减少绘制且保持原节奏，摸头和换道具立即提速，结束后回落。看视频时每秒三十张', async () => {
   const { start, time, frames, shown } = stageLab()
   const stage = await start({ deferred: true })
   time.advance(2000)
@@ -107,7 +107,7 @@ test('睡眠和浏览减少绘制且保持原节奏，摸头和换道具立即�
   assert.ok(count(500) >= 14, '拿起平板期间维持流畅')
   time.advance(5000)
   const seen = shown.length, browse = count(4000)
-  assert.ok(browse >= 58 && browse <= 62)
+  assert.ok(browse >= 118 && browse <= 122)
   assert.equal(shown.length - seen, browse, '醒着时每一张都是真画的')
   stage.dispose()
 })

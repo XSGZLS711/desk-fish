@@ -150,6 +150,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | `tool` | 在跑的东西：`bili.mjs debrief`、`draw.mjs`、`claude-task.mjs research`、`read`、`edit`、`pwsh`、`ask_user_question`……；没在跑工具为 `null` |
 | `detail` | 一句短中文，最多 40 个字（参数里摘的那段最多 24 个字）。路径只留文件名；命令行里的 token / cookie / key 打码成 `***`（`name=值`、`name: 值`、`--token 值`、`Bearer …`、`sk-…`、`AIza…`、32 位以上的长串）。不带命令原文、不带回话原文 |
 | `since` | 这一个 `phase` + `tool` + `detail` 从什么时候开始（ISO，事件的 `time`） |
+| `want` | 只在等批准、又对得上是哪次调用时有：她想做的事，由那次调用的 `detail` 改写，如「给老大发私信」「改 老大.md」「去网上查：番茄钟」。挂件照着跟你说 |
 | `at` | 最后一次见到鱼的会话事件的时间。跑工具时 DSH 不发事件，所以调研三分钟 `at` 就停在三分钟前 |
 
 | `phase` | 什么时候 | `detail` 例子 |

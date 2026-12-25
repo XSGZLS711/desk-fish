@@ -1,10 +1,10 @@
 # 桌面挂件（apps/widget）
 
-2026-12-23 更新。桌面上只有三维啾啾，没有 2D 画面可以退回。[查看实机结果和 68 秒回放](jiujiu-live-widget.md)。轻点头部回应，点身体打开房间。
+2026-12-25 更新。桌面上只有三维啾啾，没有 2D 画面可以退回。[查看实机结果和 68 秒回放](jiujiu-live-widget.md)。轻点头部回应，点身体打开房间。
 
 挂件分两块：**挂件 = 紧凑版的她**（250×310 透明置顶小窗，只有人物、状态、气泡、说话），**房间 = [灯塔画室](jiujiu-room3d.md)**（点身体打开一个普通窗口，她在灯塔里走动、写译稿、看手机，见下文「房间」）。两边共用主进程推的状态。
 
-挂件只有紧凑模式。挂件窗口的位置、房间窗口的大小位置、庆祝过的等级和称号、房间音效开关、还没报给桥的互动保存在 `~/.desk-fish/widget.json`（`{ x, y, room: { x, y, width, height }, growth: { level, titles }, sound: { enabled }, interact?: { poke: 3, … } }`，`growth` 见下文「养成状态条」，`sound` / `interact` 见「戳她、灯和笔记本」）。
+挂件只有紧凑模式。挂件窗口的位置、房间窗口的大小位置、庆祝过的等级和称号、你已经知道的方案、房间音效开关、还没报给桥的互动保存在 `~/.desk-fish/widget.json`（`{ x, y, room: { x, y, width, height }, growth: { level, titles }, readPlans?: [id], sound: { enabled }, interact?: { poke: 3, … } }`，`growth` 见下文「养成状态条」，`readPlans` 见「她有事等你」，`sound` / `interact` 见「戳她、灯和笔记本」）。
 旧版本还在里面写过 `mode`（紧凑、SVG 小屋、壁纸三种模式）和 `appearance`（换回 2D 原画）。读到什么值都不管，下次保存时不再写；只有 `{ x, y }` 的更老的文件照样能读。
 
 气泡、角标、断线插头是盖在三维画面上的 HTML 和内联 SVG（矢量图）。zzz、星星这些漫画符号画在三维画面里。没有远程图片或新增依赖。
@@ -45,7 +45,7 @@ npx electron . --translate=/path/a.pdf --skip-translation
 | 一次都没画出来过 | 显示「三维画面没打开，过一会儿再试」，照上面的间隔重试 |
 
 - **减少动态效果**：系统开着时，隔两秒换一张站定的画面，换道具的过程不画。
-- **断线**（`offline`）：画面变灰，左上角出现断线插头。**等确认**（`wait`）：头顶红色「!」。
+- **断线**（`offline`）：画面变灰，左上角出现断线插头。**有事等你**（`wait`）：头顶红色「!」，点它她会说是什么事（[见下文](#她有事等你)）。
 
 以前三维没画好时会露出 2D 原画，2026-12-23 按用户的要求整个拿掉。原画和两段动画留在 [img/classic/](img/classic) 作资料。
 
@@ -112,7 +112,7 @@ npx electron . --translate=/path/a.pdf --skip-translation
 
 桥插件带 `fish.live` 时，她**开始回话**（`phase: 'replying'`：读挂件来信 `inbox/<id>.json`、写 `聊天原文.md`）也会接上这段看手机：没在演看手机就发一次 `fish:chat-incoming`，同一次回话（同一个 `since`）只接一次；正在演（刚发出去、或 B 站私信刚到）就不重复。她的回复照旧从下面的 `chat.latest` 来。
 
-主进程空闲时每 5 秒读取 `GET /desk-fish/status`。在思考、浏览、回复或发帖时改为每秒一次，挂件留言发送成功后也会主动刷新。继续用 `lib/state.mjs` 的 `mapStatus` 映射既有状态，并消费可选的 `chat` 字段：
+主进程空闲时每 5 秒读取 `GET /desk-fish/status`。在思考、浏览、回复或发帖时改为每秒一次，等你批准或回答时两秒一次，挂件留言发送成功后也会主动刷新。继续用 `lib/state.mjs` 的 `mapStatus` 映射既有状态，并消费可选的 `chat` 字段：
 
 ```json
 {
@@ -154,30 +154,30 @@ npx electron . --translate=/path/a.pdf --skip-translation
 新增的 IPC（进程间通信）接口为：
 
 - 主 → 渲染：`fish:chat-incoming` / `onChatIncoming(cb)`、`fish:chat-reply` / `onChatReply(cb)`、`fish:open-chat` / `onOpenChat(cb)`。订阅均可取消。
-- 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:open-room` / `openRoom()` 打开房间窗口；`fish:room-config` / `roomConfig()` 返回 `{ packaged, has3d }`（是不是打包版、有没有房间模型）；`room:ready` / `roomReady()` 房间页的握手；`room:interact` / `interact(kind)` 房间里的一次互动（主进程去抖后上报桥插件）。
+- 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:open-room` / `openRoom()` 打开房间窗口；`fish:room-config` / `roomConfig()` 返回 `{ packaged, has3d }`（是不是打包版、有没有房间模型）；`room:ready` / `roomReady()` 房间页的握手；`room:interact` / `interact(kind)` 房间里的一次互动（主进程去抖后上报桥插件）；`fish:answer` / `answer(go)` 点了她等你的那句话，`true` 是按钮，`false` 是「知道了」。
 - 主 → 房间页：`room:activity` / `onRoomActivity(cb)` 当前活动（只有状态、阶段和编号）；`fish:life` / `onLife(cb)` 作息；`fish:growth` / `onGrowth(cb)` 成长；`fish:room-sound` / `onRoomSound(cb)` 音效开关 `{ enabled }`。
 
 原有的 `fish:state`、`fish:bubble`、`fish:progress`、`fish:translate-done`（只有房间页用）、打开 DSH、放 PDF、菜单、调试和拖动接口保留。状态仍由调试锁定 > 本地翻译临时状态 > 桥轮询结果决定。
 
-`lib/room.mjs` 不依赖 Electron，负责消息时间戳判断、气泡截断、`fish.live` 的规整、新鲜度（`normalizeLive` / `activeLive`），以及养成的规整、状态条文字和「同一个里程碑只庆祝一次」（`normalizeGrowth` / `growthNews` / `celebrationText`）；`lib/life.mjs` 负责作息的规整和睡没睡的判断。`test/room.test.mjs`、`test/life.test.mjs`、`test/interact.test.mjs` 测试这些边界；`test/animation.test.mjs` 和 `test/room3d-*.test.mjs` 使用 Test double（测试替身，在 `test/harness.mjs` 里：可控时钟、假 DOM、`BrowserWindow` 替身）执行实际主进程、挂件渲染层和房间页代码，覆盖翻译、消息生命周期、发送错误、`widget.json` 兼容、演示、房间窗口和多窗口推送；`test/live.test.mjs` 覆盖 `fish.live`（轮询、气泡去重、接上看手机、推给房间页）。`test/growth.test.mjs` 覆盖养成（轮询、第一次只记不庆祝、同一个只庆祝一次、重启后不重复、状态条的内容和显示收起）。`lib/tray-icon.mjs` 保留原有托盘模板图标。
+`lib/room.mjs` 不依赖 Electron，负责消息时间戳判断、气泡截断、`fish.live` 的规整、新鲜度（`normalizeLive` / `activeLive`），以及养成的规整、状态条文字和「同一个里程碑只庆祝一次」（`normalizeGrowth` / `growthNews` / `celebrationText`）；`lib/life.mjs` 负责作息的规整和睡没睡的判断；`lib/ask.mjs` 决定她有事等你时说什么，`lib/bubble.mjs` 是两个窗口共用的气泡，一起由 `test/ask.test.mjs` 测。`test/room.test.mjs`、`test/life.test.mjs`、`test/interact.test.mjs` 测试这些边界；`test/animation.test.mjs` 和 `test/room3d-*.test.mjs` 使用 Test double（测试替身，在 `test/harness.mjs` 里：可控时钟、假 DOM、`BrowserWindow` 替身）执行实际主进程、挂件渲染层和房间页代码，覆盖翻译、消息生命周期、发送错误、`widget.json` 兼容、演示、房间窗口和多窗口推送；`test/live.test.mjs` 覆盖 `fish.live`（轮询、气泡去重、接上看手机、推给房间页）。`test/growth.test.mjs` 覆盖养成（轮询、第一次只记不庆祝、同一个只庆祝一次、重启后不重复、状态条的内容和显示收起）。`lib/tray-icon.mjs` 保留原有托盘模板图标。
 
 开发者工具里可调用 `showBubble('…')`、`hideBubble()`、`setFishState('sleep')`。
 
 ## 状态表
 
-挂件用这张表，房间按[活动同步](jiujiu-room3d.md#她跟着真的在做的事走)选动作。桥插件 `GET /desk-fish/status` 的响应经 `apps/widget/lib/state.mjs` 的 `mapStatus(json, prevNote, { seenLive })` 变成 `{ state, badge, bubble }`：
+挂件用这张表，房间按[活动同步](jiujiu-room3d.md#她跟着真的在做的事走)选动作。桥插件 `GET /desk-fish/status` 的响应经 `apps/widget/lib/state.mjs` 的 `mapStatus(json, prevNote, { seenLive, read })` 变成 `{ state, badge, bubble, ask? }`：
 
 | 条件 | 挂件状态 | 样子 |
 |---|---|---|
 | 拿不到（连不上、超时 5 秒、非 2xx、不是 JSON）、`ok !== true`、没有 `fish` 对象 | `offline` | 整体变灰、左上角断线插头 |
 | `fish.live` 还算数、不是 `idle`（下一节）：thinking / working / watching / drawing / researching / posting | `watch` | 抱着平板（**盖过** `fish.state`，`sleep` 也一样） |
 | `fish.live` 是 replying | `idle` | 看手机由 `fish:chat-incoming` 接上（见「跟她说话」） |
-| `fish.live` 是 waiting | `idle` + 角标 | 头顶"!"：在等你批准 / 回答 |
+| `fish.live` 是 waiting | `idle` + `ask` | 托腮摊手，头顶挂着一句话和一个按钮：在等你批准 / 回答 |
 | `fish.live` 是 error | `idle` | 气泡说一句「这一轮出错了」 |
 | `fish.state === 'sleep'` | `sleep` | 抱着小鲸鱼睡、zzz 往上飘 |
 | `fish.state` 是 `watching` 或 `busy` | `watch` | 抱着平板 |
 | `fish.state === 'awake'`（以及不认识的状态） | `idle` | 站着，身子轻轻地摇 |
-| `plans` 里有 `status: 'pending'` | 叠加 `wait` | 头顶红色"!"角标一跳一跳 |
+| `plans` 里有 `status: 'pending'`，你还没点过 | 叠加 `ask` | 头顶红色"!"，刚冒出来时跳几下。醒着时先说一遍 |
 | `fish.lastLog.note` 和上次弹过的不同（首尾空白不算） | 弹气泡 | 少女上方的白色气泡，6 秒后淡出 |
 | 主进程：翻译中 | `translate` | 坐在小桌前写字 |
 | 调试菜单切到开心 | `happy` | 举手欢呼 |
@@ -185,16 +185,34 @@ npx electron . --translate=/path/a.pdf --skip-translation
 
 ### 她此刻在干什么（`fish.live`）
 
-新的桥插件订阅 DSH 的会话事件，在 status 里多给一个 `fish.live = { phase, tool, detail, since, at }`（格式见 [bridge-api.md](bridge-api.md#fishlive实时状态)）。
+新的桥插件订阅 DSH 的会话事件，在 status 里多给一个 `fish.live = { phase, tool, detail, since, at, want? }`（格式见 [bridge-api.md](bridge-api.md#fishlive实时状态)）。
 `fish.state` 是看日志猜的（日志 10 分钟内 → busy / watching），`live` 是她这一刻真在干的活，所以新鲜的时候优先用它：
 
-- **新不新鲜**（`lib/room.mjs` 的 `activeLive`，主进程和房间页共用）：`idle`（回合结束）不算，交给 `fish.state`；thinking / error 要最后一条事件在 2 分钟内；跑工具和等你的阶段（DSH 跑工具时不发事件，调研、看视频、画图都要几分钟）认 30 分钟。主进程拿 status 自己的 `at` 比（两边都是 Windows 的钟），Mac 的钟快慢不影响。
+- **新不新鲜**（`lib/room.mjs` 的 `activeLive`，主进程和房间页共用）：`idle`（回合结束）不算，交给 `fish.state`；thinking / error 要最后一条事件在 2 分钟内；跑工具的阶段（DSH 跑工具时不发事件，调研、看视频、画图都要几分钟）认 30 分钟；等你批准或回答时你不点她就一直停着，认一整天。主进程拿 status 自己的 `at` 比（两边都是 Windows 的钟），Mac 的钟快慢不影响。
 - **表情**：上表。只用现有的表情和画面。她在干活就不显示睡觉（半夜被老大私信叫醒回话也算醒着）；回合一结束（`idle`）或 live 过期，`sleep` 照旧。
-- **气泡**：`detail`，只在 watching / drawing / researching / posting / waiting / error 时弹（「在看 BV1o1xC6DEAa」「在画：趴在书桌上睡着」「在调研：帮我装个 PDF 技能」），thinking / working 太碎不弹，replying 交给看手机和回复气泡。10 分钟内弹过的同一句不再弹（主进程记最近 8 句）；看手机时不插 live 的气泡（这次压下去的也算弹过了，免得过后补一句旧的）。
+- **气泡**：`detail`，只在 watching / drawing / researching / posting / error 时弹（「在看 BV1o1xC6DEAa」「在画：趴在书桌上睡着」「在调研：帮我装个 PDF 技能」），thinking / working 太碎不弹，replying 交给看手机和回复气泡，waiting 说的是下一节那句。10 分钟内弹过的同一句不再弹（主进程记最近 8 句）；看手机时不插 live 的气泡（这次压下去的也算弹过了，免得过后补一句旧的）。
 - **日志的 note**：live 用着的时候不弹，主进程也先不记它看过；她忙完（`idle`）再弹收工那句。
-- **托盘**：状态行下面多一句「现在：在看 BV1o1xC6DEAa」（没有 detail 就是「在想事情」这类）。
+- **托盘**：状态行下面多一句「现在：在看 BV1o1xC6DEAa」（没有 detail 就是「在想事情」这类）。她有事等你时换成那句话，点它和点按钮一样。
 - **房间**：live 并进 `fish:life` 推给房间页，用来判断她醒没醒，也给笔记本屏幕提供文字（见「她的作息」）。
 - 旧桥插件没有 `live`、订阅不上（status 里没有这个字段）时一切照旧。
+
+### 她有事等你
+
+头顶亮起「!」，或者她托着腮摊手，都是有事等你。是什么事、去哪儿点，由她自己说（`lib/ask.mjs`），不用去猜。
+
+| 什么事 | 她说 | 按钮 |
+|---|---|---|
+| DSH 停下来等你批准 | 老大，我想给你回话，等你点头～ | 去 DSH 点「允许一次」 |
+| 她在 DSH 里问了问题 | 老大，有件事想问你～ | 去 DSH 回答我 |
+| 有方案等你说装不装 | 「装个番茄钟提醒」我查好啦，装不装听你的～ | 回我「装」或「不装」，点了打开输入框 |
+
+- **想做什么**照 `live.want` 说（「改 日记.md」「去网上查：番茄钟」）。旧桥没有这个字段，就照工具名说一句笼统的，比如「改一个文件」。
+- **等你批准、回答**：气泡一直挂着，直到你在 DSH 里点了。她的回复或别的话插进来，说完再换回这句。按钮打开 DSH 的网页，气泡接着告诉你找左边标着「待审批」或「待回答」的那个会话。网页要登录过才打得开，打不开就去 Windows 的 DSH 窗口里点。挂件自己不能替你批准。
+- **方案**：醒着时说一遍，12 秒后收起，留着「!」。点过那句话就算你知道了，「!」不再为它亮，菜单里还写着有几个待确认。换了新方案再说。
+- 点气泡上的字是「知道了」，先收起来；点「!」再说一遍。
+- 气泡挂着时「!」收起来，她缩小到 85%，头不会被字挡住。
+- 等你批准时她托腮摊手问一遍，约 8 秒，然后照平常站 20 到 40 秒再问，不会一直招手。
+- 房间里也挂着批准和提问那两句，方案只在桌面上说，输入框在那边。
 
 优先级：调试菜单锁定的状态 > 主进程临时状态（translate / happy / 短暂 idle）> 轮询结果。锁定时房间页也只跟锁定的状态走（`fish:life` 推 `null`，不然作息会压过它：白天锁成 sleep 她还醒着）；恢复自动时把作息推回去（2026-11-10）。`offline` 的原因（例如 `HTTP 404（桥插件没装？）`、
 `连不上 127.0.0.1:57544（转发没开？）`）显示在托盘状态行和悬停提示里；睡觉时还会显示 `night.nextWakeText`。
@@ -263,7 +281,7 @@ tail -f ~/.desk-fish/logs/widget.log
 | 停掉旧的仓库模式服务 `com.lucian.desk-fish.widget`（在跑的话） | 它的 plist 改名为 `~/Library/LaunchAgents/com.lucian.desk-fish.widget.plist.disabled`，不再开机启动 |
 | 停掉在跑的 `com.lucian.desk-fish.widget.app` 和手动打开的啾啾 | 替换 .app 前先退出 |
 | `ditto` 复制 .app | `~/Applications/啾啾.app` |
-| 复制 `mac/launchd/com.lucian.desk-fish.widget.app.plist`（把模板中的用户目录换成当前 `$HOME`） | `~/Library/LaunchAgents/com.lucian.desk-fish.widget.app.plist`：RunAtLoad、KeepAlive（SuccessfulExit=false，自己点"退出"不会被拉起来；崩了会），日志 `~/.desk-fish/logs/widget.log` |
+| 复制 `mac/launchd/com.lucian.desk-fish.widget.app.plist`（把模板中的用户目录换成当前 `$HOME`） | `~/Library/LaunchAgents/com.lucian.desk-fish.widget.app.plist`：RunAtLoad、KeepAlive（SuccessfulExit=false，自己点"退出"不会被拉起来；崩了会）、ProcessType=Interactive（不写的话系统把她当后台任务，[动作会卡](jiujiu-live-widget.md#长期运行与资源占用)），日志 `~/.desk-fish/logs/widget.log` |
 | `launchctl bootstrap gui/$UID …` | 立刻启动，以后登录自动启动 |
 
 卸载：

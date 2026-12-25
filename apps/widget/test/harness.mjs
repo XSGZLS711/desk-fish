@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { resolveTranslatorUrl } from '../lib/translator-path.mjs'
+import * as asks from '../lib/ask.mjs'
 import * as room from '../lib/room.mjs'
 import * as shares from '../lib/shares.mjs'
 import { widgetDesk } from '../desktop3d/widget.mjs'
@@ -68,18 +69,22 @@ export function element() {
   }
 }
 
+/** 两个页面共用的气泡，用页面自己的假时钟。 */
+const withBubble = (context) => vm.runInContext(read('lib/bubble.mjs').replace(/^export /gm, ''), context)
+
 /**
  * 在 vm 里跑 renderer.js（挂件窗口，只有紧凑模式）。默认不画三维，要看画面就传真的 embedDesk 或替身。
  * @param {{ deskFactory?: Function }} options
  */
 export function renderer({ deskFactory = () => ({ onHead: () => false, touch() {} }) } = {}) {
   const time = clock()
-  const body = element(), fish = element(), bubble = element(), text = element()
+  const body = element(), fish = element(), bubble = element(), text = element(), go = element()
   fish.hidden = false // 真实 DOM 里 #fish 和 #bubble 不是 hidden；替身默认 hidden 是给输入框用的
   bubble.hidden = false
   const readyInfo = []
   const callbacks = {}
-  bubble.querySelector = () => text
+  bubble.querySelector = (name) => name === '.go' ? go : text
+  const answers = [] // window.fish.answer(go)：点了她等你的那句话
   const api = {
     onState: (cb) => { callbacks['fish:state'] = cb },
     onBubble: (cb) => { callbacks['fish:bubble'] = cb },
@@ -91,6 +96,7 @@ export function renderer({ deskFactory = () => ({ onHead: () => false, touch() {
     onProgress: () => { throw new Error('Renderer must not subscribe to fish:progress') },
     dragStart() { api.drags = (api.drags ?? 0) + 1 }, dragMove() {}, dragEnd() {}, openDsh() { api.opened = (api.opened ?? 0) + 1 },
     openRoom() { api.rooms = (api.rooms ?? 0) + 1 },
+    answer: (yes) => answers.push(yes),
   }
   const extra = Object.fromEntries(['chat-form', 'chat-input', 'chat-close', 'desk', 'still', 'stuck'].map(id => [id, element()]))
   const submit = element()
@@ -102,9 +108,10 @@ export function renderer({ deskFactory = () => ({ onHead: () => false, touch() {
     window: { fish: api, addEventListener(name, fn) { windowListeners[name] = fn } }, console, ...time,
     document: { body, getElementById: (id) => ({ fish, bubble, ...extra })[id], addEventListener(name, fn) { docListeners[name] = fn } },
   })
+  withBubble(context)
   vm.runInContext(read('renderer.js').replace(/^import .*$/gm, ''), context)
   return {
-    time, body, text, bubble, fish, api, extra, submit, callbacks, readyInfo, docListeners, windowListeners,
+    time, body, text, go, answers, bubble, fish, api, extra, submit, callbacks, readyInfo, docListeners, windowListeners,
     form: extra['chat-form'],
     send: (channel, payload) => callbacks[channel]?.(payload),
     run: (code) => vm.runInContext(code, context),
@@ -189,7 +196,7 @@ export function main(ui, argv = ['electron', '.'], { packaged = false, models = 
   const windows = browserWindowDouble(ui.send)
   const pdf = translationFiles()
   const context = vm.createContext({
-    ...room, ...life, Date, AbortSignal, JSON, Buffer, ...ui.time, console: { log: (...s) => logs.push(s.join(' ')), warn: (...s) => logs.push(s.join(' ')), error: (...s) => logs.push(s.join(' ')) },
+    ...room, ...life, ...asks, Date, AbortSignal, JSON, Buffer, ...ui.time, console: { log: (...s) => logs.push(s.join(' ')), warn: (...s) => logs.push(s.join(' ')), error: (...s) => logs.push(s.join(' ')) },
     BrowserWindow: windows.BrowserWindow,
     URL, path, fileURLToPath, AbortController, ...shares, resolveTranslatorUrl, os: { homedir: () => '/tmp' },
     fs: { ...pdf.fs, readFileSync }, writePdf: pdf.writePdf,
@@ -328,17 +335,19 @@ export function roomRenderer({ search = '', fish = {}, reduced = false, random =
     view.children = children
     for (const child of children) child.remove = () => { view.children = view.children.filter((el) => el !== child) }
   }
-  const text = element(), task = element()
-  els.bubble.querySelector = () => text
+  const text = element(), task = element(), go = element()
+  els.bubble.querySelector = (name) => name === '.go' ? go : text
   els['laptop-screen'].querySelector = () => task
   const callbacks = {}
   const interactions = [] // window.fish.interact(kind) 报上来的互动
+  const answers = [] // window.fish.answer(go)：点了她等你的那句话
   let ready = 0
   const api = fish === null ? null : {
     ...Object.fromEntries(['State', 'Bubble', 'ChatIncoming', 'ChatReply', 'TranslateDone', 'Growth', 'Life', 'RoomSound'].map((name) => [`on${name}`, (cb) => { callbacks[name] = cb }])),
     roomReady: () => { ready++ },
     roomConfig: async () => ({ packaged: true, has3d: true }),
     interact: (kind) => interactions.push(kind),
+    answer: (yes) => answers.push(yes),
     ...fish,
   }
   const media = Object.assign(element(), { matches: reduced })
@@ -363,9 +372,10 @@ export function roomRenderer({ search = '', fish = {}, reduced = false, random =
   const controller = read('room3d/controller.mjs').replace(/^export /gm, '')
     .replaceAll('import.meta.url', JSON.stringify(new URL('../room3d/controller.mjs', import.meta.url).href))
   vm.runInContext(`var bindRoom = (() => {\n${controller}\nreturn options => bindRoom(options, createStage)\n})()`, context)
+  withBubble(context)
   vm.runInContext(read('room/room.js').replace(/^import \{[\s\S]*?\} from '[^']+'\n/gm, ''), context)
   return {
-    time, els, text, task, api, media, callbacks, windowListeners, interactions, view,
+    time, els, text, go, answers, task, api, media, callbacks, windowListeners, interactions, view,
     stage: els.stage, bubble: els.bubble, growth: els.growth, caption: els['room3d-caption'], notice: els['room3d-notice'],
     ready: () => ready,
     demo: () => context.window.roomDemo,

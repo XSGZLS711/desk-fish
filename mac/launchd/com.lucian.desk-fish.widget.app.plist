@@ -15,6 +15,9 @@
     <key>PATH</key>
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
   </dict>
+  <!-- 不写这一项，系统会把她当后台任务压低优先级，每个定时都晚几十毫秒，动作一卡一卡的。写上才和平常打开的应用一样。 -->
+  <key>ProcessType</key>
+  <string>Interactive</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

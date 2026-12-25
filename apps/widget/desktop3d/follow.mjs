@@ -9,7 +9,9 @@ const stamp = value => typeof value === 'string' ? Date.parse(value) : NaN
 const minute = t => Math.floor(t / CHAT_CLOCK_SLACK_MS) * CHAT_CLOCK_SLACK_MS
 
 // 一次翻评论可能只有五秒。只在连续思考、浏览、读写期间加快采样，休息或离线回到五秒。
+// 等你批准时两秒看一次：你点了她很快就接着做，又不为可能很长的等待每秒去问。
 export function statusInterval(live) {
+  if (live?.phase === 'waiting') return 2000
   return ['thinking', 'watching', 'replying', 'posting'].includes(live?.phase) ? 1000 : 5000
 }
 

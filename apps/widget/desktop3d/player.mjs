@@ -26,7 +26,10 @@ function sample(name) {
   return null
 }
 
-export function player(initial, { random } = {}) {
+// 等你确认时托着腮招一次手要这么久。
+const ASKING = 8.3
+
+export function player(initial, { random = Math.random } = {}) {
   // 闲着时隔一到三分钟来一个小动作。solo 是右键菜单点名要看的那一个，站稳后马上开始。
   const small = idler(random)
   let solo = isSmall(initial) ? initial : null
@@ -39,6 +42,9 @@ export function player(initial, { random } = {}) {
   let previous, changed, afterWake, blend = .56, settling = 0
   let route, target, elapsed, arriving, replayOnReturn, beat, tap = Infinity, notified = false
   let leftover, parted = Infinity, returned = Infinity
+  // 等你确认时问过一遍，照平常站这么多秒再问。你可能好一会儿才来，她不能一直招手。零是正在问。
+  let rest = 0
+  const standing = () => activity === 'idle' || rest > 0
   // ahead 只在睡熟以后用，看稍后的样子。
   function state(ahead = 0) {
     if (route) return route.frame(elapsed, arriving, beat)
@@ -56,10 +62,10 @@ export function player(initial, { random } = {}) {
   function poseOf(last, seconds) { return typeof last === 'function' ? last(seconds) : last }
   // 空手的几段从此刻起 k 秒后的姿势。先记下各个时间，随后时钟归零也能接着算。
   function onward() {
-    const at = time, tapped = touched, now = small.now, name = activity, from = phase
+    const at = time, tapped = touched, now = small.now, name = activity, from = phase, idle = standing()
     const last = previous, since = time - changed, span = blend
     return k => {
-      const p = name === 'idle' ? idleMotion(at, tapped, now, k) : motion(at + k, tapped, name, 0, from)
+      const p = idle ? idleMotion(at, tapped, now, k) : motion(at + k, tapped, name, 0, from)
       return last ? between(poseOf(last, since + k), p, smooth((since + k) / span)) : p
     }
   }
@@ -70,9 +76,14 @@ export function player(initial, { random } = {}) {
     const pose = onward()
     return activity === 'celebrate' ? pose : seconds => pose(.18 * (1 - Math.exp(-seconds / .18)))
   }
+  // 正要眨眼或正在眨。这时换姿势，眼睛会半闭着停一会儿，像没睡醒。笑眯了眼不算。
+  function blinking() {
+    const pose = onward()
+    return [0, .18].some(k => { const p = pose(k); return p.close - p.delight > .05 })
+  }
   // 漫画符号按这段活动自己的时间冒出来。先记下此刻的各个时间，换动作以后没散的几个照原来的路接着走，同时淡掉。
   function symbols() {
-    const name = activity, tap = time - touched, act = name === 'idle' ? small.now.act : null
+    const name = standing() ? 'idle' : activity, tap = time - touched, act = name === 'idle' ? small.now.act : null
     const at = sceneOf(name) === 'translate' ? penTime(time, touched, stopped) : time
     return k => marksAt(name, at + k, { tap: tap + k, act: act && { ...act, t: act.t + k } })
   }
@@ -116,6 +127,7 @@ export function player(initial, { random } = {}) {
     }
     const kind = sceneOf(activity)
     small.reset()
+    rest = 0
     notified = false
     blend = kind === 'translate' ? 1.3 : kind === 'quiet' ? .95 : kind === 'phone' ? .69 : .56
     settling = 0
@@ -157,6 +169,7 @@ export function player(initial, { random } = {}) {
         elapsed -= route.duration
         activity = target
         small.reset()
+        rest = 0
         phase = stopped = time = settling = 0
         touched = -Infinity
         previous = null
@@ -176,9 +189,16 @@ export function player(initial, { random } = {}) {
     }
     time += dt
     if (time - changed >= blend) previous = null
-    if (activity === 'idle') {
+    if (standing()) {
       if (solo && !previous) { small.start(solo); solo = null }
-      else small.advance(dt, cue < 0 || cue >= (demo ?? reel).length)
+      else small.advance(dt, !rest && (cue < 0 || cue >= (demo ?? reel).length))
+    }
+    // 问和歇之间换过去时，你刚点她引出的回应接着做完。
+    if (activity === 'confirm' && cue < 0 && time >= (rest || ASKING) && !blinking()) {
+      const wait = rest ? 0 : 20 + 20 * random(), tapped = touched - time
+      change('confirm', true)
+      rest = wait
+      touched = tapped
     }
     if (afterWake !== undefined && time >= AWAKE_AT) {
       change(afterWake)
@@ -370,10 +390,8 @@ export function player(initial, { random } = {}) {
     get fps() {
       if (busy()) return 30
       if (asleep()) return calm() ? 20 : 30
-      if (activity === 'idle' && small.act) return 30
-      if (activity === 'idle') return small.pace
+      if (standing()) return small.act ? 30 : small.pace
       if (activity === 'celebrate' && time > 3.42) return 12
-      if (['browse', 'view', 'subtitles', 'comments', 'confirm'].includes(activity)) return 15
       return 30
     },
     // 睡着时隔多少秒真画一张就够，中间的从前后两张叠出来。零是每一张都要真画。

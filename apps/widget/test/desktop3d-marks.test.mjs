@@ -87,7 +87,7 @@ test('做任务时，符号和表情是同一拍：长到最大时脸上正有�
   }
 })
 
-test('会一直循环的活动不是每一轮都冒符号。等你确认时问号常在，睡着时 z 一个接一个', () => {
+test('会一直循环的活动不是每一轮都冒符号。等你确认时问一遍歇一会儿，睡着时 z 一个接一个', () => {
   const share = (activity, length) => {
     let shown = 0
     run(start(activity), length, p => { if (p.marks.length) shown++ })
@@ -97,7 +97,9 @@ test('会一直循环的活动不是每一轮都冒符号。等你确认时问�
     const part = share(activity, 84)
     assert.ok(part > .02 && part < .2, `${activity} 有 ${part} 的时间挂着符号`)
   }
-  assert.ok(share('confirm', 58) > .5 && share('sleep', 30) > .95)
+  const asking = share('confirm', 180)
+  assert.ok(asking > .1 && asking < .25, `等你确认时有 ${asking} 的时间挂着问号`)
+  assert.ok(share('sleep', 30) > .95)
   for (const activity of ['reply', 'subtitles', 'comments', 'comment']) assert.equal(share(activity, 20), 0, activity)
 })
 

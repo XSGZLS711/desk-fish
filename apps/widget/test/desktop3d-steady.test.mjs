@@ -89,7 +89,9 @@ test('状态没变时不重建托盘、不反复推送。新开的房间和重�
   pending.plans.push({ status: 'pending' })
   await poll(pending)
   assert.match(menus.at(-1)[0].label, /2 个方案待确认/)
-  assert.equal(states(room).length, 2, '只有数量变了，角标仍然一样')
+  assert.equal(states(room).length, 3, '她要说的话变了')
+  await poll(pending)
+  assert.equal(states(room).length, 3, '话没变就不再推')
 })
 
 test('托盘上的分享标签不变也要换到新视频，旧点击和过期点击都失效', async t => {

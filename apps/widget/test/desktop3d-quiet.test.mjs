@@ -654,6 +654,28 @@ test('托腮、举手、挥手时随时切换，掌心不会突然翻面，手�
   }
 })
 
+test('等你确认时问完放下手、站一会儿再抬手，两手前后都接得上。换的时候正好被点到也一样', () => {
+  // 被点到时两手本来就会往外一弹，那一下快一些。
+  for (const [tap, most] of [[Infinity, .2], [8.1, .33]]) {
+    const show = player('confirm', { random: () => 0 })
+    let hands, asked = 0
+    for (let i = 0; i < 40 * 30; i++) {
+      if (i / 30 >= tap && i / 30 < tap + 1 / 30) show.touch()
+      show.advance(1 / 30)
+      pose(show.clock, show.frame())
+      const now = ['L', 'R'].map(side => ({ side, q: angle('Hand' + side), v: point('Middle03' + side) }))
+      now.forEach(({ side, q, v }, k) => {
+        if (!hands) return
+        assert.ok(q.angleTo(hands[k].q) < Math.PI / 6, `${side} 翻腕，第 ${(i / 30).toFixed(2)} 秒`)
+        assert.ok(v.distanceTo(hands[k].v) < most, `${side} 跳手，第 ${(i / 30).toFixed(2)} 秒`)
+      })
+      if (i > 28 * 30) asked = Math.max(asked, show.frame().cheek)
+      hands = now
+    }
+    assert.ok(asked > .9, '歇完又问了一遍')
+  }
+})
+
 test('18 欢呼和点按叠加时，头顶呆毛不越界，双手从鬓发外侧经过', () => {
   const camera = new OrthographicCamera(-3, 3, 3.6, -3.6, .1, 50)
   camera.position.set(6.9, 2.2, 19)

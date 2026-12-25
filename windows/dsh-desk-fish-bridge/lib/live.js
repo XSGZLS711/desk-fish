@@ -1,12 +1,13 @@
 /**
  * 桥的实时状态（status 里的 fish.live）：订阅 DSH 的 session/event，只看鱼的会话，把事件折叠成她此刻在干什么。
  *
- *   fish.live = { phase, tool, detail, since, at }
+ *   fish.live = { phase, tool, detail, since, at, want? }
  *     phase  thinking / working / watching / drawing / researching / replying / posting / waiting / error / idle（LIVE_PHASES）
  *     tool   在跑的东西：'bili.mjs debrief'、'draw.mjs'、'claude-task.mjs research'、'read'、'pwsh'…；没有为 null
  *     detail 一句短中文（「在看 BV1o1xC6DEAa」「在画：趴在书桌上睡着」）；路径只留文件名，token / cookie / key 打码
  *     since  这个 phase + detail 从什么时候开始（ISO）
  *     at     最后一次见到鱼的会话事件的时间（ISO）
+ *     want   只在等批准时有：她想做的事（「给老大发私信」「改 日记.md」），挂件照着跟老大说
  *
  * 做法改写自 PC2005-cloud/dsh-pet（MIT，Copyright (c) 2026 PC2005-cloud，v0.4.5，commit 29a5af5）：
  *   dsh-pet/src/host/plugin/session-watch.ts —— ctx.on('session/event', (session, event) => …)、在途调用记账
@@ -311,13 +312,19 @@ function callIdOf(event) {
   return typeof raw === 'string' && raw ? raw : null
 }
 
+/** 「在改 日记.md」→「改 日记.md」，「在网上查：…」→「去网上查：…」：批准以后她要做的事 */
+function wantOf(detail) {
+  if (detail === '在写回复') return '给老大回话'
+  return detail?.replace(/^在(?=网上| B 站)/, '去').replace(/^在/, '')
+}
+
 /** 当前该显示什么：等审批 > 在跑的工具（最后开始的那个；问问题算等待）> 回合里就是在想 > 回合结束后的 idle / error */
 export function liveView(state) {
   if (!state) return null
   const base = { since: state.since, at: state.at }
   if (!state.open) return { phase: state.ended?.phase ?? 'idle', tool: null, detail: state.ended?.detail ?? null, ...base }
   const ask = state.approvals.at(-1)
-  if (ask) return { phase: 'waiting', tool: ask.tool, detail: ask.tool ? `在等你批准（${clip(ask.tool, SNIPPET_MAX)}）` : '在等你批准', ...base }
+  if (ask) return { phase: 'waiting', tool: ask.tool, detail: ask.tool ? `在等你批准（${clip(ask.tool, SNIPPET_MAX)}）` : '在等你批准', ...(ask.want && { want: ask.want }), ...base }
   const shown = state.calls.filter((c) => c.phase)
   const waiting = shown.find((c) => c.phase === 'waiting')
   const c = waiting ?? shown.at(-1)
@@ -368,7 +375,7 @@ export function reduceLive(state, event, now = Date.now()) {
     case 'approval/asked': {
       opened()
       const call = next.calls.find((c) => c.id === d.callId)
-      next.approvals = [...next.approvals, { id: String(d.id ?? ''), tool: call?.tool ?? str(d.toolName) }]
+      next.approvals = [...next.approvals, { id: String(d.id ?? ''), tool: call?.tool ?? str(d.toolName), want: wantOf(call?.detail) }]
       break
     }
     case 'approval/decided':

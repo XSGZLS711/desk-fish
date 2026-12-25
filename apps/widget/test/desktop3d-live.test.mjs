@@ -50,9 +50,10 @@ test('同一封挂件信让出平板，写完后不为删信再读一次。快�
   }
 })
 
-test('读写和思考时加快采样，空闲、离线、报错及长时间等待恢复五秒', () => {
+test('读写和思考时加快采样，等你批准时两秒，空闲、离线、报错及长时间干活恢复五秒', () => {
   for (const phase of ['thinking','watching','replying','posting']) assert.equal(statusInterval({ phase }), 1000)
-  for (const phase of ['idle','waiting','error','researching']) assert.equal(statusInterval({ phase }), 5000)
+  assert.equal(statusInterval({ phase: 'waiting' }), 2000)
+  for (const phase of ['idle','error','researching']) assert.equal(statusInterval({ phase }), 5000)
   assert.equal(statusInterval(null), 5000)
 })
 
