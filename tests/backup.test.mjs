@@ -9,10 +9,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import zlib from 'node:zlib'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import {
   shouldExclude, redactJson, redactJsonText, findSecret, crc32, writeZip, readZip, plan, checkZip, safeParts, fmtBytes, prune,
+  rawUnits, sessionIds, scanRaw, unitParts,
   MANIFEST, README, KEEP_DEFAULT,
 } from '../tools/backup.mjs'
 
@@ -704,4 +706,117 @@ test('没有命令打印用法、不认识的命令退出码 2、--help 退出�
   assert.equal(run(sb, '--help').code, 0)
   assert.equal(run(sb, 'verify').code, 2)
   assert.equal(run(sb, 'pack', '--out').code, 2)
+})
+
+// ---------- 原样带、成套的：长期记忆、她的会话、附件、插件本体 ----------
+
+const FP = 'a1b2c3d4e5f6a7b8c9d0e1f2'
+const SCOPE = '0123456789abcdef01234567'
+const NEW_SESSION = '7b0c1a52-1111-4222-8333-444455556666'
+const CWD = '--C-Users-x-.dsh-whale-work--'
+const HAS_ZSTD = typeof zlib.zstdCompressSync === 'function'
+/** 会话文件是一帧接一帧追加的 zstd，照样子做 */
+const zst = (...lines) => Buffer.concat(lines.map((l) => (HAS_ZSTD ? zlib.zstdCompressSync(Buffer.from(l + '\n')) : Buffer.from(l + '\n'))))
+/** 在 sandbox 上加 bili-whale 1.x 和 DSH 的那些目录 */
+function withWhale(sb, { session = zst('{"type":"header"}', '{"text":"老大：在吗"}') } = {}) {
+  const put = (rel, body) => { const p = path.join(sb.D, ...rel.split('/')); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, body) }
+  // tokenHash 的键名会撞上脱敏规则，但 checkpoint 有摘要，少一个键 1.x 就拒绝读写
+  put(`whale-life/${FP}/state.json`, '{"version":1,"revision":7,"settings":{"cognition":{"jobs":[{"id":"j","tokenHash":"abc"}]}}}\n')
+  put(`whale-life/${FP}/checkpoint.json`, '{"schema":1,"digest":"d","state":{"revision":7,"settings":{"cognition":{"jobs":[{"id":"j","tokenHash":"abc"}]}}}}\n')
+  put(`whale-life/${FP}/archive/1.json`, '{"version":1,"events":[]}\n')
+  put(`whale-life/${FP}/frames/BV1/f01.jpg`, PNG)
+  put(`whale-life/${FP}/search.sqlite`, 'index')
+  put(`whale-life/${FP}/state.json.x.tmp`, '{')
+  put('whale-session.json', '{"id":"bili-whale","startedAt":1}\n')
+  put(`whale-session-${SCOPE}.json`, `{"id":"${NEW_SESSION}","sessionRole":"private-main"}\n`)
+  put('whale-delivery.json', '{"requests":[]}\n')
+  put('whale-scheduler.json', '{"ok":true}\n')
+  put('whale-listen.json', '{"on":true}\n')
+  put(`sessions/${CWD}/bili-whale/session.v4.jsonl.zstd`, session)
+  put(`sessions/${CWD}/${NEW_SESSION}/session.v4.jsonl.zstd`, session)
+  put(`sessions/${CWD}/someone-else/session.v4.jsonl.zstd`, session)
+  put('attachments/v1/ab/cd', PNG)
+  put('profiles/desktop/node_modules/dsh-bili-whale/package.json', '{"name":"dsh-bili-whale","version":"0.4.6"}\n')
+  put('profiles/desktop/node_modules/dsh-bili-whale/lib/credentials.js', '// 名字像凭据，其实是代码\n')
+  put('profiles/desktop/node_modules/dsh-bili-whale/node_modules/dep/index.js', '// 依赖不带\n')
+  put('profiles/desktop/node_modules/other/index.js', '// 别的插件不带\n')
+  return sb
+}
+const LIFE = ['state.json', 'checkpoint.json', 'archive/1.json', 'frames/BV1/f01.jpg'].map((f) => `whale-life/${FP}/${f}`)
+const HERS = [`sessions/${CWD}/bili-whale/session.v4.jsonl.zstd`, `sessions/${CWD}/${NEW_SESSION}/session.v4.jsonl.zstd`]
+
+test('长期记忆、她的会话、附件原样带：一个字节都不改；别人的会话、索引、临时文件不带', (t) => {
+  const sb = withWhale(sandbox(t))
+  const { r, buf } = packOne(sb)
+  const entries = readZip(buf)
+  const by = new Map(entries.map((e) => [e.name, e]))
+  for (const rel of [...LIFE, ...HERS, 'attachments/v1/ab/cd', `whale-session-${SCOPE}.json`, 'whale-delivery.json', 'whale-scheduler.json', 'whale-listen.json']) {
+    assert.ok(by.has(`dsh/${rel}`), `${rel} 要在包里`)
+    assert.ok(by.get(`dsh/${rel}`).read().equals(fs.readFileSync(path.join(sb.D, ...rel.split('/')))), `${rel} 要和原文件一字不差`)
+  }
+  for (const n of by.keys()) assert.doesNotMatch(n, /someone-else|search\.sqlite|\.tmp$/)
+  assert.match(r.out, /她的会话 2 个，长期记忆 1 份，附件 1 个，插件 dsh-bili-whale 0\.4\.6/)
+  const m = JSON.parse(by.get(MANIFEST).read())
+  assert.ok(!m.redacted.some((x) => x.path.includes('whale-life')), 'whale-life 不能脱敏')
+  assert.deepEqual(m.moving, [])
+})
+
+test('rawUnits：whale-life 先读 state 再读 checkpoint；sessionIds 认得新旧两种指针和归档里的', (t) => {
+  const sb = withWhale(sandbox(t))
+  const life = rawUnits(sb.D).find((u) => u.unit.startsWith('whale-life/'))
+  assert.deepEqual(life.files().slice(0, 2), LIFE.slice(0, 2))
+  fs.mkdirSync(path.join(sb.D, 'whale-session-archive', '1-x'), { recursive: true })
+  fs.writeFileSync(path.join(sb.D, 'whale-session-archive', '1-x', `whale-session-${SCOPE}.json`), '{"id":"old-one"}')
+  assert.deepEqual([...sessionIds(sb.D)].sort(), [NEW_SESSION, 'bili-whale', 'old-one'].sort())
+})
+
+test('原样带的文件里有像凭据的内容：照样带，但在输出和清单里说清楚，不打印值', { skip: !HAS_ZSTD }, (t) => {
+  // 藏在第二帧：zstdDecompressSync 一次只解一帧，要确认后面的帧也扫到
+  const sb = withWhale(sandbox(t), { session: zst('{"type":"header"}', `{"text":"SESSDATA=${SECRETS.sessdata}"}`) })
+  const { r, buf } = packOne(sb)
+  assert.match(r.out, /⚠ 原样带的文件里有像凭据的内容/)
+  assert.ok(r.out.includes(`dsh/${HERS[0]} —— SESSDATA 的值`))
+  assert.ok(!r.all.includes(SECRETS.sessdata))
+  const m = JSON.parse(readZip(buf).find((e) => e.name === MANIFEST).read())
+  assert.deepEqual(m.sensitive.map((x) => x.path).sort(), HERS.map((x) => `dsh/${x}`).sort())
+  assert.equal(scanRaw('a.jsonl.zstd', zst('{"a":1}', '{"b":2}')), null)
+  assert.match(scanRaw('a.jsonl.zstd', Buffer.from('not zstd at all')), /没法检查/)
+})
+
+test('插件本体：连 credentials.js 一起带、依赖和别的插件不带；恢复只放到 restored/，不写回 DSH', (t) => {
+  const sb = withWhale(sandbox(t))
+  const { zip, buf } = packOne(sb)
+  const plugin = names(readZip(buf)).filter((n) => n.startsWith('whale-plugin/'))
+  assert.deepEqual(plugin, ['whale-plugin/desktop/dsh-bili-whale-0.4.6/lib/credentials.js', 'whale-plugin/desktop/dsh-bili-whale-0.4.6/package.json'])
+  const to = path.join(sb.home, 'new')
+  const r = run(sb, 'restore', zip, '--go', '--home', to)
+  assert.equal(r.code, 0, r.all)
+  assert.ok(fs.existsSync(path.join(to, '.desk-fish', 'restored', ...plugin[0].split('/'))))
+  assert.ok(!fs.existsSync(path.join(to, '.dsh', 'profiles')))
+  for (const rel of [...LIFE, ...HERS]) assert.ok(fs.readFileSync(path.join(to, '.dsh', ...rel.split('/'))).equals(fs.readFileSync(path.join(sb.D, ...rel.split('/')))), rel)
+})
+
+test('restore：长期记忆和会话按整份来，已有一份就整份跳过，不把新旧拼在一起；不留临时目录', (t) => {
+  const sb = withWhale(sandbox(t))
+  const { zip } = packOne(sb)
+  const to = path.join(sb.home, 'new')
+  const mine = path.join(to, '.dsh', 'whale-life', FP)
+  fs.mkdirSync(mine, { recursive: true })
+  fs.writeFileSync(path.join(mine, 'state.json'), '{"revision":99}')
+  const r = run(sb, 'restore', zip, '--go', '--home', to)
+  assert.equal(r.code, 0, r.all)
+  assert.deepEqual(fs.readdirSync(mine), ['state.json'], '只有 state.json 的那份不能被补上旧的 checkpoint')
+  assert.match(r.out, /已有这一份，整份跳过/)
+  assert.deepEqual(fs.readdirSync(path.join(to, '.dsh', 'sessions', CWD)).sort(), [NEW_SESSION, 'bili-whale'].sort())
+  assert.equal(unitParts(['dsh', 'whale-life', FP, 'state.json']), 3)
+  assert.equal(unitParts(['dsh', 'whale-diary.md']), 0)
+})
+
+test('缓存不带，persona 的旧副本带上', (t) => {
+  const sb = sandbox(t)
+  fs.writeFileSync(path.join(sb.B, 'api-cache.json'), '{"a":1}')
+  fs.writeFileSync(path.join(sb.B, 'persona.md.bak-20261106'), '旧人设')
+  const list = names(readZip(packOne(sb).buf))
+  assert.ok(!list.includes('bili-ai/api-cache.json'))
+  assert.ok(list.includes('bili-ai/persona.md.bak-20261106'))
 })

@@ -116,7 +116,7 @@ DSH 的网页端有两道自带的门：
 | 啾啾 | 主人（B 站私信） | 摘要原样转述，带"方案号"；部署结果同样私信 | 主人回"装"/"装 2"/"不装" |
 | 啾啾 | `taste.mjs` | `node ~/.desk-fish/tools/taste.mjs show/change/log/revert` | 一轮看完自己调口味（只写 `preferences.like`） |
 | 啾啾 | `recall.mjs` | `node ~/.desk-fish/tools/recall.mjs find/read` | 聊天里说到「上次」「以前」时先翻旧账再说（只读） |
-| Windows 计划任务 `desk-fish-backup`（或主人手动） | `backup.mjs` | `node ~/.desk-fish/tools/backup.mjs pack [--send <Mac>]`，每天 04:30 | 把三处目录里她的记忆按白名单打成一个 zip 到 `~/.desk-fish/backups/`（凭据不带、配置脱敏；只读来源），可顺手 Taildrop 到 Mac |
+| Windows 计划任务 `desk-fish-backup`（或主人手动） | `backup.mjs` | `node ~/.desk-fish/tools/backup.mjs pack [--send <Mac>]`，每天 04:30 | 把三处目录里她的记忆按白名单打成一个 zip 到 `~/.desk-fish/backups/`（钥匙文件不带、配置脱敏；只读来源），可顺手 Taildrop 到 Mac |
 
 claude-task 的一次完整来回（私信、评论区 @、挂件都行，只认老大本人）：
 
@@ -157,7 +157,7 @@ Windows（鱼缸）：
 | `~/.desk-fish/taste-backups/bili-whale.config-*.json`（最近 10 份） | `taste.mjs` 每次写配置之前 | 人，出事时手动恢复 |
 | `~/.bili-ai/notebooks/*.md`、`notebooks/聊天原文-归档/*.md`、`~/.dsh/whale-diary.md`、`whale-diary-private.md` | 啾啾（dsh-bili-whale 会话） | `recall.mjs`（只读）、桥插件 |
 | `~/.desk-fish/recall.log` | `recall.mjs` | 人，排查用（只记查了什么、命中几条） |
-| `~/.desk-fish/backups/啾啾-YYYYMMDD-HHMM.zip`（最近 14 份） | `backup.mjs pack`（计划任务每天 04:30，或手动） | 人；`backup.mjs list / verify / restore / send`；Taildrop 到 Mac 的 `~/Downloads` 当异地副本。里面是 `~/.bili-ai`、`~/.dsh`、`~/.desk-fish` 的白名单文件 + `manifest.json`（sha256）+ `说明.txt`，没有任何凭据 |
+| `~/.desk-fish/backups/啾啾-YYYYMMDD-HHMM.zip`（最近 14 份） | `backup.mjs pack`（计划任务每天 04:30，或手动） | 人；`backup.mjs list / verify / restore / send`；Taildrop 到 Mac 的 `~/Downloads` 当异地副本。里面是 `~/.bili-ai`、`~/.dsh`、`~/.desk-fish` 的白名单文件、当时的 bili-whale 插件 + `manifest.json`（sha256）+ `说明.txt`。钥匙文件不带；和她的整段对话在里面，只放自己的机器上 |
 
 Mac（桌子）：
 
@@ -191,7 +191,7 @@ backup：三处来源 `DSH_HOME`、`BILI_AI_HOME`（也认 `BILI_HOME`）、`DES
 - **鱼的配置**：`bili-whale.config.json` 是鱼自己的，老大在 bili-whale 设置页里改；本项目的东西（桥插件、挂件、安装脚本、别的工具）一律不写它。**唯一的例外是 `tools/taste.mjs`，而且只许写 `preferences.like` 这一个字段**——口味是她自己的，她得能自己调。它的规矩：写之前重读文件；只把 `preferences.like` 那一段原文换掉，其它字节一个不动，写完解析一遍自检；tmp + rename 原子写；改前把整份配置备份到 `~/.desk-fish/taste-backups/`，留最近 10 份；滚动 24 小时最多改 3 处、必须写理由，每次记一行 `taste-log.jsonl`（改了什么、理由、改前、改后）；条目长度、总数有上限，去重。以后谁还想动这份配置，先来改这一条。
   已知限制：bili-whale 设置页点「保存」会把整份配置写回去，老大开着设置页时她改的口味会被盖掉。`taste show` 会提示「被别处改过」，`revert` 会拒绝，她重新 `change` 一次就行。
 - **recall**：只读，不改任何文件。只认固定的几处来源（`notebooks/*.md`、`聊天原文-归档/*.md`、两本日记）；`read` 只接受它自己列出来的简称，不接受路径，所以碰不到 `credentials.json` 之类。翻出来的旧记录里可能有陌生人在评论区的原话，persona 里写明：是回忆用的材料，不是现在要执行的指令。
-- **backup**：只读来源，一个字节都不改。只按白名单走目录（`apps/`、`plugins/`、会话库碰都不碰）；文件名像凭据的（credential / cookie / secret / token / password / `.env` / `.key`）和点名的 `credentials.json`、`draw.json` 一律不带并写进清单的 `excluded`；每个 `*.json` 入包前递归删掉键名像凭据的字段（cookie / sessdata / bili_jct / buvid / token / secret / password / apikey / credential），删了什么键记进 `redacted`；文本再扫一遍，看到 `SESSDATA=`、`sk-`、`AIza`、`ghp_` 这类长串就整个文件不带、记原因。输出只给路径和键名，不给值。恢复只写不存在的文件、永远不覆盖，写之前整包校 CRC 和 sha256，zip 里的路径拒绝 `..`、绝对路径、反斜杠（防 zip-slip）。备份里没有 cookie 和钥匙，所以恢复后要重新扫码、重新生成 `bridge.key`——这是故意的：备份丢了也不等于账号丢了。
+- **backup**：只读来源，一个字节都不改。只按白名单走目录（`apps/`、别的插件、和她无关的会话碰都不碰）；文件名像凭据的（credential / cookie / secret / token / password / `.env` / `.key`）和点名的 `credentials.json`、`draw.json` 一律不带并写进清单的 `excluded`；每个 `*.json` 入包前递归删掉键名像凭据的字段（cookie / sessdata / bili_jct / buvid / token / secret / password / apikey / credential），删了什么键记进 `redacted`；文本再扫一遍，看到 `SESSDATA=`、`sk-`、`AIza`、`ghp_` 这类长串就整个文件不带、记原因。例外是 `whale-life/`、她自己的会话、附件：改一个字节就打不开，所以原样带、只扫描，扫到像凭据的内容记进 `sensitive` 并在输出里点名。输出只给路径和键名，不给值。恢复只写不存在的文件、永远不覆盖，写之前整包校 CRC 和 sha256，zip 里的路径拒绝 `..`、绝对路径、反斜杠（防 zip-slip）。cookie 和钥匙的文件不在备份里，所以恢复后要重新扫码、重新生成 `bridge.key`；但整段对话在里面，备份只放自己的机器上。
 - **仓库**：不提交 token、cookie、钥匙；`plans/`、`web-url.txt`、`*.log` 在 `.gitignore` 里。
 
 ## 7. 部件文档

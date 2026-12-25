@@ -16,17 +16,22 @@
  *                                        Windows 上建每天的计划任务（schtasks，任务名 desk-fish-backup）；默认只打印命令
  *   node backup.mjs doctor               三处目录在不在、会带多少、会排除 / 脱敏什么、已有几份备份；不写任何东西
  *
- * 带什么（白名单，只读，原文件一个字节都不改；zip 里按来源分三个顶层目录）：
- *   bili-ai/    $BILI_AI_HOME（也认 BILI_HOME，默认 ~/.bili-ai）：persona.md、notebooks/**、quota.json、dynamic-log.json、
- *               dm-await-state.json，以及顶层其它 *.md / *.json / *.jsonl。永远不带 credentials.json（B 站 cookie）。
- *   dsh/        $DSH_HOME（默认 ~/.dsh）：whale-diary.md、whale-diary-private.md、whale-log.jsonl、whale-night.json、
- *               whale-session.json、whale-work/**（只要 *.txt / *.md，不要图片视频）、shots/subs/*.txt，
- *               以及 bili-whale.config.json 的脱敏副本。不带 DSH 自己的会话库、插件目录。
- *   desk-fish/  $DESK_FISH_HOME（默认 ~/.desk-fish）：growth.json、plans/*.json、draw.log、taste-log.jsonl、
+ * 带什么（白名单，只读，原文件一个字节都不改；zip 里按来源分顶层目录）：
+ *   bili-ai/    $BILI_AI_HOME（也认 BILI_HOME，默认 ~/.bili-ai）：persona.md 和它的旧副本、notebooks/**、notebooks-backup/**、
+ *               stickers/**、ai-share/**、tools/** 里的脚本，以及顶层其它 *.md / *.json / *.jsonl / *.mjs（缓存除外）。
+ *               永远不带 credentials.json（B 站 cookie）。
+ *   dsh/        $DSH_HOME（默认 ~/.dsh）：顶层的 whale-*.md / .json / .jsonl（日记、作息、会话指针；1.x 的 whale-session-*、
+ *               whale-delivery、whale-scheduler 也在内）、whale-session-archive/、whale-work/**（只要文字）、shots/subs/*.txt、
+ *               bili-whale.config.json 的脱敏副本；
+ *               原样带的三样：whale-life/**（bili-whale 1.x 的长期记忆和日记）、sessions/ 里**她自己的**会话（按 whale-session*.json
+ *               里的 id 找，别的会话不带）、attachments/**（会话里引用的图片和附件）。
+ *   desk-fish/  $DESK_FISH_HOME（默认 ~/.desk-fish）：growth.json、interact.json、plans/*.json、draw.log、taste-log.jsonl、
  *               taste-backups/*.json、recall.log、weather.json。不带 bridge.key、claude.env、image-api.env、draw.json、
  *               inbox/、notices/、apps/、jobs/、tools/、backups/ 和别的 *.log。
- *   根上一个 manifest.json（版本、时间、机器、三处目录、每个文件的大小 / 修改时间 / sha256、脱敏了哪些键、排除了什么）
- *   和一个给人看的 说明.txt。
+ *   whale-plugin/  正在用的 bili-whale 插件本体（$DSH_HOME/profiles/<名字>/node_modules/dsh-bili-whale），换版本后想退回去时用。
+ *               恢复时放到 $DESK_FISH_HOME/restored/whale-plugin/，绝不写回 DSH 里（免得新旧两版的文件混在一起）。
+ *   根上一个 manifest.json（版本、时间、机器、来源目录、每个文件的大小 / 修改时间 / sha256、脱敏了哪些键、排除了什么、
+ *   哪些原样带的文件里有像凭据的内容）和一个给人看的 说明.txt。
  *
  * 硬规矩（白名单之上再过一遍）：
  *   - 文件名匹配 /credential|cookie|secret|token|password|\.env$|\.key$/i 的一律不带，记进 manifest 的 excluded（带原因）。
@@ -35,6 +40,11 @@
  *     原字节不动，sha256 和原文件一致。删过的会重新序列化（缩进、换行、BOM 照原样；超过 2^53 的整数会变）。
  *   - 入包前再扫一遍文本：SESSDATA= / bili_jct= 的值、sk- / AIza / ghp_ 开头的长串这类明显凭据，发现就整个文件不带、
  *     记进 excluded，不静默。
+ *   - 例外是「原样带」的 whale-life、她的会话、附件：删一个键或丢一个文件它们就打不开了（1.x 的 checkpoint.json 有摘要，
+ *     对不上就拒绝读写）。所以一个字节都不改，只扫描；扫到像凭据的内容就记进 manifest 的 sensitive，并在输出里大声说。
+ *     会话是分帧的 zstd，逐帧解开来扫。
+ *   - whale-life 的每个账号目录、每个会话目录各算「一份」：读完再核对一遍没有变过，变过就重读；恢复时也按份来，
+ *     目标已有这一份就整份跳过，不会把新旧两份拼在一起。
  *   - 单个文件超过 256MB 跳过并记原因；总量超过 2GB 报错退出（不做 zip64）。
  *   - 输出里只给路径和键名，从不打印值。
  *
@@ -87,25 +97,36 @@ export const SOURCES = Object.freeze([
  *   { flat, ext }       这个目录下一层，按后缀
  *   { tree, ext? }      整棵树，按后缀（不给后缀就全要）
  *   { top: [ext] }      home 顶层，按后缀
+ *   { top: RegExp }     home 顶层，按文件名
  */
 export const WHITELIST = Object.freeze({
   biliAi: [
-    { file: 'persona.md' }, { file: 'quota.json' }, { file: 'dynamic-log.json' }, { file: 'dm-await-state.json' },
-    { tree: 'notebooks' },
-    { top: ['.md', '.json', '.jsonl'] },
+    { top: ['.md', '.json', '.jsonl', '.mjs'] }, { top: /^persona\.md\./ },
+    { tree: 'notebooks' }, { tree: 'notebooks-backup' }, { tree: 'stickers' }, { tree: 'ai-share', ext: ['.json'] },
+    { tree: 'tools', ext: ['.mjs', '.js', '.md', '.txt', '.json'] },
   ],
   dsh: [
-    { file: 'whale-diary.md' }, { file: 'whale-diary-private.md' }, { file: 'whale-log.jsonl' },
-    { file: 'whale-night.json' }, { file: 'whale-session.json' }, { file: 'bili-whale.config.json' },
-    { tree: 'whale-work', ext: ['.txt', '.md'] },
+    { top: /^whale-.*\.(md|json|jsonl)$/ }, { file: 'bili-whale.config.json' }, { file: 'video.json' },
+    { tree: 'whale-session-archive', ext: ['.json'] },
+    { tree: 'whale-work', ext: ['.txt', '.md', '.json', '.mjs'] },
     { flat: 'shots/subs', ext: ['.txt'] },
   ],
   deskFish: [
-    { file: 'growth.json' }, { file: 'draw.log' }, { file: 'taste-log.jsonl' }, { file: 'recall.log' }, { file: 'weather.json' },
+    { file: 'growth.json' }, { file: 'interact.json' }, { file: 'draw.log' }, { file: 'taste-log.jsonl' }, { file: 'recall.log' }, { file: 'weather.json' },
     { flat: 'plans', ext: ['.json'] },
     { flat: 'taste-backups', ext: ['.json'] },
   ],
 })
+/** bili-whale 没写 whale-session.json 时用的会话 id；0.4.6 的旧对话都在这个会话里，升到 1.x 以后也一直带着 */
+export const DEFAULT_SESSION = 'bili-whale'
+export const PLUGIN_NAME = 'dsh-bili-whale'
+/** 插件本体在 zip 里的顶层目录；恢复到 $DESK_FISH_HOME/restored/ 下面 */
+export const PLUGIN_DIR = 'whale-plugin'
+/** 能从别的文件重建、或者正在写一半的，不带 */
+const LIFE_SKIP_RE = /(^|\/)search(\.build)?\.sqlite(-\w+)?$|\.tmp$/
+const SESSION_FILE_RE = /^session(\.v\d+)?\.jsonl(\.zstd)?$/
+/** 缓存：几 MB 起、每次都变、丢了会自己重建 */
+export const CACHES = Object.freeze(['api-cache.json', 'feed-search-cache.json', 'upload-cache.json', 'picture-uploads.json'])
 /** 点名不带的文件（就算白名单碰到也不带；在来源顶层看到也列进 excluded，让人知道故意没带） */
 export const NEVER = Object.freeze({
   'credentials.json': 'B 站 cookie 在里面',
@@ -268,6 +289,7 @@ export function readZip(buf) {
 export function shouldExclude(rel) {
   const base = String(rel).split('/').pop()
   if (NEVER[base]) return NEVER[base]
+  if (CACHES.includes(base)) return '缓存，丢了会自己重建'
   if (SECRET_NAME_RE.test(rel)) return '文件名像凭据（credential / cookie / secret / token / password / .env / .key）'
   return null
 }
@@ -318,23 +340,107 @@ export function candidates(root, rules) {
     if (r.file) { if (isFile(path.join(root, r.file))) set.add(r.file) }
     else if (r.flat) { for (const d of listDir(path.join(root, ...r.flat.split('/')))) if (d.isFile() && extOk(d.name, r.ext)) set.add(`${r.flat}/${d.name}`) }
     else if (r.tree) { for (const rel of walkTree(root, r.tree)) if (extOk(rel, r.ext)) set.add(rel) }
-    else if (r.top) { for (const d of listDir(root)) if (d.isFile() && extOk(d.name, r.top)) set.add(d.name) }
+    else if (r.top) { for (const d of listDir(root)) if (d.isFile() && (r.top instanceof RegExp ? r.top.test(d.name) : extOk(d.name, r.top))) set.add(d.name) }
   }
   return [...set].sort()
 }
 
+/** 她用过的会话 id：whale-session.json、1.x 的 whale-session-<24 位>.json、归档里的，再加默认的 bili-whale */
+export function sessionIds(dsh) {
+  const ids = new Set([DEFAULT_SESSION])
+  const files = listDir(dsh).filter((d) => d.isFile() && /^whale-session(-[a-f0-9]+)?\.json$/.test(d.name)).map((d) => d.name)
+  if (isDir(path.join(dsh, 'whale-session-archive'))) for (const rel of walkTree(dsh, 'whale-session-archive')) if (rel.endsWith('.json')) files.push(rel)
+  for (const rel of files) {
+    let o
+    try { o = JSON.parse(fs.readFileSync(path.join(dsh, ...rel.split('/')), 'utf8').replace(/^\ufeff/, '')) } catch { continue }
+    for (const id of [o?.id, o?.rotatedFrom]) if (typeof id === 'string' && id) ids.add(id)
+  }
+  return ids
+}
 /**
- * 看一遍三处目录，决定带什么（只读）：
+ * 要原样带、而且得成套的目录（相对 DSH_HOME）：whale-life/<账号指纹>、sessions/<工作目录>/<她的会话 id>。
+ * 返回 [{ unit, files() }]；files() 每次重新列，按读的先后排好：1.x 先写 checkpoint 再写 state、归档写在它们前面，
+ * 所以倒过来读（state → checkpoint → 其余），中途有新提交也不会读出「投影比检查点新」这种它会拒绝的组合。
+ */
+export function rawUnits(dsh) {
+  const units = []
+  for (const d of listDir(path.join(dsh, 'whale-life'))) {
+    if (!d.isDirectory()) continue
+    const unit = `whale-life/${d.name}`
+    const rank = (rel) => { const i = ['state.json', 'checkpoint.json'].indexOf(rel.slice(unit.length + 1)); return i < 0 ? 2 : i }
+    units.push({ unit, files: () => [...walkTree(dsh, unit)].filter((rel) => !LIFE_SKIP_RE.test(rel)).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1)) })
+  }
+  const ids = sessionIds(dsh)
+  for (const cwd of listDir(path.join(dsh, 'sessions'))) {
+    if (!cwd.isDirectory()) continue
+    for (const s of listDir(path.join(dsh, 'sessions', cwd.name))) {
+      if (!s.isDirectory() || !ids.has(s.name)) continue
+      const unit = `sessions/${cwd.name}/${s.name}`
+      units.push({ unit, files: () => listDir(path.join(dsh, ...unit.split('/'))).filter((f) => f.isFile() && SESSION_FILE_RE.test(f.name)).map((f) => `${unit}/${f.name}`).sort() })
+    }
+  }
+  return units
+}
+/** 读一整份，读完再核对列表、大小、修改时间都没变；变了就重读，三次都在变就用最后一次并标 moving */
+function readUnit(root, files) {
+  const look = () => files().map((rel) => { const st = fs.statSync(path.join(root, ...rel.split('/'))); return { rel, size: st.size, mtimeMs: st.mtimeMs, mtime: st.mtime } })
+  const key = (list) => JSON.stringify(list.map((x) => [x.rel, x.size, x.mtimeMs]))
+  for (let n = 1; ; n++) {
+    try {
+      const before = look()
+      const out = before.map((x) => ({ ...x, data: x.size > MAX_FILE ? null : fs.readFileSync(path.join(root, ...x.rel.split('/'))) }))
+      const same = key(before) === key(look())
+      if (same || n >= 3) return { files: out, moving: !same }
+    } catch (e) { if (n >= 3 || !['ENOENT', 'EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500 * n)
+  }
+}
+/** 在原样带的文件里找像凭据的东西（只报形状）。.zstd 逐帧解：zstdDecompressSync 只解第一帧，后面的要自己接着来 */
+export function scanRaw(rel, data) {
+  if (!/\.zstd$/.test(rel)) return looksText(data) ? findSecret(data.toString('utf8')) : null
+  if (!zlib.zstdDecompressSync) return '没法检查的内容（这个 Node 不会解 zstd，要 22.15 以上）'
+  for (let off = 0; off < data.length;) {
+    let r
+    let hit
+    try { r = zlib.zstdDecompressSync(data.subarray(off), { info: true }); hit = findSecret(r.buffer.toString('utf8')) } catch { return '没法检查的内容（有一段 zstd 解不开）' }
+    if (hit) return hit
+    if (!r.engine.bytesWritten) break
+    off += r.engine.bytesWritten
+  }
+  return null
+}
+/** 装在 DSH 各个 profile 里的 bili-whale 插件本体：[{ zipDir, dir, version, profile }] */
+export function findPlugins(dsh) {
+  const out = []
+  for (const d of listDir(path.join(dsh, 'profiles'))) {
+    const dir = path.join(dsh, 'profiles', d.name, 'node_modules', PLUGIN_NAME)
+    let version
+    try { version = String(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version) } catch { continue }
+    if (!/^[\w.+-]+$/.test(version)) version = 'unknown'
+    out.push({ zipDir: `${PLUGIN_DIR}/${d.name}/${PLUGIN_NAME}-${version}`, dir, version, profile: d.name })
+  }
+  return out
+}
+
+/**
+ * 看一遍来源目录，决定带什么（只读）：
  *   { sources: [{ key, dir, dot, env, home, exists }],
- *     files: [{ path, source, from, size, mtime, sha256, data, redacted? }],   data 是要写进包的字节（脱敏后）
- *     excluded: [{ path, reason }], redacted: [{ path, keys }], totals: { files, bytes } }
+ *     files: [{ path, source, from, size, mtime, sha256, data, redacted?, raw? }],   data 是要写进包的字节（脱敏后）
+ *     excluded: [{ path, reason }], redacted: [{ path, keys }], sensitive: [{ path, what }], moving: [路径],
+ *     plugins: [{ version, profile, … }], sessions: 她的会话份数, totals: { files, bytes } }
  */
 export function plan(homes = HOMES) {
   const sources = SOURCES.map((s) => ({ ...s, home: homes[s.key], exists: isDir(homes[s.key]) }))
-  const files = [], excluded = [], redacted = []
+  const files = [], excluded = [], redacted = [], sensitive = [], moving = []
   const seen = new Set()
   const exclude = (p, reason) => { if (!seen.has(p)) { seen.add(p); excluded.push({ path: p, reason }) } }
   let total = 0
+  const count = (size) => { total += size; if (total > MAX_TOTAL) fail(`要备份的东西超过 ${fmtBytes(MAX_TOTAL)}，一个 zip 装不下（不做 zip64）`, 1) }
+  const tooBig = (size) => `太大（${fmtBytes(size)}，单个最多 ${fmtBytes(MAX_FILE)}）`
+  const addRaw = (zp, source, from, data, mtime) => {
+    count(data.length)
+    files.push({ path: zp, source, from, size: data.length, mtime: mtime.toISOString(), sha256: sha256(data), data, raw: true })
+  }
   for (const s of sources) {
     if (!s.exists) continue
     for (const d of listDir(s.home)) if (d.isFile()) { const why = shouldExclude(d.name); if (why) exclude(`${s.dir}/${d.name}`, why) }
@@ -345,9 +451,8 @@ export function plan(homes = HOMES) {
       const from = path.join(s.home, ...rel.split('/'))
       let st
       try { st = fs.statSync(from) } catch { continue }
-      if (st.size > MAX_FILE) { exclude(zp, `太大（${fmtBytes(st.size)}，单个最多 ${fmtBytes(MAX_FILE)}）`); continue }
-      total += st.size
-      if (total > MAX_TOTAL) fail(`要备份的东西超过 ${fmtBytes(MAX_TOTAL)}，一个 zip 装不下（不做 zip64）`, 1)
+      if (st.size > MAX_FILE) { exclude(zp, tooBig(st.size)); continue }
+      count(st.size)
       let data = fs.readFileSync(from)
       let keys = []
       if (/\.json$/i.test(rel)) {
@@ -362,7 +467,31 @@ export function plan(homes = HOMES) {
       files.push({ path: zp, source: s.key, from, size: data.length, mtime: st.mtime.toISOString(), sha256: sha256(data), data, ...(keys.length ? { redacted: true, originalSize: st.size } : {}) })
     }
   }
-  return { sources, files, excluded, redacted, totals: { files: files.length, bytes: files.reduce((n, f) => n + f.size, 0) } }
+  const dsh = sources.find((s) => s.key === 'dsh')
+  let plugins = [], sessions = 0
+  if (dsh.exists) {
+    const units = rawUnits(dsh.home)
+    if (isDir(path.join(dsh.home, 'attachments'))) units.push({ unit: 'attachments', files: () => [...walkTree(dsh.home, 'attachments')].filter((rel) => !/\.tmp$/.test(rel)).sort() })
+    for (const u of units) {
+      const r = readUnit(dsh.home, u.files)
+      if (r.moving) moving.push(`${dsh.dir}/${u.unit}`)
+      if (u.unit.startsWith('sessions/') && r.files.length) sessions++
+      for (const f of r.files) {
+        const zp = `${dsh.dir}/${f.rel}`
+        if (!f.data) { exclude(zp, tooBig(f.size)); continue }
+        addRaw(zp, 'dsh', path.join(dsh.home, ...f.rel.split('/')), f.data, f.mtime)
+        const hit = scanRaw(f.rel, f.data)
+        if (hit) sensitive.push({ path: zp, what: hit })
+      }
+    }
+    plugins = findPlugins(dsh.home)
+    for (const p of plugins) {
+      // 插件是公开的代码，不扫也不按名字排除（它自己就有 credentials.js）；它的依赖不带
+      const list = [...walkTree(path.dirname(p.dir), PLUGIN_NAME)].map((r) => r.slice(PLUGIN_NAME.length + 1)).filter((r) => !r.split('/').includes('node_modules')).sort()
+      for (const rel of list) { const from = path.join(p.dir, ...rel.split('/')); addRaw(`${p.zipDir}/${rel}`, 'whalePlugin', from, fs.readFileSync(from), fs.statSync(from).mtime) }
+    }
+  }
+  return { sources, files, excluded, redacted, sensitive, moving, plugins, sessions, totals: { files: files.length, bytes: files.reduce((n, f) => n + f.size, 0) } }
 }
 
 function buildManifest(p, homes) {
@@ -370,7 +499,7 @@ function buildManifest(p, homes) {
     version: 1, createdAt: new Date().toISOString(), host: os.hostname(), platform: process.platform, fish: FISH,
     homes: { dsh: homes.dsh, biliAi: homes.biliAi, deskFish: homes.deskFish },
     files: p.files.map(({ data, ...f }) => f),
-    redacted: p.redacted, excluded: p.excluded, totals: p.totals,
+    redacted: p.redacted, excluded: p.excluded, sensitive: p.sensitive, moving: p.moving, totals: p.totals,
   }
 }
 function readmeText(m) {
@@ -384,13 +513,18 @@ function readmeText(m) {
     `  bili-ai/   ← ${m.homes.biliAi}`,
     `  dsh/       ← ${m.homes.dsh}`,
     `  desk-fish/ ← ${m.homes.deskFish}`,
+    `  ${PLUGIN_DIR}/ ← 当时在用的 bili-whale 插件本体（公开代码，留着退回旧版用）`,
     `里面有什么：${m.totals.files} 个文件，共 ${fmtBytes(m.totals.bytes)}。每个文件的大小、修改时间、sha256 在 manifest.json。`,
     '',
     '故意没带：',
-    '  - 凭据一律不带：B 站 cookie（credentials.json）、桥的钥匙（bridge.key）、各种 key（*.env、draw.json）。',
+    '  - 装凭据的文件一律不带：B 站 cookie（credentials.json）、桥的钥匙（bridge.key）、各种 key（*.env、draw.json）。',
     '  - bili-whale.config.json 带的是脱敏副本：cookie / SESSDATA / bili_jct / token 这类字段删掉了，口味、作息、persona 照旧。',
-    '  - 图片、视频、DSH 自己的会话库和插件目录、部署的项目（apps/）、临时文件（inbox/、notices/、jobs/）、别的日志。',
+    '  - 图片、视频、DSH 里和她无关的会话、别的插件、部署的项目（apps/）、临时文件（inbox/、notices/、jobs/）、别的日志。',
   ]
+  if (m.sensitive.length) {
+    lines.push('⚠ 这几个文件必须原样带，里面有像凭据的内容，所以这份包只放自己的机器上，别发给别人：')
+    for (const x of m.sensitive) lines.push(`  ${x.path} —— ${x.what}`)
+  }
   if (m.redacted.length) {
     lines.push('脱敏过的文件（删掉的键）：')
     for (const r of m.redacted) lines.push(`  ${r.path}：${r.keys.join('、')}`)
@@ -460,8 +594,18 @@ function resolveOut(out) {
 function noSource(p) {
   return `三处目录一个都不在：${p.sources.map((s) => s.home).join('、')}（${SOURCES.map((s) => s.env).join(' / ')} 对吗？）`
 }
+function whatLine(p) {
+  const n = (re) => p.files.filter((f) => re.test(f.path)).length
+  const life = new Set(p.files.map((f) => /^dsh\/whale-life\/[^/]+/.exec(f.path)?.[0]).filter(Boolean)).size
+  return `  其中：她的会话 ${p.sessions} 个，长期记忆 ${life ? `${life} 份` : '还没有（bili-whale 1.x 才有）'}，附件 ${n(/^dsh\/attachments\//)} 个，插件 ${p.plugins.map((x) => `${PLUGIN_NAME} ${x.version}`).join('、') || '没找到'}`
+}
 function warnLines(p, { verb = true } = {}) {
   const lines = []
+  if (p.sensitive.length) {
+    lines.push('  ⚠ 原样带的文件里有像凭据的内容，这份包只放自己的机器上，别发给别人：')
+    for (const x of p.sensitive) lines.push(`    ${x.path} —— ${x.what}`)
+  }
+  if (p.moving.length) lines.push(`  ⚠ 打包时一直有人在写，可能差最后几句：${p.moving.join('、')}（等她闲下来再打一份更稳）`)
   if (p.redacted.length) {
     lines.push(verb ? '  脱敏（删掉的键）：' : '  会脱敏（删掉的键）：')
     for (const r of p.redacted) lines.push(`    ${r.path}：${r.keys.join('、')}`)
@@ -515,6 +659,14 @@ export function safeParts(name) {
   return parts
 }
 
+/** zip 路径属于哪一份成套的目录：返回这份占前几段，不属于返回 0 */
+export function unitParts(parts) {
+  if (parts[0] === 'dsh' && parts[1] === 'whale-life' && parts.length > 3) return 3
+  if (parts[0] === 'dsh' && parts[1] === 'sessions' && parts.length > 4) return 4
+  if (parts[0] === PLUGIN_DIR && parts.length > 3) return 3
+  return 0
+}
+
 // ---------- 命令 ----------
 function cmdPack(args) {
   const f = parseFlags(args, { valued: ['--out', '--keep', '--send'] })
@@ -536,6 +688,7 @@ function cmdPack(args) {
     try { fs.writeFileSync(tmp, zip); fs.renameSync(tmp, target.file) } finally { fs.rmSync(tmp, { force: true }) }
   } catch (e) { fail(`写不了 ${target.file}：${e.message}`, 1) }
   const lines = [`✓ 打包好了：${p.totals.files} 个文件，${fmtBytes(p.totals.bytes)}，zip ${fmtBytes(zip.length)} → ${target.file}`]
+  lines.push(whatLine(p))
   for (const s of p.sources) if (!s.exists) lines.push(`  注意：${s.home} 不存在，这一处是空的`)
   lines.push(...warnLines(p))
   if (target.prune) {
@@ -579,7 +732,9 @@ function cmdRestore(args) {
   const homeRoot = f['--home'] ? path.resolve(f['--home']) : null
   const roots = {}
   for (const s of SOURCES) roots[s.dir] = homeRoot ? path.join(homeRoot, s.dot) : HOMES[s.key]
+  roots[PLUGIN_DIR] = path.join(roots['desk-fish'], 'restored', PLUGIN_DIR)
   const items = [], unknown = []
+  const units = new Map() // 成套的目录：目标 → 原来有没有。有就整份跳过
   for (const e of entries) {
     if (e.isDir) continue
     const parts = safeParts(e.name)
@@ -590,27 +745,52 @@ function cmdRestore(args) {
       if (!roots[parts[0]] || parts.length < 2) { unknown.push(e.name); continue }
       dest = path.join(roots[parts[0]], ...parts.slice(1))
     }
-    items.push({ entry: e, dest, exists: fs.existsSync(dest) })
+    const unitLen = into ? 0 : unitParts(parts)
+    if (unitLen) {
+      const unit = path.join(roots[parts[0]], ...parts.slice(1, unitLen))
+      if (!units.has(unit)) units.set(unit, fs.existsSync(unit))
+      items.push({ entry: e, dest, exists: units.get(unit), unit })
+    } else items.push({ entry: e, dest, exists: fs.existsSync(dest) })
   }
   const go = Boolean(f['--go'])
   const lines = []
   const target = into ? `原样解到 ${into}` : homeRoot ? `恢复到 ${homeRoot} 下的 .bili-ai / .dsh / .desk-fish` : `恢复到 ${SOURCES.map((s) => roots[s.dir]).join('、')}`
   lines.push(`${go ? '' : '[演练] '}${path.basename(abs)}（${when(c.manifest.createdAt)} 从 ${c.manifest.host} 打的包）${target}：`)
   let written = 0, skipped = 0
+  const write = (dest, it) => {
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    fs.writeFileSync(dest, c.data.get(it.entry.name), { flag: 'wx' })
+    try { fs.utimesSync(dest, new Date(), it.entry.mtime) } catch { /* 时间戳设不上不要紧 */ }
+  }
+  // 成套的先整份写到旁边再改名，中途断了不会留下半份
+  for (const [unit, existed] of units) {
+    const mine = items.filter((it) => it.unit === unit)
+    if (existed) { lines.push(`  = ${unit}  已有这一份，整份跳过（${mine.length} 个文件）`); skipped += mine.length; continue }
+    if (go) {
+      const tmp = `${unit}.restore-${crypto.randomBytes(3).toString('hex')}`
+      try {
+        for (const it of mine) write(path.join(tmp, path.relative(unit, it.dest)), it)
+        fs.renameSync(tmp, unit)
+      } catch (e) {
+        fs.rmSync(tmp, { recursive: true, force: true })
+        console.log(lines.join('\n'))
+        fail(`写 ${unit} 失败：${e.message}（之前写好的 ${written} 个留着，再跑一次会接着写）`, 1)
+      }
+    }
+    written += mine.length
+    lines.push(`  + ${unit}  整份，${mine.length} 个文件，${fmtBytes(mine.reduce((n, it) => n + it.entry.size, 0))}`)
+  }
   for (const it of items) {
+    if (it.unit) continue
     if (it.exists) { lines.push(`  = ${it.dest}  已有，跳过`); skipped++; continue }
     if (go) {
-      try {
-        fs.mkdirSync(path.dirname(it.dest), { recursive: true })
-        fs.writeFileSync(it.dest, c.data.get(it.entry.name), { flag: 'wx' })
-        try { fs.utimesSync(it.dest, new Date(), it.entry.mtime) } catch { /* 时间戳设不上不要紧 */ }
-      } catch (e) {
+      try { write(it.dest, it) } catch (e) {
         if (e.code === 'EEXIST') { lines.push(`  = ${it.dest}  已有，跳过`); skipped++; continue }
         console.log(lines.join('\n'))
         fail(`写 ${it.dest} 失败：${e.message}（之前写好的 ${written} 个留着，再跑一次会接着写）`, 1)
       }
-      written++
-    } else written++
+    }
+    written++
     lines.push(`  + ${it.dest}  ${fmtBytes(it.entry.size)}`)
   }
   for (const u of unknown) lines.push(`  ? ${u}  不认识的顶层目录，跳过`)
@@ -622,6 +802,7 @@ function cmdRestore(args) {
       '  - 配置是脱敏过的：B 站 cookie 没带，去 bili-whale 设置页重新扫码 / 填 cookie。',
       '  - bridge.key 没带：在 Windows 上重新生成，再抄到 Mac 的 ~/.desk-fish/bridge.key。',
       '  - 画图的 key（image-api.env / draw.json）、Claude 登录令牌（claude.env）也要重新放。',
+      `  - bili-whale 插件本体只放到了 ${roots[PLUGIN_DIR]}，没有装进 DSH；要退回旧版见 docs/backup.md「退回旧版 bili-whale」。`,
     )
   }
   console.log(lines.join('\n'))
@@ -699,7 +880,7 @@ function cmdDoctor(args) {
       ? `  ✓ ${s.home}  ${mine.length} 个文件，${fmtBytes(mine.reduce((n, x) => n + x.size, 0))}`
       : `  ✗ ${s.home}  不存在（${s.env} 对吗？）`)
   }
-  lines.push(`会带：${p.totals.files} 个文件，${fmtBytes(p.totals.bytes)}`)
+  lines.push(`会带：${p.totals.files} 个文件，${fmtBytes(p.totals.bytes)}`, whatLine(p))
   lines.push(...warnLines(p, { verb: false }))
   const all = listBackups()
   if (!all.length) lines.push(`备份目录 ${BACKUPS}：还没有备份`)
@@ -727,7 +908,7 @@ const HELP = `用法：node backup.mjs <命令>
   send <zip|latest> --to <Tailscale 设备名>                tailscale file cp 发过去
   schedule [--go] [--at 04:30] [--keep N]                 Windows 计划任务，每天打一份
   doctor                                                  三处目录在不在、会带什么、已有几份
-规矩：只读原文件；凭据一律不带，配置脱敏；恢复永远不覆盖。`
+规矩：只读原文件；钥匙文件不带，配置脱敏；整段对话在包里，只放自己的机器上；恢复永远不覆盖。`
 
 const RUN_AS_MAIN = process.argv[1] && path.resolve(process.argv[1]) === SELF
 if (RUN_AS_MAIN) {

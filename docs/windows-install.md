@@ -54,7 +54,7 @@ node windows\install.mjs
   - taste 只改 `%USERPROFILE%\.dsh\bili-whale.config.json` 里的 `preferences.like` 这一栏，别的字节不动；24 小时最多改 3 处、必须写理由；改前备份到 `%USERPROFILE%\.desk-fish\taste-backups\`（留 10 份），改动记在 `taste-log.jsonl`。这是本项目唯一会写鱼配置的地方，见 [ARCHITECTURE.md 第 6 节](ARCHITECTURE.md#6-安全边界)。
   - 已知限制：bili-whale 设置页点「保存」会整份写配置，老大开着设置页时她改的口味会被盖掉（`taste show` 会提示，她重新改一次就行）。
   - recall 只读 `%USERPROFILE%\.bili-ai\notebooks\*.md`（含 `聊天原文-归档\`）和 `%USERPROFILE%\.dsh\` 下的两本日记，不改任何文件。
-- `backup.mjs`（她的记忆备份）也不用配置：`node %USERPROFILE%\.desk-fish\tools\backup.mjs pack` 把 `.bili-ai`、`.dsh`、`.desk-fish` 里的记忆按白名单打成一个 zip 到 `%USERPROFILE%\.desk-fish\backups\`（凭据一律不带、配置脱敏），`schedule --go` 建每天 04:30 的计划任务，`--send <Mac 的 Tailscale 名>` 顺手 Taildrop 过去。装完跑一次 `doctor` 看会带什么。详见 [backup.md](backup.md)。
+- `backup.mjs`（她的记忆备份）也不用配置：`node %USERPROFILE%\.desk-fish\tools\backup.mjs pack` 把 `.bili-ai`、`.dsh`、`.desk-fish` 里的记忆按白名单打成一个 zip 到 `%USERPROFILE%\.desk-fish\backups\`（钥匙文件不带、配置脱敏；整段对话在里面，别发给别人），`schedule --go` 建每天 04:30 的计划任务，`--send <Mac 的 Tailscale 名>` 顺手 Taildrop 过去。装完跑一次 `doctor` 看会带什么。详见 [backup.md](backup.md)。
 
 **3. persona（教鱼五件事）**
 
