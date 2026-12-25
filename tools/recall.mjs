@@ -18,6 +18,8 @@
  *   notebooks  $BILI_HOME/notebooks/ 下其余的 *.md（老大.md、我是谁.md、一定要记住.md、喜欢的视频.md……）
  *   diary      $DSH_HOME/whale-diary.md
  *   private    $DSH_HOME/whale-diary-private.md
+ *              bili-whale 1.x 起新日记写在 $DSH_HOME/whale-life/<24 位十六进制>/ 下的同名文件里，简称「新日记」「新私密日记」；
+ *              旧的两本不再长，但一直留着，两边都翻。新日记标题里的时间是北京时间。
  *   BILI_HOME 默认 ~/.bili-ai（也认桥插件用的 BILI_AI_HOME），DSH_HOME 默认 ~/.dsh。
  * 日志：$DESK_FISH_HOME/recall.log（默认 ~/.desk-fish），只记查了什么、命中几条。
  * 退出码：0 有结果 · 1 没找到 · 2 用法不对 · 3 一个来源文件都没有
@@ -117,6 +119,14 @@ export function normalize(s) {
 }
 
 // ---------- 来源 ----------
+/** whale-life 下的记忆目录，最近动过的在前 */
+function lifeDirs(root) {
+  let names
+  try { names = fs.readdirSync(root) } catch { return [] }
+  const at = (dir) => Math.max(0, ...['whale-diary.md', 'whale-diary-private.md'].map((n) => { try { return fs.statSync(path.join(dir, n)).mtimeMs } catch { return 0 } }))
+  return names.filter((n) => /^[0-9a-f]{24}$/.test(n)).map((n) => path.join(root, n))
+    .map((dir) => ({ dir, at: at(dir) })).filter((x) => x.at > 0).sort((a, b) => b.at - a.at).map((x) => x.dir)
+}
 export function listSources({ biliHome = BILI_HOME, dshHome = DSH_HOME } = {}) {
   const nb = path.join(biliHome, 'notebooks')
   const arch = path.join(nb, '聊天原文-归档')
@@ -127,12 +137,18 @@ export function listSources({ biliHome = BILI_HOME, dshHome = DSH_HOME } = {}) {
   for (const f of mdFiles(nb)) if (f !== '聊天原文.md') add('notebooks', f.replace(/\.md$/i, ''), path.join(nb, f))
   add('diary', '日记', path.join(dshHome, 'whale-diary.md'))
   add('private', '私密日记', path.join(dshHome, 'whale-diary-private.md'))
+  // 正常只有一个目录；换过 B 站账号才会有第二个，后面的简称带上目录名开头几位
+  lifeDirs(path.join(dshHome, 'whale-life')).forEach((dir, i) => {
+    const tail = i ? `-${path.basename(dir).slice(0, 6)}` : ''
+    add('diary', `新日记${tail}`, path.join(dir, 'whale-diary.md'))
+    add('private', `新私密日记${tail}`, path.join(dir, 'whale-diary-private.md'))
+  })
   return out
 }
 /** 每类里应该有、但现在没有的主文件（提示用） */
 function missingMain(kinds, sources) {
   const want = { chat: ['聊天原文', 'notebooks/聊天原文.md'], diary: ['日记', 'whale-diary.md'], private: ['私密日记', 'whale-diary-private.md'] }
-  return kinds.filter((k) => want[k] && !sources.some((s) => s.short === want[k][0])).map((k) => want[k][1])
+  return kinds.filter((k) => want[k] && !sources.some((s) => s.short === want[k][0] || s.short === `新${want[k][0]}`)).map((k) => want[k][1])
 }
 
 // ---------- 分段 ----------

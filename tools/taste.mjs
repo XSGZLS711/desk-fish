@@ -18,6 +18,7 @@
  *
  * bili-whale 0.4.6 怎么用这一栏（tools/commands/feed.mjs）：前 6 个各取一个搜索词去 B 站搜，去重后
  * 第 1、3、5 个词按热度（click）、第 2、4、6 个按最新（pubdate）；其余的只用来给标题打分；dislike 读了但不过滤。
+ * bili-whale 1.x 换了规则：整条拿去搜（不切词），去重后前 6 个，都按最新；dislike 会过滤标题。show 按装着的版本说。
  * feed 每次都是新进程现读配置，所以改完下次醒来就生效，不用重启 DSH。
  * 已知限制：bili-whale 设置页点「保存」会把整份配置写回去。老大开着设置页时我改了口味，他一保存就盖掉了；
  * 这时 show 会提示「被别处改过」，revert 也会拒绝，重新 change 一次就行。
@@ -52,6 +53,19 @@ export const MIN_WHY_CHARS = 4
 export const MAX_WHY_CHARS = 200
 export const KEEP_BACKUPS = 10
 export const SEARCH_SLOTS = 6
+/** 装着的 bili-whale 是不是 1.x：看 $DSH_HOME/profiles/<profile>/node_modules/dsh-bili-whale/package.json，desktop 优先；找不到当 0.x */
+export function whaleIsModern(dshHome = DSH_HOME) {
+  const root = path.join(dshHome, 'profiles')
+  let names = []
+  try { names = fs.readdirSync(root).sort((a, b) => (b === 'desktop') - (a === 'desktop')) } catch {}
+  for (const name of names) {
+    try {
+      const { version } = JSON.parse(fs.readFileSync(path.join(root, name, 'node_modules', 'dsh-bili-whale', 'package.json'), 'utf8'))
+      return parseInt(version, 10) >= 1
+    } catch {}
+  }
+  return false
+}
 /** bili-whale 0.4.6 lib/config.mjs 的 DEFAULTS.preferences.like：配置里没写这一栏时 feed 用的就是它 */
 export const WHALE_DEFAULT_LIKE = Object.freeze(['AI 工具与插件', '鬼畜与怀旧向剪辑', '猫咪', 'Live2D/模型'])
 const BACKUP_RE = /^bili-whale\.config-\d{8}-\d{6}-\d{3}\.json$/
@@ -113,23 +127,28 @@ export function searchKeywordOf(p) {
   }
   return grams[grams.length - 1] ?? String(p)
 }
+/** bili-whale 1.1.0 tools/lib/feed-preferences.mjs 的 preferenceSearch（照搬，MIT）：整条拿去搜 */
+export function preferenceSearch(value) {
+  return String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').slice(0, 100)
+}
 
 /**
  * 口味 → 每一条在 feed 里怎么用：
  *   { pos, item, keyword, order: 'click' | 'pubdate' }   当搜索词（order 按去重后的词序交替，和 feed 一样）
  *   { pos, item, keyword, sameAs: pos }                  前 6 个里，和前面某条切出来的搜索词一样，不再单独搜
  *   { pos, item, scoreOnly: true }                       第 7 个起，只给标题打分
+ * modern（bili-whale 1.x）：整条当搜索词，去重后才数前 6 个，都按最新。
  */
-export function searchPlan(like) {
+export function searchPlan(like, { modern = false } = {}) {
   const first = new Map()
   let k = 0
   return like.map((item, i) => {
     const pos = i + 1
-    if (i >= SEARCH_SLOTS) return { pos, item, scoreOnly: true }
-    const keyword = searchKeywordOf(item)
+    if (modern ? k >= SEARCH_SLOTS : i >= SEARCH_SLOTS) return { pos, item, scoreOnly: true }
+    const keyword = modern ? preferenceSearch(item) : searchKeywordOf(item)
     if (first.has(keyword)) return { pos, item, keyword, sameAs: first.get(keyword) }
     first.set(keyword, pos)
-    return { pos, item, keyword, order: k++ % 2 === 0 ? 'click' : 'pubdate' }
+    return { pos, item, keyword, order: k++ % 2 === 0 && !modern ? 'click' : 'pubdate' }
   })
 }
 const ORDER_TEXT = { click: '按热度', pubdate: '按最新' }
@@ -139,7 +158,7 @@ function planLine(p) {
   return `  ${String(p.pos).padStart(2)}. ${p.item} → 搜「${p.keyword}」，${ORDER_TEXT[p.order]}`
 }
 function keywordsText(like) {
-  return searchPlan(like).filter((p) => p.order).map((p) => `${p.keyword}（${ORDER_TEXT[p.order].slice(1)}）`).join(' · ') || '（没有）'
+  return searchPlan(like, { modern: whaleIsModern() }).filter((p) => p.order).map((p) => `${p.keyword}（${ORDER_TEXT[p.order].slice(1)}）`).join(' · ') || '（没有）'
 }
 
 // ---------- 改口味（纯函数） ----------
@@ -400,10 +419,11 @@ function cmdShow(args) {
   const snap = readConfig()
   const rows = readLog()
   const { used } = usage24h(rows)
+  const modern = whaleIsModern()
   const lines = [`我的口味（preferences.like，${snap.like.length} 个；前 ${SEARCH_SLOTS} 个当搜索词，后面的只给标题打分）：`]
   if (snap.fromDefault) lines.push('  （配置里没写这一栏，bili-whale 在用它自带的默认值）')
-  lines.push(...searchPlan(snap.like).map(planLine))
-  if (snap.dislike?.length) lines.push(`不爱看：${snap.dislike.join('、')}（bili-whale 0.4.6 不按它过滤，不用管）`)
+  lines.push(...searchPlan(snap.like, { modern }).map(planLine))
+  if (snap.dislike?.length) lines.push(`不爱看：${snap.dislike.join('、')}（${modern ? 'feed 会按它筛掉标题；这一栏归老大管，我不改' : 'bili-whale 0.4.6 不按它过滤，不用管'}）`)
   lines.push(`24 小时内改了 ${used} 处，还能改 ${Math.max(0, LIMIT_24H - used)} 处。`)
   const last = effective(rows).pop()
   if (last && Array.isArray(last.after) && !sameList(last.after, snap.like)) {

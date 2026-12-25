@@ -40,8 +40,30 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | 变量 | 默认 | 用途 |
 |---|---|---|
 | `DSH_HOME` | `~/.dsh` | 鱼的状态文件：`whale-log.jsonl`、`whale-night.json`、`whale-session.json`、`bili-whale.config.json`（`/life` 的作息）、`whale-diary.md`、`whale-diary-private.md`、`whale-work/`（只读） |
-| `DESK_FISH_HOME` | `~/.desk-fish` | `bridge.key`、`plans/*.json`（claude-task 的方案）、`inbox/<id>.json`（挂件来信，`/say` 写、鱼读完删）、`weather.json`（`/life` 的天气配置，可选）、`growth.json`（成长最高水位）、`interact.json`（房间互动按天的账本，`/interact` 写） |
+| `DESK_FISH_HOME` | `~/.desk-fish` | `bridge.key`、`plans/*.json`（claude-task 的方案）、`inbox/<id>.json`（挂件来信，`/say` 写、鱼读完删）、`weather.json`（`/life` 的天气配置，可选）、`growth.json`（成长最高水位）、`growth-seen.json`（bili-whale 1.x 时数到过的 BV 和日记日期）、`interact.json`（房间互动按天的账本，`/interact` 写） |
 | `BILI_AI_HOME` | `~/.bili-ai` | 鱼的小本本：`dm-await-state.json`、`notebooks/聊天原文.md`、`dynamic-log.json`（只读）；`notebooks/房间互动.md`（`/interact` 写的当日汇总，一天一段） |
+
+### bili-whale 0.x 和 1.x
+
+下文写的 `whale-session.json`、`whale-log.jsonl`、`whale-diary*.md` 是 0.x 的位置。1.x 换了地方，桥两版都认（`lib/whale.js`，每 3 秒重看一次），升级或退回都不用改桥。
+
+认版本：先看 `$DSH_HOME/profiles/<profile>/node_modules/dsh-bili-whale/package.json`（`desktop` 优先）；找不到时，`whale-scheduler.json` 的 `lastTickAt` 在 5 分钟内就当 1.x。
+
+| | 0.x | 1.x |
+|---|---|---|
+| 会话 | 一个，`whale-session.json` | 私信、刷 B 站、每件公开任务各一个，`whale-session-<24 位十六进制>.json`；挂件的话进私信那个。文件名由 `self.mid`、`owner.mid` 算出，两个都要填 |
+| 做过的事 | `whale-log.jsonl` | `whale-life/<指纹>/checkpoint.json`（没有就 `state.json`）的事件；旧日志还在，取较新的一条 |
+| 日记 | `whale-diary.md`、`whale-diary-private.md` | `whale-life/<指纹>/` 下的同名文件，标题是北京时间；旧的两本不再长，照样算数 |
+
+1.x 时 `/say` 和 claude-task 通知多做几件事（`lib/whale-say.js`，用的是装好的 bili-whale 自己的代码）：
+
+- **带上记忆**：投之前向她的长期记忆要一段和这句话有关的，放在通知前面。3 秒没拿到就不带。
+- **记进长期记忆**：送到以后把老大的原话记一条，和 B 站私信走同一个入口，渠道也写成 `bili-dm`（它只收认得的渠道）。通知不是老大说的，不记。她在挂件上的回复也还没有记进去，只在 `聊天原文.md` 里。
+- **说明走哪条路**：1.x 的私信规范写着「发送走 dm」，所以挂件来信末尾多一句，说只在挂件上回。
+- **还没有私信会话**：升级后她还没收过私信时，用 bili-whale 的投递器建一个，它之后接着用。会话已经有了就直接投，不走它的投递器：它在内存里记着会话 id，另开一份会各换各的会话。
+- **退路**：建会话失败，或者它的内部文件变了加载不了，就送进 `whale-session.json` 那个旧会话，并写一行日志。已经交给 DSH 之后才报的错不重投，免得她收到两遍。
+
+测试在 `tests/bridge-whale.test.mjs`。`BILI_WHALE_DIR=<bili-whale 目录>` 会多跑一条拿真代码的，12-25 用 v0.4.6 和 v1.1.0 各跑过一遍。
 
 ## `GET /desk-fish/status`
 
@@ -80,7 +102,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | `at` | 服务端当前时间 |
 | `fish.lastLog` | `whale-log.jsonl` 最后一条合法记录的 `{at, kind, note}`。只读文件末尾 64KB；最后一行写到一半就退回上一行。没有/全坏 → `null` |
 | `fish.night` | `whale-night.json`：`window` ← `window`，`nextWakeText` ← `atText`（`fired: true` 时为 `null`），`wakesToday` ← `wakes`。缺失/损坏 → `null` |
-| `fish.sessionId` | `whale-session.json` 的 `id`。缺失/损坏 → `null` |
+| `fish.sessionId` | `whale-session.json` 的 `id`（1.x 是私信那个会话，见[上面](#bili-whale-0x-和-1x)）。缺失/损坏 → `null` |
 | `fish.state` | 见下（看日志猜的） |
 | `fish.live` | 她此刻在干什么，订阅 DSH 会话事件得来，见下「`fish.live`」。**可选**：订阅不上、DSH 启动后还没见过鱼的会话事件时没有这个字段 |
 | `chat.lastIncomingAt` | `$BILI_AI_HOME/dm-await-state.json` 的 `lastIncoming`（秒，误写成毫秒也认）转 ISO = 老大最近一条 B 站私信到达的时间。缺失/损坏/不是正数 → `null` |
@@ -108,6 +130,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 - **订阅**：插件 `apply` 里 `ctx.on('session/event', (session, event) => …)`，用 `ctx.effect` 收 dispose。DSH 没有 `ctx.on`、订阅抛错时打一行 `订阅不了会话事件，status 不带 live`，其它路由照常，status 就不带 `live`。
 - **只看鱼的会话**：`session.id` 等于 `whale-session.json` 的 `id`（没有这个文件时用 bili-whale 的默认会话 `bili-whale`）；最多每 3 秒重读一次，bili-whale 轮换会话（`sessionRotateDays`）后跟着换、从头记，旧会话和子代理会话的事件不算。
+  1.x 有好几个会话，各记各的：先显示在等老大的，再显示正在忙的（私信优先），都停了就给最后有动静的那个。
 - **只放内存，不写盘**；DSH 重启后从头记，她第一条事件之前 status 里没有 `live`。
 
 ```json
@@ -158,7 +181,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 
 - `text` 去首尾空白后不能为空，最多 500 字（按 Unicode 字符数）。
 - **限速**：请求体检查通过后计数，每 60 秒最多 6 次，第 7 次起回 429（400 的不计数；内存计数，DSH 重启归零）。status/chat/plans 不限。
-- 会话 id 读 `$DSH_HOME/whale-session.json` 的 `id`。
+- 会话 id 读 `$DSH_HOME/whale-session.json` 的 `id`；1.x 见 [bili-whale 0.x 和 1.x](#bili-whale-0x-和-1x)。
 
 ### 流程：原话落盘，会话里只给 id
 
@@ -189,7 +212,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | `text` 为空 | `400 {"ok":false,"error":"话不能为空"}` |
 | 超过 500 字 | `400 {"ok":false,"error":"话太长了（最多 500 字）"}` |
 | 60 秒内第 7 次 | `429 {"ok":false,"error":"说太快了，等一下"}` |
-| 没有 `whale-session.json` 或没有 `id` | `503 {"ok":false,"error":"鱼的会话还没建立"}` |
+| 没有 `whale-session.json` 或没有 `id`（1.x：也建不了私信会话，比如没填 mid） | `503 {"ok":false,"error":"鱼的会话还没建立"}` |
 | 来信写不进 `inbox/` | `500 {"ok":false,"error":"来信写不进 inbox：<原因>"}` |
 | `prompt` 抛错 | `500 {"ok":false,"error":"投递失败：<DSH 的错误信息>"}`（来信文件已删） |
 | sessionController 不可用 | `500 {"ok":false,"error":"会话服务不可用"}` |
@@ -293,6 +316,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | `diary-file` | `whale-diary.md` 的修改时间 | mtime | `diary`（她刚在写日记；收工的日志一般晚几十秒写，所以写完日志后是日志的摘要） |
 | `dynamic` | `$BILI_AI_HOME/dynamic-log.json` 的 `entries[]` | `at` | `post`，`detail` 是 `preview` |
 | `whale-work` | 鱼工作目录（`bili-whale.config.json` 的 `home`，否则 `$DSH_HOME/whale-work`）里 debrief 落下的 `deep-` / `screen-` / `frames-` / `watch-BV….txt` | 最新那个文件的 mtime | `watch`，`detail` 是「看 BV…」 |
+| `whale-life` | 1.x 的长期记忆（见[上面](#bili-whale-0x-和-1x)） | 事件的 `at` | 看过视频 → `watch`（看《标题》）；发动态 → `post`；评论、私信 → `reply`；写日记 → `diary`。私信和日记不带原文 |
 
 `classifyText`（纯函数，表在测试里）：先看原文里「只写日记」→ `diary`、「掷到不看 / 不看不发 / 只能歇 / 发呆」→ `idle`；再把"没做"的说法抹掉（不看、没分享、没叼、不硬看……），按 `post`（公开日记已发、发了动态）> `reply`（分享、自评、叼给、回了私信、私信给你、来信已回；「分享仍在审核 / 还卡着」不算）> `watch`（看、逛、刷、搜、翻）> `diary`（日记、本子）> `idle`（歇、休息、睡）找第一个命中的。`detail` 去掉开头的时间，截到 40 字。
 
@@ -374,9 +398,9 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 | `counts` | 来源 | 怎么数 |
 |---|---|---|
 | `days` 来了几天 | `$DSH_HOME/whale-log.jsonl` 最早一条的 `at`（只读开头 64KB 找，全文也看）；没有日志就用所有事里最早的 | 从那天到今天一共几天，含两头，按 Windows 本机日历 |
-| `videos` 看了几条 | 鱼工作目录（找法同 `/life`）里 debrief 落下的 `deep-` / `screen-` / `frames-` / `watch-BV….txt`（只看文件名和修改时间，不读内容）；`whale-log.jsonl` 的 `note` 里提到的 BV；两本日记「看过」表格里的 BV；`quota.json` 里分享过的 BV | 按 BV 去重 |
+| `videos` 看了几条 | 鱼工作目录（找法同 `/life`）里 debrief 落下的 `deep-` / `screen-` / `frames-` / `watch-BV….txt`（只看文件名和修改时间，不读内容）；`whale-log.jsonl` 的 `note` 里提到的 BV；两本日记「看过」表格里的 BV；`quota.json` 里分享过的 BV；1.x 长期记忆里看过的视频 | 按 BV 去重。1.x 会清掉旧事件，数到过的另存在 `growth-seen.json` |
 | `shares` 给老大分享了几次 | `$BILI_AI_HOME/quota.json`（bili-whale 的发言账本，只追加）的 `log` 里 `share: true` 的（评论区 @ 和私信分享共用这本账） | 条数 |
-| `diaryDays` 写了几天日记 | `whale-diary.md`、`whale-diary-private.md` 的 `## …YYYY-MM-DD…` 标题 | 不同的日期（不存在的日期如 `02-30` 跳过） |
+| `diaryDays` 写了几天日记 | `whale-diary.md`、`whale-diary-private.md` 的 `## …YYYY-MM-DD…` 标题，加上 1.x 的两本新日记 | 不同的日期（不存在的日期如 `02-30` 跳过） |
 | `replies` 回了老大几句 | `notebooks/聊天原文.md` + `notebooks/聊天原文-归档/*.md`（bili-whale 只留最近 50 次来回，更早的挪到 `年-月.md`）里「人家原话」不空的块 | 按标题 + 她那句去重（挪到一半两边都有也只算一次） |
 | `draws` 画了几张 | `$DESK_FISH_HOME/draw.log` 里 `kind` 是 `ok` 的行 | 行数 |
 | `skills` 装了几个 skill | `$DESK_FISH_HOME/plans/*.json` 里 `result.go` 且 `result.ok` 的项目（claude-task 真装上的） | 按名字去重 |

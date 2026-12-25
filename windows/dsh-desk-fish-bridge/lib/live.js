@@ -138,15 +138,24 @@ const BILI_WATCH = {
   comments: (bv) => (bv ? `在看 ${bv} 的评论` : '在看评论区'),
   search: () => '在 B 站搜视频',
   feed: () => '在挑视频看',
+  // 1.x 才有
+  audio: (bv) => (bv ? `在听 ${bv}` : '在听视频'),
+  motion: (bv) => (bv ? `在看 ${bv} 的画面` : '在看视频画面'),
 }
 const BILI_POST = {
   comment: (bv) => (bv ? `在给 ${bv} 写评论` : '在写评论'),
   dm: () => '在给老大发私信',
+  'dm-batch': () => '在给老大发私信',
   dynamic: () => '在发动态',
   'dynamic-image': () => '在发图文动态',
   'dynamic-edit': () => '在改动态',
   'comment-del': () => '在删评论',
   'reply-draft': () => '在写回复草稿',
+}
+/** 1.x 新加的、不算看也不算发的命令 */
+const BILI_WORK = {
+  life: '在翻自己的记忆', memory: '在翻自己的记忆', shelf: '在理窗台上的小东西', stickers: '在挑表情包',
+  like: '在点赞', follow: '在关注 UP 主', behavior: '在看小抄', footprints: '在翻自己的足迹',
 }
 
 function biliCall(command, tool) {
@@ -162,6 +171,7 @@ function biliCall(command, tool) {
       ? { phase: 'posting', tool: label, detail: '在发弹幕' }
       : { phase: 'working', tool: label, detail: '在看直播弹幕' }
   }
+  if (sub && Object.hasOwn(BILI_WORK, sub)) return { phase: 'working', tool: label, detail: BILI_WORK[sub] }
   if (sub === 'diary') return { phase: 'working', tool: label, detail: '在记小本本' }
   return { phase: 'working', tool: label || tool, detail: sub ? `在跑 bili.mjs ${sub}` : '在忙 B 站的事' }
 }
@@ -387,31 +397,32 @@ export function sessionIdOf(session) {
 
 /**
  * 只看鱼的会话的事件，维护她的实时状态。
+ * bili-whale 1.x 私信、刷 B 站各一个会话，可能同时在动：每个会话各记各的，显示时
+ * 先挑在等老大的，再挑正在忙的（排在前面的优先，私信在最前），都没在忙就给最后有动静的那个。
  * @param {object} options
- * @param {() => string|null} options.sessionId 鱼现在的会话 id（读 whale-session.json；没有就 DEFAULT_FISH_SESSION）
+ * @param {() => string|string[]|null} options.sessionId 鱼现在的会话 id，可以给好几个（见 lib/whale.js；没有就 DEFAULT_FISH_SESSION）
  * @param {(id: string) => string|null} [options.agentStatus] DSH agents 服务里这个会话的 agent 状态（'idle' / 'running'），拿不到 null
  * @param {() => number} [options.now]
  * @param {(msg: string) => void} [options.log]
  * @returns {{ handle(session, event): boolean, snapshot(): object|null, disable(): void }}
  */
 export function makeLiveWatcher({ sessionId, agentStatus = () => null, now = Date.now, log = () => {} } = {}) {
-  let fishId = null
+  let ids = null
   let checkedAt = -Infinity
-  let state = null
+  const states = new Map() // 会话 id → reduceLive 的状态
   let disabled = false
 
-  function currentId(t) {
-    if (fishId === null || t - checkedAt >= SESSION_REFRESH_MS) {
+  function currentIds(t) {
+    if (ids === null || t - checkedAt >= SESSION_REFRESH_MS) {
       checkedAt = t
-      let id = null
-      try { id = sessionId?.() || DEFAULT_FISH_SESSION } catch { id = DEFAULT_FISH_SESSION }
-      if (id !== fishId) {
-        if (fishId !== null) log(`鱼换会话了：${fishId} → ${id}，实时状态从头记`)
-        fishId = id
-        state = null
-      }
+      let next = []
+      try { next = [sessionId?.() ?? []].flat().filter(Boolean) } catch {}
+      if (!next.length) next = [DEFAULT_FISH_SESSION]
+      if (ids !== null && !next.some((id) => ids.includes(id))) log(`鱼换会话了：${ids[0]} → ${next[0]}，实时状态从头记`)
+      ids = next
+      for (const id of states.keys()) if (!ids.includes(id)) states.delete(id)
     }
-    return fishId
+    return ids
   }
 
   return {
@@ -421,8 +432,8 @@ export function makeLiveWatcher({ sessionId, agentStatus = () => null, now = Dat
       try {
         const t = now()
         const id = sessionIdOf(session)
-        if (!id || id !== currentId(t)) return false
-        state = reduceLive(state, event, t)
+        if (!id || !currentIds(t).includes(id)) return false
+        states.set(id, reduceLive(states.get(id) ?? null, event, t))
         return true
       } catch {
         return false
@@ -432,16 +443,27 @@ export function makeLiveWatcher({ sessionId, agentStatus = () => null, now = Dat
     snapshot() {
       if (disabled) return null
       const t = now()
-      const id = currentId(t)
-      if (!state) return null
-      // 漏了 turn/end（DSH 退出时被打断等）：agent 已经 idle 了还显示在干活，就当这一轮结束了
-      if (state.open) {
-        let status = null
-        try { status = agentStatus?.(id) ?? null } catch {}
-        if (status === 'idle') state = reduceLive(state, { type: 'turn/end', time: Date.parse(state.at), data: { reason: { kind: 'aborted' } } }, t)
+      const seen = []
+      for (const id of currentIds(t)) {
+        let state = states.get(id)
+        if (!state) continue
+        // 漏了 turn/end（DSH 退出时被打断等）：agent 已经 idle 了还显示在干活，就当这一轮结束了
+        if (state.open) {
+          let status = null
+          try { status = agentStatus?.(id) ?? null } catch {}
+          if (status === 'idle') {
+            state = reduceLive(state, { type: 'turn/end', time: Date.parse(state.at), data: { reason: { kind: 'aborted' } } }, t)
+            states.set(id, state)
+          }
+        }
+        seen.push(state)
       }
-      return liveView(state)
+      if (!seen.length) return null
+      const open = seen.filter((s) => s.open)
+      const shown = open.find((s) => liveView(s).phase === 'waiting') ?? open[0]
+        ?? seen.reduce((a, b) => (Date.parse(b.at) > Date.parse(a.at) ? b : a))
+      return liveView(shown)
     },
-    disable() { disabled = true; state = null },
+    disable() { disabled = true; states.clear() },
   }
 }

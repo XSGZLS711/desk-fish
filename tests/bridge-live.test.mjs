@@ -57,6 +57,10 @@ test('classifyCall：她的命令和工具 → phase / tool / detail（表）', 
     // 发东西：bili.mjs 的 comment / dm / dynamic
     ['pwsh', pwsh(`node bili.mjs comment ${BV} "这个红石机关好厉害"`), 'posting', 'bili.mjs comment', `在给 ${BV} 写评论`],
     ['pwsh', pwsh('node bili.mjs dm "老大晚安"'), 'posting', 'bili.mjs dm', '在给老大发私信'],
+    // bili-whale 1.x 新加的命令
+    ['pwsh', pwsh('node bili.mjs dm-batch --file a.json --go'), 'posting', 'bili.mjs dm-batch', '在给老大发私信'],
+    ['pwsh', pwsh(`node bili.mjs motion ${BV}`), 'watching', 'bili.mjs motion', `在看 ${BV} 的画面`],
+    ['pwsh', pwsh('node bili.mjs stickers list'), 'working', 'bili.mjs stickers', '在挑表情包'],
     ['pwsh', pwsh(`node bili.mjs dynamic post ${WIN}\\.dsh\\whale-work\\post.txt`), 'posting', 'bili.mjs dynamic', '在发动态'],
     ['pwsh', pwsh('node bili.mjs dynamic check 1234567890'), 'working', 'bili.mjs dynamic', '在看动态'],
     ['pwsh', pwsh(`node bili.mjs dynamic-image --pic ${WIN}\\.dsh\\whale-work\\draw\\a.png`), 'posting', 'bili.mjs dynamic-image', '在发图文动态'],
