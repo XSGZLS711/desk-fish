@@ -41,8 +41,8 @@ contextBridge.exposeInMainWorld('fish', {
   onOpenChat: (cb) => on('fish:open-chat', cb),
   say: (text) => ipcRenderer.invoke('fish:say', text),
   openDsh: () => ipcRenderer.send('fish:open-dsh'),
-  /** 点了她等你的那句话：true 是按钮（去办），false 是「知道了」 */
-  answer: (go) => ipcRenderer.send('fish:answer', go === true),
+  /** 点了她等你的那件事的第几个按钮，见 lib/ask.mjs */
+  answer: (id, button) => ipcRenderer.send('fish:answer', id, button),
   /** 点她：打开独立的房间窗口（room/index.html） */
   openRoom: () => ipcRenderer.send('fish:open-room'),
   /** 房间页的配置：{ packaged, has3d }，去哪里找模型、这个版本有没有带模型 */

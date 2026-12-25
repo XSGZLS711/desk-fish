@@ -55,7 +55,7 @@ import { chooseWalkStyle } from '../room3d/walk-style.mjs'
     const state = typeof next?.state === 'string' ? next.state : 'idle'
     view = { state: state === 'wait' ? 'idle' : state }
     refresh()
-    bubble.wait(next?.ask?.stay ? next.ask : null, true) // 方案的事只在桌面上说，回话的输入框在那边
+    bubble.wait(next?.ask?.stay ? next.ask : null, true) // 方案只在桌面上问
   }
   function applyLife(next) {
     life = next && typeof next === 'object' ? normalizeLife({ ...next, ok: true }) : null

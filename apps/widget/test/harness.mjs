@@ -58,6 +58,7 @@ export function element() {
     src: '', complete: true, naturalWidth: 328, children: [],
     appendChild(child) { this.children.push(child); return child },
     querySelector() { return null },
+    hovered: false, matches(selector) { return selector === ':hover' && this.hovered },
     classList: {
       add: (...names) => names.forEach((s) => classes.add(s)),
       remove: (...names) => names.forEach((s) => classes.delete(s)),
@@ -78,13 +79,15 @@ const withBubble = (context) => vm.runInContext(read('lib/bubble.mjs').replace(/
  */
 export function renderer({ deskFactory = () => ({ onHead: () => false, touch() {} }) } = {}) {
   const time = clock()
-  const body = element(), fish = element(), bubble = element(), text = element(), go = element()
+  const body = element(), fish = element(), bubble = element(), text = element()
+  const buttons = [element(), element(), element()] // index.html 的气泡里有三个 .go
   fish.hidden = false // 真实 DOM 里 #fish 和 #bubble 不是 hidden；替身默认 hidden 是给输入框用的
   bubble.hidden = false
   const readyInfo = []
   const callbacks = {}
-  bubble.querySelector = (name) => name === '.go' ? go : text
-  const answers = [] // window.fish.answer(go)：点了她等你的那句话
+  bubble.querySelector = () => text
+  bubble.querySelectorAll = () => buttons
+  const answers = [] // window.fish.answer(id, button)：点了哪件事的第几个按钮
   const api = {
     onState: (cb) => { callbacks['fish:state'] = cb },
     onBubble: (cb) => { callbacks['fish:bubble'] = cb },
@@ -96,7 +99,7 @@ export function renderer({ deskFactory = () => ({ onHead: () => false, touch() {
     onProgress: () => { throw new Error('Renderer must not subscribe to fish:progress') },
     dragStart() { api.drags = (api.drags ?? 0) + 1 }, dragMove() {}, dragEnd() {}, openDsh() { api.opened = (api.opened ?? 0) + 1 },
     openRoom() { api.rooms = (api.rooms ?? 0) + 1 },
-    answer: (yes) => answers.push(yes),
+    answer: (...answer) => answers.push(answer),
   }
   const extra = Object.fromEntries(['chat-form', 'chat-input', 'chat-close', 'desk', 'still', 'stuck'].map(id => [id, element()]))
   const submit = element()
@@ -104,14 +107,14 @@ export function renderer({ deskFactory = () => ({ onHead: () => false, touch() {
   const docListeners = {}
   const windowListeners = {}
   const context = vm.createContext({
-    ...room, embedDesk: deskFactory, Date, Math,
+    ...room, embedDesk: deskFactory, Date, Math, performance: { now: time.now },
     window: { fish: api, addEventListener(name, fn) { windowListeners[name] = fn } }, console, ...time,
     document: { body, getElementById: (id) => ({ fish, bubble, ...extra })[id], addEventListener(name, fn) { docListeners[name] = fn } },
   })
   withBubble(context)
   vm.runInContext(read('renderer.js').replace(/^import .*$/gm, ''), context)
   return {
-    time, body, text, go, answers, bubble, fish, api, extra, submit, callbacks, readyInfo, docListeners, windowListeners,
+    time, body, text, buttons, answers, bubble, fish, api, extra, submit, callbacks, readyInfo, docListeners, windowListeners,
     form: extra['chat-form'],
     send: (channel, payload) => callbacks[channel]?.(payload),
     run: (code) => vm.runInContext(code, context),
@@ -335,19 +338,20 @@ export function roomRenderer({ search = '', fish = {}, reduced = false, random =
     view.children = children
     for (const child of children) child.remove = () => { view.children = view.children.filter((el) => el !== child) }
   }
-  const text = element(), task = element(), go = element()
-  els.bubble.querySelector = (name) => name === '.go' ? go : text
+  const text = element(), task = element(), buttons = [element()] // room/index.html 的气泡里只有一个 .go
+  els.bubble.querySelector = () => text
+  els.bubble.querySelectorAll = () => buttons
   els['laptop-screen'].querySelector = () => task
   const callbacks = {}
   const interactions = [] // window.fish.interact(kind) 报上来的互动
-  const answers = [] // window.fish.answer(go)：点了她等你的那句话
+  const answers = [] // window.fish.answer(id, button)：点了哪件事的第几个按钮
   let ready = 0
   const api = fish === null ? null : {
     ...Object.fromEntries(['State', 'Bubble', 'ChatIncoming', 'ChatReply', 'TranslateDone', 'Growth', 'Life', 'RoomSound'].map((name) => [`on${name}`, (cb) => { callbacks[name] = cb }])),
     roomReady: () => { ready++ },
     roomConfig: async () => ({ packaged: true, has3d: true }),
     interact: (kind) => interactions.push(kind),
-    answer: (yes) => answers.push(yes),
+    answer: (...answer) => answers.push(answer),
     ...fish,
   }
   const media = Object.assign(element(), { matches: reduced })
@@ -375,7 +379,7 @@ export function roomRenderer({ search = '', fish = {}, reduced = false, random =
   withBubble(context)
   vm.runInContext(read('room/room.js').replace(/^import \{[\s\S]*?\} from '[^']+'\n/gm, ''), context)
   return {
-    time, els, text, go, answers, task, api, media, callbacks, windowListeners, interactions, view,
+    time, els, text, buttons, answers, task, api, media, callbacks, windowListeners, interactions, view,
     stage: els.stage, bubble: els.bubble, growth: els.growth, caption: els['room3d-caption'], notice: els['room3d-notice'],
     ready: () => ready,
     demo: () => context.window.roomDemo,

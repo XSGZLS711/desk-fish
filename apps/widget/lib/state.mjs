@@ -5,7 +5,7 @@
  * 输入（桥插件响应）：
  *   { ok, at, fish: { name, state: 'sleep'|'awake'|'watching'|'busy', lastLog: { at, kind, note }|null,
  *                     night: { window, nextWakeText }|null, live?: { phase, tool, detail, since, at } },
- *     plans: [ { id, status, brief } ] }
+ *     plans: [ { id, status, brief, projects } ] }
  * 输出：{ state, badge, bubble, ask?, tablet? }
  *   tablet — 仅桥明确识别出正在使用的 B 站工具时，传给桌面的动作名
  *   state  — 挂件状态：'offline' | 'sleep' | 'watch' | 'idle'（'translate'/'happy' 由主进程临时叠加，不从这里来）
@@ -110,7 +110,7 @@ export function liveBubbleText(live) {
  * @param {object|null} json      桥插件响应；拿不到（网络错、超时、非 2xx、解析失败）时传 null
  * @param {string|null} prevNote  上一次已经弹过的 note，用来去重
  * @param {{ seenLive?: string[]|string|null, read?: string[], now?: number }} options
- *   seenLive：最近弹过的 live detail（同一句不重复弹）；read：你已经知道的方案 id（不再亮角标）
+ *   seenLive：最近弹过的 live detail（同一句不重复弹）；read：你答过、先放着的方案 id（不再亮角标）
  * @returns {{ state: string, badge: boolean, bubble: string|null, ask?: object, tablet?: string }}
  */
 export function mapStatus(json, prevNote = null, { seenLive = null, read, now = Date.now() } = {}) {

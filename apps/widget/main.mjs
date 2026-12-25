@@ -20,7 +20,7 @@
  *   刚开始回话（replying）就接上看手机（fish:chat-incoming），她的回复照旧从 chat.latest 来；
  *   live 并进 fish:life 一起推给房间页（life.live，变了才推），小屋按它判断她醒没醒、笔记本上写什么。旧桥插件没有 live 时一切照旧。
  * - 她有事等你：等你批准 / 回答，或者有方案等你说装不装时，状态里带着那句话（ask，见 lib/ask.mjs），由窗口的气泡说出来。
- *   点按钮（fish:answer）去 DSH 或者打开输入框；方案那句点过就记进 widget.json 的 readPlans，感叹号不再为它亮。
+ *   点按钮（fish:answer）去 DSH，或者把「装」「不装」连方案号带给她；答过、先放着的方案记进 widget.json 的 readPlans，感叹号不再为它亮。
  * - 养成：每 5 分钟 GET /desk-fish/growth（等级、称号、进度、计数、最近的回忆），normalizeGrowth 后推给房间页 fish:growth（右键她显示状态条）；
  * - 房间互动（2026-11-09）：房间页 room:interact 报上来的戳她、点台灯和笔记本攒着，去抖 3 秒后 POST /desk-fish/interact 给桥插件（成长 + 当日汇总记忆）；
  *   桥不在线就留着每分钟重试，退出前写进 widget.json 的 interact。托盘「房间音效」开关记在 widget.json 的 sound，推给房间页 fish:room-sound；
@@ -32,7 +32,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { askOf, pendingPlans } from './lib/ask.mjs'
+import { askOf, planAsks } from './lib/ask.mjs'
 import { mapStatus, extractNote, statusLive, STATES } from './lib/state.mjs'
 import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS, READING_MS } from './lib/room.mjs'
 import { normalizeGrowth, normalizeGrowthRecord, growthNews, celebrationText, growthNextText, sampleGrowth, GROWTH_POLL_MS } from './lib/room.mjs'
@@ -51,6 +51,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 // 正常只用回环转发的 57544；DESK_FISH_DSH_URL 只给本机测试桥插件用（例如 http://127.0.0.1:3998/）
 const DSH_URL = (process.env.DESK_FISH_DSH_URL || 'http://127.0.0.1:57544/').replace(/\/?$/, '/')
 const STATUS_URL = `${DSH_URL}desk-fish/status`
+const PLANS_URL = `${DSH_URL}desk-fish/plans`
 const DESK_FISH_HOME = path.join(os.homedir(), '.desk-fish')
 const KEY_FILE = path.join(DESK_FISH_HOME, 'bridge.key')
 const POSITION_FILE = path.join(DESK_FISH_HOME, 'widget.json')
@@ -110,7 +111,7 @@ let dragOrigin = null
 let saveTimer = null
 let activityTimer = null
 let floating = { x: 0, y: 0 } // 挂件窗口的位置（widget.json 的 x/y）
-let readPlans = [] // widget.json 的 readPlans：你已经知道的方案 id，感叹号不再为它们亮
+let readPlans = [] // widget.json 的 readPlans：你答过、先放着的方案 id，感叹号不再为它们亮
 let growthSeen = null // widget.json 的 growth：庆祝过的 { level, titles: [id] }；null = 还没记过（第一次拿到只记不庆祝）
 let soundEnabled = true // widget.json 的 sound.enabled：托盘「房间音效」，默认开
 let interactPending = {} // widget.json 的 interact：还没报给桥插件的互动 { poke: 3, … }
@@ -195,7 +196,7 @@ const fish = {
   lastError: null, // 最近一次拉状态失败的原因（托盘里显示）
   prevNote: null, // 已经弹过的 note，去重用
   night: null,
-  pending: [], // 等你说装不装的方案 id
+  plans: [], // 等你说装不装的方案，每份是一句问你的话（lib/ask.mjs）
   activity: null, // 主进程自己的临时状态：'translate' | 'happy' | 'idle' | null
   debugState: STATES.includes(startStateArg) ? startStateArg : null, // 调试菜单锁定的状态
   live: null, // 最近一次 status 里还算数的 fish.live（statusLive）；null = 没有 / 不新鲜 / 回合结束
@@ -316,10 +317,25 @@ async function fetchStatus() {
     const json = await res.json().catch(() => null)
     if (!json || typeof json !== 'object') return { json: null, error: '响应不是 JSON（桥插件没装？）' }
     if (json.ok !== true) return { json, error: json.error ? String(json.error) : '桥插件返回 ok=false' }
+    if (json.plans?.length) json.plans = await planDetails(json.plans, headers)
     return { json, error: null }
   } catch (err) {
     return { json: null, error: describeFetchError(err) }
   }
+}
+
+/** 每份方案是什么、多大，status 里没有，来了新方案才另外读一次。读不到就先只说名字。 */
+let knownPlans = [] // 上次读到的，只留待确认的：还在调研的没填好，不能当它没有值得装的
+async function planDetails(plans, headers) {
+  if (plans.some(({ id }) => !knownPlans.some((plan) => plan.id === id))) {
+    try {
+      const res = await fetch(PLANS_URL, { headers, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+      knownPlans = (await res.json()).plans.filter(({ status }) => status === 'pending')
+    } catch (err) {
+      console.log(`[plans] 没读到：${describeFetchError(err)}`)
+    }
+  }
+  return plans.map((plan) => knownPlans.find(({ id }) => id === plan.id) ?? plan)
 }
 
 /** LIVE_SEEN_MS 内弹过的 live 气泡（给 mapStatus 去重）。 */
@@ -371,9 +387,9 @@ async function poll() {
       const note = extractNote(json)
       if (note && !live) fish.prevNote = note // 她在干活时日志的 note 先不算看过，忙完再弹
       fish.night = json.fish.night ?? null
-      fish.pending = pendingPlans(json.plans).map((plan) => plan.id)
+      fish.plans = planAsks(json.plans)
     } else {
-      fish.pending = []
+      fish.plans = []
     }
     if (view.bubble && live) rememberLiveBubble(view.bubble) // 这次被看手机、回复压下去没弹的也算过了，免得过后补一句旧的
     const liveChanged = updateLive(live, json?.at)
@@ -383,7 +399,7 @@ async function poll() {
     const chatChanged = !CHAT_DEMO && view.state !== 'offline' && processChat(json.chat)
     updateShareSource(json?.chat?.latest, view.state === 'offline')
     if ((liveChanged && life) || (resumed && lifeTimer)) pushLife()
-    const log = `[poll] state=${view.state}${view.badge ? ' badge' : ''}${live ? ' live=' + live.phase : ''}${fish.lastError ? ' error=' + fish.lastError : ''}`
+    const log = `[poll] state=${view.state}${view.badge ? ' badge' : ''}${view.ask ? ` ask=${view.ask.text.replace('\n', ' ')}` : ''}${live ? ' live=' + live.phase : ''}${fish.lastError ? ' error=' + fish.lastError : ''}`
     if (log !== lastPollLog) console.log(log)
     lastPollLog = log
     const reading = localReadingSince || (live && phoneReading) // 看手机时不插 live 的气泡，回复气泡会来
@@ -914,19 +930,18 @@ function openDsh() {
   shell.openExternal(DSH_URL)
 }
 
-/** 你点了她等你的那句话。go 是按钮：去 DSH，或者打开输入框回她。方案那句点过就算你知道了。 */
-function answer(go) {
-  const { ask } = currentView()
-  if (!ask) return
-  if (ask.stay) {
-    if (go) openDsh()
-    return
-  }
-  readPlans = fish.pending
-  fish.polled = { ...fish.polled, badge: false, ask: null }
+/** 你点了哪件事的第几个按钮。在 DSH 里等你的就打开 DSH；方案的，把你的话带给她，没送到感叹号就还亮着。 */
+async function answer(id, button) {
+  const ask = [currentView().ask, ...fish.plans].find((one) => one?.id === id)
+  const reply = ask?.buttons[button]
+  if (!reply) return
+  if (ask.stay) return openDsh()
+  const { ok, error } = reply.say ? await say(reply.say) : { ok: true }
+  bubble(ok ? reply.then ?? '收到～' : error)
+  if (!ok) return
+  readPlans = fish.plans.map((plan) => plan.id).filter((known) => known === id || readPlans.includes(known))
   saveWidgetState()
-  pushState()
-  if (go) openChat()
+  poll()
 }
 
 function onSomeDisplay(x, y) {
@@ -936,7 +951,7 @@ function onSomeDisplay(x, y) {
 
 /**
  * 读 ~/.desk-fish/widget.json：{ x, y, room, growth, readPlans }。x/y 是挂件窗口的位置，room 是房间窗口的大小位置，
- * growth 是庆祝过的等级和称号（{ level, titles: [id] }），readPlans 是你已经知道的方案 id。
+ * growth 是庆祝过的等级和称号（{ level, titles: [id] }），readPlans 是你答过、先放着的方案 id。
  * 旧版本还写过 mode（另外两种挂件模式）和 appearance（换回 2D 原画），都已删掉：读到什么值都不管，下次保存时不再写。
  */
 function initialPosition() {
@@ -956,7 +971,7 @@ function initialPosition() {
   return { x: a.x + a.width - floatingSize().width - 24, y: a.y + a.height - floatingSize().height - 24 }
 }
 
-/** 把挂件位置、房间大小位置、庆祝过的成长、你已经知道的方案、音效开关、没报出去的互动一起写进 widget.json（演示、截图、smoke 不写）。 */
+/** 把挂件位置、房间大小位置、庆祝过的成长、你答过的方案、音效开关、没报出去的互动一起写进 widget.json（演示、截图、smoke 不写）。 */
 function saveWidgetState() {
   if (SMOKE || CAPTURE_DIR || CHAT_DEMO) return
   try {
@@ -1129,7 +1144,7 @@ function statusText() {
   const { state } = currentView()
   let text = `啾啾：${LABELS[state] ?? state}`
   if (state === 'offline' && fish.lastError) text += `（${fish.lastError}）`
-  if (fish.pending.length) text += ` · ${fish.pending.length} 个方案待确认`
+  if (fish.plans.length) text += ` · ${fish.plans.length} 个方案待确认`
   if (fish.debugState) text += ' · 调试锁定'
   return text
 }
@@ -1137,7 +1152,10 @@ function statusText() {
 function menuLines(video) {
   const { state, ask } = currentView()
   const lines = [{ label: statusText(), enabled: false }]
-  if (ask) lines.push({ label: `${ask.text}${ask.go}`, click: () => answer(true) })
+  if (ask?.stay) lines.push({ label: ask.text + ask.buttons[0].label, click: () => answer(ask.id, 0) })
+  if (fish.plans.length) lines.push({ label: '待确认的方案', submenu: fish.plans.map(({ id, text, buttons }) => ({
+    label: text.replace('\n', ' '), submenu: buttons.map(({ label }, i) => ({ label, click: () => answer(id, i) })),
+  })) })
   if (video) lines.push({ label: '在 B 站打开这条分享', click: async () => {
     if (desk.video() !== video) return
     if (!await openSharedVideo(video.bv)) bubble('暂时打不开这条分享')
@@ -1197,7 +1215,7 @@ function refreshTray() {
   const video = desk.video()
   const lines = menuLines(video)
   // 两条分享的显示文字一样，点击时绑定的记录却不同。把本次分享序号也纳入比较。
-  const key = JSON.stringify([lines.map(line => line.label), video?.id, win?.isVisible(),
+  const key = JSON.stringify([lines.map(line => line.label), fish.plans, video?.id, win?.isVisible(),
     soundEnabled, fish.debugState, skipTranslation])
   if (key === trayKey) return
   tray.setToolTip(lines[0].label)
@@ -1241,7 +1259,7 @@ ipcMain.on('fish:desk-ready', (event, ok) => {
 })
 ipcMain.handle('fish:say', (_event, text) => say(text))
 ipcMain.on('fish:open-dsh', openDsh)
-ipcMain.on('fish:answer', (_event, go) => answer(go === true))
+ipcMain.on('fish:answer', (_event, id, button) => answer(id, button))
 ipcMain.on('fish:open-room', () => openRoom())
 ipcMain.handle('fish:room-config', () => ({ packaged: Boolean(app.isPackaged), has3d }))
 ipcMain.handle('room:shares', roomShares)

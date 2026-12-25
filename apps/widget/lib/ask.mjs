@@ -2,8 +2,8 @@
  * 她有事等你时说什么、点了按钮去哪儿。纯函数：mapStatus（lib/state.mjs）算好，随状态推给两个窗口，由 lib/bubble.mjs 说出来。
  *
  * - 在 DSH 里停下来等你批准或回答（live 的 waiting）：一直挂着（stay），直到你回应。
- * - 调研好的方案等你说装不装（status 的 plans）：醒着时自己说一遍，之后你点感叹号她再说。
- *   你点过那句话就算知道了，不再亮感叹号，托盘里还数着。
+ * - 调研好的方案等你说装不装（status 的 plans）：一份一份地问，醒着时自己说一遍，你点感叹号她再说。
+ *   点了按钮，她收到的话里带着方案号，不会装错。答过的、先放着的不再亮感叹号，菜单里还能改主意。
  *
  * 桥给的 detail 是一行记录（「在等你批准（edit）」），看不出她想做什么，也没说去哪儿点，所以不直接拿来说。
  */
@@ -31,12 +31,42 @@ export function wantOf({ tool, want }) {
   return WANTS.find(([name]) => name.test(tool ?? ''))?.[1] ?? '做一件事'
 }
 
-/** 等你说装不装的方案，新的在前：[{ id, brief }]。 */
-export function pendingPlans(plans) {
-  return (Array.isArray(plans) ? plans : []).filter(plan => plan?.status === 'pending').map(plan => ({
-    id: String(plan.id ?? ''),
-    brief: String(plan.brief ?? '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim(),
-  }))
+const AUTO = ['skill', 'app'] // claude-task 会动手装的。别的它只给命令，要你自己跑
+
+/** 一小段话说它是什么：「Claude Code 的持久记忆插件：用 hooks 自动……」取冒号前面。说明是英文的就不说。 */
+function gist({ name, summary }) {
+  const all = String(summary ?? ''), text = all.startsWith(name) ? all.slice(name.length) : all
+  const [first] = text.replace(/^[\s：，]*(是|一个|一款|一套)*/, '').split(/[，。；：（(]/)
+  return /\p{Script=Han}/u.test(first) ? truncateBubble(first, 20) : ''
+}
+
+/** 一份方案怎么问你。是什么、多大只有 /desk-fish/plans 里有，没读到就只说名字。 */
+function planAsk({ id, brief, projects = [], summary_for_owner: more }) {
+  const good = projects.filter(project => project.recommend), many = good.length > 1
+  const names = truncateBubble((good.length ? good : projects).map(project => project.name).join('、') || brief, 20)
+  const plan = `方案 ${id}（${names}）`
+  const it = many ? '我' : `「${names.replaceAll('-', '-\u2060')}」` // 名字不在连字符那里折行
+  const ask = (text, ...yes) => ({
+    id, text, more, stay: false,
+    buttons: [...yes, { label: '不装', say: `不装，${plan}` }, { label: '先放着', then: '好，先放着～想装了右键点我' }],
+  })
+  if (!good.length) return ask(`${it}查过啦，没有值得装的～`)
+
+  const byHand = !good.some(project => AUTO.includes(project.kind))
+  const gb = good.reduce((sum, project) => sum + (project.deploy?.disk_mb || 0), 0) / 1024
+  const about = [
+    many ? good.map(project => gist(project) || project.name).join('、') : gist(good[0]),
+    gb >= 1 && `占\u00a0Windows\u00a0${gb.toFixed(1)}\u00a0GB`,
+  ].filter(Boolean).join('，')
+  const question = `${it}查好啦，${many ? `有\u00a0${good.length}\u00a0样值得装，` : ''}${byHand ? '要你自己装～' : '要装吗？'}`
+  return ask(about ? `${question}\n${about}` : question, byHand
+    ? { label: '把命令发我', say: `装，${plan}。要我自己跑的命令用私信发我，挂件上放不下` }
+    : { label: many ? '都装' : '装', say: `装，${plan}` })
+}
+
+/** 等你说装不装的方案，新的在前，每份是一句问你的话。 */
+export function planAsks(plans) {
+  return (Array.isArray(plans) ? plans : []).filter(plan => plan?.status === 'pending').map(planAsk)
 }
 
 // 网页要先登录过才打得开，Windows 上的窗口总是能用。
@@ -45,22 +75,20 @@ const find = (mark, what) => `左边标着「${mark}」的就是我，${what}。
 /**
  * @param {object|null} live   statusLive 之后的
  * @param {object[]} [plans]   status 的 plans
- * @param {string[]} [read]    你已经知道的方案 id
- * @returns {{ id: string, text: string, go: string, how?: string, stay: boolean }|null}
- *   id 换了才是另一件事；go 按钮上的字；how 点了按钮以后告诉你怎么找
+ * @param {string[]} [read]    你答过、先放着的方案 id
+ * @returns {{ id: string, text: string, more?: string, stay: boolean, how?: string,
+ *   buttons: { label: string, say?: string, then?: string }[] }|null}
+ *   id 换了才是另一件事；more 鼠标停在上面时看的全文；how 点了按钮以后告诉你怎么找；
+ *   按钮的 say 是要带给她的话，then 是她接着说的（没写就是「收到～」）
  */
 export function askOf(live, plans, read = []) {
   if (live?.phase === 'waiting') {
     return live.tool === 'ask_user_question' ? {
-      id: live.since, stay: true, text: '老大，有件事想问你～', go: '去 DSH 回答我', how: find('待回答', '点进去就能答'),
+      id: live.since, stay: true, text: '老大，有件事想问你～', buttons: [{ label: '去 DSH 回答我' }], how: find('待回答', '点进去就能答'),
     } : {
       id: live.since, stay: true, text: `老大，我想${wantOf(live)}，等你点头～`,
-      go: '去 DSH 点「允许一次」', how: find('待审批', '点进去有张卡片'),
+      buttons: [{ label: '去 DSH 点「允许一次」' }], how: find('待审批', '点进去有张卡片'),
     }
   }
-  const news = pendingPlans(plans).filter(plan => !read.includes(plan.id))
-  if (!news.length) return null
-  const brief = truncateBubble(news[0].brief, 14)
-  const what = (brief ? `「${brief}」` : '那个方案') + (news.length > 1 ? `等\u00a0${news.length}\u00a0个方案` : '') // 数字和两边的字不拆成两行
-  return { id: news.map(plan => plan.id).join(), stay: false, text: `${what}我查好啦，装不装听你的～`, go: '回我「装」或「不装」' }
+  return planAsks(plans).find(plan => !read.includes(plan.id)) ?? null
 }

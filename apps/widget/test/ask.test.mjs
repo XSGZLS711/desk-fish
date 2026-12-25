@@ -20,7 +20,11 @@ function asking(call, { old = false } = {}) {
 }
 const status = ({ live, plans = [], state = 'sleep' } = {}) => ({ ok: true, at: new Date(START + 60_000).toISOString(), fish: { state, live }, plans, inbox: { pending: 0 } })
 const waiting = asking(e => e.toolCall('c1', 'edit', { file_path: 'C:\\Users\\x\\.bili-ai\\notebooks\\聊天原文.md' }))
-const plans = briefs => briefs.map((brief, i) => ({ id: 'p' + i, status: 'pending', brief }))
+/** /status 里的方案：只有名字、哪一类、推不推荐。 */
+const plan = (id, ...projects) => ({ id, status: 'pending', brief: '帮我看看这个', projects: projects.map(([name, kind = 'app', recommend = true]) => ({ name, kind, recommend })) })
+/** /plans 里的同一份，多了说明、占多大和写给主人的总结。 */
+const full = (plan, ...details) => ({ ...plan, summary_for_owner: '写给你的总结', projects: plan.projects.map((project, i) => ({ ...project, ...details[i] })) })
+const dictionary = plan('p0', ['词典', 'skill']), weather = plan('p1', ['天气'])
 
 test('等你批准时说清想做什么、去哪儿点，不把工具名念给你听', () => {
   const reply = e => e.toolCall('c1', 'edit', { file_path: 'C:\\Users\\x\\.bili-ai\\notebooks\\聊天原文.md' })
@@ -37,7 +41,7 @@ test('等你批准时说清想做什么、去哪儿点，不把工具名念给�
     assert.equal(askOf(asking(call, { old: true })).text, before, '桥还没更新时照工具名说')
   }
   const ask = askOf(waiting)
-  assert.equal(ask.go, '去 DSH 点「允许一次」')
+  assert.deepEqual(ask.buttons, [{ label: '去 DSH 点「允许一次」' }])
   assert.match(ask.how, /「待审批」/)
   assert.equal(ask.stay, true)
   // 没见过的工具也说得通，不露出它的名字。
@@ -48,15 +52,40 @@ test('等你批准时说清想做什么、去哪儿点，不把工具名念给�
   assert.match(question.how, /「待回答」/)
 })
 
-test('方案说得出是哪一份，知道了就不再说。等你批准的事排在前面', () => {
-  const [plan] = plans(['找一个番茄钟插件 https://github.com/x/y'])
-  assert.equal(askOf(null, [plan]).text, '「找一个番茄钟插件」我查好啦，装不装听你的～')
-  assert.match(askOf(null, plans(['词典', '天气'])).text, /^「词典」等\s2\s个方案我查好啦/)
-  assert.match(askOf(null, plans(['词典', '天气']), ['p0']).text, /^「天气」我查好啦/)
-  assert.equal(askOf(null, [plan], ['p0']), null)
-  assert.equal(askOf(null, [{ ...plan, status: 'applied' }]), null)
-  assert.match(askOf(null, [{ status: 'pending' }]).text, /^那个方案我查好啦/)
-  assert.equal(askOf(waiting, [plan]).stay, true)
+test('方案一份一份地问：叫什么、是什么、占多大，按钮上的话带着方案号', () => {
+  const says = plan => { const { text, buttons } = askOf(null, [plan]); return [text.replaceAll('\u00a0', ' ').replaceAll('\u2060', ''), ...buttons.map(button => button.label)] }
+  const say = plan => askOf(null, [plan]).buttons[0].say
+  const chef = plan('20261108-4546', ['CyberChef'])
+  assert.deepEqual(says(chef), ['「CyberChef」查好啦，要装吗？', '装', '不装', '先放着'], '没读到说明时只说名字')
+  assert.deepEqual(askOf(null, [chef]).buttons.map(button => button.say), ['装，方案 20261108-4546（CyberChef）', '不装，方案 20261108-4546（CyberChef）', undefined])
+  const english = full(chef, { summary: 'CyberChef is a web tool from GCHQ. It does…', deploy: { disk_mb: 1600 } })
+  assert.equal(says(english)[0], '「CyberChef」查好啦，要装吗？\n占 Windows 1.6 GB', '英文的说明不念')
+  assert.equal(askOf(null, [english]).more, '写给你的总结')
+
+  // claude-task 不动手装插件和 MCP，只给命令，不能说得像点一下就装好了。
+  const plugin = full(plan('p', ['claude-mem', 'plugin']), { summary: 'Claude Code 的持久记忆插件：用 hooks 自动记录每次会话。' })
+  assert.deepEqual(says(plugin), ['「claude-mem」查好啦，要你自己装～\nClaude Code 的持久记忆插件', '把命令发我', '不装', '先放着'])
+  assert.equal(say(plugin), '装，方案 p（claude-mem）。要我自己跑的命令用私信发我，挂件上放不下')
+
+  // 一份里有几样，只说推荐的那几样。
+  const singing = full(plan('p', ['Retrieval-based-Voice-Conversion-WebUI'], ['ultimatevocalremovergui'], ['python-audio-separator', 'app', false]),
+    { summary: 'RVC 换声训练和推理的网页界面：用约 10 分钟干净人声训练。', deploy: { disk_mb: 12000 } }, { summary: 'UVR5 桌面程序，把歌曲分成主唱和伴奏。', deploy: { disk_mb: 8000 } })
+  assert.deepEqual(says(singing), ['我查好啦，有 2 样值得装，要装吗？\nRVC 换声训练和推理的网页界面、UVR5 桌面程序，占 Windows 19.5 GB', '都装', '不装', '先放着'])
+  assert.equal(say(singing), '装，方案 p（Retrieval-based-Voic…）')
+  assert.deepEqual(says(plan('p', ['a', 'app', false], ['b', 'mcp', false])), ['「a、b」查过啦，没有值得装的～', '不装', '先放着'])
+  assert.deepEqual(says(plan('p')), ['「帮我看看这个」查过啦，没有值得装的～', '不装', '先放着'], '一样都没查到，就说是你哪句话')
+
+  for (const summary of ['番茄钟是一个在终端里跑的计时器，到点会响。', '番茄钟：在终端里跑的计时器。', '一款在终端里跑的计时器（到点会响）']) {
+    assert.equal(says(full(plan('p', ['番茄钟', 'skill']), { summary }))[0], '「番茄钟」查好啦，要装吗？\n在终端里跑的计时器')
+  }
+})
+
+test('答过的方案不再问，接着问下一份。等你批准的事排在前面', () => {
+  assert.equal(askOf(null, [dictionary, weather]).id, 'p0')
+  assert.equal(askOf(null, [dictionary, weather], ['p0']).id, 'p1')
+  assert.equal(askOf(null, [dictionary], ['p0']), null)
+  assert.equal(askOf(null, [{ ...dictionary, status: 'applied' }]), null)
+  assert.equal(askOf(waiting, [dictionary]).stay, true)
 })
 
 test('等你批准的那句一直挂着，别的话说完再换回来。你点了头立刻收起来', () => {
@@ -66,16 +95,17 @@ test('等你批准的那句一直挂着，别的话说完再换回来。你点�
   const ask = askOf(waiting)
   ui.send('fish:state', { state: 'idle', badge: true, ask })
   assert.equal(ui.text.textContent, ask.text)
-  assert.equal(ui.go.textContent, ask.go)
-  assert.ok(shown() && !ui.go.hidden && on('asking'))
+  const [go, ...rest] = ui.buttons
+  assert.equal(go.textContent, '去 DSH 点「允许一次」')
+  assert.ok(shown() && !go.hidden && rest.every(button => button.hidden) && on('asking'))
   ui.time.advance(3 * 3600_000)
   assert.ok(shown(), '等多久都挂着')
   ui.send('ChatReply', { fish: '收到啦' })
   assert.equal(ui.text.textContent, '收到啦')
-  assert.ok(ui.go.hidden && on('asking'), '插一句话时不忽大忽小')
+  assert.ok(go.hidden && on('asking'), '插一句话时不忽大忽小')
   ui.time.advance(8000)
   assert.equal(ui.text.textContent, ask.text)
-  assert.ok(!ui.go.hidden)
+  assert.ok(!go.hidden)
   ui.send('fish:state', { state: 'watch', badge: false })
   assert.ok(!shown() && !on('asking') && !on('wait'))
 })
@@ -100,14 +130,14 @@ test('点字收起，点感叹号再说。点按钮去 DSH，告诉你怎么找�
   assert.equal(ui.text.textContent, ask.text)
   assert.ok(!ui.api.rooms, '点感叹号不打开房间')
 
-  ui.bubble.listeners.click({ target: ui.go })
-  assert.deepEqual(ui.answers, [false, true])
+  ui.bubble.listeners.click({ target: ui.buttons[0] })
+  assert.deepEqual(ui.answers, [[ask.id, 0]])
   assert.equal(ui.text.textContent, ask.how)
   ui.time.advance(29_000)
   assert.equal(ui.text.textContent, ask.how)
   ui.time.advance(1000)
   assert.equal(ui.text.textContent, ask.text)
-  ui.bubble.listeners.click({ target: ui.go })
+  ui.bubble.listeners.click({ target: ui.buttons[0] })
   ui.send('fish:state', { state: 'watch', badge: false })
   assert.ok(!shown(), '在 DSH 里点过了，怎么找也不用再说')
   // 下一次等批准是另一件事，上次收起来的不算。
@@ -118,14 +148,16 @@ test('点字收起，点感叹号再说。点按钮去 DSH，告诉你怎么找�
   assert.equal(ui.api.rooms, 1, '没有话要说时，感叹号的位置照旧是她身上')
 })
 
-test('方案的事睡着时不说，醒了说一遍就收，不反复提。点感叹号随时再说', () => {
+test('方案的事睡着时不说，醒了说一遍就收，不反复提。点感叹号再说，留得久一点', () => {
   const ui = renderer()
   const shown = () => ui.bubble.classList.contains('show')
-  const ask = askOf(null, plans(['词典']))
+  const ask = askOf(null, [full(dictionary)])
   ui.send('fish:state', { state: 'sleep', badge: true, ask })
   assert.ok(!shown() && ui.body.classList.contains('wait'))
   ui.send('fish:state', { state: 'watch', badge: true, ask })
-  assert.match(ui.text.textContent, /「词典」/)
+  assert.equal(ui.text.textContent, ask.text)
+  assert.equal(ui.bubble.title, '写给你的总结')
+  assert.deepEqual(ui.buttons.map(button => !button.hidden && button.textContent), ['装', '不装', '先放着'])
   ui.time.advance(12_000)
   assert.ok(!shown())
   ui.send('fish:state', { state: 'sleep', badge: true, ask })
@@ -134,24 +166,63 @@ test('方案的事睡着时不说，醒了说一遍就收，不反复提。点�
   const at = { button: 0, pointerId: 1, screenX: 9, screenY: 9, target: { closest: () => true } }
   ui.fish.listeners.pointerdown(at)
   ui.fish.listeners.pointerup(at)
+  ui.time.advance(50_000)
   assert.ok(shown())
+  ui.bubble.hovered = true
+  ui.time.advance(3 * 60_000)
+  assert.ok(shown(), '鼠标停在上面，还没点就不收')
+  ui.bubble.hovered = false
+  ui.time.advance(1000)
+  assert.ok(!shown())
 })
 
-/** 真的主进程，状态照给的回。 */
+test('连点两下只答一件事，第二下不会落到刚换上的下一句', () => {
+  const ui = renderer()
+  const click = target => ui.bubble.listeners.click({ target, timeStamp: ui.time.now() })
+  const state = plan => ({ state: 'idle', badge: true, ask: askOf(null, [plan]) })
+  ui.send('fish:state', state(dictionary))
+  ui.time.advance(3000)
+  click(ui.buttons[0])
+  ui.send('fish:state', state(weather))
+  ui.time.advance(300)
+  click(ui.buttons[0])
+  assert.deepEqual(ui.answers, [['p0', 0]])
+  assert.match(ui.text.textContent, /天气/)
+  ui.time.advance(300)
+  click(ui.buttons[1])
+  assert.deepEqual(ui.answers, [['p0', 0], ['p1', 1]])
+})
+
+test('字多的时候她缩得更小，插一句别的话不变', () => {
+  const ui = renderer()
+  ui.bubble.offsetHeight = 94
+  ui.send('fish:state', { state: 'idle', badge: true, ask: askOf(waiting) })
+  assert.equal(ui.body.properties['--ask'], 94)
+  ui.bubble.offsetHeight = 32
+  ui.send('ChatReply', { fish: '收到啦' })
+  assert.equal(ui.body.properties['--ask'], 94)
+})
+
+/** 真的主进程。bridge 是桥的回答：status 和 plans 照给的回，say 收到的话记在 said 里。 */
 function mount(t, saved = '{}') {
   const ui = renderer(), app = main(ui)
-  const opened = [], menus = [], written = []
-  let body
+  const opened = [], menus = [], written = [], said = [], asked = []
+  const bridge = { plans: { plans: [] }, say: { ok: true } }
   t.mock.method(Date, 'now', () => START + 60_000 + ui.time.now())
   Object.assign(app.run('globalThis'), {
     mapStatus, statusLive, extractNote, powerMonitor: { on() {} },
     Menu: { buildFromTemplate(items) { menus.push(items); return items } },
     shell: { openExternal: async url => opened.push(url) },
-    fetch: async () => ({ ok: true, json: async () => body }),
+    fetch: async (url, { body } = {}) => {
+      const route = url.split('/').at(-1)
+      asked.push(route)
+      if (body) said.push(JSON.parse(body).text)
+      return { ok: true, json: async () => bridge[route] }
+    },
     save: text => written.push(JSON.parse(text)),
   })
   app.run(`
-    readBridgeKey = () => null
+    readBridgeKey = () => 'key'
     fs.readFileSync = () => ${JSON.stringify(saved)}
     fs.mkdirSync = () => {}
     fs.writeFileSync = (_file, text) => save(text)
@@ -159,20 +230,28 @@ function mount(t, saved = '{}') {
     createTray = () => { tray = { setContextMenu() {}, setToolTip() {}, isDestroyed: () => false } }
   `)
   app.appHandlers.ready()
-  const poll = json => { body = json; return app.run('poll()') }
+  const poll = json => { bridge.status = json; return app.run('poll()') }
   const labels = () => menus.at(-1).map(item => item.label).filter(Boolean)
-  return { app, ui, poll, opened, menus, labels, written, click: go => app.handlers['fish:answer']({}, go) }
+  /** 点她现在说的那句话下面的按钮，等主进程把话送到。 */
+  async function press(label) {
+    const button = ui.buttons.findIndex(one => !one.hidden && one.textContent === label)
+    assert.ok(ui.bubble.classList.contains('show') && button >= 0, `气泡上没有「${label}」`)
+    ui.bubble.listeners.click({ target: ui.buttons[button] })
+    await app.handlers['fish:answer']({}, ...ui.answers.at(-1))
+    await new Promise(setImmediate)
+  }
+  return { app, ui, bridge, poll, press, opened, menus, labels, written, said, asked }
 }
 
 test('等你批准时按钮和托盘那一行都打开 DSH，点字只是收起来。过一夜还在等', async t => {
-  const { ui, poll, opened, menus, labels, click, written } = mount(t)
+  const { ui, poll, press, opened, menus, labels, written } = mount(t)
   const json = status({ live: waiting })
   await poll(json)
   assert.equal(ui.text.textContent, '老大，我想给你回话，等你点头～')
-  click(false)
-  assert.deepEqual(opened, [])
-  click(true)
+  await press('去 DSH 点「允许一次」')
   assert.deepEqual(opened, ['http://127.0.0.1:57544/'])
+  ui.bubble.listeners.click({ target: ui.text })
+  assert.equal(opened.length, 1)
   const line = menus.at(-1).find(item => /我想给你回话/.test(item.label))
   line.click()
   assert.equal(opened.length, 2)
@@ -185,41 +264,103 @@ test('等你批准时按钮和托盘那一行都打开 DSH，点字只是收起�
   assert.equal(written.filter(saved => saved.readPlans).length, 0)
 })
 
-test('方案点过就算知道了：打开输入框，感叹号不再为它亮，重开也记得，托盘还数着。来了新方案再亮', async t => {
-  const { ui, poll, labels, click, written } = mount(t)
-  const on = () => ui.body.classList.contains('wait')
-  await poll(status({ state: 'awake', plans: plans(['词典']) }))
-  assert.ok(on())
-  click(true)
-  assert.equal(ui.form.hidden, false)
-  assert.ok(!on())
+test('答一份，她收到的话里就是那一份，再问下一份。全答完感叹号才灭，重开也记得，来了新方案再亮', async t => {
+  const { ui, poll, press, written, said } = mount(t)
+  const lit = () => ui.body.classList.contains('wait')
+  const both = status({ state: 'awake', plans: [dictionary, weather] })
+  await poll(both)
+  assert.match(ui.text.textContent, /词典/)
+  await press('装')
+  assert.deepEqual(said, ['装，方案 p0（词典）'])
+  assert.equal(ui.text.textContent, '收到～')
   assert.deepEqual(written.at(-1).readPlans, ['p0'])
-  await poll(status({ state: 'awake', plans: plans(['词典']) }))
-  assert.ok(!on())
-  assert.match(labels()[0], /1 个方案待确认/)
-  await poll(status({ state: 'awake', plans: plans(['词典', '天气']) }))
-  assert.ok(on())
-  assert.match(ui.text.textContent, /「天气」/)
-  click(false)
+  ui.time.advance(4000)
+  assert.match(ui.text.textContent, /天气/, '她还没去装，状态里还有词典，也不再问它')
+  assert.ok(lit())
+  await press('不装')
+  assert.deepEqual(said.slice(1), ['不装，方案 p1（天气）'])
   assert.deepEqual(written.at(-1).readPlans, ['p0', 'p1'])
+  ui.time.advance(4000)
+  assert.ok(!lit() && !ui.bubble.classList.contains('show'))
+  await poll(both)
+  assert.ok(!lit())
 
-  const again = mount(t, '{"readPlans":["p0"]}')
-  await again.poll(status({ state: 'awake', plans: plans(['词典']) }))
+  const again = mount(t, JSON.stringify(written.at(-1)))
+  await again.poll(both)
   assert.ok(!again.ui.body.classList.contains('wait'))
+  await again.poll(status({ state: 'awake', plans: [plan('p2', ['日历']), weather] }))
+  assert.match(again.ui.text.textContent, /日历/)
+  await again.press('先放着')
+  assert.deepEqual(again.written.at(-1).readPlans, ['p2', 'p1'], '办完的那份不用再记')
+})
+
+test('先放着的不发话给她，以后从菜单里还能答', async t => {
+  const { ui, poll, press, menus, labels, said, app } = mount(t)
+  const menu = () => menus.at(-1).find(item => item.label === '待确认的方案')
+  await poll(status({ state: 'awake', plans: [dictionary] }))
+  await press('先放着')
+  assert.deepEqual(said, [])
+  assert.match(ui.text.textContent, /先放着～想装了右键点我/)
+  assert.ok(!ui.body.classList.contains('wait'))
+  assert.match(labels()[0], /1 个方案待确认/)
+  const [line] = menu().submenu
+  assert.equal(line.label, '「词典」查好啦，要装吗？')
+  assert.deepEqual(line.submenu.map(item => item.label), ['装', '不装', '先放着'])
+  line.submenu[0].click()
+  await new Promise(setImmediate)
+  assert.deepEqual(said, ['装，方案 p0（词典）'])
+  // 名字一样的另一份也要换成它自己的，不能还按着旧的那份。
+  await poll(status({ state: 'awake', plans: [{ ...dictionary, id: 'p9' }] }))
+  menu().submenu[0].submenu[1].click()
+  await new Promise(setImmediate)
+  assert.equal(said.at(-1), '不装，方案 p9（词典）')
+  await poll(status({ state: 'awake' }))
+  assert.equal(menu(), undefined)
+  await app.handlers['fish:answer']({}, 'p9', 0)
+  assert.equal(said.length, 2, '已经办完的方案不再发')
+})
+
+test('没送到就说为什么，感叹号还亮着，不当成答过', async t => {
+  const { ui, bridge, poll, press, written } = mount(t)
+  bridge.say = { ok: false, error: '说太快了，等一下' }
+  await poll(status({ state: 'awake', plans: [dictionary] }))
+  await press('装')
+  assert.equal(ui.text.textContent, '说太快了，等一下')
+  ui.time.advance(4000)
+  assert.ok(!ui.bubble.classList.contains('show') && ui.body.classList.contains('wait'))
+  assert.equal(written.length, 0)
+})
+
+test('方案的说明来了新的才读一次。读不到先说名字，还在调研的不当成没有值得装的', async t => {
+  const { ui, bridge, poll, asked } = mount(t)
+  const read = () => asked.filter(route => route === 'plans').length
+  const plans = [full(dictionary, { summary: '离线词典，查词很快。' })]
+  bridge.plans = { ok: false, error: '还没好' }
+  await poll(status({ state: 'awake', plans: [dictionary] }))
+  assert.equal(ui.text.textContent, '「词典」查好啦，要装吗？')
+  bridge.plans = { plans: [{ ...weather, status: 'researching', projects: [] }, ...plans] }
+  await poll(status({ state: 'awake', plans: [dictionary] }))
+  assert.equal(ui.text.textContent, '「词典」查好啦，要装吗？\n离线词典')
+  await poll(status({ state: 'awake', plans: [dictionary] }))
+  assert.equal(read(), 2)
+  bridge.plans = { plans: [full(weather, { summary: '看天气的。' }), ...plans] }
+  await poll(status({ state: 'awake', plans: [weather, dictionary] }))
+  assert.equal(ui.text.textContent, '「天气」查好啦，要装吗？\n看天气的')
+  assert.equal(read(), 3)
 })
 
 test('房间里也挂着等你批准的那句，点按钮一样去 DSH。方案的事留给桌面说', () => {
   const room = roomRenderer()
   const shown = () => room.bubble.classList.contains('show')
-  room.send('State', { state: 'idle', badge: true, ask: askOf(null, plans(['词典'])) })
+  room.send('State', { state: 'idle', badge: true, ask: askOf(null, [dictionary]) })
   assert.ok(!shown())
   const ask = askOf(waiting)
   room.send('State', { state: 'idle', badge: true, ask })
   assert.equal(room.text.textContent, ask.text)
   room.time.advance(3600_000)
   assert.ok(shown())
-  room.bubble.listeners.click({ target: room.go })
-  assert.deepEqual(room.answers, [true])
+  room.bubble.listeners.click({ target: room.buttons[0] })
+  assert.deepEqual(room.answers, [[ask.id, 0]])
   assert.equal(room.text.textContent, ask.how)
   room.send('State', { state: 'watch', badge: false })
   assert.ok(!shown())
