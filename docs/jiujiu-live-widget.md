@@ -124,7 +124,7 @@ smoke ok
 | 查资料 | 30.0 | 23.5 |
 | 睡着 | 20.5 | 13.3 |
 
-正常时每两张隔 67 毫秒，压低以后在 50 到 187 毫秒之间乱跳。装着的那一只另外数过，也是每秒 10.3 张。所以[启动配置](../mac/launchd/com.lucian.desk-fish.widget.app.plist)写上了 `ProcessType` 为 `Interactive`，和平常打开的应用一样。这台 Mac 上另有 11 个这样写的自启程序在跑，优先级都在 31 以上。挂件自己由 launchd 重新启动以后还没有量过。
+正常时每两张隔 67 毫秒，压低以后在 50 到 187 毫秒之间乱跳。装着的那一只另外数过，也是每秒 10.3 张。所以[启动配置](../mac/launchd/com.lucian.desk-fish.widget.app.plist)写上了 `ProcessType` 为 `Interactive`，和平常打开的应用一样。这台 Mac 上另有 11 个这样写的自启程序在跑，优先级都在 31 以上。装好以后看装着的那一只才算数：`launchctl print gui/$UID/com.lucian.desk-fish.widget.app` 里的 `spawn type` 应是 `interactive`，`ps -o pri` 应在 31 以上。
 
 同一天把等你批准、看视频和看评论从每秒 15 张提到 30 张。正常优先级下新旧各量一遍，每遍 15 秒。等你批准的那段里，新版问完就站着，站着时张数少：
 
