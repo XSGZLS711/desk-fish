@@ -21,8 +21,8 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 body:not(.desk) #desk, body.desk #still { visibility: hidden; }
 #chat-form:not([hidden]) ~ #fish :is(#desk, #still) { transform: translateY(-49px) scale(.86); }
 /* 她等你的那句话要一直挂着：她缩小一点，别让字挡住头 */
-body.asking :is(#desk, #still) { transform: scale(.85); }
-body.asking #chat-form:not([hidden]) ~ #fish :is(#desk, #still) { transform: translateY(-49px) scale(.68); }
+body.asking :is(#desk, #still) { transform: scale(.82); }
+body.asking #chat-form:not([hidden]) ~ #fish :is(#desk, #still) { transform: translateY(-49px) scale(.65); }
 body.offline :is(#desk, #still) { filter: grayscale(.75); opacity: .8; }
 body.drop-hover #fish { filter: drop-shadow(0 0 8px #90d7ff); }
 #stuck { position: absolute; left: 20px; right: 20px; bottom: 24px; margin: 0; padding: 8px 12px; border: 1.5px solid #92bed5; border-radius: 14px; background: #fff; color: var(--ink); font-size: 12px; line-height: 1.45; text-align: center; }

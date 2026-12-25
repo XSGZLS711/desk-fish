@@ -67,6 +67,7 @@ body { position: relative; font-family: -apple-system, "PingFang SC", "Helvetica
   width: 20px;
   height: 20px;
   background: inherit;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%); /* 底是半透明的，只留露在外面的一半，免得叠出一块更白的 */
   transform: translateX(-50%) rotate(45deg);
   border-radius: 4px;
 }
