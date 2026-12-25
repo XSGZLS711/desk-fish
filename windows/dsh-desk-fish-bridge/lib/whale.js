@@ -149,11 +149,10 @@ export function makeWhale({ dshHome, now = Date.now }) {
     return i.account && i.owner ? pointer(privatePointer(i.account, i.owner)) : null
   }
 
-  /** 她现在用的全部会话 id：私信、刷 B 站在前，其余按最近用过排；1.x 时旧会话垫底 */
-  function sessionIds() {
+  /** 1.x 指针文件里写着的会话 id：私信、刷 B 站在前，其余按最近用过排；0.x → [] */
+  function ownSessions() {
     const i = getInfo()
-    const legacy = legacySession()
-    if (!i.modern) return legacy ? [legacy] : []
+    if (!i.modern) return []
     const main = i.account && i.owner ? [privatePointer(i.account, i.owner), browsePointer(i.account, i.owner)] : []
     let names = []
     try { names = fs.readdirSync(dshHome) } catch {}
@@ -167,7 +166,12 @@ export function makeWhale({ dshHome, now = Date.now }) {
     }
     extra.sort((a, b) => b.mtimeMs - a.mtimeMs)
     const ids = [...main, ...extra.slice(0, EXTRA_SESSIONS_MAX).map((x) => x.name)].map(pointer)
-    return [...new Set([...ids, legacy].filter(Boolean))]
+    return [...new Set(ids.filter(Boolean))]
+  }
+
+  /** 她现在用的全部会话 id：1.x 时旧会话垫底 */
+  function sessionIds() {
+    return [...new Set([...ownSessions(), legacySession()].filter(Boolean))]
   }
 
   function stateFile() {
@@ -199,7 +203,7 @@ export function makeWhale({ dshHome, now = Date.now }) {
   }
 
   return {
-    info: getInfo, legacySession, privateSession, sessionIds, events, lastLog,
+    info: getInfo, legacySession, privateSession, ownSessions, sessionIds, events, lastLog,
     /** 新日记的位置；0.x → null */
     diaryFiles() {
       const dir = getInfo().lifeDir

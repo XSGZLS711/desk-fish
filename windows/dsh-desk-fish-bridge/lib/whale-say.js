@@ -29,7 +29,7 @@ export async function loadWhale(dir) {
     at('tools', 'lib', 'paths.mjs'), at('lib', 'scoped-delivery.js'),
   ])
   const mods = {
-    lifeStore: runtime.lifeStore, config: config.config, fingerprint: boundary.sessionBoundaryFingerprint,
+    lifeStore: runtime.lifeStore, config: config.config, configPath: config.configPath, fingerprint: boundary.sessionBoundaryFingerprint,
     personaPath: paths.personaPath, createScopedDelivery: scoped.createScopedDelivery,
   }
   for (const [k, v] of Object.entries(mods)) if (!v) throw new Error(`bili-whale 里没有 ${k}`)
@@ -88,6 +88,14 @@ export function makeWhaleSay({
     return loaded.promise
   }
 
+  /**
+   * 设置文件原样，不补默认值。bili-whale 自己投递、算会话指纹时读的就是这一份；换成 config()（补过默认值），
+   * persona 里会多出老大没填的那几项，两边指纹对不上，它下一次投私信就会丢下我们建的会话、另开一个。
+   */
+  const rawConfig = (mods) => {
+    try { return JSON.parse(readTextSafe(mods.configPath)) ?? {} } catch { return {} }
+  }
+
   const store = (mods) => mods.lifeStore(mods.config({ fresh: true }), { dshHome })
 
   /** 和这句话有关的记忆、她现在的心情；拿不到 → '' */
@@ -122,7 +130,7 @@ export function makeWhaleSay({
     if (!mods || !dir || typeof host?.create !== 'function') return null
     let sent = false
     const personaText = () => (readTextSafe(mods.personaPath) ?? '').trim().slice(0, PERSONA_MAX)
-    const cfg = () => mods.config({ fresh: true })
+    const cfg = () => rawConfig(mods)
     try {
       const delivery = mods.createScopedDelivery({
         controller: {

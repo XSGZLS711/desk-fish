@@ -41,6 +41,7 @@ import { makeInteractStore, parseInteractBody } from './interact.js'
 import { makeLiveWatcher, DEFAULT_FISH_SESSION } from './live.js'
 import { makeWhale, newerLog } from './whale.js'
 import { makeWhaleSay } from './whale-say.js'
+import { makeAccess } from './access.js'
 import { makeNoticeCourier, noticeMessage, cleanNotices, countNotices, NOTICE_POLL_MS } from './notices.js'
 import {
   makeRestarter, restartCommand, cleanEnv, desktopBusy, findSessionFile, freshInbox, idleVerdict,
@@ -268,6 +269,13 @@ export default {
       },
       log: (msg) => console.log(`${TAG} ${msg}`),
     })
+    // 她的会话写工作文件夹以外的地方不用每次问（用户选的，只限她的会话）。服务没写进 inject：没有它，桥的别的功能照常
+    const access = makeAccess({
+      sessionIds: () => whale.ownSessions(),
+      presets: () => ctx.get?.('permissionPresets'),
+      askEveryTime: () => fs.existsSync(path.join(H.fishHome, 'ask-every-time')),
+      log: (msg) => console.log(`${TAG} ${msg}`),
+    })
     const restartView = () => {
       const r = restarter.snapshot()
       return { ...r, waitingText: r.waitingFor ? WAIT_REASON_TEXT[r.waitingFor] ?? r.waitingFor : null }
@@ -491,7 +499,7 @@ export default {
       let off = null
       try {
         if (typeof ctx.on !== 'function') throw new Error('ctx.on 不可用')
-        off = ctx.on('session/event', (session, event) => { live.handle(session, event) })
+        off = ctx.on('session/event', (session, event) => { live.handle(session, event); access.handle(session, event) })
         console.log(`${TAG} 已订阅会话事件（status 带 fish.live）`)
       } catch (e) {
         live.disable()

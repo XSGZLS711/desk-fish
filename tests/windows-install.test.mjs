@@ -18,7 +18,7 @@ const INSTALL = path.join(REPO, 'windows', 'install.mjs')
 const FAKE_DSH = path.join(HERE, 'fixtures', 'fake-dsh.mjs')
 const FAKE_CLAUDE = path.join(HERE, 'fixtures', 'fake-claude.mjs')
 const PLUGIN = 'dsh-desk-fish-bridge'
-const SNIPPETS = ['persona-claude-task', 'persona-chat-widget', 'persona-draw', 'persona-taste', 'persona-recall']
+const SNIPPETS = ['persona-claude-task', 'persona-chat-widget', 'persona-dm', 'persona-draw', 'persona-taste', 'persona-recall']
 const ORIG_PERSONA = '# 啾啾\n\n原来的 persona。\n'
 
 function sandbox(t, { persona = ORIG_PERSONA, extraEnv = {} } = {}) {
@@ -154,13 +154,14 @@ test('persona 幂等：第二次跑不重复追加、不再备份；改了片段
   assert.ok(baks.some(b => fs.readFileSync(path.join(path.dirname(sb.persona), b), 'utf8') === tampered), '新备份是改动前的内容')
 })
 
-test('旧版装过三段的 persona.md：再跑只追加 taste、recall 两段，旧的三段不重复', t => {
+test('旧版装过三段的 persona.md：再跑只追加 dm、taste、recall 三段，旧的三段不重复', t => {
   const old = ['persona-claude-task', 'persona-chat-widget', 'persona-draw']
   const persona = ORIG_PERSONA + '\n' + old.map(n => `<!-- desk-fish:${n} start -->\n${snippet(n)}\n<!-- desk-fish:${n} end -->\n`).join('\n')
   const sb = sandbox(t, { persona })
   const r = run(sb, ['--only', 'persona'])
   assert.equal(r.status, 0, r.all)
   for (const n of old) assert.match(r.stdout, new RegExp(`${n}：已是最新`))
+  assert.match(r.stdout, /persona-dm：追加到末尾/)
   assert.match(r.stdout, /persona-taste：追加到末尾/)
   assert.match(r.stdout, /persona-recall：追加到末尾/)
   const text = fs.readFileSync(sb.persona, 'utf8')

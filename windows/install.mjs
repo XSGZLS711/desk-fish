@@ -9,7 +9,7 @@
  *   bridge   把 windows/dsh-desk-fish-bridge 拷到 <home>/.dsh/plugins/dsh-desk-fish-bridge，
  *            再 dsh plugin --profile desktop add "link:<目录>"（已装过就跳过）
  *   task     把 tools/ 下的 claude-task.mjs、draw.mjs、taste.mjs、recall.mjs、backup.mjs 拷到 <home>/.desk-fish/tools/，跑一次 doctor
- *   persona  把 docs/ 下的 persona-claude-task、persona-chat-widget、persona-draw、persona-taste、persona-recall
+ *   persona  把 docs/ 下的 persona-claude-task、persona-chat-widget、persona-dm、persona-draw、persona-taste、persona-recall
  *            追加到 <home>/.bili-ai/persona.md 末尾（HTML 注释做标记，重复跑原地替换；先备份；persona.md 不存在就报错退出）
  *
  * 参数：
@@ -33,7 +33,7 @@ const WIN = process.platform === 'win32'
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const STEPS = ['bridge', 'task', 'persona']
 const PLUGIN = 'dsh-desk-fish-bridge'
-const PERSONA_SNIPPETS = ['persona-claude-task', 'persona-chat-widget', 'persona-draw', 'persona-taste', 'persona-recall']
+const PERSONA_SNIPPETS = ['persona-claude-task', 'persona-chat-widget', 'persona-dm', 'persona-draw', 'persona-taste', 'persona-recall']
 /** 鱼的手：都复制到 <home>/.desk-fish/tools/ */
 const TOOLS = ['claude-task.mjs', 'draw.mjs', 'taste.mjs', 'recall.mjs', 'backup.mjs']
 

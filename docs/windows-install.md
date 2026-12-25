@@ -56,10 +56,10 @@ node windows\install.mjs
   - recall 只读 `%USERPROFILE%\.bili-ai\notebooks\*.md`（含 `聊天原文-归档\`）和 `%USERPROFILE%\.dsh\` 下的两本日记，不改任何文件。
 - `backup.mjs`（她的记忆备份）也不用配置：`node %USERPROFILE%\.desk-fish\tools\backup.mjs pack` 把 `.bili-ai`、`.dsh`、`.desk-fish` 里的记忆按白名单打成一个 zip 到 `%USERPROFILE%\.desk-fish\backups\`（钥匙文件不带、配置脱敏；整段对话在里面，别发给别人），`schedule --go` 建每天 04:30 的计划任务，`--send <Mac 的 Tailscale 名>` 顺手 Taildrop 过去。装完跑一次 `doctor` 看会带什么。详见 [backup.md](backup.md)。
 
-**3. persona（教鱼五件事）**
+**3. persona（教鱼六件事）**
 
-- 把 [persona-claude-task.md](persona-claude-task.md)（怎么用 claude-task）、[persona-chat-widget.md](persona-chat-widget.md)（挂件来的话怎么认、怎么回：只有在 `%USERPROFILE%\.desk-fish\inbox\` 里读到对应 id 文件的才算挂件来的，回完删文件）、[persona-draw.md](persona-draw.md)（配图用 draw.mjs 画，不自己拼形状）、[persona-taste.md](persona-taste.md)（一轮看完发现口味变了就自己改，写理由、记私密日记；老大的反馈只进 `老大.md`）和 [persona-recall.md](persona-recall.md)（说到「上次」「以前」先 recall 再说，别编）追加到 `%USERPROFILE%\.bili-ai\persona.md` 末尾。
-- 每段前后有 HTML 注释标记 `<!-- desk-fish:persona-claude-task start -->` / `end`。重复跑不会追加第二份：有标记就原地替换成仓库里的最新内容，没变就什么都不做；以前装过前三段的，再跑只把新的两段追加到末尾。
+- 把 [persona-claude-task.md](persona-claude-task.md)（怎么用 claude-task）、[persona-chat-widget.md](persona-chat-widget.md)（挂件来的话怎么认、怎么回：只有在 `%USERPROFILE%\.desk-fish\inbox\` 里读到对应 id 文件的才算挂件来的，回完删文件）、[persona-dm.md](persona-dm.md)（老大的 B 站私信要用 `bili.mjs dm` 真发出去，在会话里写一句不算回）、[persona-draw.md](persona-draw.md)（配图用 draw.mjs 画，不自己拼形状）、[persona-taste.md](persona-taste.md)（一轮看完发现口味变了就自己改，写理由、记私密日记；老大的反馈只进 `老大.md`）和 [persona-recall.md](persona-recall.md)（说到「上次」「以前」先 recall 再说，别编）追加到 `%USERPROFILE%\.bili-ai\persona.md` 末尾。
+- 每段前后有 HTML 注释标记 `<!-- desk-fish:persona-claude-task start -->` / `end`。重复跑不会追加第二份：有标记就原地替换成仓库里的最新内容，没变就什么都不做；以前装过几段的，再跑只把缺的追加到末尾。
 - 要改动时先备份成 `persona.md.bak-<yyyyMMdd-HHmmss>`，再写。persona.md 原有内容和标记之外你自己写的内容都原样保留。
 - `persona.md` 不存在就报错退出、不新建——那说明鱼还没在这台机器上配好。
 
