@@ -50,10 +50,12 @@ const paints={
     vec3 ink=dye*mix(linenRamp(t),navy,indigo)+vec3(.10,.085,.09)*stitching*(1.-.4*indigo)+vec3(.05,.055,.085)*seam*basting;
     outgoingLight=ink*air*${cool}+glow*mix(vec3(.8),vec3(.13,.17,.55),indigo);
     outgoingLight*=mix(vec3(1.),vec3(.70,.69,.80),whaleOf(diffuseColor.rgb));`],
-  // 肘弯和指尖略红。
+  // 肘弯和指尖略红。胳膊弯起来时肘尖凹着一小块，照实画像块淤青，那里的暗面放浅一点。
   skin:[marks.skin,`${room}
+    vec3 tip=vec3(abs(seamLocal.x),seamLocal.yz)-vec3(1.336,-.367,.421);
+    float deep=mix(.42,.12,exp(-40.*dot(tip,tip)));
     float reach=abs(seamLocal.x)*200.,arm=smoothstep(176.,227.,reach),elbow=exp(-.00087*(reach-312.)*(reach-312.));
-    vec3 ink=diffuseColor.rgb*skinRamp(smoothstep(.42,1.04,lit))*(1.-arm*vec3(0.,.085,.075)*(.77*elbow+.42*smoothstep(381.,466.,reach)));
+    vec3 ink=diffuseColor.rgb*skinRamp(smoothstep(deep,1.04,lit))*(1.-arm*vec3(0.,.085,.075)*(.77*elbow+.42*smoothstep(381.,466.,reach)));
     outgoingLight=ink*air*${warm}+glow;
     outgoingLight*=${settled('outgoingLight','.62')};`],
   // 越往上越藏在下巴的影子里。

@@ -9,6 +9,8 @@ const AROUND=48,DOWN=26
 const HAIR=.045,FACE=.10
 // 脖子那边是敞开的，往下不超过这么多。
 const OPEN=.62
+// 耳朵往下的后半边，头发拢起来、躺下时会一直贴到脖子上。垫到比中心低这么多就收平，不然会从头发里顶出来。
+const FLOOR=.30
 export function addScalp(rig){
   const shell=[]
   rig.root.traverse(o=>{if(o.isSkinnedMesh&&/^(03|07|09|27)__|^长发$/.test(o.name))shell.push(o)})
@@ -43,7 +45,8 @@ export function addScalp(rig){
   for(let k=0;k<p.count;k++){
     v.fromBufferAttribute(p,k)
     const most=T.MathUtils.lerp(9,OPEN,T.MathUtils.smoothstep(-v.y,.45,.8))
-    v.multiplyScalar(min(most,reach[cell(k%(AROUND+1),Math.floor(k/(AROUND+1)))])).add(CENTER).applyMatrix4(toHead)
+    const flat=v.y<0?(FLOOR+1.2*T.MathUtils.smoothstep(v.z,-.1,.35))/-v.y:9
+    v.multiplyScalar(min(most,flat,reach[cell(k%(AROUND+1),Math.floor(k/(AROUND+1)))])).add(CENTER).applyMatrix4(toHead)
     p.setXYZ(k,v.x,v.y,v.z)
   }
   lining.setAttribute('skinIndex',new T.BufferAttribute(new Uint16Array(p.count*4).map((_,i)=>i%4?0:head),4))

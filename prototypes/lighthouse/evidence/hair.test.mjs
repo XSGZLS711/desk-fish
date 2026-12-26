@@ -225,9 +225,10 @@ for(const [name,{start,seconds,clock=frames(0,seconds),input,furniture,settled,l
   for(const [what,[depth]] of Object.entries(deep))assert.ok(depth<limits.find(([name])=>name.test(what))[1],what)
 })
 
+// 躺稳以后两秒叫她起来，存着的头发里起床那一趟也是这么算的。
+const wake=.5+whole(bedVisit)+2,upAgain={seconds:26,input:sit('bed',wake)}
 // 躺着的头发是照她的动作离线算好的。走到床边、躺下、翻身、起来的动作改了，要照 portrait/hair/lying/build/README.md 重算，不然头发跟不上她的头。
-// 算起床那一趟时，是躺稳以后两秒叫的她。
-for(const [name,{seconds,clock=frames(0,seconds),input}] of Object.entries({上床又起来:{seconds:26,input:sit('bed',.5+whole(bedVisit)+2)},睡着翻身:scenes.睡着翻身,看平板:{...scenes.躺着看平板,seconds:16}}))test(name+'时存着的头发是照现在这套动作算的',async()=>{
+for(const [name,{seconds,clock=frames(0,seconds),input}] of Object.entries({上床又起来:upAgain,睡着翻身:scenes.睡着翻身,看平板:{...scenes.躺着看平板,seconds:16}}))test(name+'时存着的头发是照现在这套动作算的',async()=>{
   const {actor,hair,bones}=await enter(layout.spots.bed),now=new T.Matrix4(),far={}
   for(const [i,time] of clock.entries()){
     const at=input(time),{cover}=actor.update({time,...at}),{until,variant}=at.gesture
@@ -242,6 +243,27 @@ for(const [name,{seconds,clock=frames(0,seconds),input}] of Object.entries({上�
   console.log(name,Object.entries(far).map(([reel,d])=>reel+' 差 '+(d*1000).toFixed(2)+' mm').join('，'))
   assert.ok(Object.keys(far).length)
   for(const [reel,d] of Object.entries(far))assert.ok(d<.004,reel+' 要重算')
+})
+
+// 她的脑袋是空的，头发里面垫着一层深色的头皮，见 portrait/scalp.mjs。头发拢到脖子后面、人往后靠时会贴紧，头皮不能从后脑勺顶出来。头枕着的那几秒底下有枕头挡着，不查。
+test('拢头发、往后靠、坐起来时后脑勺不露头皮',async()=>{
+  const {actor,hair,bones}=await enter(layout.spots.bed),scalp=actor.root.getObjectByName('头皮'),toHead=new T.Matrix4(),p=V()
+  // 从头里面往外看：朝哪个方向，多远。方向从正后方量起。
+  const view=q=>{const {x,y,z}=q.applyMatrix4(toHead).sub(V(0,1.05,-.32)),r=hypot(x,y,z);return q.set(atan2(x,-z),atan2(y,hypot(x,z)),r)}
+  let least=Infinity,when
+  for(const [i,time] of frames(0,upAgain.seconds).entries()){
+    actor.update({time,...upAgain.input(time)})
+    if(i%18||time<3||time>11.8&&time<wake+3.1)continue
+    toHead.copy(bones[0].matrixWorld).invert()
+    const under=relief([hair],view,[-1.55,-1,1.55,1.2])
+    for(let k=0;k<scalp.geometry.attributes.position.count;k++){
+      const room=under(scalp.getVertexPosition(k,p).applyMatrix4(scalp.matrixWorld))
+      // 这个方向上没有长发的不算。
+      if(room&&room>-5&&room<least)[least,when]=[room,time]
+    }
+  }
+  console.log('头皮离最外面一层头发最近（模型单位）',least.toFixed(3),'在',when.toFixed(1),'秒')
+  assert.ok(least>.02)
 })
 
 test('三十帧和六十帧、一百二十帧走出来的头发差不多',async()=>{
