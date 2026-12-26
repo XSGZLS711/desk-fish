@@ -120,12 +120,12 @@ export function rouse(slept,seed,limit){
 
 // —— 做梦 ——
 // 翻过身、待稳几秒以后做一个，梦到开心的笑一笑，梦到不开心的皱皱眉。头两个一个开心、一个不开心，往后看运气，开心的多些。
-const DREAM=6.4,GAP=11
+const DREAM=6.4,GAP=20
 function dream({k,since,left},seed){
  const n=floor((since-2.6)/GAP),t=since-2.6-n*GAP-3*dice(seed,31*k+7*n+3)
- const lucky=k<3?n===0:dice(seed,17*k+5*n)>.75
+ const lucky=k<3?n===0:dice(seed,17*k+5*n)>.55
  if(!(k>0&&n>=0&&lucky&&t>0&&t<DREAM&&left+t>DREAM+.6))return {joy:0,woe:0,age:0}
- const glad=k<3?k===1:dice(seed,13*k+11*n+1)<.65,much=pulse(t,0,1.1,4.6,DREAM)
+ const glad=k<3?k===1:dice(seed,13*k+11*n+1)<.65,much=pulse(t,0,2,4.6,DREAM)
  return {joy:glad?much:0,woe:glad?0:much,age:t}
 }
 
