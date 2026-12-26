@@ -6,6 +6,7 @@
 // 床单是鼓的，床沿那两样的高低和斜度照布面算过：重心和布的顶力正好平衡，手机压下去两毫米，平板压下去四毫米。
 import {Euler,Quaternion} from 'three'
 import {canStand} from '../navigation.mjs'
+import {knob} from '../motion/studio/cord.mjs'
 const {sin,cos,hypot,PI}=Math
 
 export const home='desk'
@@ -41,6 +42,13 @@ export const spotOf=(name,item)=>places[name]?.[item]
 // 东西放在那儿时朝哪。
 export const restingAt=({lean,yaw,askew=0,tilt=0})=>new Quaternion().setFromEuler(new Euler(lean,yaw+askew,tilt,'YZX'))
 export const allSpots=()=>Object.values(places).flatMap(items=>Object.values(items))
+// 站着伸手就碰得到的：信匣里那张明信片，床头灯的拉绳，星星灯座上的铜帽。at 是手要去的地方，其余和上面一样。
+export const within=Object.fromEntries(Object.entries({
+  mail:{at:[-1.863,.630,1.571],yaw:-.960,far:.33,aside:.02,bow:{drop:.02,lean:-.005,hip:.10,back:.40}},
+  cord:{at:knob.at,yaw:1.17,far:.331,aside:.133},
+  star:{at:[-1.1746,.5825,2.1068],yaw:-.66,far:.372,aside:-.085},
+}).map(([name,spot])=>[name,{...spot,stand:approach(spot)}]))
+const stands=[...allSpots(),...Object.values(within)]
 
 // 东西跟前贴着家具，平时的通行图不让走。进去时多迈小半步，出来时先退半步再转身，不让裙摆扫过桌沿。
 const withdraw=.17
@@ -49,7 +57,7 @@ export function reachWalk(plan){
   // 她正站在谁跟前的那小半步里，还要退多远。
   const inside=from=>{
     let best=null
-    for(const {stand} of allSpots()) {
+    for(const {stand} of stands) {
       const dx=stand.x-stand.back.x,dz=stand.z-stand.back.z,length=hypot(dx,dz)
       if(!length)continue
       const left=((from.x-stand.back.x)*dx+(from.z-stand.back.z)*dz)/length
@@ -60,7 +68,7 @@ export function reachWalk(plan){
   }
   // 旁边那样只差一两步，脸朝着家具横着挪过去，不用退出来转一圈。
   function beside(from,to) {
-    const here=allSpots().find(({stand})=>stand!==to&&near(from,stand))?.stand
+    const here=stands.find(({stand})=>stand!==to&&near(from,stand))?.stand
     if(!here)return null
     const dx=to.x-here.x,dz=to.z-here.z,length=hypot(dx,dz),turn=to.yaw-here.yaw
     if(length>.3||Math.abs(turn)>.3)return null
@@ -80,7 +88,7 @@ export function reachWalk(plan){
     return [from,step,...(left-d<.03?tail.slice(1):tail)]
   }
   return (from,to)=>{
-    const spot=allSpots().find(s=>s.stand===to)
+    const spot=stands.find(s=>s.stand===to)
     if(!spot)return out(from,to)
     if(near(from,to))return [from]
     const step=beside(from,to)

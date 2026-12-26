@@ -119,6 +119,7 @@ const html = text(path.join(base,'shell.html')).replace('</style>',()=>text(path
     '\n长发的弹簧骨 @pixiv/three-vrm-springbone\n' + text(path.join(three,'LICENSE-three-vrm.txt')) +
     '\n表情的配方 TalkingHead\n' + text(path.join(widget,'desktop3d/LICENSE-talkinghead.txt')) +
     '\n眼珠隔多久跳一下 AIRI\n' + text(path.join(widget,'desktop3d/LICENSE-airi.txt')) +
+    '\n看明信片、关灯照着演的真人动作 Microsoft Rocketbox\n' + text(path.join(widget,'desktop3d/LICENSE-rocketbox.txt')) +
     '\n角色原型 溟月 @上善无形，女仆鲸鱼娘形象设计 @ZipZipPipe，项目已有非商业衍生美术 CC BY-NC-SA 4.0。\n-->')
 fs.writeFileSync(out,html)
 console.log(files.length + ' 个本地模块，' + (Buffer.byteLength(html)/1048576).toFixed(2) + ' MiB，' + out)

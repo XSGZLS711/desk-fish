@@ -59,7 +59,9 @@ function surface(face,material,rings,n,name,source){
     const inset=piece.geometry.clone().scale(5,5,5)
     const n=inset.attributes.position.count
     const weights=new Float32Array(n*4),joints=new Uint16Array(n*4)
-    for(let i=0;i<n;i++){weights[4*i]=1;joints[4*i]=spine}
+    // 领襟跟着胸口，腰侧补的那两截跟着腰带。都跟胸口的话，一弯腰两截就和腰带错开，露出里面的裙身。
+    const hips=face.skeleton.bones.findIndex(b=>b.name==='Hips'),side=i=>Math.abs(inset.attributes.position.getX(i))>.5
+    for(let i=0;i<n;i++){weights[4*i]=1;joints[4*i]=side(i)?hips:spine}
     inset.setAttribute('skinWeight',new T.BufferAttribute(weights,4))
     inset.setAttribute('skinIndex',new T.BufferAttribute(joints,4))
     const seam=new T.SkinnedMesh(inset,piece.material)
@@ -81,6 +83,20 @@ export function fitNeck(rig,source){
       p.setXYZ(i,x-.027*Math.sign(x)*pull,y,z-.00485*pull)
     }
     p.needsUpdate=true
+  }
+  // 腿伸进裙腰里的那一截原来整个跟着大腿转，她一弯腰、一屈膝就从裙子侧后方顶出来。大腿根往上慢慢交给胯，和裙腰一起动，
+  // 再往大腿中间收细一半，坐下时也不会从围裙前面冒出来。
+  for(const [name,middle] of [['10__左腿',.34],['12__右腿',-.34]]){
+    const {skeleton,geometry}=rig.root.getObjectByName(name),{position,skinIndex,skinWeight}=geometry.attributes
+    const hips=skeleton.bones.findIndex(b=>b.name==='Hips')
+    for(let i=0;i<position.count;i++){
+      const up=ease(position.getY(i),-1.07,-.82),x=position.getX(i),z=position.getZ(i)
+      if(!up)continue
+      // 这一截每一点原来只跟大腿这一根骨头。
+      skinWeight.setXYZW(i,1-up,up,0,0);skinIndex.setY(i,hips)
+      position.setX(i,x+(middle-x)*.5*up);position.setZ(i,z+(.45-z)*.5*up)
+    }
+    position.needsUpdate=skinWeight.needsUpdate=skinIndex.needsUpdate=true
   }
   const face=rig.root.getObjectByName('09__脸和颈部')
   // 原造型藏在衬领里的喉前小片也绑在头骨。只内收领下的这几毫米，保留下颌轮廓。

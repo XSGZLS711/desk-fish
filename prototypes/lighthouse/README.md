@@ -11,7 +11,7 @@ node tools/assets.mjs verify
 node prototypes/lighthouse/build.mjs
 ```
 
-打开输出的 `prototypes/lighthouse/灯塔画室.html`。生成页约 88.6 MiB，内嵌 103 个本地模块和全部模型，仅供获准的本地使用，不要提交或外传。使用 `--out=/path/to/preview.html` 可输出到其他目录。
+打开输出的 `prototypes/lighthouse/灯塔画室.html`。生成页约 82.1 MiB，内嵌 138 个本地模块和全部模型，仅供获准的本地使用，不要提交或外传。使用 `--out=/path/to/preview.html` 可输出到其他目录。
 
 - `2` 窗边读书，`3` 摸布偶，`4` 画画，`5` 上床睡觉。再按一次结束对应活动，也可以直接点选别处。
 - 点地板走动，点啾啾打招呼。拖动绕看，滚轮缩放。`I` 切换室内与岛外，`1` 俯看，`0` 复位，空格暂停。
@@ -19,7 +19,7 @@ node prototypes/lighthouse/build.mjs
 
 ## 源码和本地验证
 
-`main.mjs` 是入口，单页和挂件都从它的 `start(assets, host)` 打开，挂件多传的 `host` 在文件开头有说明。`activity/`、`motion/`、`art/` 和 `portrait/` 分别负责活动、动作、美术和角色局部造型。手臂摆动的节奏取自 Quaternius 的 Universal Animation Library（CC0），见 `motion/gait.mjs`。模块里的 `three` 和 `@desk/` 由构建脚本内嵌，在挂件里由房间页的 import map 指到挂件自带的文件，在命令行测试里由 `motion/alias.mjs` 解析。
+`main.mjs` 是入口，单页和挂件都从它的 `start(assets, host)` 打开，挂件多传的 `host` 在文件开头有说明。`activity/`、`motion/`、`art/` 和 `portrait/` 分别负责活动、动作、美术和角色局部造型。手臂摆动的节奏取自 Quaternius 的 Universal Animation Library（CC0），见 `motion/gait.mjs`。看明信片、拉灯绳和按灯照微软 [Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) 的真人动作演（MIT），见 `motion/life/takes.mjs`。模块里的 `three` 和 `@desk/` 由构建脚本内嵌，在挂件里由房间页的 import map 指到挂件自带的文件，在命令行测试里由 `motion/alias.mjs` 解析。
 
 还原后的 `studio/models/` 保留页面所用的八组导出模型与 SHA-256 摘要，角色使用还原后的 `docs/blender/tripo/standing/jiujiu-h35.glb`。需要使用其他检出目录时可设置 `DESK_SOURCE`，可用 `DESK_ACTOR` 指定同哈希的角色 GLB（三维模型包）。
 
@@ -47,4 +47,4 @@ node prototypes/lighthouse/studio/make.mjs --zones plush --out "$studio_output"
 
 软墩上的[蓝鲸布偶](blue-whale/README.md)从私有原件减面而来，重建 `plush` 分区前先看它的说明。
 
-角色原型「溟月」出自 @上善无形，女仆鲸鱼娘设计出自 @ZipZipPipe。角色衍生美术沿用 CC BY-NC-SA 4.0。生成页包含 Three.js 和 three-vrm 的 MIT 许可。 [角色来源](https://github.com/PC2005-cloud/dsh-pet#许可) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+角色原型「溟月」出自 @上善无形，女仆鲸鱼娘设计出自 @ZipZipPipe。角色衍生美术沿用 CC BY-NC-SA 4.0。生成页包含 Three.js、three-vrm 和 Rocketbox 的 MIT 许可。 [角色来源](https://github.com/PC2005-cloud/dsh-pet#许可) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)

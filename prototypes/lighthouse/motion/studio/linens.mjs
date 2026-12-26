@@ -6,6 +6,7 @@ import {band,loft,quiltSheet,rim,rimHigh} from './quilt.mjs'
 import {cols,rows,size} from './quilt/shape.mjs'
 import {batch,shade,sprite} from '../../art/kit.mjs'
 import {point} from '../../art/details.mjs'
+import {hangCord} from './cord.mjs'
 const {exp,max,min,sqrt}=Math
 const bell=(x,s)=>exp(-x*x/(s*s))
 // 一条线上 n 个点，每两个中间补一个，照左右各两个点走圆滑的线，变成 2n-1 个。共 lines 条线，
@@ -239,7 +240,9 @@ export function dressBed({parts,layout,register,m}){
   const fibers=node('Loops').material
   fibers.bumpMap=fibers.map;fibers.bumpScale=.007
   if(fibers.map)fibers.map.anisotropy=4
+  const cord=hangCord(parts.bed,suite)
   register(batch(light),'bedLight')
+  register(cord,'bedLight')
   register(batch(suite),'bed')
   register(batch(rug),'floor')
   const move=({pose})=>{

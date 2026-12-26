@@ -22,12 +22,20 @@ const gestures={
  gaze:()=>[['look',.12,1.05],['bright',.15,.9,.6,.8],['scream',1.42,1.02,.62,.25],['bright',2.6,1.35,.85],['sweet',4.7,1,1]],
  // 雪花一下子扬起来，往后一缩，再看着它们慢慢落。
  orb:()=>[['bright',.06,.35,.5,.4],['scream',1.34,.3,.45,.25],['flush',1.34,.3,.55,.2],['bright',2.05,.9,.9,.9],['sweet',3.3,.4,.8,.8]],
- // 灯一亮晃了眼，睁开以后满脸都是高兴。
- starLight:()=>[['smile',.1,.5,.8],['wince',1.1,.45,.95,.6],['bright',1.98,.7,.95,.8],['sweet',3,.6,.9,.8]],
- // 比着画里的山看了又看，心里有数了。
- artwork:()=>[['think',.4,1.1,.8,.6],['bright',2.05,.3,.6,.6],['smug',2.7,.7,.85,.9]],
- bedLight:()=>[['wince',.12,.75,.9,.6],['smile',3.3,.4,.6]],
+ // 看准了铜帽才按。灯就在脸跟前，一亮晃得眯起眼，睁开以后满脸都是高兴；熄了就笑眯眯地看它暗下去。
+ starLight:(n,{lit}={})=>[['listen',.4,1,.35],...lit?[['wince',1.83,.42,.95,.3],['bright',2.45,.55,.9,.6],['sweet',3.15,.6,.95,.7]]:[['bright',1.85,.25,.5,.5],['sweet',2.35,1,.85,.7]]],
+ // 先瞧墙上那张，再把匣子里的拿到眼前。抬头一比，咦，是同一头鲸。低头再细看一遍，举到旁边比了又比，笑着放回去。
+ artwork:()=>[['listen',.3,1.1,.7],['bright',3.7,.45,.8,.6],['smile',4.3,.6,.7],['think',5.45,.6,.85,.6],['bright',6.35,.4,.95,.5],
+  ['smile',7.2,1.1,.65],['grin',8.95,1,.85],['sweet',10.3,.55,.95],['smile',11.3,1.3,.8]],
+ // 看准了绳头再捏，往下一拉。灯亮了眯起眼笑一下，灯灭了只是满意地笑笑。
+ bedLight:(n,{lit}={})=>[['listen',.5,.9,.35],...lit?[['wince',2.36,.4,.85,.4],['smile',2.4,1.5,.85,.6],['bright',2.95,.4,.6,.6]]:[['bright',2.37,.25,.45,.5],['smile',2.75,1.2,.75]]],
  notice:()=>[['bright',.1,.4,.6,.5],['smile',1.3,1.5,.85]],
+}
+// 眼睛亮起来、瞳孔放大的那一阵。星星亮了，光映在眼睛里。
+const sparkles={
+ gaze:t=>pulse(t,1.5,2,5.9,6.8),notice:t=>pulse(t,1.35,1.9,3.3,4.2),bedLight:()=>0,
+ starLight:(t,{lit})=>lit?pulse(t,2.4,2.85,3.7,4.2):0,
+ artwork:t=>pulse(t,6.35,6.6,7,7.5)+pulse(t,8.9,9.5,10.8,11.4),
 }
 // 被戳了先一惊，瞪你一眼，又笑起来。
 const poked=[['look',.5,2.1],['scream',0,.28,.45,.14,.16],['flush',0,.28,.55,.2,.16],['pout',.5,.42,.9,.3],['sweet',1.24,.95,1,.6]]
@@ -87,7 +95,8 @@ const errands={
 // —— 演多久看身子的 ——
 // 配方里没有的几张脸，还是用苹果 ARKit 的名字搭。
 const more={
- wince:{seconds:[.25,1],shapes:{...both('browDown',.9),...both('eyeSquint',1),...both('mouthStretch',1),...both('mouthFrown',.35)}},
+ // 眼皮落到只剩一条缝，才像被灯晃着。
+ wince:{seconds:[.25,1],shapes:{...both('browDown',.9),...both('eyeSquint',1),eyesClosed:.6,...both('mouthStretch',1),...both('mouthFrown',.35)}},
  pout:{seconds:[.5,1],shapes:{...both('browDown',.8),...both('mouthFrown',.7),mouthPucker:.9}},
  listen:{seconds:[.4,2],shapes:{browOuterUpLeft:.6,browOuterUpRight:1,...both('eyeWide',.35),mouthPucker:.4}},
  sigh:{seconds:[.9,1.4],shapes:{browInnerUp:.8,mouthSmile:.2,mouthPucker:.3}},
@@ -165,14 +174,14 @@ export function expressive() {
   if(gesture){
    const t=max(0,min(time,gesture.until??Infinity)-gesture.at),k=w*(1-phase(time-(gesture.until??Infinity),0,FADE))
    const script=gestures[gesture.variant]??gestures[gesture.name]
-   if(script)play(script(floor(gesture.at*7)),t,k)
+   if(script)play(script(floor(gesture.at*7),gesture),t,k)
    if(gesture.name==='wave')f.flush+=.3*k*pulse(t,.6,1,2.4,3.2)
    if(gesture.name==='plush'){
     // 摸得舒服，眯起眼，嘴角抿成小猫那样。
     const soft=k*pulse(t,3.16,3.55,3.95,4.35)
     f.arc=soft;f.cat+=7*soft;f.flush+=.45*k*pulse(t,2,2.8,4.8,5.7)
    }
-   const wonder=k*(gesture.name==='gaze'?pulse(t,1.5,2,5.9,6.8):gesture.name==='notice'&&gesture.variant!=='bedLight'?pulse(t,1.35,1.9,3.3,4.2):0)
+   const wonder=k*(sparkles[gesture.variant]??sparkles[gesture.name]??(()=>0))(t,gesture)
    f.shine+=.5*wonder;f.pupil+=.16*wonder
   }
 

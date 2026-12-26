@@ -1,15 +1,17 @@
-// 平板和手机能放在哪。每处都要走得到、退得出，东西不悬空也不互相压着。只算位置，不载入模型。
+// 平板和手机能放在哪，信匣、拉绳和星星灯站在哪儿够得着。每处都要走得到、退得出，东西不悬空也不互相压着。只算位置，不载入模型。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import '../motion/alias.mjs'
 import {layout} from '../layout.mjs'
 import {canStand,clear,planWalk} from '../navigation.mjs'
 const {Vector3}=await import('three')
-const {places,home,spotOf,allSpots,restingAt,reachWalk}=await import('./places.mjs')
+const {places,within,home,spotOf,allSpots,restingAt,reachWalk}=await import('./places.mjs')
 const walk=reachWalk(planWalk),items=['tablet','phone']
+// 放东西的地方，加上站着伸手去碰的信匣、拉绳和星星灯。
+const reached=[...allSpots(),...Object.entries(within).map(([name,spot])=>({...spot,name}))]
 const size={tablet:[.25,.197,.025],phone:[.081,.144,.015]}
 const away=[layout.start,{x:0,z:.40},...Object.values(layout.spots)]
-const named=spot=>spot.name+' '+spot.item
+const named=spot=>[spot.name,spot.item].filter(Boolean).join(' ')
 // 东西的八个角，屋子坐标。
 const corners=spot=>{
   const turn=restingAt(spot),half=size[spot.item].map(n=>n/2)
@@ -51,7 +53,7 @@ test('平板和手机搁在同一处也不会叠着，只放得下一样的地�
   }
 })
 test('从屋里哪儿都走得到东西跟前，拿完退得回来，平时的路不会带她贴到家具上',()=>{
-  for(const spot of allSpots()) {
+  for(const spot of reached) {
     const {stand}=spot,{back}=stand,step=Math.hypot(stand.x-back.x,stand.z-back.z)
     assert.ok(canStand(back),named(spot)+' 迈进去以前站不住')
     assert.ok(step<.45,named(spot)+' 最后这一步太大 '+step.toFixed(2))
@@ -67,7 +69,7 @@ test('从屋里哪儿都走得到东西跟前，拿完退得回来，平时的�
   }
 })
 test('退出来先朝后让半步再转身，拿完一样接着拿旁边那样也走得通',()=>{
-  for(const spot of allSpots())if(!canStand(spot.stand)) {
+  for(const spot of reached)if(!canStand(spot.stand)) {
     const {stand}=spot,[from,first]=walk(stand,layout.start)
     assert.equal(from,stand)
     const dx=first.x-stand.x,dz=first.z-stand.z,length=Math.hypot(dx,dz)
@@ -75,7 +77,7 @@ test('退出来先朝后让半步再转身，拿完一样接着拿旁边那样�
     assert.ok((dx*Math.sin(stand.yaw)+dz*Math.cos(stand.yaw))/length<-.999,named(spot)+' 没有朝正后方退')
     assert.ok(first.tread&&first.yaw===stand.yaw,'后退时身子还朝着家具')
   }
-  for(const a of allSpots())for(const b of allSpots())if(a!==b) {
+  for(const a of reached)for(const b of reached)if(a!==b) {
     const way=walk(a.stand,b.stand)
     assert.ok(way,named(a)+' 到 '+named(b))
     assert.deepEqual([way.at(-1).x,way.at(-1).z],[b.stand.x,b.stand.z])
