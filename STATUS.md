@@ -6,10 +6,10 @@
 分支 `claude/project-thread-quriwb`，PR #69，接着下一条做。用户看过新旧对比片后说整体好了很多，还有两处不对：拿被子时被子会突然抽动一下，躺好后手放的位置很别扭。另外希望她睡着时别像一个静态的物品：手有时塞在被窝里、有时拿出来，会翻身、把一只脚露出被子，头上有「ZZZ」，偶尔做个小梦，开心的笑一笑、不开心的皱皱眉。
 
 - **抽动的原因**：垂在床边外面的那截被子，被误当成压在她身子里，一开始拉就被顶起来，最快的一格每秒 4.9 米。改好以后不到 1 米。松手时也先把被头放到胸口，手指再慢慢张开。
-- **手**：右手原来的样子拇指和食指陷在被子里、小指悬着。现在整只手平平地搭在肚子的被面上，每根手指离被面都不到 4 毫米。
+- **手**：右手原来的样子拇指和食指陷在被子里、小指悬着。现在整只手平平地搭在肚子的被面上，每根手指离被面都不到 4 毫米。拉被子时右手原来会擦着脸颊过去，最深陷进 1 厘米，现在抬头让开。
 - **睡着以后**：三种睡姿轮着来，每一觉翻身的时间都不一样，叫醒时先翻回仰面再坐起来（[说明](docs/jiujiu-room3d.md#睡着以后)）。翻身时胯、胸、头转动的先后和快慢量自真人睡着翻身的动捕，被子照翻身的动作用布料重新算过。
 - **z** 用的就是桌面挂件睡觉时的那一套图案，不另画。**做梦**时笑和皱眉在房间平时的镜头里就看得出来。
-- 新加的 [asleep.test.mjs](prototypes/lighthouse/evidence/asleep.test.mjs) 查翻身和半路叫醒时有没有哪里突然一抽、手脚该在被子里还是外面、梦里的表情和 z。[quilt.test.mjs](prototypes/lighthouse/evidence/quilt.test.mjs)、[hair.test.mjs](prototypes/lighthouse/evidence/hair.test.mjs) 多查翻身的四趟。
+- 新加的 [asleep.test.mjs](prototypes/lighthouse/evidence/asleep.test.mjs) 查翻身和半路叫醒时有没有哪里突然一抽、手脚该在被子里还是外面、手和被头有没有蹭到脸、梦里的表情和 z。[quilt.test.mjs](prototypes/lighthouse/evidence/quilt.test.mjs)、[hair.test.mjs](prototypes/lighthouse/evidence/hair.test.mjs) 多查翻身的四趟。
 - 改松了一条旧检查：搭在被子上的头发，原来要有五缕各压住 15 行，被头放低以后改成 12 行，缕数和离被面多高的上限没有变。
 - 躺着的头发又重铺了一遍，`hair.glb` 换了，要和代码一起换（[资源说明](docs/ASSETS.md)）。
 - **还没做的**：只在云端逐格看过、量过。翻身那几秒每一帧的脚本耗时 9 到 10 毫秒，睡稳时 3 到 5 毫秒（[数字](docs/jiujiu-room3d.md#验证)），没有在 Mac 上看过。

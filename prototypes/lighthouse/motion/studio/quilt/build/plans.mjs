@@ -28,7 +28,7 @@ export const smooth={x:1.40,from:6.3,to:8.2}
  * home 是从第几秒到第几秒慢慢收回盖稳的样子。
  */
 export const rolls={
-  curl:{grab:.06,sleeve:[[1.5,0],[2.1,1]],holds:[{hand:'L',from:1.0,shift:[0,.045,-.135],soon:1.1,wide:[1,6]}]},
+  curl:{grab:.06,sleeve:[[1.5,0],[2.1,1]],holds:[{hand:'L',from:1.0,shift:[0,.045,-.128],soon:1.1,wide:[1,6]}]},
   flop:{grab:.06,slick:.08,rough:.12,cling:[2.4,3.8],sleeve:[[0,1]],holds:[{hand:'L',from:0,to:2.4,shift:[-.05,0,.03]}]},
   tuck:{grab:0,sleeve:[[.2,1],[.7,0]],holds:[{hand:'L',from:.7,to:1.9,shift:[.04,0,-.03],wide:[3,1]}],home:[.8,2.4]},
   unroll:{grab:.06,sleeve:[[.8,1],[1.4,0]],holds:[{hand:'L',from:0,to:2.7,shift:[0,0,0]}],home:[1.2,3.2]},

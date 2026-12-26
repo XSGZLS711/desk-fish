@@ -110,6 +110,9 @@ function expression(a,s){
  a.nod=lie*(of('head',q=>q.head)-spin+.473*roll-.145*waking)*(.14+.86*sleep)
  a.roll-=.168*s.stretch
  a.roll+=.062*sigh-.04*lean
+ // 拉被子时右手从脸边上过，头抬高一点、往左边偏开，不让手蹭着脸。
+ const clear=pulse(t,5.25,5.85,6.45,7.1)*(1-s.out)
+ a.pitch-=.30*clear;a.roll-=.20*clear
  // 做梦。开心的眼睛弯起来，笑得一颤一颤的；不开心的皱着眉，瘪着嘴。
  const {joy=0,woe=0,age=0}=night??{},giggle=joy*pulse(age,1.3,1.7,3.1,3.9)*sin(17*age)
  a.smile=mix(a.smile,.188+.091*slow+.62*joy-.17*woe,lie)
