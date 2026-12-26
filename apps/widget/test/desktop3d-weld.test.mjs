@@ -6,8 +6,7 @@ import {
 } from '../spike3d/vendor/three.module.js'
 import { weld } from '../desktop3d/weld.mjs'
 import { paintPortrait } from '../desktop3d/portrait.mjs'
-import { seated } from '../desktop3d/pose.mjs'
-import { open } from './models.mjs'
+import { open, seated } from './models.mjs'
 
 const skins = root => {
   const list = []

@@ -1,6 +1,6 @@
-// 待机小动作：计划里的五个，加上看向你再回头和抬起一侧鳍耳。
+// 待机小动作：计划里的五个，看向你再回头，抬起一侧鳍耳，加上照真人学来的活动脚、叉腰和理头发。
 // 01–18 那些大动作表示她正在做的事，闲着时不播。见 docs/DECISIONS.md。
-export const smallActions = Object.freeze(['glance', 'ear', 'stretch', 'yawn', 'curtsy', 'bubbles', 'look'])
+export const smallActions = Object.freeze(['glance', 'ear', 'stretch', 'yawn', 'curtsy', 'bubbles', 'look', 'foot', 'akimbo', 'tidy'])
 export const isSmall = activity => smallActions.includes(activity)
 
 // 手动预览只换动作。恢复跟随后立即使用最近一次读取的状态。
@@ -37,6 +37,9 @@ export const previews = {
   curtsy: '屈膝礼',
   bubbles: '吐泡泡',
   look: '东张西望',
+  foot: '活动活动脚',
+  akimbo: '叉腰等一等',
+  tidy: '理理头发',
 }
 const labels = {
   browse: '挑视频', view: '看视频', subtitles: '读字幕',

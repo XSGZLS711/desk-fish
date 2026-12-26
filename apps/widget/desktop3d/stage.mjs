@@ -1,10 +1,13 @@
 import * as T from '../spike3d/vendor/three.module.js'
 import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
+import { company } from './attention.mjs'
+import { liven } from './face.mjs'
 import { lightDesk } from './lighting.mjs'
 import { paintPortrait } from './portrait.mjs'
 import { seated } from './pose.mjs'
 import { player } from './player.mjs'
 import { inbetween } from './inbetween.mjs'
+import { deskView, fit } from './view.mjs'
 import { weld } from './weld.mjs'
 
 // 描边和原模型共用几何体和骨架。只销毁一次，连同贴图、骨骼纹理和光源投影一起回收。
@@ -37,34 +40,29 @@ export async function createStage(canvas, {
   const models = packaged ? new URL('./models/', import.meta.url) : new URL('../../../docs/blender/tripo/', import.meta.url)
   const modelFile = new URL('standing/jiujiu-h35.glb', models)
   const props = new URL('props/', models)
-  let show = player(initial)
+  let show = player(initial), her = company()
   let paused = deferred, disposed = false, needsSize = true
   const three = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
   three.localClippingEnabled = true
   three.setClearColor(0x000000, 0)
-  const scene = new T.Scene()
-  const camera = new T.OrthographicCamera(-3, 3, 3.6, -3.6, .1, 50)
-  const center = new T.Vector3(0, -.014, 0)
-  camera.position.set(6.9, 2.2, 19)
-  camera.lookAt(center)
+  const scene = new T.Scene(), camera = deskView()
   function size() {
     const width = canvas.clientWidth, height = canvas.clientHeight
     three.setPixelRatio(Math.min(devicePixelRatio, 2))
     three.setSize(width, height, false)
-    camera.right = camera.top * width / height
-    camera.left = -camera.right
-    camera.updateProjectionMatrix()
+    fit(camera, width, height)
     needsSize = false
   }
-  let pose, tint, lighting, sheets
+  let pose, tint, face, lighting, sheets
   let last = 0, lastMask = -1, next = 0, elapsed = 0, due = 0, timer
   let frames = 0, started = 0
   // 摆好从此刻起 ahead 秒后的她，画到画布上。bare 时不画身边的漫画符号。
   function draw(ahead = 0, bare) {
-    const state = show.frame(ahead)
+    const state = her.dress(show.frame(ahead))
     if (bare) state.marks = []
     tint(state)
     pose(show.clock + ahead, state)
+    face(state)
     lighting(camera)
     three.render(scene, camera)
   }
@@ -73,7 +71,7 @@ export async function createStage(canvas, {
       size()
       sheets.forget()
     }
-    const still = calm?.matches ? 0 : show.still
+    const still = calm?.matches || her.carried ? 0 : show.still
     if (still) {
       sheets.plan(show.clock, still, ahead => draw(ahead, true))
       pose.emblems(show.frame())
@@ -92,7 +90,16 @@ export async function createStage(canvas, {
     if (ms <= last) return
     let span = Math.min((ms - last) / 1000, calm?.matches ? STILL_EVERY / 1000 : .25)
     elapsed += span
-    for (; span > 0; span -= .25) show.advance(Math.min(span, .25))
+    for (; span > 0; span -= .25) {
+      const step = Math.min(span, .25)
+      show.advance(step)
+      if (calm?.matches) continue
+      her.advance(step, show.free, show.lull)
+      show.steady(her.absorbed)
+      // 站着时被摸有自己的反应。手上有事时抬眼看你一下，和点一下一样。
+      if (her.engaged) show.hush()
+      else if (her.stroked && !show.free) show.touch()
+    }
     last = ms
   }
   function schedule() {
@@ -111,7 +118,7 @@ export async function createStage(canvas, {
     } catch (error) { fail(error); return }
     if (!started) started = ms
     if (++frames === 60) onPlaying?.(Math.round(59000 / (ms - started)))
-    due = ms + (calm?.matches ? STILL_EVERY : 1000 / show.fps)
+    due = ms + (calm?.matches ? STILL_EVERY : 1000 / Math.max(show.fps, her.fps))
     schedule()
   }
   function cancel() {
@@ -130,6 +137,8 @@ export async function createStage(canvas, {
     if (!paused && !document.hidden) advance(performance.now())
     if ('activity' in data) show.request(data)
     if (data.look && !paused) show.touch()
+    if (data.grab && !paused) { her.grab(); show.hush() }
+    if (data.drop) her.drop()
     if ('paused' in data) paused = data.paused
     resume()
   }
@@ -160,6 +169,7 @@ export async function createStage(canvas, {
   function reset(command) {
     if (disposed) return
     show = player(command.activity)
+    her = company()
     sheets.forget()
     if (command.chat || command.shareId || command.finish) show.request({ ...command, cue: null })
     paused = false
@@ -177,6 +187,7 @@ export async function createStage(canvas, {
     scene.add(model.scene)
     pose = seated(model, { phone: phone.scene, laptop: laptop.scene })
     tint = paintPortrait(model.scene)
+    face = liven(model.scene)
     weld(model.scene)
     lighting = lightDesk(three, scene, model.scene)
     sheets = inbetween(three, model.scene.getObjectByName('漫画符号'))
@@ -189,5 +200,10 @@ export async function createStage(canvas, {
     dispose()
     throw error
   }
-  return { change, reset, dispose, get sleeping() { return show.frame().sleep } }
+  return {
+    change, reset, dispose,
+    // 鼠标离两眼正中多远，和拖着走的快慢。只记下来，等下一张再画，不为它们多画。
+    point: at => her.point(at), carry: (x, y) => her.carry(x, y),
+    get sleeping() { return show.frame().sleep },
+  }
 }

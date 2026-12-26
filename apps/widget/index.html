@@ -2,9 +2,11 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-1WRGKsgoNQ90TtpslPJSUnByKxQUmAEw5fHPSwtihxQ='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob:">
   <title>啾啾</title>
   <link rel="stylesheet" href="fish.css">
+  <!-- 头发和裙子用的弹簧骨按 three 这个名字找三维库。改动这一行要同步更新上面的 sha256，由 desktop3d-stage.test.mjs 核对。 -->
+  <script type="importmap">{"imports":{"three":"./spike3d/vendor/three.module.js"}}</script>
   <script src="renderer.js" type="module"></script>
 </head>
 <body>

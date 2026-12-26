@@ -68,6 +68,13 @@
 
 若翻译在房间隐藏或系统休眠期间完成，恢复后不会补演递稿。动画暂停、换镜头和关窗都不会暂停实际翻译。
 
+## 表情
+
+- **做每件事都有自己的一张脸**。招手时先挑一下眉认出你，再笑弯了眼，有时朝你眨一只眼。摸小鲸时舒服得眯起来，嘴抿成小猫那样。灯一亮先晃了眼，睁开才高兴。写译稿时压着眉头，卡住了就歪着嘴想词，递稿时看着你笑。手机上收到回复，先一愣，马上笑开。被叫醒时先睁一只眼看看，另一只舍不得睁开。
+- **戳她**，她先一惊，瞪你一眼，又笑起来。
+- **没事做的时候**，眉毛和嘴角隔几秒自己动一下，眼珠隔一两秒轻轻跳一下。站久了会听听动静、想点什么，每一轮不一样。
+- **看你的时候**，眼珠对着镜头。镜头绕到她背后，她不会硬扭过去看。
+
 ## 戳她、成长和陈设
 
 - **左键点她**，她会歪一下头，冒一句「嘿嘿」。连着戳，台词会变成「痒」「别戳啦」。气泡挂在她头顶上跟着走。这不会改她的去处，也不打断翻译和回信。
@@ -130,6 +137,7 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 - **弯腰时的围裙**在 [apron.mjs](../prototypes/lighthouse/portrait/apron.mjs)。原模型的围裙整片跟着胯走，弯腰时会贴到腿上，底下的蓝裙从花边里顶出来，所以多接了一根骨头，让它照样往下垂。从家具跟前退开的那半步，[walk.mjs](../prototypes/lighthouse/motion/walk.mjs) 让身子先往后让，围裙才不会荡到平板上。抱着平板走时，[device.mjs](../prototypes/lighthouse/motion/device.mjs) 的 `against` 照小兜过来的快慢让平板提前斜开。改了这几处或步态，也跑 [handling.test.mjs](../prototypes/lighthouse/evidence/handling.test.mjs)，它查蓝裙有没有露到围裙外面、布有没有从平板里穿过去。
 - **坐下、起身时的裙子**在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。大腿还斜着往下时，前片贴着大腿的斜度垂，放平了才摊到膝上。同一套算法在着色器和脚本里各有一份，要一起改。改完跑 [hem.test.mjs](../prototypes/lighthouse/evidence/hem.test.mjs)，它查裙边有没有自己往上掀、大腿有没有露出来。
 - **盖着被子时的衣服**也在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。睡着时压低，免得从被子里顶出来。掀开时照被头推到哪算每一处留多高（`headroom`），露出来的恢复原样，边下的斜着压下去。摊在床单上的裙边由 `bedding` 照床单的起伏托着。被子自己的形状在 [quilt.mjs](../prototypes/lighthouse/motion/studio/quilt.mjs)，掀的时候搭着腿和鞋滑过去。改了被子、躺姿或裙子，跑 [quilt.test.mjs](../prototypes/lighthouse/evidence/quilt.test.mjs)，它查躺下和起身时腿有没有从围裙里冒出来、领结有没有陷进衬衫、被子有没有从腿和鞋里穿过去、裙边有没有陷进床单。
+- **表情**分三处，做法和桌面挂件是同一套。做到哪一下是什么表情在 [mien.mjs](../prototypes/lighthouse/motion/life/mien.mjs)，一段写成「哪个表情、从第几秒起、停几秒、做几成、多快做出来、多久收回去」，后三样可以不写。每个表情长什么样在 [express.mjs](../apps/widget/desktop3d/express.mjs)，嘴和眉毛怎么画在 [features.mjs](../apps/widget/desktop3d/features.mjs)，这两个文件桌面挂件也在用，改了两边都变。只管屋里这张脸的在 [portrait/face/](../prototypes/lighthouse/portrait/face/index.mjs)：线条多细、眉毛最多抬多高、嘴最多张多大。模型上原来雕着的眉毛由那里的 [forehead.mjs](../prototypes/lighthouse/portrait/face/forehead.mjs) 在载入时抹平，模型文件不动。改完跑两组测试：[mien.test.mjs](../prototypes/lighthouse/motion/life/mien.test.mjs) 不用模型，查每件事的表情有没有做出来、会不会忽然跳一下；[face.test.mjs](../prototypes/lighthouse/evidence/face.test.mjs) 用真模型查旧眉毛抹没抹平、有没有破洞、眼珠会不会钻到眼皮底下。
 - **镜头**在 [camera.mjs](../prototypes/lighthouse/camera.mjs) 的 `presets`，`device` 是看手机和平板时的近景。
 - **陈设和鲸鱼**用 Blender 分区重建，见[样屋说明](../prototypes/lighthouse/README.md#blender-建模)。软墩上的鲸鱼是[蓝鲸版](../prototypes/lighthouse/blue-whale/README.md)。
 

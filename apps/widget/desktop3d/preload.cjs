@@ -7,5 +7,8 @@ contextBridge.exposeInMainWorld('deskPet', {
   hit: (inside) => ipcRenderer.send('pet:hit', Boolean(inside)),
   drag: (phase) => ipcRenderer.send('pet:drag', phase),
   menu: onCushion => ipcRenderer.send('pet:menu', Boolean(onCushion)),
+  // 鼠标在窗口里的位置，窗口外面也算，看不见时是 null。拎着走时窗口每秒挪多少像素。
+  onPointer: handler => ipcRenderer.on('pet:pointer', (_event, at) => handler(at)),
+  onCarry: handler => ipcRenderer.on('pet:carry', (_event, x, y) => handler(x, y)),
   onChange: (handler) => ipcRenderer.on('pet:change', (_event, message) => handler(message)),
 })

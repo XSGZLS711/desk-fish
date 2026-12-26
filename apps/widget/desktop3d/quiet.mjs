@@ -6,25 +6,35 @@ import { aim } from '../hands/rig.mjs'
 import { smooth } from './motion.mjs'
 import { rubbing } from './sleep.mjs'
 import { footing, nip } from './stand.mjs'
+import { neutral } from './takes.mjs'
 import { tracks } from './track.mjs'
 
 const ramp = (t, a, b) => smooth((t - a) / (b - a))
 const pulse = (t, a, b, c, d) => ramp(t, a, b) * (1 - ramp(t, c, d))
 const blink = (t, a) => pulse(t, a, a + .09, a + .14, a + .29)
+// 小的时候照旧，越大越难再大，最多到 most。
+const soft = (x, most) => most * Math.tanh(x / most)
 const { sin, PI } = Math
+
+// 真人的手臂比垂着时挪开了多少，见 enact.mjs：手腕和手肘的位置，手掌转了多少（转轴乘角度），四根手指各弯多少度，都按左手写。
+// raise 是手抬起来几成，垂着时是零。
+const [AXES, FINGERS] = [['X', 'Y', 'Z'], ['Index', 'Middle', 'Ring', 'Little']]
+const limbs = Object.fromEntries(['L', 'R'].flatMap(side => [
+  ...['wrist', 'elbow', 'palm'].flatMap(part => AXES.map(axis => part + side + axis)),
+  ...FINGERS.flatMap(name => [1, 2].map(joint => 'curl' + side + name + joint)), 'raise' + side,
+]).map(key => [key, 0]))
 
 // 小动作用到的姿势量，平时全为零。三个空手片段都带着它们，互相切换时一起淡入淡出。
 export const still = Object.freeze({
+  ...limbs,
   ...footing,
   calm: 0, // 1 时腰和发梢不再定时摇晃
   lean: 0, twist: 0, bend: 0, shrugL: 0, shrugR: 0,
   finL: 0, finR: 0, tuftX: 0, tuftZ: 0, hairX: 0, hairY: 0, hairZ: 0, tipX: 0, tipY: 0, tipZ: 0,
-  leftX: 0, leftY: 0, leftZ: 0, rightX: 0, rightY: 0, rightZ: 0, // 手腕离开身前的距离
-  riseL: 0, riseR: 0, trailL: 0, trailR: 0, fistL: 0, fistR: 0, // 掌心朝前、指尖拖在后面、握拳
-  pinchL: 0, pinchR: 0, tugL: 0, tugR: 0, visor: 0, tear: 0, // 捏住裙边、向外提、手搭额前、眼角的泪
+  fistL: 0, fistR: 0, pinchL: 0, pinchR: 0, tugL: 0, tugR: 0, tear: 0, // 握拳、捏住裙边、向外提、眼角的泪
+  tuckR: 0, // 脸右边那绺头发往耳后让了几成
   start: 0, leap: 0, // 吓一跳：脸上先变，身子和两手随后弹起来
   swayX: 0, swayY: 0, swayZ: 0, turning: 0, // 垂着的手臂落在身子后面多少，身子转过去时又落后多少
-  hangLX: 0, hangLY: 0, hangLZ: 0, hangRX: 0, hangRY: 0, hangRZ: 0, // 换重心时垂着的手各自换到哪里
   claspL: 0, claspR: 0, behindL: 0, behindR: 0, // 两手叠在身前，背在身后
 })
 
@@ -148,11 +158,26 @@ const point = (x, y, z) => new Vector3(x, y, z)
 // 站着时两手垂在裙子两侧，挂在两边的肩上。
 export const home = { L: grips.restL, R: grips.restR }
 const shoulder = { L: point(.622, -.025, .49), R: point(-.622, -.025, .49) }
+// 真人的手垂在大腿边，她的手被裙子撑着，往外、往前多出来这么一截，按左手写。
+// 裙子是圆的，转身时这一截留在原处，只有其余的跟着胸口转，两手才和真人一样只荡开一点。
+const propped = { L: [.49, .26], R: [.5, .29] }
+// 叉腰时手腕停在胯边裙面外的哪里，用建模时站着的坐标，按左手写。takes.mjs 里那一段的手也是照这里走过来的。
+const hip = [1.07, -.926, .578]
+
+// 手掌转多少写成转轴乘角度。几样加在一起，或者按比例收回去，都沿着同一条路，不会中途翻面。
+function turning(axis) {
+  const angle = axis.length()
+  return new Quaternion().setFromAxisAngle(angle ? axis.divideScalar(angle) : axis, angle)
+}
+// 吓一跳时手掌从垂着转到掌心朝前。
+const startled = Object.fromEntries(['L', 'R'].map(side => {
+  const { x, y, z, w } = aim(side, [.93, .3, .2], [-.2, -.62, -.76]).multiply(aim(side, home[side].fingers, home[side].palm).invert()), half = Math.hypot(x, y, z)
+  return [side, point(x, y, z).multiplyScalar(2 * Math.atan(half / w) / half)]
+}))
 
 // 手从垂着到指尖朝上要翻过大半圈，直接转过去，中途往哪边翻全看差那么一两度。
-// 所以路上先经过一个半路的朝向 via：要用掌心朝自己或朝上时，指尖先向前、掌心朝里；要把掌心亮给你看时，掌心先朝下；
-// 手搭到额前时，从身侧亮着掌心抬上去。
-const inward = [[.12, -.05, .99], [-.95, -.3, .1]], under = [[.55, .1, .83], [0, -1, .1]], outside = [[.7, .7, .15], [-.21, 0, .98]]
+// 所以路上先经过一个半路的朝向 via：要用掌心朝自己或朝上时，指尖先向前、掌心朝里；要把掌心亮给你看时，掌心先朝下。
+const inward = [[.12, -.05, .99], [-.95, -.3, .1]], under = [[.55, .1, .83], [0, -1, .1]]
 function through(palm, side, via, to, k) {
   if (k <= 0) return
   const halfway = aim(side, ...via)
@@ -162,33 +187,29 @@ function through(palm, side, via, to, k) {
 // 捏东西时拇指和食指的指尖碰在一起的地方，用左手手掌的坐标，右手镜像。
 const fingertips = [.234, .389, .079]
 
-// chest 和 skirt 把站直时的一点换到此刻跟着上身、跟着裙子走到的位置。
-export function quietArms(p, { head, chin, torso, chest, hips, skirt }, hands, hold) {
+// chest 和 skirt 把站直时的一点换到此刻跟着上身、跟着裙子走到的位置。joint 是两边的肩关节此刻在哪里。
+export function quietArms(p, { head, chin, torso, chest, joint, hips, skirt }, hands, hold) {
   const { cheek, offer, beckon, settle, cheerL, cheerR, waveL, waveR } = p
   const release = p.travel?.arms ?? 0
   for (const side of ['L', 'R']) {
     const left = side === 'L', sign = left ? 1 : -1
     const lift = left ? cheerL : cheerR
     const wave = left ? waveL : waveR
-    const rise = left ? p.riseL : p.riseR, trail = left ? p.trailL : p.trailR
-    const away = left ? [p.leftX, p.leftY, p.leftZ] : [p.rightX, p.rightY, p.rightZ]
     const at = home[side], hand = hands[side]
-    const wrist = point(sign * (at.wrist[0] + away[0]), at.wrist[1] + away[1], at.wrist[2] + away[2])
-    // free 是手离开身侧多远，loose 是手臂还有多松地垂着。放在身侧时肘尖朝后，抬起来时朝下、朝外。
-    const free = smooth(Math.hypot(...away)), busy = left ? Math.max(cheek, settle, p.bed?.hand ?? 0) : offer
+    const wrist = point(sign * at.wrist[0], at.wrist[1], at.wrist[2])
+    // loose 是手臂还有多松地垂着。放在身侧时肘尖朝后，抬起来时朝下、朝外。
+    const busy = left ? Math.max(cheek, settle, p.bed?.hand ?? 0) : offer
     const clasp = left ? p.claspL : p.claspR, behind = left ? p.behindL : p.behindR
     // 手还在背后就要庆祝：先从两边绕出来，直接往上举，不挤到胸前去蓄力。
     const gather = p.gather * (1 - behind) ** 2
-    const loose = 1 - Math.max(free, busy, gather, lift, release, clasp, behind)
+    const loose = 1 - Math.max(busy, gather, lift, release, clasp, behind)
     const pole = point(sign * at.elbow[0], at.elbow[1], at.elbow[2])
       .lerp(point(sign, -.5 + .19 * lift, -.1 + .75 * lift), 1 - Math.min(1, loose + clasp + behind))
-    const palm = aim(side, at.fingers, at.palm)
-    // 手一抬起来就松开，往下落时手指拖在后面、仍是舒展的，之后再看要握住还是张开。
-    hand.set('rest').toward('relaxed', free)
-      .toward('offer', .85 * trail)
-      .toward('fist', p['fist' + side], { roll: .4 })
-      .toward('spread', p['open' + side], { roll: .4, lead: -1 })
-      .toward('flat', .45 * rise * p['open' + side])
+    const swayed = part => AXES.map(axis => p[part + side + axis] * loose), raise = p['raise' + side] * loose
+    // 吓一跳时两手往外上方弹开，掌心翻向前。手正举着就少弹一点。
+    const jolt = p.leap * loose * (1 - raise)
+    const palm = turning(point(...swayed('palm')).multiply(point(1, sign, sign)).addScaledVector(startled[side], jolt)).multiply(aim(side, at.fingers, at.palm))
+    hand.set('rest').toward('fist', p['fist' + side], { roll: .4 }).toward('spread', p['open' + side], { roll: .4, lead: -1 })
     // 换个站姿：叠到身前时手从围裙外面绕过去，背到身后时从裙子旁边绕过去，过了裙子才把指尖转向里面。
     for (const [name, k, way, late] of [['clasp', clasp, [.05, .06, .26], 0], ['behind', behind, [.5, .1, 0], .3]]) {
       if (!k) continue
@@ -198,18 +219,10 @@ export function quietArms(p, { head, chin, torso, chest, hips, skirt }, hands, h
       pole.lerp(point(sign * to.elbow[0], to.elbow[1], to.elbow[2]), k)
       if (name === 'clasp') hand.toward('clasp', k)
     }
-    // 伸懒腰时掌心朝着看她的人举起，五指伸直，放下时手腕先走，指尖拖在后面。
-    through(palm, side, under, aim(side, [.42, .9, .1], [left ? .2 : -.2, .05, .97]), rise)
-    through(palm, side, under, aim(side, [.62, .72, .26], [.05, -.35, .93]), trail)
-    pole.lerp(point(sign, -.2, -.22), Math.max(rise, trail))
-    // 吓一跳时两手往外上方弹开，五指张着。叠着或背着的手不松开，跟着肩膀往上一提。
+    // 吓一跳时五指张着。叠着或背着的手不松开，跟着肩膀往上一提。
     wrist.y += .13 * p.leap * (clasp + behind)
-    const jolt = p.leap * loose
-    if (jolt) {
-      wrist.add(point(sign * .26, .3, .12).multiplyScalar(jolt))
-      palm.slerp(aim(side, [.93, .3, .2], [-.2, -.62, -.76]), jolt)
-      hand.toward('spread', .9 * jolt)
-    }
+    wrist.add(point(sign * .26, .3, .12).multiplyScalar(jolt))
+    hand.toward('spread', .9 * jolt)
     if (left) {
       // 笑完把手贴在胸前，肘垂在身侧。
       wrist.lerp(point(.47, -.31, 1.07), settle)
@@ -232,19 +245,34 @@ export function quietArms(p, { head, chin, torso, chest, hips, skirt }, hands, h
     through(palm, side, under, aim(side, [sin(swing), Math.cos(swing), 0], [0, 0, 1]), lift * (1.6 - .6 * lift))
     // 以上都是站直时的位置，弯腰、后仰和呼吸时跟着上身走。
     // 垂着的手臂挂在肩上：只跟着肩移动、跟着身子转，不跟着歪。身子先动，手慢半拍才荡过去，手腕又比手臂再慢一点。
-    const about = new Quaternion(0, torso.y, 0, torso.w).normalize()
+    const about = new Quaternion(0, torso.y, 0, torso.w).normalize(), prop = point(sign * propped[side][0], 0, propped[side][1])
+    hand.add(Object.fromEntries(FINGERS.map(name => [name, [1, 2].map(joint => p['curl' + side + name + joint])])), loose)
     const hanging = wrist.clone().sub(shoulder[side])
-    const drift = point(p.swayX, p.swayY, p.swayZ).add(point(hanging.z, 0, -hanging.x).multiplyScalar(p.turning))
-    drift.add(left ? point(p.hangLX, p.hangLY, p.hangLZ) : point(-p.hangRX, p.hangRY, p.hangRZ))
+    // 身子动得猛时手臂荡得开一些，但越往外越荡不动，不会像扇翅膀。
+    const drift = point(soft(p.swayX, .6), p.swayY, soft(p.swayZ, .5)).add(point(hanging.z - prop.z, 0, prop.x - hanging.x).multiplyScalar(soft(p.turning, .4)))
     drift.add(point(sign * .02, .034, .012).multiplyScalar(p.breath)) // 吸气时肩膀抬起来，手跟着往上、往外一点。
+    drift.multiplyScalar(1 - raise)
     hanging.add(drift).setLength(hanging.length() * .4 + .6 * wrist.distanceTo(shoulder[side]))
-    chest(wrist).lerp(hanging.applyQuaternion(about).add(chest(shoulder[side].clone())), loose)
+    hanging.sub(prop).applyQuaternion(about).add(prop)
+    chest(wrist).lerp(hanging.add(chest(shoulder[side].clone())), loose)
+    // 照真人的手臂动。垂着时在她自己的站法上挪开一点，抬起来以后手腕、手肘都照真人离肩膀的远近，胳膊的弯法才一样。
+    const [x, y, z] = swayed('wrist')
+    wrist.add(point(sign * x, y, z).applyQuaternion(about))
+    if (raise > 0) {
+      const from = part => { const [x, y, z] = swayed(part).map((far, i) => neutral[side][part][i] + far); return point(sign * x, y, z) }
+      const to = from('wrist'), line = to.clone().normalize(), elbow = from('elbow')
+      pole.lerp(elbow.addScaledVector(line, -elbow.dot(line)).normalize().applyQuaternion(about).applyQuaternion(torso.clone().invert()), raise)
+      wrist.lerp(to.applyQuaternion(about).add(joint[side]), raise)
+      // 手搭稳以后跟着胯边的裙子走。喘气时只有胸口和胳膊肘起伏，手不在裙子上滑。
+      const on = (p['waist' + side] ?? 0) * raise
+      if (on) wrist.lerp(skirt(side, point(sign * hip[0], hip[1], hip[2])), on)
+    }
     const trailing = new Quaternion().setFromEuler(new Euler(-.9 * drift.z, 0, .9 * drift.x))
     palm.premultiply(torso.clone().slerp(about.clone().multiply(trailing), loose))
     // 胯往这边移、裙摆荡过来时，裙子把垂着的手往外推，指尖也撇开一点，不陷进布里。
     if (loose > 0) {
       const out = point(sign * .9, 0, .43).applyQuaternion(hips), cloth = skirt(side, point(sign * at.wrist[0], at.wrist[1], at.wrist[2]))
-      const sink = cloth.sub(wrist).dot(out) + .12, push = .5 * (sink + Math.hypot(sink, .04)) * loose
+      const sink = cloth.sub(wrist).dot(out) + .12, push = .5 * (sink + Math.hypot(sink, .04)) * loose * (1 - raise)
       wrist.addScaledVector(out, push)
       palm.premultiply(new Quaternion().setFromAxisAngle(point(0, 0, sign), .6 * push))
     }
@@ -279,17 +307,6 @@ export function quietArms(p, { head, chin, torso, chest, hips, skirt }, hands, h
       through(palm, side, inward, head.clone().multiply(aim('L', [-.7, .71, .05], [-.33, -.36, -.87])), cheek)
       pole.lerp(point(.35, -1, .1), cheek)
       hand.toward('cheek', cheek)
-      if (p.visor) {
-        // 手搭在额前往远处看。抬起和放下时指尖朝上，从鬓发外侧绕过去，不挡脸。
-        wrist.lerp(point(.84, .7, 1).applyQuaternion(head).add(chin), p.visor)
-        const pass = sin(PI * p.visor)
-        wrist.x += .4 * pass
-        wrist.z += .04 * pass
-        through(palm, side, outside, head.clone().multiply(aim('L', [-.78, .56, .3], [-.2, -.73, -.65])), p.visor)
-        pole.lerp(point(1, .05, .1), p.visor)
-        pole.lerp(point(.55, -1, -.05), .8 * pass) // 手先往上走，手肘随后才抬开。
-        hand.toward('visor', p.visor)
-      }
     }
     // 其他道具即将出现时先收肘。托腮手向前离开脸颊，两掌均略抬高，让开正在抬起的膝盖。
     wrist.y += (.22 - .41 * lift) * sin(PI * release)

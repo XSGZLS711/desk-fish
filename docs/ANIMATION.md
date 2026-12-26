@@ -2,7 +2,7 @@
 
 [项目记忆](PROJECT_MEMORY.md) · [角色方向](ART_DIRECTION.md) · [试验路线](ROADMAP.md) · [素材还原](ASSETS.md)
 
-**桌面。** [待机](../apps/widget/desktop3d/idle.mjs)平时站着轻轻地摇，手垂着、叠着、背着[三种站姿](../apps/widget/desktop3d/README.md#平时怎么站)轮流换，闲上一到三分钟来一个[小动作](../apps/widget/desktop3d/README.md#待机小动作)。01–18 的大动作只表示她正在做的事，不当待机播放。反应最强的那一下配[漫画符号](../apps/widget/desktop3d/README.md#漫画符号)。[连看 01–18](../apps/widget/desktop3d/routine.mjs)是预设试播。判断日常表现要另看真实活动驱动与空闲时的表现，不能从演示推断消息已发送。参见[挂件验证记录](jiujiu-live-widget.md)。
+**桌面。** [待机](../apps/widget/desktop3d/idle.mjs)平时站几秒，照真人的样子动一段，再站几秒，手垂着、叠着、背着[三种放法](../apps/widget/desktop3d/README.md#平时怎么站)轮流换，闲上一到三分钟来一个[小动作](../apps/widget/desktop3d/README.md#待机小动作)。她会看你的鼠标，被摸头、被拎起来[都有反应](../apps/widget/desktop3d/README.md#她怎么留意你)。加动作先找真人演过的整段，不自己编。01–18 的大动作只表示她正在做的事，不当待机播放。反应最强的那一下配[漫画符号](../apps/widget/desktop3d/README.md#漫画符号)。[连看 01–18](../apps/widget/desktop3d/routine.mjs)是预设试播。判断日常表现要另看真实活动驱动与空闲时的表现，不能从演示推断消息已发送。参见[挂件验证记录](jiujiu-live-widget.md)。
 
 **灯塔样屋。** [布偶动作版](../prototypes/lighthouse/README.md)用程序驱动走跑、IK（逆向运动学）、头发弹簧与表情，并对裙骨做局部修正。历史受控重放中，日常步态走近手工鲸，第 10.05 秒第二次按压时改点画桌。相同输入的 13 秒内，角色与鲸及软墩有交线的采样帧从 176/780 降到 0/780。结果只覆盖该路线和接触对象，裙腿自碰、其他走姿、新鲸和实时流畅度需分别验证。走路和小跑的姿势在 2026-12-22 重做过，改法和测试见[房间说明](jiujiu-room3d.md#改动作和陈设)。
 

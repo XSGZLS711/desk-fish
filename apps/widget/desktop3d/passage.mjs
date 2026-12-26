@@ -16,6 +16,11 @@ export function between(a, b, k, paper = k) {
   for (const key in b) {
     if (typeof b[key] === 'number') p[key] = mix(a[key] ?? 0, b[key], k)
   }
+  // 脸，和平时的站法占了多少，各是单独的一组数。
+  for (const part of ['face', 'base']) if (a[part] || b[part]) {
+    p[part] = {}
+    for (const key in { ...a[part], ...b[part] }) p[part][key] = mix(a[part]?.[key] ?? 0, b[part]?.[key] ?? 0, k)
+  }
   if (a.script && b.script) p.script = blendPages(a.script, b.script, paper)
   if (a.bed || b.bed) {
     p.bed = {}
@@ -55,9 +60,9 @@ export function passage(activity, start = motion(0, -Infinity, activity)) {
   const endpoint = leaving(0)
   const prepare = kind === 'sleep' ? 1.12 - .82 * (endpoint.bed?.rise ?? 0)
     + .53 * Math.max(endpoint.bed?.hand ?? 0, endpoint.bed?.stretch ?? 0, endpoint.bed?.brush ?? 0) : 0
-  // 伸懒腰、搭额头或掩嘴时手举得高，提着裙边、背着手时手离得远，换场慢一点，免得两臂一下子甩过来。
+  // 伸懒腰、掩嘴、叉腰时手抬着，提着裙边、背着手时手离得远，换场慢一点，免得两臂一下子甩过来。
   const back = kind === 'quiet' ? Math.max(endpoint.behindL, endpoint.behindR) : 0
-  const raised = kind === 'quiet' ? Math.max(.8 * back, endpoint.riseL, endpoint.riseR, endpoint.visor, endpoint.bed?.hand ?? 0,
+  const raised = kind === 'quiet' ? Math.max(.8 * back, endpoint.raiseL, endpoint.raiseR, endpoint.bed?.hand ?? 0,
     .6 * endpoint.pinchL, .6 * endpoint.pinchR) : 0
   const pace = seconds[kind] + .4 * raised
   const duration = prepare + pace
