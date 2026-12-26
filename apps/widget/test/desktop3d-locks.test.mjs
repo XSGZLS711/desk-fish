@@ -1,5 +1,5 @@
 /**
- * 抬右胳膊的几个小动作里，胳膊有没有从头发里穿过去，脸边那绺鬓发让开和落回时干不干净。
+ * 几个小动作里，胳膊和手有没有从头发、裙子、自己的袖子里穿过去，脸边那绺鬓发让开和落回时干不干净。
  * 用实际蒙皮后的网格，从桌面镜头看过去量。只加载本地站姿，不开窗口，不连接桥。
  */
 import test from 'node:test'
@@ -15,6 +15,7 @@ import { open, seated } from './models.mjs'
 const model = await open(), pose = seated(model), view = deskView().matrixWorldInverse
 const meshes = names => { const found = []; model.scene.traverse(o => { if (o.isSkinnedMesh && names.test(o.name)) found.push(o) }); return found }
 const hair = meshes(/^(00|01|03|04|07|11|14|22|27)__/), [face] = meshes(/^09__/), [arm] = meshes(/^30__/), [sleeve] = meshes(/^21__/), [lock] = meshes(/^07__/)
+const [armL] = meshes(/^31__/), sleeveL = meshes(/^19__/), clothes = meshes(/^(02|05|06|08|23|24|25|26|33|34)__/)
 const { abs, max, min } = Math
 
 // 几个点此刻在镜头里的左右、上下、远近，三个数一组。不给 list 就是整块网格。
@@ -55,6 +56,8 @@ const cuff = (() => {
   return every(far.flatMap((d, i) => d > edge ? [i] : []), 8)
 })()
 const parts = [['袖口', sleeve, cuff], ['胳膊和手', arm, skin]]
+// 左手，从手腕到指尖。
+const palm = every(owners(armL).flatMap((name, i) => /^(Hand|Thumb|Index|Middle|Ring|Little)/.test(name) ? [i] : []), 12)
 
 // 从手垂着站定的时候开始，把小动作从头演一遍，每隔几格看一眼。弹簧骨要一格一格走过来。
 function act(name, seed, gap, look) {
@@ -96,6 +99,29 @@ test('理头发时手先贴到鬓角，再顺着头发往下捋到肩边', () =>
   })
   assert.ok(touch < .13, '手没有碰到鬓角 ' + touch)
   assert.ok(heights[0] - heights.at(-1) > .5 && heights.every((y, i) => !i || y < heights[i - 1] + .03), '没有顺着往下 ' + heights.map(y => y.toFixed(2)))
+})
+
+test('叉腰、伸懒腰时，左手在裙子、围裙和自己的袖子外面，不陷进布里', () => {
+  // 从手离开身侧看到放回去。
+  for (const [name, from, to, what, by] of [['akimbo', 1.5, 7.5, '裙子和围裙', clothes], ['stretch', 1, 4, '袖子', sleeveL]]) for (const seed of [3, 14]) act(name, seed, 7, t => {
+    if (t < from || t > to) return
+    const points = project(armL, palm), own = front(points, [armL]), cover = front(points, by)
+    const share = palm.filter((_, i) => cover[i] > max(own[i], points[3 * i + 2]) + 1e-4).length / palm.length
+    assert.ok(share < .03, `${name} 第 ${t.toFixed(1)} 秒，左手有 ${Math.round(100 * share)}% 陷在${what}里`)
+  })
+})
+
+test('叉腰时手搭在腰带上，喘气、扭身时跟着胯走，不在衣服上滑', () => {
+  const [belt] = meshes(/^06__/), hips = model.scene.getObjectByName('Hips'), hand = model.scene.getObjectByName('HandL'), places = []
+  act('akimbo', 3, 6, t => {
+    if (t < 3 || t > 6) return
+    const tips = every(palm, 3), points = project(armL, tips), cloth = project(belt)
+    let gap = Infinity
+    for (let i = 0; i < cloth.length; i += 3) for (let k = 0; k < points.length; k += 3) gap = min(gap, Math.hypot(cloth[i] - points[k], cloth[i + 1] - points[k + 1], cloth[i + 2] - points[k + 2]))
+    assert.ok(gap < .06, `第 ${t.toFixed(1)} 秒手离开了腰带 ${gap}`)
+    places.push(hips.worldToLocal(hand.getWorldPosition(new Vector3())))
+  })
+  assert.ok(places.length > 10 && places.every(at => at.distanceTo(places[0]) < .01), '手在腰带上滑')
 })
 
 test('鬓发让到耳后时，脸颊上不剩一截头发，也不露出缝', () => {
