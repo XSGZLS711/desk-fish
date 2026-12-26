@@ -1,0 +1,136 @@
+/**
+ * 抬右胳膊的几个小动作里，胳膊有没有从头发里穿过去，脸边那绺鬓发让开和落回时干不干净。
+ * 用实际蒙皮后的网格，从桌面镜头看过去量。只加载本地站姿，不开窗口，不连接桥。
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Vector3 } from '../spike3d/vendor/three.module.js'
+import { idleMotion, seconds } from '../desktop3d/idle.mjs'
+import { player } from '../desktop3d/player.mjs'
+import { SETTLED, turnAt } from '../desktop3d/sway.mjs'
+import { deskView } from '../desktop3d/view.mjs'
+import { owners } from './arms.mjs'
+import { open, seated } from './models.mjs'
+
+const model = await open(), pose = seated(model), view = deskView().matrixWorldInverse
+const meshes = names => { const found = []; model.scene.traverse(o => { if (o.isSkinnedMesh && names.test(o.name)) found.push(o) }); return found }
+const hair = meshes(/^(00|01|03|04|07|11|14|22|27)__/), [face] = meshes(/^09__/), [arm] = meshes(/^30__/), [sleeve] = meshes(/^21__/), [lock] = meshes(/^07__/)
+const { abs, max, min } = Math
+
+// 几个点此刻在镜头里的左右、上下、远近，三个数一组。不给 list 就是整块网格。
+const v = new Vector3()
+function project(mesh, list) {
+  mesh.skeleton.update()
+  const n = list?.length ?? mesh.geometry.attributes.position.count, at = new Float32Array(3 * n)
+  for (let i = 0; i < n; i++) mesh.getVertexPosition(list?.[i] ?? i, v).applyMatrix4(mesh.matrixWorld).applyMatrix4(view).toArray(at, 3 * i)
+  return at
+}
+// 从镜头朝每个点看过去，这几块网格最靠前的一面有多近。数越大越近，那里没有网格就是负无穷。
+function front(points, meshes) {
+  const near = new Float32Array(points.length / 3).fill(-Infinity), xs = points.filter((_, i) => i % 3 === 0), ys = points.filter((_, i) => i % 3 === 1)
+  const [left, right, low, high] = [min(...xs), max(...xs), min(...ys), max(...ys)]
+  for (const mesh of meshes) {
+    const at = project(mesh), index = mesh.geometry.index.array
+    for (let f = 0; f < index.length; f += 3) {
+      const [a, b, c] = [3 * index[f], 3 * index[f + 1], 3 * index[f + 2]], ax = at[a], ay = at[a + 1], bx = at[b] - ax, by = at[b + 1] - ay, cx = at[c] - ax, cy = at[c + 1] - ay
+      const x0 = ax + min(0, bx, cx), x1 = ax + max(0, bx, cx), y0 = ay + min(0, by, cy), y1 = ay + max(0, by, cy), area = bx * cy - cx * by
+      if (x1 < left || x0 > right || y1 < low || y0 > high || !area) continue
+      for (let i = 0; i < near.length; i++) {
+        const x = xs[i] - ax, y = ys[i] - ay
+        if (x < x0 - ax || x > x1 - ax || y < y0 - ay || y > y1 - ay) continue
+        const u = (x * cy - cx * y) / area, w = (bx * y - x * by) / area
+        if (u >= 0 && w >= 0 && u + w <= 1) near[i] = max(near[i], at[a + 2] + u * (at[b + 2] - at[a + 2]) + w * (at[c + 2] - at[a + 2]))
+      }
+    }
+  }
+  return near
+}
+const every = (list, n) => list.filter((_, i) => i % n === 0)
+// 露在袖口外面的一截上臂、小臂和手。
+const skin = every(owners(arm).flatMap((name, i) => /^Clav/.test(name) ? [] : [i]), 60)
+// 袖子上离肩膀最远的一圈是袖口。
+const cuff = (() => {
+  const at = sleeve.geometry.attributes.position, joint = new Vector3(-.62, 0, .49), far = Array.from({ length: at.count }, (_, i) => v.fromBufferAttribute(at, i).distanceTo(joint))
+  const edge = [...far].sort((a, b) => a - b)[Math.floor(.75 * at.count)]
+  return every(far.flatMap((d, i) => d > edge ? [i] : []), 8)
+})()
+const parts = [['袖口', sleeve, cuff], ['胳膊和手', arm, skin]]
+
+// 从手垂着站定的时候开始，把小动作从头演一遍，每隔几格看一眼。弹簧骨要一格一格走过来。
+function act(name, seed, gap, look) {
+  let turn = turnAt(0, seed)
+  while (turn.hold !== '') turn = turnAt(turn.to + .01, seed)
+  const base = turn.from + SETTLED
+  for (let k = -20; k <= 30 * seconds(name); k++) {
+    const t = k / 30
+    pose(base + t, idleMotion(base + t, -Infinity, t > 0 ? { act: { name, t }, since: t, seed } : { seed }))
+    if (k >= 0 && k % gap === 0) look(t)
+  }
+}
+
+test('理头发、伸懒腰、打哈欠时，右胳膊从袖口到指尖都在头发外面，不从里面穿过去', () => {
+  for (const [name, seed] of [['tidy', 3], ['tidy', 14], ['stretch', 3], ['yawn', 3]]) act(name, seed, 9, t => {
+    const points = Float32Array.from(parts.flatMap(([, mesh, list]) => [...project(mesh, list)])), own = front(points, [arm, sleeve])
+    // 伸懒腰时头朝举高的右胳膊歪过去，胳膊有一截在脸的后面，那是对的，不算。
+    for (const [what, by] of [['头发', hair], ...name === 'stretch' ? [] : [['脸', [face]]]]) {
+      const cover = front(points, by)
+      let from = 0
+      for (const [part, , list] of parts) {
+        const share = list.filter((_, i) => cover[from + i] > max(own[from + i], points[3 * (from + i) + 2]) + 1e-4).length / list.length
+        assert.ok(share < .02, `${name} 第 ${t.toFixed(1)} 秒，${part}有 ${Math.round(100 * share)}% 陷在${what}里`)
+        from += list.length
+      }
+    }
+  })
+})
+
+test('理头发时手先贴到鬓角，再顺着头发往下捋到肩边', () => {
+  const tips = ['Index03R', 'Middle03R', 'Ring03R'].map(name => model.scene.getObjectByName(name)), heights = []
+  let touch = Infinity
+  act('tidy', 3, 6, t => {
+    if (t < 1 || t > 2.9) return
+    const points = new Float32Array(tips.flatMap(tip => tip.getWorldPosition(v).applyMatrix4(view).toArray()))
+    front(points, hair).forEach((near, i) => assert.ok(near > -Infinity && near < points[3 * i + 2], `第 ${t.toFixed(1)} 秒指尖不在头发上`))
+    if (t < 1.3) for (const mesh of hair) { const at = project(mesh); for (let i = 0; i < at.length; i += 3) for (let k = 0; k < 9; k += 3) touch = min(touch, Math.hypot(at[i] - points[k], at[i + 1] - points[k + 1], at[i + 2] - points[k + 2])) }
+    heights.push(points[4])
+  })
+  assert.ok(touch < .13, '手没有碰到鬓角 ' + touch)
+  assert.ok(heights[0] - heights.at(-1) > .5 && heights.every((y, i) => !i || y < heights[i - 1] + .03), '没有顺着往下 ' + heights.map(y => y.toFixed(2)))
+})
+
+test('鬓发让到耳后时，脸颊上不剩一截头发，也不露出缝', () => {
+  const { position } = face.geometry.attributes, { index } = face.geometry
+  // 眼睛以下、下巴以上，靠近脸边的一片脸颊。
+  const cheek = every(Array.from({ length: position.count }, (_, i) => i).filter(i => position.getX(i) < -.52 && position.getX(i) > -.7 && position.getY(i) > .56 && position.getY(i) < .85 && position.getZ(i) > .95), 3)
+  const p = idleMotion(3, -Infinity, { seed: 3 }), covered = tuckR => {
+    pose(3, { ...p, tuckR })
+    const points = project(face, cheek)
+    return front(points, [lock]).filter((near, i) => near > points[3 * i + 2]).length / cheek.length
+  }
+  assert.ok(covered(0) > .1, '垂着时鬓发本来就贴在脸颊上')
+  for (const k of [.3, .6, 1]) assert.ok(covered(k) < .02, `让开 ${k} 时脸颊上还盖着 ${covered(k)}`)
+  // 只属于一个面的棱是脸的边。眼眶以下这一带，边不会凹进脸颊里。
+  const edges = new Set(), n = position.count
+  for (let f = 0; f < index.count; f += 3) for (let k = 0; k < 3; k++) { const a = index.getX(f + k), b = index.getX(f + (k + 1) % 3); if (!edges.delete(b * n + a)) edges.add(a * n + b) }
+  const slit = [...edges].map(edge => edge % n).filter(i => position.getX(i) < -.5 && position.getX(i) > -.69 && position.getY(i) > .53 && position.getY(i) < .612 && position.getZ(i) > .9)
+  assert.deepEqual(slit, [], '脸颊边上有一道缝')
+})
+
+test('动作做到一半被点到，鬓发和手一起慢慢放下来，不会一下子跳回去', () => {
+  for (const [name, at] of [['tidy', 2.4], ['stretch', 4], ['yawn', 3]]) {
+    const show = player(name, { random: () => .5 }), swept = lock.morphTargetInfluences
+    let t = 0, before, last = 0
+    while (t < at) { show.advance(1 / 30); pose(show.clock, show.frame()); if (show.small) t += 1 / 30 }
+    before = swept[0]
+    assert.ok(before > .95, `${name} 鬓发没有让开`)
+    show.touch()
+    for (let k = 1; k <= 45; k++) {
+      show.advance(1 / 30)
+      pose(show.clock, show.frame())
+      assert.ok(abs(swept[0] - before) < .1, `${name} 打断后第 ${k} 格鬓发跳了 ${before} ${swept[0]}`)
+      if (swept[0] > 0) last = k
+      before = swept[0]
+    }
+    assert.ok(last > 15 && last < 40, `${name} 过了 ${last} 格才落回去`)
+  }
+})

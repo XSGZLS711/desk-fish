@@ -281,10 +281,10 @@ test('小动作各有各的样子，一看就知道在做什么', () => {
   // 叉腰：左手搭在腰后，手肘往外支着，右手照样垂着。
   small('akimbo', 4.8)
   assert.ok(point('HandL').z < point('Hips').z && point('ForearmL').x > point('HandL').x && Math.abs(point('HandR').y - hanging[1].y) < .25, '没有叉着腰')
-  // 理头发：手一直在脸的右边，顺着头发往下捋。
+  // 理头发：手先到鬓角边上，再顺着头发往下捋到肩边，一直在脸的右边。
   const beside = t => { small('tidy', t); return part('Head').worldToLocal(point('HandR')) }
-  const [above, below] = [beside(2), beside(3.2)]
-  assert.ok([above, below].every(({ x, z }) => x < -.7 && x > -1.25 && z > .5) && above.y > below.y + .5, `没有顺着头发往下捋 ${above.toArray()} ${below.toArray()}`)
+  const [above, below] = [beside(1.2), beside(3.1)]
+  assert.ok([above, below].every(({ x, z }) => x < -.95 && x > -1.4 && z > .1) && above.z > .5 && above.y > below.y + .7, `没有顺着头发往下捋 ${above.toArray()} ${below.toArray()}`)
   // 眼睛先到，头再跟上。平时站着头也会慢慢转，和同一刻不做小动作时比。
   const glance = small('glance', .2), calm = t => idleMotion(base + t, -Infinity, { seed: 3 })
   assert.ok(glance.gaze > 5 && Math.abs(glance.tiltY - calm(.2).tiltY) < .03)

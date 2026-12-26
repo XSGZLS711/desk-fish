@@ -3,6 +3,7 @@
     "apps/widget/test/desktop3d-contact.test.mjs",
     "apps/widget/test/desktop3d-devices.test.mjs",
     "apps/widget/test/desktop3d-flow.test.mjs",
+    "apps/widget/test/desktop3d-locks.test.mjs",
     "apps/widget/test/desktop3d-pages.test.mjs",
     "apps/widget/test/desktop3d-passage.test.mjs",
     "apps/widget/test/desktop3d-quiet.test.mjs",

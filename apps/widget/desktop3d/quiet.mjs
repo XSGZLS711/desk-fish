@@ -32,6 +32,7 @@ export const still = Object.freeze({
   lean: 0, twist: 0, bend: 0, shrugL: 0, shrugR: 0,
   finL: 0, finR: 0, tuftX: 0, tuftZ: 0, hairX: 0, hairY: 0, hairZ: 0, tipX: 0, tipY: 0, tipZ: 0,
   fistL: 0, fistR: 0, pinchL: 0, pinchR: 0, tugL: 0, tugR: 0, tear: 0, // 握拳、捏住裙边、向外提、眼角的泪
+  tuckR: 0, // 脸右边那绺头发往耳后让了几成
   start: 0, leap: 0, // 吓一跳：脸上先变，身子和两手随后弹起来
   swayX: 0, swayY: 0, swayZ: 0, turning: 0, // 垂着的手臂落在身子后面多少，身子转过去时又落后多少
   claspL: 0, claspR: 0, behindL: 0, behindR: 0, // 两手叠在身前，背在身后

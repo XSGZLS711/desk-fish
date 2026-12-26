@@ -119,6 +119,38 @@ function gatherSleeve(mesh, rest) {
   }
 }
 
+// 右边的鬓发往耳后让时，hair.mjs 按离中线多远决定让多少，贴在脸颊上的尖和垂到胸前的梢会留在原处，像断在脸上。
+// 眼角以下改成整束一起走。脸颊上的尖走得更快，一动就收到脸颊后面去，不在皮肤上露一截。
+function sweepWhole(mesh) {
+  const { position } = mesh.geometry.attributes, swept = mesh.geometry.morphAttributes.position[0]
+  for (let i = 0; i < position.count; i++) {
+    const x = Math.abs(position.getX(i)), y = position.getY(i), over = smooth((1.33 - y) / .49)
+    const outer = smooth((x - .56) / .225), whole = over * Math.max(outer, smooth((.95 - y) / .2))
+    swept.setXYZ(i, -.127 * whole, 0, -whole * (.675 + (1 - outer) * smooth((y - .38) / .1)))
+  }
+}
+
+// 那绺鬓发的尖原来压在右脸颊上，脸在它底下留着一道没合上的缝，头发一让开就露出来。
+// 从缝的最深处往外走，把两边的点一对一对连上。
+function mendCheek(mesh) {
+  const { index, attributes: { position } } = mesh.geometry, n = position.count, edges = new Set(), before = new Map(), after = new Map(), patch = []
+  const at = i => point().fromBufferAttribute(position, i), near = i => position.getX(i) < -.5 && Math.abs(position.getY(i) - .65) < .15
+  for (let f = 0; f < index.count; f += 3) for (let k = 0; k < 3; k++) {
+    const a = index.getX(f + k), b = index.getX(f + (k + 1) % 3)
+    if (near(a) && near(b) && !edges.delete(b * n + a)) edges.add(a * n + b) // 两个面共用的棱一来一回正好抵掉，剩下的就是边
+  }
+  for (const edge of edges) { const a = Math.floor(edge / n), b = edge % n; after.set(a, b); before.set(b, a) }
+  const deep = point(-.541, .569, 1.138), far = i => at(i).distanceTo(deep)
+  const end = [...after.keys()].reduce((a, b) => far(a) < far(b) ? a : b)
+  let a = before.get(end), b = after.get(end)
+  patch.push(a, b, end)
+  while (Math.max(at(a).x, at(b).x) > -.72) {
+    const c = before.get(a), d = after.get(b)
+    if (at(c).distanceTo(at(b)) < at(d).distanceTo(at(a))) { patch.push(c, b, a); a = c } else { patch.push(a, d, b); b = d }
+  }
+  mesh.geometry.setIndex([...index.array, ...patch])
+}
+
 // 举高手臂时，泡袖会从衣身的袖窿上抬开，腋下露出一道缝。垫一小块同色衬布，平时藏在泡袖里。
 function lining(root, spine) {
   const ball = new SphereGeometry(1, 24, 16)
@@ -156,6 +188,8 @@ export function seated(gltf, models) {
   const tablet = root.getObjectByName('Tablet')
   const sleeve = gatherSleeve(root.getObjectByName('21__右泡袖'), rest)
   const rightLock = root.getObjectByName('07__右鬓角')
+  sweepWhole(rightLock)
+  mendCheek(root.getObjectByName('09__脸和颈部'))
   const nest = bedding(root)
   const desk = study(root)
   const useDevice = devices(root, models)
@@ -475,7 +509,7 @@ export function seated(gltf, models) {
       turn(bones[key], rotate(0, 0, side * (.034 * soft + .18 * flick + .07 * look + raise)).multiply(head).multiply(base[key]))
     }
     rightLock.morphTargetInfluences[0] = Math.max(.88 * (script?.clipR ?? 0) * (1 - arms), smooth((reachR - .12) / .63),
-      (p.cheerR ?? 0) * (1 - arms))
+      (p.cheerR ?? 0) * (1 - arms), (p.tuckR ?? 0) * (1 - arms))
     for (const edge of skirt) {
       const weights = edge.morphTargetInfluences
       weights[0] = (script || p.laptop ? 1 : bodies) * (1 - (wave?.perch ?? 0))
