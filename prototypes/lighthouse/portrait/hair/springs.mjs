@@ -20,7 +20,7 @@ const link=.3
 const flat=.55,press=.25
 // skeleton 的第一根骨头是头，后面按列排，每列从发根到发梢。tips 是最末一节骨头到发尾的位移。
 export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},{columns,rows,tips},layout){
-  const n=bones.length,solid=solids(rig,layout,columns)
+  const n=bones.length,solid=solids(rig,layout)
   // 惯性只算身子以内的晃动。整个人往前走、转身时的风另外加，走得稳就飘得稳，不会一步一甩。
   const pace=new T.Object3D(),down=new T.Vector3(0,-1,0)
   const rests=bones.map(bone=>bone.quaternion.clone())
@@ -40,7 +40,7 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
     const pull=gravity*along+sqrt(max(0,gravity**2*(along**2-1)+spring**2))
     const aim=axes[i].clone().multiplyScalar(pull).addScaledVector(down,-gravity).normalize()
     bone.quaternion.setFromUnitVectors(axes[i],aim).premultiply(rests[i])
-    const joint=new Joint(bone,ends[i],{hitRadius:thickness[k]},solid.groups[c])
+    const joint=new Joint(bone,ends[i],{hitRadius:thickness[k]},solid.group)
     joint.center=pace
     joint.limit=new Cone({angle:widest})
     joint.spring=spring

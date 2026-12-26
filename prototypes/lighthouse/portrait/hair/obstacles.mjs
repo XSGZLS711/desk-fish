@@ -17,8 +17,8 @@ const parts=[
 ]
 // 陷得再深也按这个速度往外挪，不会一帧弹出去。
 const speed=1.2
-// 交给弹簧骨的几样：她的身子，和画桌的边。头发只是蹭着它们垂下去，一节一节滑过去就行。columns 是每列头发的方位角，正后方为零，往她左手边为正。
-export function solids(rig,{desk},columns){
+// 交给弹簧骨的几样：她的身子，和画桌的边。头发只是蹭着它们垂下去，一节一节滑过去就行。
+export function solids(rig,{desk}){
   let push=0,yielding=0
   const {bones,boneInverses}=rig.root.getObjectByName('03__中分与左鬓角').skeleton
   const add=(parent,shape,reach)=>{
@@ -35,18 +35,14 @@ export function solids(rig,{desk},columns){
     return add(bone,to?new Capsule({offset:local(from),tail:local(to),radius:r*scale}):new Sphere({offset:local(from),radius:r*scale}),()=>yielding)
   })
   // 桌边按世界坐标算，也要挂在她身上：弹簧骨每步只刷新它们共同的上一级，有一个没处挂，身子那几块就全留在原地不跟着走。
-  const front=desk.x+desk.depth/2,at=(p,t,d,x,y)=>{t.set(x,y,0);return d}
-  // 耳下两绺短，够不着桌沿，搭在桌面上就行。其余的不搭在桌面上，沿着一道斜坡滑到桌沿外侧，顺着垂下去。
-  const table=add(rig.root,{calculateCollision(_,p,r,t){
-    if(abs(p.z)>desk.half||p.y<desk.y-.06)return 1
-    return ledge(p.y-r-desk.y,p.x-r-front,(d,out,up)=>at(p,t,d,out,up))
-  }},()=>push)
+  // 头发不搭在桌面上，沿着一道斜坡滑到桌沿外侧，顺着垂下去。桌沿是弯的，中间往里凹，照画室里那张桌子量的。
+  const at=(p,t,d,x,y)=>{t.set(x,y,0);return d}
   const brink=add(rig.root,{calculateCollision(_,p,r,t){
     if(abs(p.z)>desk.half)return 1
-    const out=p.x-r-.035-front,up=p.y-r-desk.y
+    const out=p.x-r-.035+2.075-.164*smooth(abs(p.z),0,1),up=p.y-r-desk.y
     return up>.32?1:up>0?at(p,t,.88*out+.47*up,.88,.47):at(p,t,out,1,0)
   }},()=>push)
-  return {body,groups:columns.map(q=>[{colliders:body},{colliders:[abs(q)>100?table:brink]}]),
+  return {body,group:[{colliders:body},{colliders:[brink]}],
     ease(dt,amount){push=speed*dt;yielding=push*(1-amount)}}
 }
 // 台面和侧边之间倒个圆角，头发搭在边上时不会在两个方向之间来回跳。top、edge 是离台面、离侧边多远，朝外的方向拆成侧着的和朝上的两份交给 set。

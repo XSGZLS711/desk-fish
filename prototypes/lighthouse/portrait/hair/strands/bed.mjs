@@ -18,8 +18,8 @@ const FOLD=[.6,.92],PASSES=4
 // 贴着圆角翻下去的那一段有多长。
 const BRIM=ROUND*PI/2
 
-// 数组都是一点三个数，S 是站着的样子，L 是躺稳的样子，D 写进让开以后的样子。landing 写进每一缕落到床上的是第几点，可以是小数。
-export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
+// 数组都是一点三个数，S 是站着的样子，L 是躺稳的样子，D 写进让开以后的样子。
+export function dragging({chains,rows,side,S,L,D},{top,lift}){
   const n=chains*rows,F=()=>new Float32Array(n)
   // 每一节贴着床面几成，压实了几成。后面的不比前面的少。
   const grip=F(),pressed=F(),touch=F(),heading=F(),bends=F()
@@ -77,7 +77,7 @@ export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
     }
     const to=atan2(x-cx,z-cz),still=fresh||!touch[c*rows+rows-1]
     outward[c]=still?to:outward[c]+wrap(to-outward[c])*(1-exp(-dt/CALM))
-    const lying=ways[c].over?atan2(.1,-.03):atan2(L[e]-L[a],L[e+2]-L[a+2]),d=wrap(lying-outward[c])
+    const lying=atan2(L[e]-L[a],L[e+2]-L[a+2]),d=wrap(lying-outward[c])
     swing[c]=still||lean<=0||lean>=1?d:swing[c]+wrap(d-swing[c])
     return [outward[c]+swing[c]*lean,x]
   }
@@ -118,18 +118,15 @@ export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
     bend()
     const lean=smooth(recline,...LEAN),cx=at.x+BASE*sin(at.yaw),cz=at.z+BASE*cos(at.yaw),quick=dt/SPREAD
     for(let c=0;c<chains;c++){
-      const o=c*rows,[aim,x]=bearing(c,fresh,dt,lean,cx,cz),vary=sin(.9*c),curl=ways[c].side*(vary<-.4?-1:1)*(CURL+VARY*vary)
+      const o=c*rows,[aim,x]=bearing(c,fresh,dt,lean,cx,cz),vary=sin(.9*c),curl=side[c]*(vary<-.4?-1:1)*(CURL+VARY*vary)
       // 落在床面上的往上托，从床沿外面垂下去的只往外让，陷得深也不跳到另一边。
       const on=smooth(x,SIDE,EDGE)
       for(let k=3*o;k<3*o+3;k++)D[k]=S[k]
-      let wave=0,laid=0,above=0
-      landing[c]=rows-1
+      let wave=0,laid=0
       touch[o]=0
       for(let j=o+1;j<o+rows;j++){
         const i=3*j,p=i-3,x=S[i]-S[p],y=S[i+1]-S[p+1],z=S[i+2]-S[p+2],l=hypot(x,y,z)
         const X=D[p]+x,Y=D[p+1]+y,Z=D[p+2]+z,deep=top(max(X,EDGE),Z,true)+GAP-Y,inside=smooth(X,SIDE,EDGE)
-        if(deep>0&&above>=0)landing[c]+=(j-o-1+above/(above+deep)-landing[c])*inside
-        above=deep>0?-1:above<0?above:-deep
         const want=smooth(deep,...PRESS)*inside
         pressed[j]=fresh?want:pressed[j]+clamp(want-pressed[j],quick)
         touch[j]=max(touch[j-1],pressed[j])

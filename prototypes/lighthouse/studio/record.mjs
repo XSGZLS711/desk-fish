@@ -1,11 +1,10 @@
 // 从互动页的同一角色、书和绘本蒙皮驱动取样。无画面截取，无外部应用依赖。
-// 体态用最终世界顶点，脸和刘海用头骨变换与五个形态，书用实物书脊和弯曲书页。
+// 体态用最终世界顶点，书用实物书脊和弯曲书页。脸和刘海用母工程里预览人物自己的，这里只给头骨变换，和换算好的眼皮、眼珠。
 import {existsSync,mkdirSync,openSync,writeFileSync,closeSync,writeSync} from 'node:fs'
 import {join} from 'node:path'
 import {readFileSync,renameSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
-process.env.PORTRAIT='1'
 const {actor,book,go,vertices,T}=await import('../motion/life/readproof/rig.mjs')
 const [out,mode='sample',cutArg=12.3,finishArg=21.6]=process.argv.slice(2)
 if(!out||!['sample','full','return'].includes(mode))throw Error('用法 node studio/record.mjs 临时目录 sample|full|return [离席时刻] [结束时刻]')
@@ -33,10 +32,19 @@ const buf=a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength)
 const a3=v=>v.toArray()
 const ff=new T.Matrix4().makeRotationX(Math.PI/2),inv=ff.clone().invert()
 const world=m=>new T.Matrix4().copy(ff).multiply(m).multiply(inv).transpose().toArray()
-const shared=o=>o.userData.portrait||o.name.startsWith('额发')
-const head=actor.root.getObjectByName('09__脸和颈部')
-const shade={uniforms:{},vertexShader:'#include <skinning_vertex>',fragmentShader:''}
+const shared=o=>o.userData.outline||/^((09|27|36|37)__|[上下]?眼|外眼角|睫|眉毛|面颊|鼻尖|嘴角|下唇|头皮)/.test(o.name)
+const head=actor.root.getObjectByName('09__脸和颈部'),shade={uniforms:{},...T.ShaderLib.physical}
 head.material.onBeforeCompile(shade,{})
+let lid
+actor.root.traverse(o=>{if(o.name.startsWith('上眼睑')&&o.name.includes('左')&&!shared(o.parent))lid=o})
+// 预览人物的眼皮有自己的几个形态键，照网页这一帧眼皮合了几成、笑开几成、低头几成换过去。
+function eyelids(){
+ const {smoothstep:smooth,clamp}=T.MathUtils,[warmth,laugh,delight,notice,reading]=['warmth','laugh','delight','notice','reading'].map(k=>shade.uniforms[k].value)
+ const shut=lid.morphTargetInfluences[lid.morphTargetDictionary['闭眼']],open=1-shut,down=smooth(reading,.14,.91),joy=smooth(delight+.79*laugh,.18,.70)
+ const smile=clamp(.215*warmth+.44*laugh+.73*delight-.041,0,1)
+ return {soft:(1-.942*shut)*(1-.29*reading),
+  weights:{Blink:shut*(1-joy),Joy:shut*joy,Read:down*open,Smile:smile*open*(1-down),Wide:clamp(.84*notice,0,1)*(1-smile)*open*(1-down)}}
+}
 function look(){
  const u=shade.uniforms,down=T.MathUtils.smoothstep(u.reading.value,.16,.93)
  const result=[79.29-2.13*down,u.gaze.value,701-542.86-20.71*down+4.3*u.notice.value+.84*u.delight.value+2.29*u.laugh.value]
@@ -73,11 +81,11 @@ function sample(time,pose){
    actor.root.traverseVisible(o=>load(o,'body'))
    book.traverseVisible(o=>load(o,'book'))
  }
- const weights=Object.fromEntries(Object.entries(head.morphTargetDictionary).map(([name,j])=>[name,head.morphTargetInfluences[j]]))
+ const {soft,weights}=eyelids()
  weights.WhisperSmile=shade.uniforms.parted?.value??0
  weights.Warmth=shade.uniforms.warmth?.value??0
  weights.Focus=shade.uniforms.intent?.value??0
- track.push({time,support:pose.support,paint:look(),soft:shade.uniforms.lidSoft.value,phase:pose.phase,book:world(book.matrixWorld),head:world(bind()),turn:pose.book?.turn??0,weights})
+ track.push({time,support:pose.support,paint:look(),soft,phase:pose.phase,book:world(book.matrixWorld),head:world(bind()),turn:pose.book?.turn??0,weights})
  for(const {o,info,fd,p,hash} of files){
    if(socks&&![19,30].includes(info.i))continue
    if(count>2&&batch!==undefined&&batch!=='0'&&fd===null)continue

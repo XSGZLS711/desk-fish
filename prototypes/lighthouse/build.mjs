@@ -57,13 +57,11 @@ const file = (p, hash) => {
 const data = {
   actor: file(process.env.DESK_ACTOR || 'docs/blender/tripo/standing/jiujiu-h35.glb','7f7b2278e1e0b01caa5685d85566bf8687048f835b1b28dbb37ef347e7d02f55'),
 }
-const zones=['desk','bay','plush','neck','bed','tower','coast','eyes','fringe','hair']
+const zones=['desk','bay','plush','neck','bed','tower','coast','hair']
 const missing=[]
 for(const name of zones){
   const model=path.join(trial&&get('models')||path.join(base,'studio','models'),name)
-  const input = name === 'eyes'
-    ? process.env.STUDIO_EYES || model + '.glb'
-    : model + '.glb'
+  const input = model + '.glb'
   if (!fs.existsSync(input)) { missing.push(name); continue }
   const info = JSON.parse(text(model + '.json'))
   data[name] = file(path.resolve(input), info.glbSHA256)

@@ -1,4 +1,4 @@
-"""和互动版 sky.mjs 共用 B3 眼型、色阶及反射。局部坐标单位毫米，y 朝上。"""
+"""母工程里预览人物的虹膜：B3 眼型、色阶及反射。局部坐标单位毫米，y 朝上。房间里的眼睛和桌面挂件是同一双，不用这里。"""
 import numpy as np
 from numpy import sin,cos,hypot,exp
 def smooth(a,b,t):
