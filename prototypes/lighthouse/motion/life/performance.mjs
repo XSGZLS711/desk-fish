@@ -130,7 +130,7 @@ export function presence(a,p,time,gesture,poke=null){
  a.smile+=.18*a.curl
  a.roll-=.12*relaxed*gaze
  // 星星亮起来那一下、被戳得一惊又瞪着你的时候，眼睛睁得大大的，不眨。
- const awed=Math.max(gesture?.name==='gaze'?pulse(time-gesture.at,1.2,1.45,2.3,2.6):0,poke?pulse(time-poke.at,0,.06,1.2,1.5):0)
+ const awed=Math.max(gesture?.name==='gaze'?pulse(time-gesture.at,1.2,1.45,2.9,3.2):0,poke?pulse(time-poke.at,0,.06,1.2,1.5):0)
  a.close=Math.max(a.close,blink*(gesture?.name==='wave'?free:1)*(1-awed))
  a.eyes+=relaxed*7.6*(glance-.66*follow)+free*.63*sin(2.49*time)
  a.yaw+=.163*follow*relaxed
