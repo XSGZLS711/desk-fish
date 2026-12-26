@@ -68,12 +68,19 @@
 
 若翻译在房间隐藏或系统休眠期间完成，恢复后不会补演递稿。动画暂停、换镜头和关窗都不会暂停实际翻译。
 
+## 表情
+
+- **做每件事都有自己的一张脸**。招手时先挑一下眉认出你，再笑弯了眼，有时朝你眨一只眼。摸小鲸时舒服得眯起来，嘴抿成小猫那样。灯一亮先晃了眼，睁开才高兴。写译稿时压着眉头，卡住了就歪着嘴想词，递稿时看着你笑。手机上收到回复，先一愣，马上笑开。
+- **戳她**，她先一惊，瞪你一眼，又笑起来。
+- **没事做的时候**，眉毛和嘴角隔几秒自己动一下，眼珠隔一两秒轻轻跳一下。站久了会听听动静、想点什么，每一轮不一样。
+- **看你的时候**，眼珠对着镜头。镜头绕到她背后，她不会硬扭过去看。
+
 ## 睡着以后
 
 - **三种睡姿轮着来**：仰着，右手搭在肚子的被面上；朝屋里侧着，两只手都塞在被窝里；摊开手脚，右手甩到枕头边，左脚从被边伸到外面。过一阵脚有点凉，她把被子拽回来，再缩回被窝。
 - **头一回翻身**在睡着后约 7 到 11 秒，头两分钟翻五次左右，越睡越沉，十分钟以后两分钟翻一次。每一觉的时间都不一样。
 - **头上飘的 z** 就是桌面上她睡觉时的那一套，躺稳后一个接一个冒出来，一翻身就散，翻好了再从头冒。
-- **小梦**一次六七秒。梦到开心的，闭着的眼睛弯起来，脸红红地笑；梦到不开心的，皱着眉瘪着嘴。头两个一个开心、一个不开心，往后平均一分钟一个多，开心的多些。
+- **小梦**一次六七秒。梦到开心的，闭着的眼睛弯起来，脸红红地笑；梦到不开心的，皱着眉瘪着嘴，嘴唇一抖一抖。头两个一个开心、一个不开心，往后平均一分钟一个多，开心的多些。
 - **侧着、摊着时被叫醒**，她先翻回仰面再坐起来，最多慢七秒。抱着平板睡着的不翻身，只飘 z。
 
 ## 戳她、成长和陈设
@@ -139,7 +146,8 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 - **坐下、起身时的裙子**在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。大腿还斜着往下时，前片贴着大腿的斜度垂，放平了才摊到膝上。同一套算法在着色器和脚本里各有一份，要一起改。改完跑 [hem.test.mjs](../prototypes/lighthouse/evidence/hem.test.mjs)，它查裙边有没有自己往上掀、大腿有没有露出来，弯腰脱鞋时腿根和缝在里面的白花边有没有从外面冒出来。
 - **盖着被子时的衣服**也在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。躺下以后裙子和围裙软下来，顺着腿铺开，两边垂到床单上，腿面有多高由 `overLeg` 算。摊在床单上的裙边由 `bedding` 照床单的起伏托着。改了被子、躺姿或裙子，跑 [quilt.test.mjs](../prototypes/lighthouse/evidence/quilt.test.mjs)，它查躺下、翻身和起身时腿有没有从围裙里冒出来、领结有没有陷进衬衫、被子有没有从腿和鞋里穿过去、裙边有没有陷进床单。
 - **被子**从床尾拉到胸口、跟着她翻身、起身时推回去，每一刻的样子都是照她真实的身子用布料模拟事先算好的，存在 [shape.mjs](../prototypes/lighthouse/motion/studio/quilt/shape.mjs)，[quilt.mjs](../prototypes/lighthouse/motion/studio/quilt.mjs) 按动作的进度取出来。布料的解法移植自 [Ten Minute Physics](https://github.com/matthias-research/pages/tree/master/tenMinutePhysics) 第 14、15 课（[MIT 许可](../prototypes/lighthouse/motion/studio/quilt/build/LICENSE)）。手捏着被子的哪里、什么时候松，写在 [plans.mjs](../prototypes/lighthouse/motion/studio/quilt/build/plans.mjs)。改了床、裙子，躺下、翻身或起身的动作，要还原私有素材后重算：`node prototypes/lighthouse/motion/studio/quilt/build/bake.mjs`，云端约两三分钟。手要捏着被头，所以动作也会问被子在哪，重算一遍动作跟着变一点，再算又会不一样，算不到头。挑一版测试都过、褶子顺眼的留下就停。留下以后，躺着的头发要照新被子[重铺一遍](../prototypes/lighthouse/portrait/hair/build/README.md)。
-- **睡着以后**隔多久翻身、每种睡姿手脚放在哪、什么时候做梦，都在 [asleep.mjs](../prototypes/lighthouse/motion/life/asleep.mjs) 里，开头是三种睡姿，接着是四趟翻身和每种睡姿待多久。翻身时胯、胸、头各自先后转到几成，量自真人睡着翻身的动捕：[卡内基梅隆大学动作捕捉库](http://mocap.cs.cmu.edu/)第 111 号第 21 段，用的是 Bruce Hahne 转成 BVH 的[那一份](https://github.com/una-dinosauria/cmu-mocap)。右手搭在肚子上的样子是 [bed.mjs](../prototypes/lighthouse/motion/life/bed.mjs) 的 `onBelly`，做梦的表情也在 `bed.mjs`，眉头怎么皱在 [eyes/index.mjs](../prototypes/lighthouse/portrait/eyes/index.mjs) 的 `frown`。z 从哪里冒、飘多高在 [snooze.mjs](../prototypes/lighthouse/activity/snooze.mjs)，图案取自桌面版的 [marks.mjs](../apps/widget/desktop3d/marks.mjs)。改完跑 [asleep.test.mjs](../prototypes/lighthouse/evidence/asleep.test.mjs)，它查翻身和半路叫醒时有没有哪里突然一抽、手脚该在被子里还是外面、手和被头有没有蹭到脸、表情和 z 来得去得自不自然。改了睡姿或翻身的快慢，被子和头发都要重做。
+- **睡着以后**隔多久翻身、每种睡姿手脚放在哪、什么时候做梦，都在 [asleep.mjs](../prototypes/lighthouse/motion/life/asleep.mjs) 里，开头是三种睡姿，接着是四趟翻身和每种睡姿待多久。翻身时胯、胸、头各自先后转到几成，量自真人睡着翻身的动捕：[卡内基梅隆大学动作捕捉库](http://mocap.cs.cmu.edu/)第 111 号第 21 段，用的是 Bruce Hahne 转成 BVH 的[那一份](https://github.com/una-dinosauria/cmu-mocap)。右手搭在肚子上的样子是 [bed.mjs](../prototypes/lighthouse/motion/life/bed.mjs) 的 `onBelly`，做梦时笑几成、愁几成也在 `bed.mjs`，画成什么样归下一条的脸管。z 从哪里冒、飘多高在 [snooze.mjs](../prototypes/lighthouse/activity/snooze.mjs)，图案取自桌面版的 [marks.mjs](../apps/widget/desktop3d/marks.mjs)。改完跑 [asleep.test.mjs](../prototypes/lighthouse/evidence/asleep.test.mjs)，它查翻身和半路叫醒时有没有哪里突然一抽、手脚该在被子里还是外面、手和被头有没有蹭到脸、表情和 z 来得去得自不自然。改了睡姿或翻身的快慢，被子和头发都要重做。
+- **表情**分三处，做法和桌面挂件是同一套。做到哪一下是什么表情在 [mien.mjs](../prototypes/lighthouse/motion/life/mien.mjs)，一段写成「哪个表情、从第几秒起、停几秒、做几成、快慢」。每个表情长什么样在 [express.mjs](../apps/widget/desktop3d/express.mjs)，嘴和眉毛怎么画在 [features.mjs](../apps/widget/desktop3d/features.mjs)，这两个文件桌面挂件也在用，改了两边都变。只管屋里这张脸的在 [portrait/face/](../prototypes/lighthouse/portrait/face/index.mjs)：线条多细、眉毛最多抬多高、嘴最多张多大。模型上原来雕着的眉毛由那里的 [forehead.mjs](../prototypes/lighthouse/portrait/face/forehead.mjs) 在载入时抹平，模型文件不动。改完跑两组测试：[mien.test.mjs](../prototypes/lighthouse/motion/life/mien.test.mjs) 不用模型，查每件事的表情有没有做出来、会不会忽然跳一下；[face.test.mjs](../prototypes/lighthouse/evidence/face.test.mjs) 用真模型查旧眉毛抹没抹平、有没有破洞、眼珠会不会钻到眼皮底下。
 - **脱鞋和穿鞋**的快慢和脚怎么抽出来在 [life/shoes.mjs](../prototypes/lighthouse/motion/life/shoes.mjs)，起身时倒着放一遍。原模型的鞋和脚长在一起，[portrait/shoes.mjs](../prototypes/lighthouse/portrait/shoes.mjs) 给每只鞋另接一根骨头，鞋里补一只穿袜子的脚。脱下的鞋留在她坐下时的两个脚印上。改完跑 [rest.test.mjs](../prototypes/lighthouse/evidence/rest.test.mjs)，它查鞋在地上有没有自己挪、穿回去时跳不跳，还有躺稳了身子离床单多远。
 - **床垫、坐垫和枕头有多软**分三处。她身上哪几截压着垫子在 [bearing.mjs](../prototypes/lighthouse/motion/bearing.mjs)，照真实骨架取，翻身、呼吸时坑会跟着变，不用另外写压多深。一截身子压出多大的坑、坑边鼓多高在 [support.mjs](../prototypes/lighthouse/motion/support.mjs)，着色器里也有同一份，要一起改。[upholstery.mjs](../prototypes/lighthouse/motion/upholstery.mjs) 照它改布面、画坑里的暗影。坐下时的那一颠是 `window.mjs` 和 `bed.mjs` 里的 `bounce`，床上的玩偶和窗边的靠垫跟着晃在 [nudge.mjs](../prototypes/lighthouse/motion/nudge.mjs)。改完跑 [soft.test.mjs](../prototypes/lighthouse/evidence/soft.test.mjs)。
 - **镜头**在 [camera.mjs](../prototypes/lighthouse/camera.mjs) 的 `presets`，`device` 是看手机和平板时的近景。

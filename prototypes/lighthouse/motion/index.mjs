@@ -24,6 +24,7 @@ import {staticSet} from '../art/studio/index.mjs'
 import { walkFrame } from './walk.mjs'
 import { carry } from './device.mjs'
 import { flinch } from './life/poke.mjs'
+import { expressive } from './life/mien.mjs'
 import { fitPortrait, attend } from '../portrait/eyes/index.mjs'
 import { attachFringe } from '../portrait/fringe/index.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
@@ -232,11 +233,11 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const part=(zone,name)=>parts?.[zone]?.getObjectByName(name)
   const device=social?carry({rig,social:social(rig,pack),scene,pouch,hosts:{desk:part('desk','desk_Bench'),bed:part('bed','bed_Suite')}}):null
   const cushion=settle(rig,layout),weigh=bearing(rig)
-  const cloth=yielding(rig)
+  const cloth=yielding(rig),mien=expressive()
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
   scene.add(rig.root)
   let previous,freeSince=0,lastStill=0
-  function update({time,target=null,reenter=null,style='daily',gesture=null,poke=null,lookAt=null,cameraPosition=null,things=null,errand=null}) {
+  function update({time,target=null,reenter=null,style='daily',gesture=null,poke=null,lookAt=null,cameraPosition=null,things=null,errand=null,sky=null}) {
     // 离线重播从头开始时，不能把上一次离场的脚印当作新的初始站位。
     if(time<gait.gait?.time){
       gait.depart=null
@@ -304,6 +305,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(reacting)response?.body?.(a,pose,previous,time,lookAt)
     if(activity?.site==='bed')response?.rest?.(a,pose,time)
     if(parts?.eyes)attend(a,activity,pose,time,walk.moving?null:previous)
+    a.face=mien(a,{pose,time,gesture:walk.moving?null:previous,held,poke,camera:cameraPosition,rain:sky==='rain'})
     poseBody(rig,hair,pose,time,a)
     poseArms(rig,pose,a)
     if(held){

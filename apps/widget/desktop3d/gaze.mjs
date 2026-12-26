@@ -13,7 +13,7 @@ const LAG = .08
 
 // 每行是概率和这一档从第几毫秒开始，每档宽 400 毫秒。
 const saccades = [[.075, 800], [.185, 1200], [.31, 1600], [.45, 2000], [.575, 2400], [.625, 2800], [.665, 3200], [.695, 3600], [.715, 4000], [1, 4400]]
-function nextSaccade(random) {
+export function nextSaccade(random) {
   const r = random()
   return ((saccades.find(([p]) => r <= p) ?? saccades.at(-1))[1] + 400 * random()) / 1000
 }

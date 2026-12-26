@@ -7,7 +7,8 @@ import assert from 'node:assert/strict'
 import {
   Bone, BufferGeometry, Float32BufferAttribute, Group, MeshBasicMaterial, ShaderLib, Skeleton, SkinnedMesh, Uint16BufferAttribute,
 } from '../spike3d/vendor/three.module.js'
-import { liven, plain } from '../desktop3d/face.mjs'
+import { liven } from '../desktop3d/face.mjs'
+import { plain } from '../desktop3d/features.mjs'
 import { idleMotion, seconds } from '../desktop3d/idle.mjs'
 import { motion } from '../desktop3d/motion.mjs'
 import { paintPortrait } from '../desktop3d/portrait.mjs'

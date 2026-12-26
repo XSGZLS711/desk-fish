@@ -98,7 +98,7 @@
 
 没人理她时，歇着的几秒里也会看看你、想点事情，脸上有小表情。手上有事时只有鳍耳、呆毛和发梢跟着晃，摸她的头和点一下一样，抬眼看看你再接着做。陪着你的时候不来待机小动作。
 
-`attention.mjs` 决定看哪儿、现在是哪一种反应，`gaze.mjs` 管眼睛和头怎么转过去，`body.mjs` 管身子怎么跟，`express.mjs` 把现成的表情翻到她脸上，`face.mjs` 画眉毛、嘴、眼珠和左右分开的眼皮。表情的配方和节奏取自 TalkingHead，眼珠隔多久跳一下取自 AIRI，头怎么起步、怎么收住取自 pixi-live2d-display。模型上原来凸起的眉毛和画的眉毛叠在一起，载入时由 `unbrow.mjs` 抹平。[鼠标怎么读](../../../docs/widget.md#她看得见鼠标)写在挂件说明里。
+`attention.mjs` 决定看哪儿、现在是哪一种反应，`gaze.mjs` 管眼睛和头怎么转过去，`body.mjs` 管身子怎么跟，`express.mjs` 把现成的表情翻到她脸上，`face.mjs` 画眉毛、嘴、眼珠和左右分开的眼皮，其中嘴和眉毛的画法在 `features.mjs`。`express.mjs` 和 `features.mjs` 灯塔画室也在用（[房间里的表情](../../../docs/jiujiu-room3d.md#表情)），改了两边都变。表情的配方和节奏取自 TalkingHead，眼珠隔多久跳一下取自 AIRI，头怎么起步、怎么收住取自 pixi-live2d-display。模型上原来凸起的眉毛和画的眉毛叠在一起，载入时由 `unbrow.mjs` 抹平。[鼠标怎么读](../../../docs/widget.md#她看得见鼠标)写在挂件说明里。
 
 ## 待机小动作
 

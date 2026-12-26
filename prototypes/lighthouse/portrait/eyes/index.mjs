@@ -1,6 +1,8 @@
 // 一个头骨与一套睑缘。基态和五个形态键来自 Blender，材质只动视线、色泽和反光。
 // 面颊和开合后的虹膜直接采用变形位置，不再套用旧的眼眶轮廓二次拉伸。
 import {glaze} from './sky.mjs'
+import {brow,createFace,halves,skin,wear} from '../face/index.mjs'
+import {dropBrows,smoothForehead} from '../face/forehead.mjs'
 import * as T from 'three'
 const pieces={Cheek:'09__',Left:'36__',Right:'37__',Ink:'睫毛根部',Violet:'眼线反光',Line:'眼睑_'}
 const eyeSpace=`
@@ -18,16 +20,16 @@ const blush=`
   sketch+=spot(p,vec2(.96,4.1));
  }
  // 暖色跟随面颊而非画面。干笔和颧骨高光只出现在局部，贴近镜头才显出小色阶。
- float flush=clamp(.38+.34*warmth+.31*laugh+.28*delight,0.,1.);
- float facet=spot(trace-vec2(106.,107.+5.*flush),vec2(32.,19.));
+ float rosy=clamp(.38+.34*warmth+.31*laugh+.28*delight,0.,1.);
+ float facet=spot(trace-vec2(106.,107.+5.*rosy),vec2(32.,19.));
  float peach=spot(trace-vec2(57.,96.),vec2(44.,19.));
  float underJaw=smoothstep(595.,656.,original.y);
- pigment=mix(pigment,vec3(1.,.467,.426),.184*blushLift*flush+.117*facet);
+ pigment=mix(pigment,vec3(1.,.467,.426),.184*blushLift*rosy+.117*facet);
  pigment+=vec3(.032,.018,.008)*peach-vec3(.058,.09,.052)*underJaw;
  pigment+=vec3(.006,.034,.037)*spot(trace-vec2(47.,118.),vec2(18.,8.));
  pigment-=vec3(.019,.061,.054)*spot(trace-vec2(13.,121.),vec2(9.,4.4));
  float dimple=spot(trace-vec2(32.+3.*laugh,96.+2.8*delight),vec2(4.1,2.8));
- pigment-=vec3(.043,.093,.074)*dimple*flush;
+ pigment-=vec3(.043,.093,.074)*dimple*rosy;
  vec2 pore=vec2(original.x,trace.y);
  float wash=sin(.36*pore.x+sin(.91*pore.y))*cos(.48*pore.y+sin(.73*pore.x));
  pigment+=vec3(.007,.010,.004)*wash*(facet+.52*peach)*(1.-smoothstep(1.1,3.4,fwidth(trace.x)));
@@ -36,34 +38,24 @@ const blush=`
  pigment+=.286*speck*vec3(.78,1.,1.);
  pigment+=.27*spot(trace-vec2(.3,126.),vec2(3.,1.61))*vec3(.49,.94,.98);
  // 皱眉时眉心挤出两道浅浅的褶。
- pigment-=knit*spot(trace-vec2(11.+.12*(trace.y-206.),206.),vec2(1.5,7.5))*vec3(.10,.24,.21);
- pigment*=vec3(1.)-vec3(.053,.102,.086)*lidShade.x-vec3(.104,.194,.179)*lidShade.y*lidSoft;
+ pigment-=knit*spot(trace-vec2(11.+.12*(trace.y-206.),206.),vec2(3.1,8.5))*vec3(.032,.078,.066);
+ pigment*=vec3(1.)-vec3(.053,.102,.086)*lidShade.x-vec3(.104,.194,.179)*lidShade.y*mix(lidSoftR,lidSoft,step(0.,original.x));
 `
-// 皱眉。眉头往下压、往中间挤，眉梢挑起一点，眉毛粗一圈，都贴着额头走。眼线上的反光和眉毛在同一片网格里，留在原处。
-const frown=`
- vec2 brow=vec2(abs(position.x)*200.,701.-position.y*200.);
- float toTail=clamp((brow.x-40.)/80.,0.,1.),middle=481.+.0045*(brow.x-75.)*(brow.x-75.);
- transformed+=knit*(1.-smoothstep(494.,502.,brow.y))*vec3(-sign(position.x)*5.*(1.-toTail),21.*toTail-15.+.6*(middle-brow.y),2.8*toTail-1.2)/200.;
-`
-function makeup(m,key,lidSoft,knit) {
+function makeup(m,key,uniforms) {
  const prepare=m.onBeforeCompile
  m.onBeforeCompile=(shader,renderer)=>{
   prepare(shader,renderer)
-  Object.assign(shader.uniforms,{lidSoft,knit})
-  shader.fragmentShader='uniform float lidSoft;\nuniform float knit;\n'+shader.fragmentShader
+  Object.assign(shader.uniforms,uniforms)
+  shader.fragmentShader='uniform float lidSoft;\nuniform float lidSoftR;\nuniform float knit;\n'+shader.fragmentShader
   const v=shader.vertexShader,a=v.indexOf('original = vec3(position.x * 200.'),b=v.indexOf('windowLight = dot',a)
   if(a<0||b<a)throw Error('原型的肖像坐标接口不兼容')
   shader.vertexShader=v.slice(0,a)+eyeSpace+v.slice(b)
   if(key==='Cheek'||key==='Left'||key==='Right'){
     shader.vertexShader='varying vec2 lidShade;\n'+shader.vertexShader.replace('portrait = original;','portrait = original; lidShade=uv;')
-    shader.fragmentShader='varying vec2 lidShade;\n'+shader.fragmentShader.replace('outgoingLight = pow((pigment', (key==='Cheek'?blush:'pigment*=1.-.041*lidShade.x-.121*lidShade.y;')+'\noutgoingLight = pow((pigment')
+    shader.fragmentShader='varying vec2 lidShade;\n'+shader.fragmentShader.replace('outgoingLight = pow((pigment', (key==='Cheek'?blush+brow:'pigment*=1.-.041*lidShade.x-.121*lidShade.y;')+'\noutgoingLight = pow((pigment')
   }
-  if(key==='Cheek')shader.fragmentShader=shader.fragmentShader
-   .replace('4.5 + 3.6 * warmth - 12. * intent - 6.2 * parted','3.7 + 6.9 * warmth - 9. * intent - 5.2 * parted')
-   .replace('609. - 6. * warmth + bend * arch','610. - 9. * warmth + bend * arch - 1.67*warmth*sign(portrait.x)*(1.-arch)')
-   .replace('16.2 + warmth * 10.4 + 4. * laugh','15.8 + warmth * 13.7 + 3.5 * laugh')
-  if(key==='Violet')shader.vertexShader='uniform float knit;\n'+shader.vertexShader.replace('portrait = original;','portrait = original;'+frown)
-  if(key==='Violet')shader.fragmentShader=shader.fragmentShader.replace('vec3(.394,.267,.428)','mix(vec3(.226,.133,.248),vec3(.496,.332,.393),1.-smoothstep(490.,496.,portrait.y))')
+  if(key==='Cheek')shader.fragmentShader=skin(shader.fragmentShader)
+  if(key==='Violet')shader.fragmentShader=shader.fragmentShader.replace('vec3(.394,.267,.428)','vec3(.226,.133,.248)')
   if(key==='Left'||key==='Right'){
    const text=shader.fragmentShader
    const a=text.indexOf("vec3 eye() {"),b=text.indexOf("\n  }",a)
@@ -74,15 +66,16 @@ function makeup(m,key,lidSoft,knit) {
 }
 export function fitPortrait(rig,part){
  if(!part)return
- const original=[],lidSoft={value:1},knit={value:0}
+ const original=[],lidSoft={value:1},lidSoftR={value:1},knit={value:0},uniforms={lidSoft,lidSoftR,knit}
  rig.root.traverse(o=>{if(o.isSkinnedMesh)original.push(o)})
  const head=rig.bones.Head, keep=new Set(), touched=new Set()
+ let face
  for(const [key,prefix] of Object.entries(pieces)){
    const target=original.find(o=>o.name.startsWith(prefix))
    const donor=part.getObjectByName('eyes_'+key)
    if(!donor?.isMesh||!target)throw Error('肖像部件缺失 '+key)
    const headId=target.skeleton.bones.indexOf(head),g=donor.geometry,n=g.attributes.position.count
-   if(headId<0||g.morphAttributes.position.length!==5||!g.index)throw Error('缺少头部绑定或开合环')
+   if(headId<0||g.morphAttributes.position.length<5||!g.index)throw Error('缺少头部绑定或开合环')
    const joints=new Uint16Array(n*4),weights=new Float32Array(n*4)
    for(let i=0;i<n;i++){joints[i*4]=headId;weights[i*4]=1}
    g.setAttribute('skinIndex',new T.BufferAttribute(joints,4))
@@ -90,11 +83,17 @@ export function fitPortrait(rig,part){
    target.geometry=g
    target.updateMorphTargets()
    target.morphTargetDictionary={...donor.morphTargetDictionary}
+   halves(target)
+   if(key==='Cheek'){
+     face=createFace(target,head,smoothForehead(g))
+     Object.assign(uniforms,face.value)
+   }
+   if(key==='Violet')dropBrows(g)
    target.castShadow=key==='Cheek'
    target.userData.portrait=key
    keep.add(target)
    if(!touched.has(target.material)){
-     makeup(target.material,key,lidSoft,knit)
+     makeup(target.material,key,uniforms)
      touched.add(target.material)
    }
  }
@@ -131,24 +130,27 @@ export function fitPortrait(rig,part){
      const fold=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),-reach*data.foldFin)
      fin.quaternion.premultiply(parent.clone().invert().multiply(fold).multiply(parent))
    }
-   const close=T.MathUtils.clamp(data.close||0,0,1)
-   lidSoft.value=(1-.942*close)*(1-.29*(data.down||0))
-   knit.value=T.MathUtils.clamp(data.knit||0,0,1)
+   const f=wear(data.face),close=T.MathUtils.clamp(data.close||0,0,1)
+   knit.value=T.MathUtils.clamp((data.knit||0)+.55*Math.max(0,f.knitL+f.knitR-.1),0,1)
+   face.draw(data,f)
    const smile=T.MathUtils.clamp(.215*(data.smile||0)+.44*(data.laugh||0)+.73*(data.delight||0)-.041,0,1)
    const wide=T.MathUtils.clamp((data.notice||0)*.84,0,1)*(1-smile)
    const down=T.MathUtils.smoothstep(data.down||0,.14,.91)
    const joy=T.MathUtils.smoothstep((data.delight||0)+.79*(data.laugh||0),.18,.70)
    // 两个闭眼键的上下睑各自吻合，中央弧高相差 22 mm。
    // 靠枕睡着时沿同一弧线再垂 4.6 mm。半睁时按开合量平方收回，两键的和保持为闭眼量。
-   const blink=close*(1-joy)
-   const curve=.2091*(data.doze??0)*blink*blink
+   const lids=(more,squint)=>{
+     const shut=more<0?close:close+(1-close)*Math.min(1,more),bent=Math.max(joy,f.arc??0)
+     const blink=shut*(1-bent),curve=.2091*(data.doze??0)*blink*blink,cheek=Math.max(smile,squint??0)
+     return {shut,Blink:blink+curve,Joy:shut*bent-curve,Read:down*(1-shut),Smile:cheek*(1-shut)*(1-down),
+       Wide:T.MathUtils.clamp(wide-4*Math.min(0,more)*(1-smile),0,1)*(1-shut)*(1-down)}
+   }
+   const left=lids(f.lidL,f.squintL),right=lids(f.lidR,f.squintR)
+   lidSoft.value=(1-.942*left.shut)*(1-.29*(data.down||0))
+   lidSoftR.value=(1-.942*right.shut)*(1-.29*(data.down||0))
    for(const o of keep){
      const w=o.morphTargetInfluences,idx=o.morphTargetDictionary
-     w[idx.Blink]=blink+curve
-     w[idx.Joy]=close*joy-curve
-     w[idx.Read]=down*(1-close)
-     w[idx.Smile]=smile*(1-close)*(1-down)
-     w[idx.Wide]=wide*(1-close)*(1-down)
+     for(const k of ['Blink','Smile','Wide','Read','Joy']){w[idx[k]]=left[k];w[idx[k+'R']]=right[k]-left[k]}
    }
  }
 }
