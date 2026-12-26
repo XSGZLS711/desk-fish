@@ -171,7 +171,7 @@ export function createRig(model, scale) {
     const arm = 'UpperArm' + side, elbow = 'Forearm' + side, hand = 'Hand' + side
     const { free, back, trail } = brace
     const support = { ...brace, sign: -sign }
-    const pole = v(sign, -.54 - .38 * fold, .12 - .36 * fold)
+    const pole = brace.pole?.clone() ?? v(sign, -.54 - .38 * fold, .12 - .36 * fold)
     const facing = palms[side].clone()
     // 后摆时减小肘部后引的幅度，手腕可以越过肩下，同时让肘避开突起的腰结。
     if (free) pole.lerp(v(.53 * sign, -.21, -1 + .95 * back), free)
@@ -185,12 +185,12 @@ export function createRig(model, scale) {
     }
     turn(hand, facing.slerp(flatHand(side, .37), fold).slerp(palm, amount))
   }
-  // 从这一帧原有的臂姿接手。即使中途收回道具，腕、肘、袖口也同时回到自然位置。
-  function hold(side, wrist, palm, weight) {
+  // 从这一帧原有的臂姿接手。即使中途收回道具，腕、肘、袖口也同时回到自然位置。pole 是肘尖该朝哪，不给就朝外、朝下。
+  function hold(side, wrist, palm, weight, pole) {
     if (!weight) return
     const chain = ['UpperArm', 'Forearm', 'Hand'].map(name => bones[name + side])
     const previous = chain.map(bone => bone.quaternion.clone())
-    poseHand(side, wrist, palm, 1, 0, { weight: 0 })
+    poseHand(side, wrist, palm, 1, 0, { weight: 0, pole })
     if (weight >= 1) return
     chain.forEach((bone, i) => bone.quaternion.slerp(previous[i], 1 - weight))
     const [arm, elbow, hand] = chain.map(pos)

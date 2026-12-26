@@ -1,6 +1,7 @@
 // 先找视线，再让呼吸、支撑腿和手势接上。眼、头、锁骨和手腕使用不同到达时刻。
 import * as T from 'three'
 import { left, phase, limitHeight } from '@desk/room3d/actor/steps.mjs'
+import { lasting,leaving } from './spans.mjs'
 const pulse=(t,a,b,c,d)=>phase(t,a,b)*(1-phase(t,c,d))
 const clamp=T.MathUtils.clamp
 const ahead=yaw=>new T.Vector3(Math.sin(yaw),0,Math.cos(yaw))
@@ -85,8 +86,9 @@ export function notice(a,p,t,w,yaw,point,kind){
 export function presence(a,p,time,gesture,poke=null){
  const {active,mood,visit}=p
  const rest=1-active
- const duration=({wave:3.25,plush:5.75,gaze:7,notice:4.4})[gesture?.name]??100000
- const occupied=gesture?pulse(time-gesture.at,.0,.33,duration-.55,duration)*(1-phase(time-(gesture.until??Infinity),0,.42)):0
+ const duration=gesture?lasting(gesture,{wave:3.25,plush:5.75,gaze:7,notice:4.4}[gesture.name]??100000):0
+ const gone=gesture?.until===undefined?0:phase(time-gesture.until,leaving(gesture)-.42,leaving(gesture))
+ const occupied=gesture?pulse(time-gesture.at,.0,.33,duration-.55,duration)*(1-gone):0
  const free=visit?1-phase(visit.at??1,0,.44)*(visit.releaseWeight??1):1-occupied
  const t=(time+1.31)%17.84, u=(time+2.83)%11.29
  const glance=pulse(t,3.1,3.34,4.23,4.46)-pulse(t,8.6,8.76,9.74,10.02)+.74*pulse(t,12.06,12.31,14.3,14.58)

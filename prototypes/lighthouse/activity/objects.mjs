@@ -1,7 +1,11 @@
 // 点灯的光束和亮面同步变化。雪景球的雪片限定在球壳里，灯塔与海水同轴转动。
-// 明信片绕挂钉左右轻摆，回落时不改变原件在墙上的位置。
+// 墙上的明信片绕挂钉左右轻摆，回落时不改变原件在墙上的位置。匣子里那张归她拿，见 motion/life/postcard.mjs。
 import * as T from 'three'
-import {props} from './routine.mjs'
+import {labels,props} from './routine.mjs'
+import {within} from './places.mjs'
+import {postcard} from '../motion/life/postcard.mjs'
+import {pull} from '../motion/life/pull.mjs'
+import {press,travel} from '../motion/life/press.mjs'
 const V=(...a)=>new T.Vector3(...a)
 const phase=(x,a,b)=>T.MathUtils.smoothstep(x,a,b)
 function flakes(core){
@@ -32,8 +36,8 @@ function brassButton(lamp){
   const buttonPart=lamp.getObjectByName('tower_PressCap')
   if(buttonPart){
     const rest=buttonPart.position.y
-    const point=lamp.localToWorld(V(.0295,.0625,.136))
-    return {point,set(value){buttonPart.position.y=rest-.009*value}}
+    const point=lamp.localToWorld(V(.0295,.0625,.136)),star=lamp.localToWorld(V(0,.21,.055))
+    return {point,star,set(value){buttonPart.position.y=rest-travel*value}}
   }
   throw Error('星灯缺少可按压的按钮')
 }
@@ -67,10 +71,12 @@ function lamp(scene,objects,key) {
 // pressed 在按下灯的开关后叫一声，带上两盏灯各自的开关，给挂件配音效和记住你的选择。
 export function livingObjects(scene,registrations,pressed){
   scene.updateMatrixWorld(true)
-  const items={}
+  const items={},acts={}
   let readingAt=-Infinity
+  const named=name=>registrations.find(r=>r.object.name===name)?.object
+  const letter=named('tower_Letter'),cord=named('bed_LampCord')
   for(const key of props){
-    const parts=registrations.filter(r=>r.key===key).map(r=>r.object)
+    const parts=registrations.filter(r=>r.key===key&&r.object.name!=='tower_Letter').map(r=>r.object)
     if(!parts.length)continue
     const org=parts[0]
     const plunger=key==='starLight'?brassButton(org):null
@@ -80,7 +86,6 @@ export function livingObjects(scene,registrations,pressed){
       if(key==='orb')point.y+=.132
       return point
     })
-    const bookSide=key==='bedLight'
     const response=key==='orb'||key==='artwork'?null:lamp(scene,parts,key)
     const core=org.getObjectByName('orbWorld')
     const snow=core&&flakes(core)
@@ -94,24 +99,29 @@ export function livingObjects(scene,registrations,pressed){
       pressed?.(Object.fromEntries(Object.entries(items).filter(([,i])=>i.response).map(([k,i])=>[k,i.response.on])))
       return text
     }
+    // 正对着她的那张和匣子里那张画的是同一幅。
+    if(key==='artwork'&&letter)acts.artwork=postcard({letter,wall:targets[0].toArray(),spot:within.mail})
+    if(key==='bedLight'&&cord)acts.bedLight=pull({cord,lamp:targets[0].toArray()})
+    if(plunger)acts.starLight=press({button:plunger})
     items[key]={parts,targets,response,trigger,act(t,p,wait){
-      if(p&&key==='artwork')chosen=targets.reduce((i,b,j)=>p.distanceTo(b)<p.distanceTo(targets[i])?j:i,0)
+      if(key==='artwork'&&letter){
+        // 点了墙上哪张，哪张先晃一晃。她自己想起来看的时候，墙上的不动。
+        const near=targets.map(b=>p?.distanceTo(b)??9),j=near.indexOf(Math.min(...near))
+        if(near[j]<.2)trigger(t,chosen=j)
+        return {point:letter.getWorldPosition(V()),where:within.mail.stand,text:'看看墙上的风景'}
+      }
       const point=targets[chosen].clone()
-      const yaw=Math.atan2(point.x,point.z)
-      const r=key==='orb'?1.921:1.94
-      const where=bookSide?{x:.732,z:-.302}:key==='artwork'?{x:-.782,z:1.42}:
-        {x:r*Math.sin(yaw)+.176*Math.cos(yaw),z:r*Math.cos(yaw)-.176*Math.sin(yaw)}
-      where.yaw=bookSide||key==='artwork'?Math.atan2(point.x-where.x,point.z-where.z):yaw
+      // 她自己去碰的，等手碰到了灯才变，先说一声要去做什么。
+      const text=!wait?trigger(t):response?(response.on?'去关':'去开')+labels[key]:null
+      if(response)return {point,where:key==='bedLight'?within.cord.stand:within.star.stand,text}
+      const yaw=Math.atan2(point.x,point.z),r=1.921
+      const where={x:r*Math.sin(yaw)+.176*Math.cos(yaw),z:r*Math.cos(yaw)-.176*Math.sin(yaw)}
+      where.yaw=yaw
       where.face=true
-      return {point,where,text:wait?null:trigger(t)}
-    },frame(dt,t,gesture){
+      return {point,where,text}
+    },frame(dt,t){
       response?.frame(dt)
       const age=t-t0
-      if(plunger){
-        const b=gesture?.variant==='starLight' ? Math.min(t,gesture.until??t)-gesture.at:-9
-        const w=1-phase(t-(gesture?.until??Infinity),0,.42)
-        plunger.set(w*phase(b,1.081,1.172)*(1-phase(b,1.219,1.336)))
-      }
       if(core){
         const strength=(1-phase(age,2.17,5.28))*phase(age,0,.22)
         angle+=dt*(.7+2.35*Math.exp(-age*1.35))*strength
@@ -131,11 +141,18 @@ export function livingObjects(scene,registrations,pressed){
     }}
   }
   return {
+    acts,
     hit(key,time,point,wait=false){return items[key]?.act(time,point,wait)},
     trigger(key,time){return items[key]?.trigger(time)},
     lastLight(time){return {age:time-readingAt,state:(items.bedLight?.response?.value??1)>.5}},
-    update({time,dt,gesture}){for(const key in items)items[key].frame(dt,time,gesture)},
+    update({time,dt,gesture}){
+      for(const key in items)items[key].frame(dt,time)
+      // 不管怎么收场，拿走的东西都回到原处。
+      for(const key in acts)if(gesture?.variant!==key)acts[key].home?.(time)
+    },
     power(key){return items[key]?.response?.value??1},
+    // 灯此刻开着没有，不是灯就没有这一说。
+    lit(key){return items[key]?.response?.on},
     // 星星灯和床头灯一起亮或一起熄，跟着她的作息走。kept 里有你按过的，就照你的。
     light(lit,kept){for(const key in items)items[key].response?.set(kept?.[key]??lit)},
   }

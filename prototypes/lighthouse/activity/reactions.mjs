@@ -1,5 +1,5 @@
-// 眼神由表情层控制。肩先朝向要看的物体，随后抬手；中途换目标时从当前触点收回。
-// 右手掌朝向灯和球，挂画只用手比画远山轮廓；较高的床头灯没有虚构碰触。
+// 摇雪景球：肩先朝向它，随后抬手，中途换目标时从当前触点收回，眼神由表情层控制。
+// 看明信片、拉床头灯、按星星灯整段照真人演，在 motion/life/ 的 postcard.mjs、pull.mjs、press.mjs，从 objects.acts 取。
 import * as T from 'three'
 import {phase,limitHeight} from '@desk/room3d/actor/steps.mjs'
 import {rotate} from '@desk/room3d/actor/rig.mjs'
@@ -15,83 +15,50 @@ function flow(g,time){
 }
 export function reactions(objects){
   function body(a,p,g,time){
+    const act=objects.acts?.[g.variant]
+    if(act)return act.body(a,p,g,time)
     const {t,beat}=flow(g,time)
-    const forward=v(sin(p.yaw),0,cos(p.yaw)),side=v(cos(p.yaw),0,-sin(p.yaw))
-    const orb=g.variant==='orb',lamp=g.variant==='starLight'
-    const lift=beat(.1,.97,1.39,2.53)
-    const wonder=beat(1.31,2.12,2.73,3.81)
-    if(orb||lamp){
+    if(g.variant==='orb'){
+      const forward=v(sin(p.yaw),0,cos(p.yaw)),side=v(cos(p.yaw),0,-sin(p.yaw))
+      const lift=beat(.1,.97,1.39,2.53)
+      const wonder=beat(1.31,2.12,2.73,3.81)
       const lean=beat(.12,1.019,1.51,2.11)
       const recoil=beat(1.38,1.84,2.04,2.8)
-      p.p.addScaledVector(forward,(orb?.061:.029)*lean-.019*recoil)
+      p.p.addScaledVector(forward,.061*lean-.019*recoil)
       p.p.addScaledVector(side,-.024*lift)
-      p.p.y-=(orb?.055:.02)*lean+.026*recoil
+      p.p.y-=.055*lean+.026*recoil
       a.bow+=.514*lift
-      a.tilt+=(orb?.174:.078)*lean-.052*recoil
+      a.tilt+=.174*lean-.052*recoil
       a.chestRoll=(a.chestRoll??0)+.048*lift
       a.leftArm=.78*lift
       a.yaw-=.075*lift
-      a.roll+=orb?.041*lift:-.18*wonder
-      a.pitch+=orb?.065*lean-.078*recoil:-.124*recoil
-      if(orb){
-        a.eyes+=3.2*sin(6.6*t)*wonder
-        a.twitch+=.066*wonder
-        a.round+=.56*recoil
-      }else{
-        a.close=Math.max(a.close,.96*beat(1.14,1.38,1.68,2.13))
-        a.yaw-=.445*wonder
-        a.delight+=.57*wonder
-      }
-    }else if(g.variant==='artwork'){
-      const trace=beat(.34,.96,2.56,3.34)
-      a.yaw+=.32*trace*sin((t-1.22)*3.5)
-      a.roll-=.245*beat(.64,1.39,2.02,3.12)
-      p.p.addScaledVector(side,.037*trace)
-      a.eyes+=2.1*trace*sin((t-1.12)*3.5)
-      a.shoulders+=.15*trace
-    }else if(g.variant==='bedLight'){
-      const shade=beat(.16,.45,.82,1.7)
-      a.close+=.91*shade
-      a.pitch+=.153*shade
-      a.roll-=.134*shade
-      a.yawn=.58*beat(1.77,2.35,2.68,3.6)
-      a.sleeve=.7*wonder
+      a.roll+=.041*lift
+      a.pitch+=.065*lean-.078*recoil
+      a.eyes+=3.2*sin(6.6*t)*wonder
+      a.twitch+=.066*wonder
+      a.round+=.56*recoil
     }
     limitHeight(p.p,p.L,p.R,p.yaw+p.twist,p.sway,p.active)
   }
   function hands(rig,a,p,g,time,point){
-    if(!point)return
+    const act=objects.acts?.[g.variant]
+    if(act)return act.hands(rig,a,p,g,time)
+    if(!point||g.variant!=='orb')return
     const {t,beat}=flow(g,time)
-    const orb=g.variant==='orb',lamp=g.variant==='starLight'
     const local=(x,y,z)=>v(x,y,z).applyQuaternion(rig.root.quaternion).add(p.p)
-    if(orb||lamp){
-      const amount=beat(.245,.958,1.47,2.32)
-      const contact=orb?beat(.82,1.176,1.21,1.56):beat(.832,1.067,1.339,1.63)
-      const reach=local(-.199,.184,.277)
-      const front=v(sin(p.yaw),0,cos(p.yaw))
-      const hand=point.clone().addScaledVector(front,orb?-.219:-.113)
-      hand.y+=orb?.014:.0412-.009*beat(1.081,1.172,1.219,1.336)
-      reach.lerp(hand,contact)
-      reach.y+=.044*sin(amount*PI)
-      const palm=rotate(-.057+.123*amount,.061,.076-.142*contact).multiply(flatHand('R',0))
-      weightHand(rig,'R',reach,palm,amount,.84,-.037)
-      rig.hands.R.toward('wave',.9*amount,{roll:.3,lead:-1})
-      if(orb){
-        const follow=beat(1.68,2.05,2.69,3.72)
-        weightHand(rig,'R',local(-.214,.2+.029*sin(4*t),.274),palm,follow*.69,.85,-.051)
-      }
-    }else if(g.variant==='artwork'){
-      const w=beat(.29,.9,2.48,3.49)
-      const q=(t-1.22)*3.5
-      const palm=rotate(-.604,.758,-.503+.194*sin(q))
-      weightHand(rig,'R',local(-.231+.062*sin(q),.266+.029*cos(q),.295),palm,.964*w,.68,-.071)
-      rig.hands.R.toward('offer',.8*w)
-    }else if(g.variant==='bedLight'){
-      const shade=beat(.13,.57,.85,1.89)
-      const palm=rotate(-.41,1.29,-.282)
-      weightHand(rig,'R',local(-.244,.308,.247),palm,shade,.73,-.057)
-      rig.hands.R.toward('visor',shade)
-    }
+    const amount=beat(.245,.958,1.47,2.32)
+    const contact=beat(.82,1.176,1.21,1.56)
+    const reach=local(-.199,.184,.277)
+    const front=v(sin(p.yaw),0,cos(p.yaw))
+    const hand=point.clone().addScaledVector(front,-.219)
+    hand.y+=.014
+    reach.lerp(hand,contact)
+    reach.y+=.044*sin(amount*PI)
+    const palm=rotate(-.057+.123*amount,.061,.076-.142*contact).multiply(flatHand('R',0))
+    weightHand(rig,'R',reach,palm,amount,.84,-.037)
+    rig.hands.R.toward('wave',.9*amount,{roll:.3,lead:-1})
+    const follow=beat(1.68,2.05,2.69,3.72)
+    weightHand(rig,'R',local(-.214,.2+.029*sin(4*t),.274),palm,follow*.69,.85,-.051)
   }
   function rest(a,p,time){
     const {age,state}=objects.lastLight(time)
