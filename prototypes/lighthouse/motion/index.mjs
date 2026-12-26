@@ -1,6 +1,5 @@
 // 灯塔画室的啾啾。原站姿母版、手、步伐与发梢全部在同一套骨架上演出。
 // 单位为米。局部 +Z 是身体正前方，+X 是啾啾本人的左边。
-import {trial as floatingLocks} from '../portrait/fringe/inertia/inertia.mjs'
 import * as T from 'three'
 import { createRig, rotate } from '@desk/room3d/actor/rig.mjs'
 import { createHair } from '@desk/room3d/actor/hair.mjs'
@@ -24,11 +23,14 @@ import { carry } from './device.mjs'
 import { flinch } from './life/poke.mjs'
 import { acted,lasting,leaving,release } from './life/spans.mjs'
 import { expressive } from './life/mien.mjs'
-import { fitPortrait, attend } from '../portrait/eyes/index.mjs'
-import { attachFringe } from '../portrait/fringe/index.mjs'
+import { attentive,foldFin } from './life/attend.mjs'
+import { fitFace } from '../portrait/face.mjs'
+import { swingTemples } from '../portrait/temples.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
 import { attachHair } from '../portrait/hair/index.mjs'
+import { addScalp } from '../portrait/scalp.mjs'
+import { outline } from '../portrait/outline.mjs'
 import { shadeActor } from './finish.mjs'
 import { deskVisit,applyDesk,study,drawingDuration } from './seat/visit.mjs'
 import { stationery } from './seat/paint.mjs'
@@ -156,6 +158,7 @@ function poseBody(rig,hair,pose,time,a) {
   // 平时围裙跟着髋。弯腰时下半截不跟着往后贴，和蓝裙一样垂着、一样被大腿往前顶。
   rig.orient('Apron',pose.hips.clone().multiply(rotate(a.apron?hem-a.apron:0,0,0)))
   rig.expression({...a,bed:a,gaze:clamp(7*yaw+a.eyes,-11,11),sit:pose.sit})
+  if(a.foldFin)foldFin(rig,a.foldFin)
 }
 
 function poseArms(rig,pose,a) {
@@ -199,7 +202,7 @@ const pack=(o,keep)=>{
   staticSet(o)
 }
 // social 给出手机和平板拿着看的姿势，没有就没有这两样东西。keep 由外面保管，画面收回再打开，桌上的稿纸还是她走时那样。
-export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=true,painting=true,response,parts,fringeInertia=false,social,keep={}}) {
+export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=true,painting=true,response,parts,social,keep={}}) {
   const papers=keep.papers??=onDesk()
   const pen=seating&&painting?stationery(scene,layout,parts?.desk,papers):null
   const chair=seating?deskVisit(layout,painting,papers):null
@@ -212,17 +215,18 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const gait={start:layout.start}
   const route=reachWalk((from,to)=>gait.depart?planExit(gait.depart,from,to,planWalk):to.trail?[from,...to.trail(from)]:planWalk(from,to))
   const hair=createHair(rig,()=>({p:vec(0,.475,0),yaw:0,active:0,sway:0,beat:0}))
+  fitFace(rig)
+  swingTemples(rig)
   const mane=attachHair(rig,parts?.hair,layout)
-  const light=shadeActor(rig,layout)
+  addScalp(rig)
+  const light=shadeActor(rig)
   pouch.stitch()
-  fitPortrait(rig,parts?.eyes)
-  const fringe=attachFringe(model,rig,parts?.fringe)
-  const flow=fringeInertia&&fringe?floatingLocks(fringe,parts.fringe):null
   const part=(zone,name)=>parts?.[zone]?.getObjectByName(name)
   const device=social?carry({rig,social:social(rig,pack),scene,pouch,hosts:{desk:part('desk','desk_Bench'),bed:part('bed','bed_Suite')}}):null
   const cushion=settle(rig,layout)
-  const cloth=yielding(rig),mien=expressive()
+  const cloth=yielding(rig),attend=attentive(),mien=expressive()
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
+  outline(rig.root)
   scene.add(rig.root)
   let previous,freeSince=0,lastStill=0
   function update({time,target=null,reenter=null,style='daily',gesture=null,poke=null,lookAt=null,cameraPosition=null,things=null,errand=null,sky=null}) {
@@ -293,7 +297,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     const reacting=previous?.name==='notice'&&!walk.moving
     if(reacting)response?.body?.(a,pose,previous,time,lookAt)
     if(activity?.site==='bed')response?.rest?.(a,pose,time)
-    if(parts?.eyes)attend(a,activity,pose,time,walk.moving?null:previous)
+    attend(a,activity,pose,time,walk.moving?null:previous)
     a.face=mien(a,{pose,time,gesture:walk.moving?null:previous,held,poke,camera:cameraPosition,rain:sky==='rain'})
     poseBody(rig,hair,pose,time,a)
     poseArms(rig,pose,a)
@@ -329,7 +333,6 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
       activity.finishHands()
       rig.bones.UpperArmR.updateWorldMatrix(true,true)
     }
-    flow?.follow(time)
     light()
     if(seat){
       if(seat.told)walk.told=seat.told
@@ -340,5 +343,5 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(activity?.reenter||seat?.reenter)Object.assign(walk,{reenter:activity?.reenter??seat.reenter,returning:false})
     return walk
   }
-  return {root:rig.root,update,dispose(){flow?.dispose();pen?.dispose();rig.root.removeFromParent()}}
+  return {root:rig.root,update,dispose(){pen?.dispose();rig.root.removeFromParent()}}
 }

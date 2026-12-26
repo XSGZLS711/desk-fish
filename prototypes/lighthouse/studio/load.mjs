@@ -3,7 +3,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {attachStudio as attachSoftGoods} from '../motion/studio/index.mjs'
 import {createArt} from '../art/index.mjs'
 import {palette} from '../art/palette.mjs'
-const zones=['bay','tower','coast','desk','plush','bed','neck','eyes','fringe','hair']
+const zones=['bay','tower','coast','desk','plush','bed','neck','hair']
 export async function room({scene,assets,layout,renderer,register,parts={}}) {
   const loader=new GLTFLoader()
   const report={}
@@ -30,7 +30,7 @@ export async function room({scene,assets,layout,renderer,register,parts={}}) {
   const broken=jobs.find(job=>job.status==='rejected')
   if(broken)throw broken.reason
   const m=jobs[0].value
-  for(const k of zones)if(parts[k]&&!['neck','eyes','fringe','hair'].includes(k))scene.add(parts[k])
+  for(const k of zones)if(parts[k]&&!['neck','hair'].includes(k))scene.add(parts[k])
   scene.updateMatrixWorld(true)
   const ctx={scene,layout,parts,m,renderer,register}
   const soft=attachSoftGoods(ctx)

@@ -77,7 +77,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   const {plush}=art
   const keep=host.keep??{}
   const objects=livingObjects(scene,registrations,lamps=>{keep.lamps=lamps;host.lamp?.()})
-  const actor=createMotion({scene,parts,fringeInertia:true,model:actorModel,layout,planWalk,floorY,plush,response:reactions(objects),social:host.social,keep})
+  const actor=createMotion({scene,parts,model:actorModel,layout,planWalk,floorY,plush,response:reactions(objects),social:host.social,keep})
   owned.push(()=>actor.dispose())
   const life=routine(),duty=createDuty(host.report),roam=createRoam()
   const belongings=host.social?createBelongings(keep,{clock:host.clock}):null

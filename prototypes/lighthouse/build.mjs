@@ -33,9 +33,9 @@ function read(src) {
     return cache.get(src)
   }
   cache.set(src,-1)
-  // 只取当前骨架依赖的平滑插值，避开桌面状态模块和本样屋无关的循环导入。
+  // 只取骨架和脸要用的两个算式，避开桌面状态模块和本样屋无关的循环导入。
   const input = src===path.join(widget,'desktop3d/motion.mjs')
-    ? text(src).match(/export function smooth\(t\) \{[\s\S]*?\n\}/)[0] : text(src)
+    ? ['const {max}=Math',...['smooth','eyelidClosure'].map(name=>text(src).match(RegExp('export function '+name+'\\([\\s\\S]*?\\n\\}'))[0])].join('\n') : text(src)
   const source = trial ? input : input.replace(/  \/\/ 测量区开始[\s\S]*?  \/\/ 测量区结束/g,'')
   // 贴图写成相对本模块的地址，单页里没有这些文件，换成内嵌数据。
   const packed = source.replace(/new URL\((["'])(\.[^"']+\.(jpe?g|png|webp))\1, *import\.meta\.url\)\.href/g, (_, q, name, kind) =>
@@ -57,13 +57,11 @@ const file = (p, hash) => {
 const data = {
   actor: file(process.env.DESK_ACTOR || 'docs/blender/tripo/standing/jiujiu-h35.glb','7f7b2278e1e0b01caa5685d85566bf8687048f835b1b28dbb37ef347e7d02f55'),
 }
-const zones=['desk','bay','plush','neck','bed','tower','coast','eyes','fringe','hair']
+const zones=['desk','bay','plush','neck','bed','tower','coast','hair']
 const missing=[]
 for(const name of zones){
   const model=path.join(trial&&get('models')||path.join(base,'studio','models'),name)
-  const input = name === 'eyes'
-    ? process.env.STUDIO_EYES || model + '.glb'
-    : model + '.glb'
+  const input = model + '.glb'
   if (!fs.existsSync(input)) { missing.push(name); continue }
   const info = JSON.parse(text(model + '.json'))
   data[name] = file(path.resolve(input), info.glbSHA256)

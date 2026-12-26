@@ -15,6 +15,7 @@ import { devices } from './devices.mjs'
 import { flowing } from './flow.mjs'
 import { foam } from './foam.mjs'
 import { marks } from './marks.mjs'
+import { border, lengthen } from './neck.mjs'
 import { smoothBrows } from './unbrow.mjs'
 import { aim, rigHands } from '../hands/rig.mjs'
 
@@ -133,13 +134,9 @@ function sweepWhole(mesh) {
 // 那绺鬓发的尖原来压在右脸颊上，脸在它底下留着一道没合上的缝，头发一让开就露出来。
 // 从缝的最深处往外走，把两边的点一对一对连上。
 function mendCheek(mesh) {
-  const { index, attributes: { position } } = mesh.geometry, n = position.count, edges = new Set(), before = new Map(), after = new Map(), patch = []
-  const at = i => point().fromBufferAttribute(position, i), near = i => position.getX(i) < -.5 && Math.abs(position.getY(i) - .65) < .15
-  for (let f = 0; f < index.count; f += 3) for (let k = 0; k < 3; k++) {
-    const a = index.getX(f + k), b = index.getX(f + (k + 1) % 3)
-    if (near(a) && near(b) && !edges.delete(b * n + a)) edges.add(a * n + b) // 两个面共用的棱一来一回正好抵掉，剩下的就是边
-  }
-  for (const edge of edges) { const a = Math.floor(edge / n), b = edge % n; after.set(a, b); before.set(b, a) }
+  const { index, attributes: { position } } = mesh.geometry, patch = [], at = i => point().fromBufferAttribute(position, i)
+  const after = border(mesh.geometry, i => position.getX(i) < -.5 && Math.abs(position.getY(i) - .65) < .15)
+  const before = new Map([...after].map(([a, b]) => [b, a]))
   const deep = point(-.541, .569, 1.138), far = i => at(i).distanceTo(deep)
   const end = [...after.keys()].reduce((a, b) => far(a) < far(b) ? a : b)
   let a = before.get(end), b = after.get(end)
@@ -189,7 +186,9 @@ export function seated(gltf, models) {
   const sleeve = gatherSleeve(root.getObjectByName('21__右泡袖'), rest)
   const rightLock = root.getObjectByName('07__右鬓角')
   sweepWhole(rightLock)
-  mendCheek(root.getObjectByName('09__脸和颈部'))
+  const skin = root.getObjectByName('09__脸和颈部')
+  mendCheek(skin)
+  lengthen(skin, bones)
   const nest = bedding(root)
   const desk = study(root)
   const useDevice = devices(root, models)

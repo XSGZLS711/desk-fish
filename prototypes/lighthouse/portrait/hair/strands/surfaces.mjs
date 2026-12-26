@@ -1,5 +1,5 @@
-// 头发不许穿过去的面：床，和飘窗。高低由 build/ 从画室里量好，存在模型里。着色器照它托住发面，这里照它托住发面里的线。
-// 每一处给出同样几样：lift 把一点推到面外，above 说一点离面多远，陷进去是负的。家具挪了要重做头发模型。
+// 头发不许穿过去的面：床。高低由 build/ 从画室里量好，存在模型里。着色器照它托住发面，这里照它托住发面里的线。
+// lift 把一点推到面外，above 说一点离面多远，陷进去是负的。床挪了要重做头发模型。
 import * as T from 'three'
 const {hypot,max,min,sqrt}=Math
 const f=x=>x.toFixed(4)
@@ -12,8 +12,6 @@ const RAIL=[1.418,.232,.012]
 export const EDGE=SIDE+ROUND
 // 墙角立着的那只抱枕，从上往下看是个椭圆：中间在哪（x、z），半宽，半长，多高。留出了一缕头发的半宽。
 const CUSHION={x:2.40,z:-.58,wide:.122,long:.162,top:.64}
-// 飘窗的窗框离塔心多远。
-export const PANE=2.62
 
 // 存成半精度的贴图，着色器里才好在格子之间取中间值。
 function picture(values,columns,rows){
@@ -68,35 +66,11 @@ export function around(p,i,share=1){
   p[i+2]+=max(0,front-p[i+2])*share
 }
 
-// 飘窗。坐垫和窗台照高度托住，靠垫往屋里让，窗子往里让。每格两个数：坐垫按 (x,z) 量的高度，靠垫按 (z,y) 量的前面在哪。
-export function nook({geometry,userData:{columns,pad,back}}){
-  const faces=geometry.attributes._faces.array,rows=faces.length/2/columns,four=new Float32Array(2*faces.length)
-  for(let i=0;i<faces.length;i++)four[4*(i>>1)+i%2]=faces[i]
-  function read(which,u,v){
-    if(!(u>=0&&v>=0&&u<columns-1&&v<rows-1))return -9
-    const i=u|0,j=v|0,a=u-i,b=v-j,k=2*(j*columns+i)+which,d=2*columns
-    return (faces[k]*(1-a)+faces[k+2]*a)*(1-b)+(faces[k+d]*(1-a)+faces[k+d+2]*a)*b
-  }
-  const seat=(x,z)=>read(0,(x-pad.x)/pad.step,(z-pad.z)/pad.step)+GAP
-  const cushions=(y,z)=>read(1,(z-back.z)/back.step,(y-back.y)/back.step)+GAP
-  return {seat,cushions,
-    uniforms:{nookFaces:{value:picture(four,columns,rows)},padGrid:{value:framed(pad.x,pad.z,pad.step,columns,rows)},
-      backGrid:{value:framed(back.z,back.y,back.step,columns,rows)}},
-    lift(p,i){
-      p[i]=max(p[i],cushions(p[i+1],p[i+2]))
-      const far=PANE/hypot(p[i],p[i+2])
-      if(far<1){p[i]*=far;p[i+2]*=far}
-      p[i+1]=max(p[i+1],seat(p[i],p[i+2]))
-    },
-    above:(x,y,z)=>min(y-seat(x,z),x-cushions(y,z),PANE-hypot(x,z))}
-}
-
 // 着色器里的同一套。over 把陷进去的点推到面上，reach 从 on 往外伸到 p，碰到面就停在那里。
 export const glsl=/* glsl */`
-  uniform sampler2D bedTop,nookFaces;
-  uniform vec4 bedGrid,padGrid,backGrid;
+  uniform sampler2D bedTop;
+  uniform vec4 bedGrid;
   uniform vec3 pressed;
-  uniform bool byWindow;
   // 离一个圆角方块多远，朝外的方向写进 way。
   float outside(vec2 p,vec2 corner,float r,out vec2 way){
     vec2 q=vec2(corner.x+r-p.x,p.y-corner.y+r),m=max(q,0.);
@@ -111,21 +85,12 @@ export const glsl=/* glsl */`
     corner=vec2(${f(SIDE)},mix(mix(top.z,top.w,pressed.z),mix(top.x,top.y,pressed.y),pressed.x)+${f(GAP)});
     return uv.y>=0.&&uv.y<=1.&&uv.x<=1.;
   }
-  float seatAt(vec3 p){return texture2D(nookFaces,(p.xz-padGrid.xy)*padGrid.zw).x+${f(GAP)};}
-  float cushionsAt(vec3 p){return texture2D(nookFaces,(p.zy-backGrid.xy)*backGrid.zw).y+${f(GAP)};}
   float above(vec3 p){
     vec2 corner,way;
-    if(byWindow)return min(min(p.y-seatAt(p),p.x-cushionsAt(p)),${f(PANE)}-length(p.xz));
     return bedAt(p,corner)?outside(p.xy,corner,${f(ROUND)},way):1.;
   }
   vec3 over(vec3 p){
     vec2 corner,way;
-    if(byWindow){
-      p.x=max(p.x,cushionsAt(p));
-      p.xz*=min(1.,${f(PANE)}/length(p.xz));
-      p.y=max(p.y,seatAt(p));
-      return p;
-    }
     if(!bedAt(p,corner))return p;
     float d=outside(p.xy,corner,${f(ROUND)},way);
     p.xy-=min(0.,d)*way;

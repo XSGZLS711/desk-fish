@@ -61,7 +61,7 @@ test('每件事都有自己的表情，和站着没事不一样，两件事之�
 
 test('换表情时一格一格过去，没有哪一样忽然跳一下',()=>{
   // 每样东西一格最多动多少。眼皮六十分之一秒合上三成多，已经是眨眼的快慢。
-  const steps={browL:4,browR:4,knitL:.4,knitR:.4,lidL:.42,lidR:.42,arc:.3,squintL:.3,squintR:.3,lift:6,wide:4,open:12,round:.32,cat:2,wave:.6,side:2,skew:2,lookX:15,lookY:9,pupil:.05,shine:.06,flush:.03}
+  const steps={browL:4,browR:4,knitL:.4,knitR:.4,lidL:.42,lidR:.42,arc:.3,lift:6,wide:4,open:12,round:.32,cat:2,wave:.6,side:2,skew:2,lookX:15,lookY:9,pupil:.05,shine:.06,flush:.03}
   for(const [name,frames] of Object.entries(films))for(let i=1;i<frames.length;i++)for(const key in steps){
     const jump=abs(frames[i][key]-frames[i-1][key])
     assert.ok(jump<=steps[key],`${name} 第 ${(frames[i].time-begin).toFixed(2)} 秒 ${key} 一格动了 ${jump.toFixed(2)}`)

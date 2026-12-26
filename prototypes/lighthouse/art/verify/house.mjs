@@ -1,4 +1,4 @@
-// 测试里照主程序那样把整间屋子装起来：读十个实际 GLB，挂上点得到的东西，给出每一格怎么更新。
+// 测试里照主程序那样把整间屋子装起来：读八个实际 GLB，挂上点得到的东西，给出每一格怎么更新。
 // Node 里没有画布和纹理解码，画笔都落空，只看几何。不启动应用，不改动源文件。
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -24,9 +24,7 @@ export {T,glb,layout}
 export const scene=new T.Scene(),camera=new T.PerspectiveCamera(47,1,.025,160)
 const records=[]
 function assets(k){
-  const input=k==='eyes'&&process.env.STUDIO_EYES
-    ? process.env.STUDIO_EYES
-    : process.env.STUDIO_VERIFY?process.env.STUDIO_VERIFY+'/'+k+'.glb':new URL('../../studio/models/'+k+'.glb',import.meta.url)
+  const input=process.env.STUDIO_VERIFY?process.env.STUDIO_VERIFY+'/'+k+'.glb':new URL('../../studio/models/'+k+'.glb',import.meta.url)
   const buf=readFileSync(input)
   return buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength)
 }
