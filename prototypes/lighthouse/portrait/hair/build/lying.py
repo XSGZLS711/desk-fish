@@ -9,11 +9,11 @@ import numpy as np
 from lay import COLS, GRID, ROOM, STEP, WALL, X, Z, Cloth, Head, Spot, rad
 from relief import banked, heights
 
-# 平躺着睡，睡着时往屋里翻过一点头，仰着看平板。头一个是主要的。
+# 平躺着睡，朝屋里侧着睡，仰着看平板。头一个是主要的。
 POSES = ('sleep', 'turned', 'tablet')
 
 # 绕着头心定落点：角度从正往外量起，朝床头为正；离头心多远。
-around = lambda angle, far=.16: (1.93 - far * np.cos(rad(angle)), -.46 - far * np.sin(rad(angle)))
+around = lambda angle, far=.16: (1.90 - far * np.cos(rad(angle)), -.555 - far * np.sin(rad(angle)))
 
 # 靠屋子的一边从枕头淌过床沿，像扇子一样从床头铺到肩旁。先写的压在下面。
 NEAR = [
@@ -38,7 +38,7 @@ FAR = [
     Spot(14, WALL, (2.15, -.39), -34, -36, .48, .110, .14, -55),
     Spot(9, WALL, (2.15, -.37), -40, -26, .42, .110, .17, -55),
 ]
-# 睡着时最后五绺搭过左肩，散在被子上，从屋里看过去两边都有头发。
+# 刚睡着时最后五绺搭过左肩，散在被子上，从屋里看过去两边都有头发。
 SHOULDER = [
     Spot(15, WALL, (2.14, -.35), -55, -24, .45, .105, .20, 55),
     Spot(4, WALL, (2.12, -.335), -67, -14, .45, .105, .22, 60),
@@ -47,7 +47,7 @@ SHOULDER = [
     Spot(-5, WALL, (2.02, -.285), -104, 10, .38, .075, .24, 70, 2, 1.2),
 ]
 # 捧着平板时胳膊在外面，肩上搭不住，靠墙的十绺都从枕头和被头之间的空当里往墙边淌，过了被角再往下弯。
-# 睡醒要掀被子的时候也先退到这里，所以睡着时被子盖着的地方一缕都不能沾。
+# 侧着睡时也落在这一边，翻回来以后留着不动。睡醒要掀被子的时候也先退到这里，所以睡着时被子盖着的地方一缕都不能沾。
 CLEAR = [
     Spot(13, WALL, (2.12, -.44), -5, -20, .50, .110, .05, -50, swing=24),
     Spot(8, WALL, (2.14, -.425), 0, -30, .48, .110, .08, -55, swing=24),
@@ -65,7 +65,7 @@ RIGHT, LEFT = '右耳', '左耳'
 EARS = [Spot(RIGHT, ROOM, around(-20, .19), -6, 8, .33, .050, .18, 60, 1, 1.05),
         Spot(LEFT, WALL, (2.13, -.345), -62, -14, .33, .050, .18, 60, 1, 1.05)]
 EARS_CLEAR = [EARS[0], Spot(LEFT, WALL, (2.15, -.36), -3, -22, .33, .050, .18, -50, 1, 1.05, 16)]
-SPOTS = dict(sleep=EARS + NEAR + FAR + SHOULDER, turned=EARS + NEAR + FAR + SHOULDER, tablet=EARS_CLEAR + NEAR + CLEAR)
+SPOTS = dict(sleep=EARS + NEAR + FAR + SHOULDER, turned=EARS_CLEAR + NEAR + CLEAR, tablet=EARS_CLEAR + NEAR + CLEAR)
 
 # 搭过肩膀的几绺要垫在这些东西上面。编号是人物模型里原来的。
 BODY = ('02', '05', '06', '08', '19', '21', '23', '24', '25', '31', '33', '34', '颈部', '前襟')
@@ -111,7 +111,7 @@ class Scene:
 
 
 def surface(scenes, empty):
-    """画室里托住头发的床面，每格四个高度：平躺着压下去的，翻过头压下去的，没人压的，没人压又连折着的被子一起算的。
+    """画室里托住头发的床面，每格四个高度：平躺着压下去的，侧着头压下去的，没人压的，没人压又连折着的被子一起算的。
 
     后两样把陡的边垫成坡。返回存成十六位整数的高度，满格一米，和格子从哪起。
     """

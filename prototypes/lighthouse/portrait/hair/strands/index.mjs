@@ -1,6 +1,6 @@
 // 坐下、躺下以后换上的长发。平时那副骨架十一列共用一张皮，枕在枕头上会把每束拧成硬片。这里另有一副：每绺顺着纹路拆成两三缕，
 // 每缕是一条线，线上十几个点，发面跟着线弯。站着时这些点照平时的样子摆，看不出换过。
-// 躺下时一个一个落到铺好的位置，起身时从发根开始离开。铺好的样子有三种：平躺，睡着时往屋里翻过一点头，仰着看平板。
+// 躺下时一个一个落到铺好的位置，起身时从发根开始离开。铺好的样子有三种：平躺，朝屋里侧着睡，仰着看平板。
 // 由 build/ 照枕头、床单、被子的真实形状算好，存在模型里。坐在飘窗上没有铺好的样子，只让开靠垫、窗子和坐垫，见 window.mjs。
 import * as T from 'three'
 import {around,bedding,nook as bay} from './surfaces.mjs'
@@ -13,7 +13,7 @@ const {smoothstep:smooth,clamp}=T.MathUtils
 // 往后靠到几成时开始落下、落好，前两个数是发根，后两个是发梢。起身倒着来，发根先离开。
 const DOWN=[0,.6,.3,1],UP=[.35,1,0,.75]
 // 发根、发梢各用这么多秒跟上。
-const LATE=[.02,.12]
+const LATE=[.02,.17]
 // 耳下两绺和里层在发根落下这么多以前缩进去。
 const TUCK=.35
 // 往后靠到几成之间把头压实，换成躺着的画法，把外面那一层翻过来。
@@ -23,9 +23,9 @@ const AWAKE=[.1,1]
 // 半路上往外侧、往上、往床头各鼓出这么多米，不从她身子底下抄近路。依次是躺下、起身、搭过肩膀的。
 const ROUND_IN=[.12,0,-.08],ROUND_OUT=[.04,0,0],ROUND_OVER=[.16,.05,0]
 // 半路上最短缩到原来的几成，离布面至少多远，来回调几遍。
-const SLACK=.85,CLEAR=.006,PASSES=8
+const SLACK=.75,CLEAR=.006,PASSES=8
 // 除了跟着她走，每秒最多自己挪这么多米，绕着自己拧这么多弧度。
-const RUSH=2.2,SPIN=9
+const RUSH=1.8,SPIN=9
 // 离平时那一副不到这么远，就算合上了。
 const CLOSE=.004
 
@@ -91,7 +91,7 @@ export function createStrands({meshes,materials,joints,bed,nook,skeleton,parent}
         if(!w)continue
         const i=3*j,o=4*j,s=w*(1-laid[o+3]),x=laid[o],y=laid[o+1],z=laid[o+2],a=side[o],b=side[o+1],c=side[o+2]
         roll[j]+=w*side[o+3]
-        L[i]+=w*x;L[i+1]+=w*y;L[i+2]+=w*z;La[i]+=w*a;La[i+1]+=w*b;La[i+2]+=w*c
+        L[i]+=w*x;L[i+1]+=w*(y+laid[o+3]*surfaces.bed.rise(x,z));L[i+2]+=w*z;La[i]+=w*a;La[i+1]+=w*b;La[i+2]+=w*c
         if(!s)continue
         for(let r=0;r<3;r++){
           L[i+r]+=s*(e[r]*x+e[4+r]*y+e[8+r]*z+e[12+r]-laid[o+r])
@@ -215,13 +215,15 @@ export function createStrands({meshes,materials,joints,bed,nook,skeleton,parent}
   // 从发根到发梢 x 处落下几成。
   const fall=([root,rooted,tip,tipped],recline,x)=>smooth(recline,root+(tip-root)*x,rooted+(tipped-rooted)*x)
   let rested=false
-  // recline 往后靠到几成，out 是正在起身，awake 醒了几成，turn 往屋里翻过几成，view 仰着看平板几成。返回画法换过去几成。
-  function abed({recline=0,out=0,awake=0,turn=0,view=0,cover,support},fresh,dt){
+  // recline 往后靠到几成，out 是正在起身，awake 醒了几成，turn 往屋里翻过几成，behind 是翻过身了，view 仰着看平板几成。返回画法换过去几成。
+  function abed({recline=0,out=0,awake=0,turn=0,behind=false,view=0,cover,support},fresh,dt){
     const turned=clamp(turn,0,1),viewed=clamp(view,0,1),off=out&&smooth(awake,...AWAKE)
     for(let c=0;c<chains;c++){
-      const v=ways[c].quilt?viewed+(1-viewed)*off:viewed,t=turned*(1-v)
-      share[3*c]=1-v-t;share[3*c+1]=t;share[3*c+2]=v
+      // 侧着的时候搭在肩上的几缕滑到身后，再翻回来就留在枕头外侧，和看平板时一样，不会自己爬回胸前。
+      const over=ways[c].quilt,v=over?viewed+(1-viewed)*off:viewed,t=turned*(1-v),flat=1-v-t,aside=over&&behind?flat:0
+      share[3*c]=flat-aside;share[3*c+1]=t;share[3*c+2]=v+aside
     }
+    surfaces.bed.rest(support.nest)
     surfaces.bed.pressed.set(smooth(recline,...SINK)*(support.load??1),turned,1-smooth(cover?.weight||0,0,.25))
     for(let j=0;j<n;j++){
       const x=(j%rows)/(rows-1),to=fall(DOWN,recline,x)*(1-out)+fall(UP,recline,x)*out

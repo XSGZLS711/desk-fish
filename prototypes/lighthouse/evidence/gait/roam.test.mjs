@@ -7,6 +7,7 @@ import {layout} from '../../layout.mjs'
 import {floorY,planWalk} from '../../navigation.mjs'
 const {createMotion}=await import('../../motion/index.mjs')
 const {dressBed}=await import('../../motion/studio/linens.mjs')
+const {quiltSheet}=await import('../../motion/studio/quilt.mjs')
 const {surface,hit}=await import('../../motion/life/readproof/mesh.mjs')
 const {ramble}=await import('../../activity/roam.mjs')
 const {createSocial}=await import('@desk/room3d/social.mjs')
@@ -134,29 +135,31 @@ for(const [site,label] of [['window','坐在飘窗'],['bed','躺在床上']])tes
   })
   const off=slip.map((g,i)=>g[0].distanceTo(usual[i]))
   console.log(site,'几秒拿稳',ready.toFixed(2),'手臂最直',stretch.toFixed(2),'握点挪动 mm',slip.map(g=>(spread(g)*1000).toFixed(1)).join('/'),'比站着时低 mm',off.map(x=>(x*1000).toFixed(0)).join('/'),'查了几格',checked)
-  assert.ok(ready<9)
+  // 上床、上飘窗都要先脱鞋。
+  assert.ok(ready<11)
   assert.ok(stretch<.94,'手臂绷直了，够不着平板')
   assert.ok(Math.max(...slip.map(spread))<.002,'手没有握在边框上')
 })
 
 test('躺着看困了，两手搂着平板就地睡着，被子还盖在腰上，叫醒了抱着它起来',async()=>{
-  const spot=layout.spots.bed,her=await enter(spot),nap=12,wake=20
+  const spot=layout.spots.bed,her=await enter(spot),nap=14,wake=22
   const sleep={...video,site:'bed',activity:'sleep'}
   const names=['Hips','Head','HandL','HandR','ForearmL','ForearmR','FootL','FootR'],drift=gauge(her,names),pad=gauge(her,['Tablet'])
   const gesture=seat('bed'),held=[[],[]],phases=new Set()
-  let cover=null
-  her.run(wake+10,time=>{
+  let blanket=null
+  her.run(wake+12,time=>{
     if(time>=nap&&gesture.variant)Object.assign(gesture,{variant:null,job:sleep})
     if(time>=wake)gesture.until??=time
     return {target:time<wake?spot:null,gesture:time>=wake+.42?null:gesture}
   },(state,time)=>{
     assert.ok(her.pad.visible)
     if(time>nap-.1){drift.step(time);pad.step(time)}
-    if(time>nap-.1&&time<nap)cover={...state.cover}
+    if(time>nap-.1&&time<nap)blanket=quiltSheet({...state.cover,breath:0})
     if(time>nap+3&&time<wake) {
       phases.add(state.phase)
       her.grips().forEach((p,i)=>held[i].push(p))
-      for(const k of ['weight','peel','low'])assert.ok(Math.abs((state.cover[k]??0)-(cover[k]??0))<1e-6,'睡着以后被子不该动 '+k)
+      // 除了跟着呼吸起伏，被子上的每一点都在原处。
+      assert.ok(quiltSheet({...state.cover,breath:0}).every((v,i)=>Math.abs(v-blanket[i])<1e-6),'睡着以后被子不该动')
     }
   })
   console.log('睡着到起身 关节最快 m/s',drift.peak.speed.toFixed(2),'最大加速度 m/s²',drift.peak.force.toFixed(0),drift.peak.where,
@@ -171,13 +174,13 @@ test('躺着看困了，两手搂着平板就地睡着，被子还盖在腰上�
 })
 
 // 秒数对应走到一半坐下、正举起平板、正在看、躺下时被叫走。
-for(const [site,cuts] of [['window',[3.2,5.5,5.75,9]],['bed',[5,7.8,8,12]]])test('在 '+site+' 看视频，什么时候叫都能抱着平板站起来，关节和平板不跳',async()=>{
+for(const [site,cuts] of [['window',[3.2,4.6,5.5,7.7,11]],['bed',[4.6,7,8.6,9.9,14]]])test('在 '+site+' 看视频，什么时候叫都能抱着平板站起来，关节和平板不跳',async()=>{
   const spot=layout.spots[site]
   for(const cut of cuts) {
     const her=await enter(spot),gesture=seat(site),pad=gauge(her,['Tablet'])
     const joints=gauge(her,['Hips','Head','HandL','HandR','ForearmL','ForearmR','FootL','FootR'])
     let free=null
-    her.run(cut+10.5,time=>{
+    her.run(cut+12.5,time=>{
       if(time>=cut)gesture.until??=time
       return {target:time<cut?spot:null,gesture:time>=cut+.42?null:gesture}
     },(state,time)=>{

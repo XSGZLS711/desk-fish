@@ -260,6 +260,7 @@ DOME = .45                      # 整绺中间拱起来多少
 SINK = .55                      # 往底下的头发里陷进去自己高度的几成，和站着时一样连成一片
 PILE = .05                      # 底下叠得再厚，也只抬高这么多
 RIDE = .02                      # 底下的要从中间冒出来时，最多整条再抬高这么多
+SPAN = .05                      # 从头底下出来的那一截，最多再抬高这么多
 CLIMB = .3                      # 梢头往上爬最多这么陡
 
 
@@ -309,6 +310,13 @@ def settle(head, cloth, spot, strand, route):
     pressed = lift(head.carry(strand.rest), cloth.base, .002)
     flat = pressed * (1 - share)[:, None, None] + free * share[:, None, None]
     flat = np.where((share > .02)[:, None, None], lift(flat, cloth.clear, .001), lift(flat, cloth.base, .001))
+    # 从头底下出来的那一截也要骑在先铺的上面，不然先铺的会从中间穿出来。
+    x, y, z = (flat[:, 1:FRONT - 1, i] for i in range(3))
+    pile = cloth.look(cloth.top, x, z)
+    short = np.clip(np.where(pile - cloth.look(cloth.base, x, z) > .0015, pile + .0010 - y, 0).max(1), 0, SPAN)
+    short = np.maximum(short, blur(maximum_filter1d(short, 3, mode='nearest'), 1.1)) * smooth(share, .2, .5)
+    flat[..., 1] += short[:, None]
+    free[..., 1] += (short / np.maximum(share, .2))[:, None]
     return Laid(route, free, flat, None, share, along, half)
 
 

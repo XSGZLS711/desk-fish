@@ -26,14 +26,14 @@ export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
   const outward=new Float32Array(chains),swing=new Float32Array(chains),spot=[0,0,0]
   // 从 D 里第 p 点起，顺着床面朝 (ux,uz) 走 l 这么长，写进 spot。到床沿就翻下去，翻过以后越来越往下垂，不再听原来朝哪。
   function crawl(p,ux,uz,l){
-    const x=D[p],y=D[p+1],z=D[p+2],brim=top(EDGE,z,true)+GAP
+    const x=D[p],y=D[p+1],z=D[p+2],brim=top(EDGE,z,'loose')+GAP
     let down,Z=z
     if(x>=EDGE){
       const out=ux<0?(EDGE-x)/ux:Infinity
       // 顺着坡走，长短按坡面量。
-      let run=0,short=(top(x,z,true)+GAP-y)**2-l*l
+      let run=0,short=(top(x,z,'loose')+GAP-y)**2-l*l
       for(let t=1;t<=6&&short<0;t++){
-        const next=l*t/6,over=next*next+(top(max(EDGE,x+ux*next),z+uz*next,true)+GAP-y)**2-l*l
+        const next=l*t/6,over=next*next+(top(max(EDGE,x+ux*next),z+uz*next,'loose')+GAP-y)**2-l*l
         run=over<0?next:next-l/6*over/(over-short);short=over
       }
       if(run<=out){
@@ -47,7 +47,7 @@ export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
           a=max(.1,(spot[0]-x)/(run||1));b=(spot[2]-z)/(run||1)
           const long=hypot(a,b);a/=long;b/=long
         }
-        spot[1]=run?top(spot[0],spot[2],true)+GAP:y-l
+        spot[1]=run?top(spot[0],spot[2],'loose')+GAP:y-l
         return
       }
       down=run-out
@@ -57,7 +57,7 @@ export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
       const g=smooth(at,0,BRIM),a=g-ux*(1-g),b=uz*(1-g),far=sqrt(max(0,l*l-max(0,y-rim)**2))/(hypot(a,b)||1)
       down=at+a*far;Z+=b*far
       if(!far){spot[0]=x;spot[1]=y-l;spot[2]=z;return}
-      if(down<0){spot[0]=EDGE-down;spot[2]=Z;spot[1]=top(spot[0],Z,true)+GAP;return}
+      if(down<0){spot[0]=EDGE-down;spot[2]=Z;spot[1]=top(spot[0],Z,'loose')+GAP;return}
     }
     const turn=min(down,BRIM)/ROUND
     spot[0]=EDGE-(ROUND+GAP)*sin(turn);spot[1]=brim-ROUND*(1-cos(turn))-max(0,down-BRIM);spot[2]=Z
@@ -67,7 +67,7 @@ export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
     const o=3*c*rows,e=o+3*(rows-1),a=o+12
     let x=S[e],z=S[e+2],above=-1
     for(let i=o;i<=e;i+=3){
-      const deep=top(max(S[i],EDGE),S[i+2],true)+GAP-S[i+1]
+      const deep=top(max(S[i],EDGE),S[i+2],'loose')+GAP-S[i+1]
       if(deep>0){
         const f=i>o?above/(above-deep):0
         x=i>o?S[i-3]+(S[i]-S[i-3])*f:S[i];z=i>o?S[i-1]+(S[i+2]-S[i-1])*f:S[i+2]
@@ -127,7 +127,7 @@ export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
       touch[o]=0
       for(let j=o+1;j<o+rows;j++){
         const i=3*j,p=i-3,x=S[i]-S[p],y=S[i+1]-S[p+1],z=S[i+2]-S[p+2],l=hypot(x,y,z)
-        const X=D[p]+x,Y=D[p+1]+y,Z=D[p+2]+z,deep=top(max(X,EDGE),Z,true)+GAP-Y,inside=smooth(X,SIDE,EDGE)
+        const X=D[p]+x,Y=D[p+1]+y,Z=D[p+2]+z,deep=top(max(X,EDGE),Z,'loose')+GAP-Y,inside=smooth(X,SIDE,EDGE)
         if(deep>0&&above>=0)landing[c]+=(j-o-1+above/(above+deep)-landing[c])*inside
         above=deep>0?-1:above<0?above:-deep
         const want=smooth(deep,...PRESS)*inside
