@@ -278,9 +278,11 @@ test('小动作各有各的样子，一看就知道在做什么', () => {
   assert.ok(sole('R').low > .1 && sole('L').flat, '先提右脚')
   small('foot', 3.2)
   assert.ok(sole('L').low > .1 && sole('R').low < .01, '再提左脚')
-  // 叉腰：左手搭在腰后，手肘往外支着，右手照样垂着。
+  // 叉腰：左手搭在腰带左边，比肩膀低一截、比垂着时高一截，手肘往外支着，右手照样垂着。
   small('akimbo', 4.8)
-  assert.ok(point('HandL').z < point('Hips').z && point('ForearmL').x > point('HandL').x && Math.abs(point('HandR').y - hanging[1].y) < .25, '没有叉着腰')
+  const waist = part('Hips').worldToLocal(point('HandL'))
+  assert.ok(waist.x > .75 && waist.x < .95 && waist.y > .4 && waist.y < .65 && Math.abs(waist.z) < .3, `手没有搭在腰上 ${waist.toArray()}`)
+  assert.ok(point('ForearmL').x > point('HandL').x + .2 && Math.abs(point('HandR').y - hanging[1].y) < .25, '没有叉着腰')
   // 理头发：手先到鬓角边上，再顺着头发往下捋到肩边，一直在脸的右边。
   const beside = t => { small('tidy', t); return part('Head').worldToLocal(point('HandR')) }
   const [above, below] = [beside(1.2), beside(3.1)]

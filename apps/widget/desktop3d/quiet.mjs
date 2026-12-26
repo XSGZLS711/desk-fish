@@ -161,6 +161,8 @@ const shoulder = { L: point(.622, -.025, .49), R: point(-.622, -.025, .49) }
 // 真人的手垂在大腿边，她的手被裙子撑着，往外、往前多出来这么一截，按左手写。
 // 裙子是圆的，转身时这一截留在原处，只有其余的跟着胸口转，两手才和真人一样只荡开一点。
 const propped = { L: [.49, .26], R: [.5, .29] }
+// 叉腰时手腕搭在腰带的哪里，用建模时站着的坐标，按左手写。takes.mjs 里那一段的手也是照这里走过来的。
+const belt = [.86, -.612, .632]
 
 // 手掌转多少写成转轴乘角度。几样加在一起，或者按比例收回去，都沿着同一条路，不会中途翻面。
 function turning(axis) {
@@ -261,6 +263,9 @@ export function quietArms(p, { head, chin, torso, chest, joint, hips, skirt }, h
       const to = from('wrist'), line = to.clone().normalize(), elbow = from('elbow')
       pole.lerp(elbow.addScaledVector(line, -elbow.dot(line)).normalize().applyQuaternion(about).applyQuaternion(torso.clone().invert()), raise)
       wrist.lerp(to.applyQuaternion(about).add(joint[side]), raise)
+      // 手搭稳以后跟着胯走。喘气时只有胸口和胳膊肘起伏，手不在腰带上滑。
+      const on = (p['waist' + side] ?? 0) * raise
+      if (on) wrist.lerp(skirt(side, point(sign * belt[0], belt[1], belt[2])), on)
     }
     const trailing = new Quaternion().setFromEuler(new Euler(-.9 * drift.z, 0, .9 * drift.x))
     palm.premultiply(torso.clone().slerp(about.clone().multiply(trailing), loose))
