@@ -231,7 +231,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 { "ok": true, "plans": [ { "id": "...", "status": "pending", "created_at": "...", "brief": "...", "projects": [ { "name": "...", "repo": "...", "kind": "skill", "recommend": true, "...": "..." } ] } ] }
 ```
 
-`$DESK_FISH_HOME/plans/*.json` 原样返回（全字段，格式见 `tools/claude-task.mjs`），排除 `status: "dropped"`，按 `created_at` 倒序。
+`$DESK_FISH_HOME/plans/*.json` 原样返回（全字段，格式见 `tools/claude-task.mjs`），排除 `status: "dropped"`，按 `created_at` 倒序。挂件从这里读每份方案是什么、占多大、要自己装时怎么装（[怎么问你](widget.md#她有事等你)）。
 目录不存在 → `[]`；单个文件损坏或没有 `id` → 跳过。
 
 ## `GET /desk-fish/chat?limit=5`

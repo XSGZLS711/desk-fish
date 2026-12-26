@@ -4,7 +4,7 @@
 
 挂件分两块：**挂件 = 紧凑版的她**（250×310 透明置顶小窗，只有人物、状态、气泡、说话），**房间 = [灯塔画室](jiujiu-room3d.md)**（点身体打开一个普通窗口，她在灯塔里走动、写译稿、看手机，见下文「房间」）。两边共用主进程推的状态。
 
-挂件只有紧凑模式。挂件窗口的位置、房间窗口的大小位置、庆祝过的等级和称号、你已经知道的方案、房间音效开关、还没报给桥的互动保存在 `~/.desk-fish/widget.json`（`{ x, y, room: { x, y, width, height }, growth: { level, titles }, readPlans?: [id], sound: { enabled }, interact?: { poke: 3, … } }`，`growth` 见下文「养成状态条」，`readPlans` 见「她有事等你」，`sound` / `interact` 见「戳她、灯和笔记本」）。
+挂件只有紧凑模式。挂件窗口的位置、房间窗口的大小位置、庆祝过的等级和称号、你答过的方案、房间音效开关、还没报给桥的互动保存在 `~/.desk-fish/widget.json`（`{ x, y, room: { x, y, width, height }, growth: { level, titles }, readPlans?: [id], sound: { enabled }, interact?: { poke: 3, … } }`，`growth` 见下文「养成状态条」，`readPlans` 见「她有事等你」，`sound` / `interact` 见「戳她、灯和笔记本」）。
 旧版本还在里面写过 `mode`（紧凑、SVG 小屋、壁纸三种模式）和 `appearance`（换回 2D 原画）。读到什么值都不管，下次保存时不再写；只有 `{ x, y }` 的更老的文件照样能读。
 
 气泡、角标、断线插头是盖在三维画面上的 HTML 和内联 SVG（矢量图）。zzz、星星这些漫画符号画在三维画面里。没有远程图片或新增依赖。
@@ -163,7 +163,7 @@ npx electron . --translate=/path/a.pdf --skip-translation
 新增的 IPC（进程间通信）接口为：
 
 - 主 → 渲染：`fish:chat-incoming` / `onChatIncoming(cb)`、`fish:chat-reply` / `onChatReply(cb)`、`fish:open-chat` / `onOpenChat(cb)`、`fish:pointer` / `onPointer(cb)` 鼠标在窗口里的位置 `{ x, y }`，窗口外面也算，看不见时是 `null`。订阅均可取消。
-- 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:open-room` / `openRoom()` 打开房间窗口；`fish:room-config` / `roomConfig()` 返回 `{ packaged, has3d }`（是不是打包版、有没有房间模型）；`room:ready` / `roomReady()` 房间页的握手；`room:interact` / `interact(kind)` 房间里的一次互动（主进程去抖后上报桥插件）；`fish:answer` / `answer(go)` 点了她等你的那句话，`true` 是按钮，`false` 是「知道了」。
+- 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:open-room` / `openRoom()` 打开房间窗口；`fish:room-config` / `roomConfig()` 返回 `{ packaged, has3d }`（是不是打包版、有没有房间模型）；`room:ready` / `roomReady()` 房间页的握手；`room:interact` / `interact(kind)` 房间里的一次互动（主进程去抖后上报桥插件）；`fish:answer` / `answer(id, button)` 点了她等你的哪件事的第几个按钮。
 - 主 → 房间页：`room:activity` / `onRoomActivity(cb)` 当前活动（只有状态、阶段和编号）；`fish:life` / `onLife(cb)` 作息；`fish:growth` / `onGrowth(cb)` 成长；`fish:room-sound` / `onRoomSound(cb)` 音效开关 `{ enabled }`。
 
 原有的 `fish:state`、`fish:bubble`、`fish:progress`、`fish:translate-done`（只有房间页用）、打开 DSH、放 PDF、菜单、调试和拖动接口保留。状态仍由调试锁定 > 本地翻译临时状态 > 桥轮询结果决定。
@@ -201,7 +201,7 @@ npx electron . --translate=/path/a.pdf --skip-translation
 - **表情**：上表。只用现有的表情和画面。她在干活就不显示睡觉（半夜被老大私信叫醒回话也算醒着）；回合一结束（`idle`）或 live 过期，`sleep` 照旧。
 - **气泡**：`detail`，只在 watching / drawing / researching / posting / error 时弹（「在看 BV1o1xC6DEAa」「在画：趴在书桌上睡着」「在调研：帮我装个 PDF 技能」），thinking / working 太碎不弹，replying 交给看手机和回复气泡，waiting 说的是下一节那句。10 分钟内弹过的同一句不再弹（主进程记最近 8 句）；看手机时不插 live 的气泡（这次压下去的也算弹过了，免得过后补一句旧的）。
 - **日志的 note**：live 用着的时候不弹，主进程也先不记它看过；她忙完（`idle`）再弹收工那句。
-- **托盘**：状态行下面多一句「现在：在看 BV1o1xC6DEAa」（没有 detail 就是「在想事情」这类）。她有事等你时换成那句话，点它和点按钮一样。
+- **托盘**：状态行下面多一句「现在：在看 BV1o1xC6DEAa」（没有 detail 就是「在想事情」这类）。等你批准、回答时换成那句话，点它和点按钮一样。有方案待确认时再多一行「待确认的方案」，每份下面是气泡上那几个按钮。
 - **房间**：live 并进 `fish:life` 推给房间页，用来判断她醒没醒，也给笔记本屏幕提供文字（见「她的作息」）。
 - 旧桥插件没有 `live`、订阅不上（status 里没有这个字段）时一切照旧。
 
@@ -213,15 +213,24 @@ npx electron . --translate=/path/a.pdf --skip-translation
 |---|---|---|
 | DSH 停下来等你批准 | 老大，我想给你回话，等你点头～ | 去 DSH 点「允许一次」 |
 | 她在 DSH 里问了问题 | 老大，有件事想问你～ | 去 DSH 回答我 |
-| 有方案等你说装不装 | 「装个番茄钟提醒」我查好啦，装不装听你的～ | 回我「装」或「不装」，点了打开输入框 |
+| 有方案等你说装不装 | 「CyberChef」查好啦，要装吗？占 Windows 1.6 GB | 装、不装、先放着 |
+| 方案里是插件、MCP 这类 | 「claude-mem」查好啦，要你自己装～Claude Code 的持久记忆插件 | 复制步骤、不装、先放着 |
+| 查完没有值得装的 | 「python-audio-separator」查过啦，没有值得装的～ | 知道了 |
 
 - **想做什么**照 `live.want` 说（「改 日记.md」「去网上查：番茄钟」）。旧桥没有这个字段，就照工具名说一句笼统的，比如「改一个文件」。
 - **等你批准、回答**：气泡一直挂着，直到你在 DSH 里点了。她的回复或别的话插进来，说完再换回这句。按钮打开 DSH 的网页，气泡接着告诉你找左边标着「待审批」或「待回答」的那个会话。网页要登录过才打得开，打不开就去 Windows 的 DSH 窗口里点。挂件自己不能替你批准。
-- **方案**：醒着时说一遍，12 秒后收起，留着「!」。点过那句话就算你知道了，「!」不再为它亮，菜单里还写着有几个待确认。换了新方案再说。
-- 点气泡上的字是「知道了」，先收起来；点「!」再说一遍。
-- 气泡挂着时「!」收起来，她缩小到 82%，两行字也挡不住呆毛。
+- **方案**一次只问一份，新的先问，答完再问下一份。
+  - 醒着时自己说一遍，12 秒后收起，留着「!」。点「!」再说，留一分钟。鼠标停在气泡上时不收，写给你的完整总结在悬停提示里。
+  - 点「装」或「不装」，她收到的是「装，方案 20261108-4546」，照人设里的规矩去办，结果由她自己回。名字是从网上查来的，不放进去，免得她当成你说的话。没送到会说为什么，「!」还亮着。
+  - 一份里推荐了几样就一起说，按钮是「都装」，只想装其中一样就打字告诉她。插件和 MCP `claude-task` 不动手装，只写了步骤，所以按钮是「复制步骤」，整段放进剪贴板，贴给 Claude Code 照着装。两种凑在一份里时，点「都装」，她装她能装的，剩下的步骤一起放进剪贴板。
+  - 没有值得装的，点「知道了」她收到的是「不装，方案 …」，把那份划掉。
+  - 点「先放着」就不再问，菜单「待确认的方案」里随时能答。答过和先放着的记在 `readPlans`。
+  - 是什么、占多大、怎么装要从 `GET /desk-fish/plans` 读，来了新方案才读一次。没读到就先只说名字，英文的说明不念。
+- 点气泡上的字只是收起来，「!」留着，点它再说一遍。
+- 刚换上的话半秒内点了不算，免得连点两下，第二下替下一份作了答。
+- 气泡挂着时「!」收起来，她缩到刚好站在气泡下面（最大 82%），字再多也挡不住呆毛。
 - 等你批准时她托腮摊手问一遍，约 8 秒，然后照平常站 20 到 40 秒再问，不会一直招手。
-- 房间里也挂着批准和提问那两句，方案只在桌面上说，输入框在那边。
+- 房间里也挂着批准和提问那两句，方案只在桌面上问。
 
 优先级：调试菜单锁定的状态 > 主进程临时状态（translate / happy / 短暂 idle）> 轮询结果。锁定时房间页也只跟锁定的状态走（`fish:life` 推 `null`，不然作息会压过它：白天锁成 sleep 她还醒着）；恢复自动时把作息推回去（2026-11-10）。`offline` 的原因（例如 `HTTP 404（桥插件没装？）`、
 `连不上 127.0.0.1:57544（转发没开？）`）显示在托盘状态行和悬停提示里；睡觉时还会显示 `night.nextWakeText`。

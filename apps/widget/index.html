@@ -11,13 +11,13 @@
 </head>
 <body>
   <form id="chat-form" hidden><label class="sr-only" for="chat-input">给啾啾留言</label><input id="chat-input" maxlength="2000" placeholder="跟啾啾说句话…" autocomplete="off"><button type="submit">发送</button><button id="chat-close" type="button" aria-label="关闭输入框">×</button></form>
-  <div id="bubble" role="status" aria-live="polite"><span class="text"></span><button type="button" class="go" hidden></button></div>
+  <div id="bubble" role="status" aria-live="polite"><span class="text"></span><button type="button" class="go" hidden></button><button type="button" class="go" hidden></button><button type="button" class="go" hidden></button></div>
   <div id="fish" title="摸摸头 · 点身体打开房间 · 拖我挪位置 · 拖入 PDF 翻译">
     <canvas id="still" aria-hidden="true"></canvas>
     <canvas id="desk" role="img" aria-label="啾啾。轻点头部互动，点身体打开房间。"></canvas>
     <p id="stuck" hidden>三维画面没打开，过一会儿再试</p>
     <svg id="overlay" viewBox="0 0 240 270" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <g class="badge"><title>她有事跟你说，点一下</title><circle cx="121" cy="21" r="10"/><text x="121" y="26">!</text></g>
+      <g class="badge"><title>她有事跟你说，点一下</title><circle cx="167" cy="12" r="10"/><text x="167" y="17">!</text></g>
       <g class="unplugged" transform="translate(48 71)"><circle class="ring" r="14"/><path class="plug" d="M-11 -3 H-7 V-6 H-3 V6 H-7 V3 H-11 M11 -3 H7 V-6 H4 V6 H7 V3 H11"/><path class="disconnect" d="M1 -9 L-2 -2 L2 2 L-1 9"/></g>
     </svg>
   </div>
