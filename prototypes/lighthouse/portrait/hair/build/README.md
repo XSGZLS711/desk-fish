@@ -54,7 +54,7 @@ python3 -m venv "$HOME/hair-tools"
 | [scenes.mjs](scenes.mjs) | 让她真的躺下、坐到飘窗上，记下停稳时头在哪，枕头、床单、被子、靠垫是什么形状 |
 | [relief.py](relief.py) | 从这些形状量出高低图，陡边垫成坡 |
 | [lay.py](lay.py) | 照高低图铺头发：长短不变，先铺的压在下面，后铺的骑在上面 |
-| [lying.py](lying.py) | 三种躺姿各铺一遍：平躺，睡着时翻过一点头，仰着看平板 |
+| [lying.py](lying.py) | 三种躺姿各铺一遍：平躺，朝屋里侧着睡，仰着看平板 |
 | [strands.py](strands.py) | 给每缕取一条线，记下发面离线多远，站着一份，三种躺姿各一份 |
 
 读写 GLB 借用[手的脚本](../../../../../docs/blender/tripo/hands/build/glb.py)。

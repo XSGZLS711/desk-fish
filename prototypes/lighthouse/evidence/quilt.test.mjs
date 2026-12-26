@@ -8,26 +8,13 @@ import {floorY,planWalk} from '../navigation.mjs'
 const {createMotion}=await import('../motion/index.mjs')
 const {dressBed}=await import('../motion/studio/linens.mjs')
 const {surface}=await import('../motion/life/readproof/mesh.mjs')
+const {reach}=await import('./probe.mjs')
+const {bedVisit}=await import('../motion/life/bed.mjs')
+const {whole}=await import('../motion/life/rest.mjs')
+const {SETTLE,firstTime,passes,turns}=await import('../motion/life/asleep.mjs')
 const V=(...a)=>new T.Vector3(...a),hz=60,up=V(0,1,0),down=V(0,-1,0)
 // 从屋里斜着往下看床，站着的人就是这么看的。
 const viewer=V(-.55,.8,.2).normalize()
-const ray=new T.Ray(),spot=V()
-
-// 从 p 往 d 看，far 米以内最先碰到的布离多远。没碰到是 Infinity。
-function reach(surfaces,p,d,far){
-  ray.origin.copy(p);ray.direction.copy(d)
-  let best=Infinity
-  const seek=node=>{
-    if(!ray.intersectsBox(node.b))return
-    if(!node.ts){seek(node.l);seek(node.r);return}
-    for(const t of node.ts)if(ray.intersectTriangle(t.a,t.b0,t.c,false,spot)){
-      const k=spot.distanceTo(p)
-      if(k>.0005&&k<far&&k<best)best=k
-    }
-  }
-  for(const s of surfaces)seek(s.root)
-  return best
-}
 
 async function enter(gesture,things){
   const model=await glb('docs/blender/tripo/standing/jiujiu-h35.glb'),{scene:bed}=await glb(new URL('../studio/models/bed.glb',import.meta.url))
@@ -38,7 +25,7 @@ async function enter(gesture,things){
   actor.root.updateMatrixWorld(true)
   actor.root.traverse(o=>{if(o.isSkinnedMesh)skins.push(o)})
   const pick=pattern=>skins.filter(o=>pattern.test(o.name)).map(o=>surface(o,o.name))
-  const apron=pick(/^06__|小兜$/),skirt=pick(/^(02|05|24)__/),legs=pick(/^1[02]__/),feet=pick(/^(2[0189]|32)__/),front=pick(/^25__/),bow=pick(/^23__/),body=[...apron,...skirt,...legs,...feet,...front,...bow]
+  const apron=pick(/^06__|小兜$/),skirt=pick(/^(02|05|24)__/),legs=pick(/^1[02]__/),feet=pick(/^(2[089]|32)__/),sleeve=pick(/^21__/),front=pick(/^25__/),bow=pick(/^23__/),body=[...apron,...skirt,...legs,...feet,...sleeve,...front,...bow]
   const quilt=['Turn','Top'].map(k=>surface(bed.getObjectByName('bed_Fold_'+k),k)),sheet=surface(bed.getObjectByName('bed_FittedSheet'),'床单'),at=name=>actor.root.getObjectByName(name).getWorldPosition(V())
   // 站着时从正面看得见的那些点，躺下以后也该看得见。
   const facing=V(Math.sin(layout.spots.bed.yaw),.2,Math.cos(layout.spots.bed.yaw)).normalize()
@@ -57,14 +44,15 @@ async function enter(gesture,things){
   }
   return {
     step(time,order){return state=actor.update({time,things,gesture,...order})},
-    look(){
+    // 翻身时右胳膊从被窝里抽出来、又收回去，袖子要从被头底下转到上面，那时候不算它（arm 是 false）。
+    look(arm=true){
       dress({pose:state})
       bed.updateMatrixWorld(true)
       actor.root.updateMatrixWorld(true)
       for(const s of [...body,...quilt,sheet])s.refresh()
       // 被子穿过去：这一点上面没有被子，紧挨着下面却有。
       let through=0
-      if(state.cover.weight>.2)for(const s of [...apron,...skirt,...legs,...feet])for(let i=0;i<s.vs.length;i+=5){
+      if(state.cover.weight>.2)for(const s of [...apron,...skirt,...legs,...feet,...(arm?sleeve:[])])for(let i=0;i<s.vs.length;i+=5){
         const under=reach(quilt,s.vs[i],down,.12)
         if(under<Infinity&&under>through&&reach(quilt,s.vs[i],up,.3)===Infinity)through=under
       }
@@ -107,4 +95,28 @@ for(const [label,extra,things] of [
   assert.ok(worst.torn<.03,at('torn')+'领结陷进衬衫里')
   assert.ok(worst.through<.006,at('through')+'被子从她身上穿过去')
   assert.ok(worst.sunk<.03,at('sunk')+'裙边陷进床单')
+})
+
+test('睡着以后翻身，从仰着翻到侧着、摊开、再收回来，衣服都是整片的，被子不从身上穿过，裙边不陷进床单',async()=>{
+  const things={tablet:'desk',phone:'pocket'},gesture={name:'bed',at:0,hold:true},her=await enter(gesture,things),asleep=whole(bedVisit),worst={},most=(k,x,at)=>{if(!(worst[k]?.x>=x))worst[k]={x,at}}
+  let time=0,checked=0
+  const walk=to=>{while(time<to)her.step(time+=1/hz,{target:layout.spots.bed})}
+  walk(asleep+1)
+  for(const pass of turns){
+    const go=asleep+firstTime(pass),{long}=passes[pass]
+    // 两次翻身中间的几十秒直接跳过去。
+    time=go-1.5
+    walk(go)
+    for(let t=0;t<=long+SETTLE+.05;t+=.1){
+      walk(go+t)
+      const seen=her.look(false)
+      checked++
+      for(const k of ['bare','through','sunk'])most(k,seen[k],pass+' 第 '+t.toFixed(1)+' 秒')
+    }
+  }
+  const {bare,through,sunk}=worst
+  console.log('翻身时围裙被腿盖住 %',(100*bare.x).toFixed(1),bare.at,'衣服和脚高出被子 mm',(1000*through.x).toFixed(1),through.at,'裙边陷进床单 %',(100*sunk.x).toFixed(1),sunk.at,'量了几格',checked)
+  assert.ok(bare.x<.02,bare.at+'腿从围裙里露出来')
+  assert.ok(through.x<.006,through.at+'被子从她身上穿过去')
+  assert.ok(sunk.x<.03,sunk.at+'裙边陷进床单')
 })

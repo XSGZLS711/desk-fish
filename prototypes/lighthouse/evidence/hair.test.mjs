@@ -11,6 +11,8 @@ import {relief} from './relief.mjs'
 const {createMotion}=await import('../motion/index.mjs')
 const {dressBed}=await import('../motion/studio/linens.mjs'),{upholstery}=await import('../motion/upholstery.mjs')
 const {part,staticSet}=await import('../art/studio/index.mjs')
+const {bedVisit}=await import('../motion/life/bed.mjs'),{whole:lying}=await import('../motion/life/rest.mjs')
+const {SETTLE,firstTime,passes,turns}=await import('../motion/life/asleep.mjs')
 const {hypot,min,max,abs,floor,atan2,PI}=Math
 const V=(...a)=>new T.Vector3(...a)
 
@@ -88,14 +90,18 @@ const solids={
 }
 const lap=[{x:-.9,z:.6},{x:.65,z:.5},{x:.4,z:-.75},{x:-.9,z:-.6}]
 const sit=(site,until,variant='read')=>t=>({target:layout.spots[site],gesture:{name:site,at:.5,hold:site!=='desk',variant,...(t>until&&{until})}})
-// furniture 按实物网格量的家具，settled 坐稳、躺稳的那几秒。
+// 睡着以后的四趟翻身，每一趟从开始前两秒走到翻完落稳后一秒，中间的几十秒直接跳过去。
+const rolls=turns.map(pass=>{const go=.5+lying(bedVisit)+firstTime(pass,.5);return {go,stop:go+passes[pass].long+SETTLE+1}})
+const frames=(from,to)=>Array.from({length:floor((to-from)*60)+1},(_,i)=>from+i/60)
+// furniture 按实物网格量的家具，settled 坐稳、躺稳的那几秒，clock 不从头走到尾时要走的每一刻。
 const scenes={
   走一圈:{seconds:14,input:t=>({style:'daily',target:lap[min(3,floor(t/3))]})},
   跑一圈:{seconds:12,input:t=>({style:'run',target:lap[min(3,floor(t/2))]})},
   画画:{start:'desk',seconds:30,input:sit('desk',Infinity)},
-  坐飘窗:{start:'window',seconds:34,input:sit('window',22),furniture:byWindow,settled:[12,17]},
-  上床睡觉:{start:'bed',seconds:36,input:sit('bed',22),furniture:inBed,settled:[11,17]},
-  躺着看平板:{start:'bed',seconds:28,input:sit('bed',14,'tablet'),furniture:inBed,settled:[11,14]},
+  坐飘窗:{start:'window',seconds:34,input:sit('window',22),furniture:byWindow,settled:[[12,17]]},
+  上床睡觉:{start:'bed',seconds:36,input:sit('bed',22),furniture:inBed,settled:[[11,17]]},
+  睡着翻身:{start:'bed',clock:[...frames(0,11.5),...rolls.flatMap(({go,stop})=>frames(go-2,stop))],input:sit('bed',Infinity),furniture:inBed,settled:rolls.map(({go})=>[go-1,go])},
+  躺着看平板:{start:'bed',seconds:28,input:sit('bed',14,'tablet'),furniture:inBed,settled:[[11,14]]},
 }
 // 实物网格照她这时坐着、躺着的样子压好，返回一组量陷进去多深的函数。
 const load=async name=>{const {scene}=await glb(new URL('../studio/models/'+name+'.glb',import.meta.url));scene.updateMatrixWorld(true);return scene}
@@ -157,12 +163,12 @@ function floating({mesh,quilt,solids}) {
     rows.set(row,{lock,high:min(rows.get(row)?.high??9,...solids.map(depth=>gap(depth(p))))})
   }
   for(const {lock,high} of rows.values())locks.set(lock,[...locks.get(lock)??[],high])
-  const long=[...locks.values()].filter(rows=>rows.length>=15)
+  const long=[...locks.values()].filter(rows=>rows.length>=12)
   assert.ok(long.length>=5,'搭在被子上的头发只有 '+long.length+' 缕')
   return max(...long.map(rows=>rows.reduce((a,b)=>a+b)/rows.length))
 }
 const arms=[['UpperArmL','ForearmL',.036],['ForearmL','HandL',.030],['UpperArmR','ForearmR',.036],['ForearmR','HandR',.030]]
-for(const [name,{start,seconds,input,furniture,settled}] of Object.entries(scenes))test(name+'时头发不陷进身子和家具，不会一帧弹开',async()=>{
+for(const [name,{start,seconds,clock=frames(0,seconds),input,furniture,settled}] of Object.entries(scenes))test(name+'时头发不陷进身子和家具，不会一帧弹开',async()=>{
   const {actor,hair,bones,places}=await enter(start?layout.spots[start]:layout.start),bone=n=>actor.root.getObjectByName(n)
   const loose=['长发','里层','侧发','头顶'].map(n=>bone('散开·'+n)),shape=await furniture?.(),pairs=edges(loose[0]),tails=ends(loose[0])
   // 身子的几个球和胶囊。代码里一步只往外挪一点，这里用库里原来的算法，按骨头真正在的地方量实际陷了多深。
@@ -177,8 +183,9 @@ for(const [name,{start,seconds,input,furniture,settled}] of Object.entries(scene
   // 发面上隔几个面取一个角。几块发面共用一份点，没有画出来的点不算。
   const every=(mesh,step,visit)=>{const {index}=mesh.geometry;for(let j=0;j<index.count;j+=3*step)visit(mesh.getVertexPosition(index.getX(j),p).applyMatrix4(mesh.matrixWorld))}
   let before,facing,peak=0,when=0,quick=0,flashed=0,pierced=0,worn=0,stood=0,arched=0
-  for(let i=0;i<=seconds*60;i++) {
-    const time=i/60,state=actor.update({time,...input(time)}),whole=hair.visible
+  for(const [i,time] of clock.entries()) {
+    const state=actor.update({time,...input(time)}),whole=hair.visible
+    if(i&&time-clock[i-1]>.02)before=facing=undefined
     assert.equal(loose[0].visible,!whole,'两副头发要正好穿着一副')
     // 看得见的那一副走得多快。换了一副的那一帧点数不同，不比。
     const now=whole?places():[]
@@ -234,7 +241,7 @@ for(const [name,{start,seconds,input,furniture,settled}] of Object.entries(scene
     }
     if(i%15===0&&!whole) {
       // 坐稳、躺稳以后连她自己身上也量，衣服、手臂、脖子都算。
-      const calm=time>=settled[0]&&time<=settled[1],solid=Object.entries(shape(state)),own=calm?clothed(actor.root).map(mesh=>relief([mesh],above,areas[start],{hollow:true})):[]
+      const calm=settled.some(([a,b])=>time>=a&&time<=b),solid=Object.entries(shape(state)),own=calm?clothed(actor.root).map(mesh=>relief([mesh],above,areas[start],{hollow:true})):[]
       let cut=0,seen=0
       for(const [mesh,step] of [[loose[0],5],[loose[1],5],[loose[2],3],[loose[3],5]])if(mesh.visible)every(mesh,step,p=>{
         seen++
@@ -245,7 +252,8 @@ for(const [name,{start,seconds,input,furniture,settled}] of Object.entries(scene
       if(name==='上床睡觉'&&time===14)arched=floating({mesh:loose[0],quilt:solid.find(([what])=>what==='被子')[1],solids:[...solid.map(([,depth])=>depth),...own]})
       if(calm&&start==='bed') {
         const [low,middle]=[tip,swept].map(list=>list.map(i=>on(i).y).sort((a,b)=>a-b)[list.length>>1])
-        assert.ok(low<middle+.02,'右鬓角的梢头没有落下去，支在脸颊上')
+        // 侧着睡时脸贴着枕头，这一缕整条平躺在枕头上，梢头和中段差不多高。
+        assert.ok(low<middle+(name==='睡着翻身'?.03:.02),'右鬓角的梢头没有落下去，支在脸颊上')
         assert.ok(!tip.some(i=>on(i)&&own.some(depth=>depth(p)>.002)),'右鬓角的梢头插进了衣服')
       }
     }

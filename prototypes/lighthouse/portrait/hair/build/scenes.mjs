@@ -8,6 +8,8 @@ const {createMotion}=await import('../../../motion/index.mjs')
 const {dressBed}=await import('../../../motion/studio/linens.mjs')
 const {upholstery}=await import('../../../motion/upholstery.mjs')
 const {SLIP}=await import('../../../motion/life/shoes.mjs')
+const {bedVisit}=await import('../../../motion/life/bed.mjs')
+const {SETTLE,firstTime,passes}=await import('../../../motion/life/asleep.mjs')
 const {part,staticSet}=await import('../../../art/studio/index.mjs')
 const {createSocial}=await import('@desk/room3d/social.mjs')
 const load=async name=>{
@@ -17,10 +19,10 @@ const load=async name=>{
 }
 const phone=(await glb('docs/blender/tripo/props/phone.glb')).scene.getObjectByName('Phone')
 const video={site:'device',activity:'view',command:{activity:'view',id:1}}
-// 从床前、窗前开始坐下去，脱鞋不算，过这么多秒取一次，都是停稳的时候：平躺着睡，睡着时往屋里翻过一点头，仰着看平板，靠着看书。
-const begin=1.7,moments={
+// 从床前、窗前开始坐下去，脱鞋不算，过这么多秒取一次，都是停稳的时候：平躺着睡，翻到朝屋里侧着，仰着看平板，靠着看书。
+const begin=1.7,aside=bedVisit.enter+firstTime('curl',begin)+passes.curl.long+SETTLE+.5,moments={
   sleep:{after:9,gesture:{name:'bed'}},
-  turned:{after:19,gesture:{name:'bed'}},
+  turned:{after:aside,gesture:{name:'bed'}},
   tablet:{after:12.55,gesture:{name:'bed',variant:'tablet',job:video}},
   window:{after:8,gesture:{name:'window',variant:'read'}},
 }

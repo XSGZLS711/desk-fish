@@ -15,6 +15,7 @@
 - 啾啾手指弯曲的比例参考 [handy-work](https://www.npmjs.com/package/handy-work)（MIT，Ada Rose Cannon）。手的做法、出处和调手势的页面见[啾啾的手](docs/blender/tripo/hands/README.md)。
 - 灯塔画室里长发的摆动用 [three-vrm](https://github.com/pixiv/three-vrm) 的弹簧骨（[MIT 许可](apps/widget/spike3d/vendor/LICENSE-three-vrm.txt)）。
 - 灯塔画室里被子怎么拉、怎么落，是拿 Matthias Müller 的 [Ten Minute Physics](https://github.com/matthias-research/pages/tree/master/tenMinutePhysics) 布料解法事先算好的（[MIT 许可](prototypes/lighthouse/motion/studio/quilt/build/LICENSE)），[怎么重算](docs/jiujiu-room3d.md#改动作和陈设)。
+- 她在灯塔画室里睡着翻身时，胯、胸、头转动的先后和快慢量自卡内基梅隆大学的动作捕捉库（The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu/). The database was created with funding from NSF EIA-0196217.），BVH 文件由 Bruce Hahne 转换。
 - 她身边的漫画符号里，星星、爱心、问号、音符和灯泡的外形来自 [Fluent Emoji](https://github.com/microsoft/fluentui-emoji)（[MIT](apps/widget/desktop3d/LICENSE-fluent-emoji.txt)，Microsoft），颜色和描边照经典原画重新上过。
 - 她平时站着的姿势和摇摆取自几个开源的桌面角色，换算到她的身材上，有改动：摇摆是 pixiv [ChatVRM](https://github.com/pixiv/ChatVRM) 的站立待机（[MIT](apps/widget/desktop3d/LICENSE-chatvrm.txt)），垂手量自 TK256 的 [VRM Viewer](https://github.com/tk256ailab/vrm-viewer)（[MIT](apps/widget/desktop3d/LICENSE-vrm-viewer.txt)），叠手量自 not-elm 的 [Desktop Homunculus](https://github.com/not-elm/desktop_homunculus)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。
 - 公开仓保留代码和资源清单，三维运行素材另存于私有仓 `desk-fish-assets`。原始下载仅保留在本地。请先看[素材还原与公开验证](docs/ASSETS.md)。

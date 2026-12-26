@@ -50,7 +50,7 @@ function enter(){
     ...Object.fromEntries(['_share','_shares'].map(name=>[name,floats(each(()=>[1,0,0,0]),4)])),
     ...Object.fromEntries([0,1,2].flatMap(q=>[['_at'+q,floats(each(laid),4)],['_side'+q,floats(each(across),4)]]))},
   {rows,ways:Array.from({length:chains},(_,c)=>({side:sign(around(c)),over:false,quilt:false})),
-    heads:Array(3).fill(flat.clone().multiply(upright.clone().invert()).toArray()),covers:Array(3).fill({weight:1,clock:8.33,out:0,view:0,side:0,breath:0})})
+    heads:Array(3).fill(flat.clone().multiply(upright.clone().invert()).toArray()),covers:Array(3).fill({weight:1,clock:8.33,out:0,view:0,pass:0,t:0,breath:0})})
   // 发面只留每一处正好落在线上的那一点，量它就是量线。
   const spread=new T.BufferGeometry()
   spread.setAttribute('position',joints.geometry.attributes.position)

@@ -31,7 +31,7 @@ function picture(values,columns,rows){
 // 格子的起点和每格多大，换成贴图上的坐标要减多少、乘多少。
 const framed=(u,v,step,columns,rows)=>new T.Vector4(u-.5*step,v-.5*step,1/(columns*step),1/(rows*step))
 
-// 床。每格四个高度：平躺着压下去的，翻过头压下去的，没人压的，没人压又连折着的被子一起算的。后两样的陡边垫成了坡。
+// 床。每格四个高度：平躺着压下去的，侧着头压下去的，没人压的，没人压又连折着的被子一起算的。后两样的陡边垫成了坡。
 export function bedding({geometry,userData:{x:x0,z:z0,step,columns}}){
   const high=Float32Array.from(geometry.attributes._high.array,v=>v/65535),rows=high.length/4/columns
   // 压下去几成，头翻过去几成，被子掀开以后又落回来几成。

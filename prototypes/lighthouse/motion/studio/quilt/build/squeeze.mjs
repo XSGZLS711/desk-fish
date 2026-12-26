@@ -1,4 +1,4 @@
-// 一趟被子有几十张，每张两千个点。它们其实只在二十来个样子之间变，所以只存这些样子，和每一张各用多少。
+// 每一趟被子有几十张，每张两千个点。它们其实只在几十个样子之间变，所以只存这些样子，和每一张各用多少。
 const {sqrt,abs,max,round,hypot}=Math
 // 对称矩阵的特征向量，雅可比转法。
 function jacobi(a,n){
@@ -35,53 +35,47 @@ export function ironed(x,cols,rows){
   }
   return now
 }
-export function squeeze({cols,rows,size,release,end,tidy,enter,leave,view,turn}){
-  // 松手以后落稳要一秒多，动作里只有半秒，这一段放快。
-  const last=enter.shots.at(-1).t,real=t=>t<=release?t:release+(t-release)*(last-release)/(end-release)
-  const at=(shots,t)=>{
-    const k=Math.min(shots.length-1.0001,max(0,(real(t)-shots[0].t)/(shots[1].t-shots[0].t))),i=Math.floor(k),f=k-i
-    return shots[i].x.map((x,n)=>x*(1-f)+shots[i+1].x[n]*f)
+/** takes 是每一趟的好多张，begins 说有的那几趟从动作的第几秒算起，still 说哪几张要看很久，压的时候多顾着它们。 */
+export function squeeze({cols,rows,size,begins,end,every,takes,still}){
+  const all=[],where={},care=[]
+  for(const [name,shots] of Object.entries(takes)){
+    where[name]=[all.length,shots.length,begins[name]??0]
+    shots.forEach((x,i)=>{all.push(ironed(x,cols,rows));care.push(still(name,i,shots.length)?4:1)})
   }
-  const begin=5.4,count=31,every=(end-begin)/(count-1),times=Array.from({length:count},(_,i)=>begin+i*every)
-  const all=[...times.map(t=>at(enter.shots,t)),...times.map(t=>at(leave.shots,t)),view,turn]
-  all[0]=all[count]=tidy
-  all[count-1]=enter.x
-  // 叠好的、盖稳的、侧过身的、看平板的，这几张要看很久，压的时候多顾着它们。
-  const still=[0,count-1,count,2*count-1,2*count,2*count+1],care=all.map((x,i)=>still.includes(i)?4:1)
-  all.forEach((x,i)=>{all[i]=ironed(x,cols,rows)})
-  const n=all.length,m=tidy.length,mean=new Float64Array(m)
+  const n=all.length,m=all[0].length,mean=new Float64Array(m)
   for(const x of all)for(let i=0;i<m;i++)mean[i]+=x[i]/n
   const flat=all.map(x=>x.map((y,i)=>y-mean[i]))
   const gram=flat.map((a,p)=>flat.map((b,q)=>{let s=0;for(let i=0;i<m;i++)s+=a[i]*b[i];return s*care[p]*care[q]}))
   const {values,v}=jacobi(gram,n),order=values.map((x,i)=>i).sort((a,b)=>values[b]-values[a])
-  let keep=0,worst=1,rms=1,rest=1,shapes=[],use=[]
-  // 多留几个样子，直到平均差不到一毫米，停着的那几张处处差不到一毫米半。
-  for(keep=12;keep<n;keep+=2){
-    shapes=order.slice(0,keep).map(k=>{
-      const s=sqrt(max(1e-18,values[k])),x=new Float64Array(m)
-      for(let f=0;f<n;f++)for(let i=0;i<m;i++)x[i]+=v[f][k]*care[f]*flat[f][i]/s
-      return x
-    })
-    use=flat.map(x=>shapes.map(b=>{let s=0;for(let i=0;i<m;i++)s+=x[i]*b[i];return s}))
+  const shapes=[],use=all.map(()=>[]),left=flat.map(x=>x.slice())
+  let worst=1,rms=1,rest=1
+  // 一个一个往里加样子，直到平均差不到一毫米，动着的处处差不到一厘米，停着的那几张处处差不到一毫米半。
+  while(shapes.length<n&&!(shapes.length%4===0&&rms<.001&&worst<.010&&rest<.0015)){
+    const k=order[shapes.length],s=sqrt(max(1e-18,values[k])),b=new Float64Array(m)
+    flat.forEach((x,f)=>{for(let i=0;i<m;i++)b[i]+=v[f][k]*care[f]*x[i]/s})
+    shapes.push(b)
     worst=rest=0
     let sum=0
-    flat.forEach((x,f)=>{for(let i=0;i<m;i++){
-      let y=0
-      for(let k=0;k<keep;k++)y+=use[f][k]*shapes[k][i]
-      worst=max(worst,abs(y-x[i]));sum+=(y-x[i])**2
-      if(care[f]>1)rest=max(rest,abs(y-x[i]))
-    }})
+    flat.forEach((x,f)=>{
+      let share=0,off=0
+      for(let i=0;i<m;i++)share+=x[i]*b[i]
+      use[f].push(share)
+      for(let i=0;i<m;i++){const d=left[f][i]-=share*b[i];sum+=d*d;off=max(off,abs(d))}
+      worst=max(worst,off)
+      if(care[f]>1)rest=max(rest,off)
+    })
     rms=sqrt(sum/n/m)
-    if(rms<.001&&rest<.0015)break
   }
   const pack=x=>{let top=0;for(const y of x)top=max(top,abs(y));return {top,data:Int16Array.from(x,y=>round(y/top*32767))}}
   const parts=[mean,...shapes].map(pack),bytes=Buffer.concat(parts.map(p=>Buffer.from(p.data.buffer)))
   const tidyUp=x=>+x.toFixed(6)
-  const text=`// build/bake.mjs 算出来的，不要手改。被子在每一刻的样子是 ${keep} 个样子按比例加起来，见 build/squeeze.mjs。
-export const cols=${cols},rows=${rows},size=${JSON.stringify(size)},begin=${begin},every=${every},end=${end},frames=${count}
+  const text=`// build/bake.mjs 算出来的，不要手改。被子在每一刻的样子是 ${shapes.length} 个样子按比例加起来，见 build/squeeze.mjs。
+export const cols=${cols},rows=${rows},size=${JSON.stringify(size)},every=${every},end=${end}
+// 每一趟从第几张起、一共几张、头一张是第几秒。
+export const takes=${JSON.stringify(where)}
 export const scale=${JSON.stringify(parts.map(p=>tidyUp(p.top)))}
 export const use=${JSON.stringify(use.map(r=>r.map(tidyUp)))}
 export const data='${bytes.toString('base64')}'
 `
-  return {text,note:`${n} 张压成 ${keep} 个样子，动着的最多差 ${(worst*1000).toFixed(1)} 毫米，停着的最多差 ${(rest*1000).toFixed(1)} 毫米，平均差 ${(rms*1000).toFixed(2)} 毫米，文件 ${(text.length/1024).toFixed(0)} KB`}
+  return {text,note:`${n} 张压成 ${shapes.length} 个样子，动着的最多差 ${(worst*1000).toFixed(1)} 毫米，停着的最多差 ${(rest*1000).toFixed(1)} 毫米，平均差 ${(rms*1000).toFixed(2)} 毫米，文件 ${(text.length/1024).toFixed(0)} KB`}
 }

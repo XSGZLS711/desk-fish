@@ -8,6 +8,7 @@ import {floorY,planWalk} from '../navigation.mjs'
 const {createMotion}=await import('../motion/index.mjs')
 const {dressBed}=await import('../motion/studio/linens.mjs')
 const {surface}=await import('../motion/life/readproof/mesh.mjs')
+const {gaps}=await import('./probe.mjs')
 const V=(...a)=>new T.Vector3(...a),hz=60,things={tablet:'desk',phone:'pocket'},sides=['L','R'],mm=x=>(1000*x).toFixed(1)
 
 async function enter(site,leave){
@@ -85,35 +86,18 @@ test('床垫、枕头是软的：坐下去陷进去再颠一下，头慢慢枕�
     return ()=>v.fromBufferAttribute(p,best).applyMatrix4(m.matrixWorld).y
   }
   const spots={床沿:probe('FittedSheet',1.50,-.06),枕头:probe('PillowFace',1.90,-.556)},free=Object.fromEntries(Object.entries(spots).map(([k,y])=>[k,y()]))
-  const deep={床沿:[],枕头:[]},gaps={}
+  const deep={床沿:[],枕头:[]},apart={}
   for(let i=0;i<=(leave+12)*hz;i++){
     const {time,state}=her.step()
     dress({pose:state})
     for(const k in spots)deep[k].push(free[k]-spots[k]())
     if(Math.abs(time-11.5)<.5/hz){
       // 躺稳了：每处身子朝下最低的那些点，离正下方的床单多远。
-      const cloth=['FittedSheet','PillowFace'].map(k=>surface(part(k),k)),ray=new T.Ray(),hit=V()
-      const height=p=>{
-        ray.origin.set(p.x,1.2,p.z);ray.direction.set(0,-1,0)
-        let y=-Infinity
-        const seek=node=>{if(ray.intersectsBox(node.b))if(node.ts)for(const t of node.ts){if(ray.intersectTriangle(t.a,t.b0,t.c,false,hit))y=Math.max(y,hit.y)}else{seek(node.l);seek(node.r)}}
-        for(const s of cloth)seek(s.root)
-        return y
-      }
-      const zone=(name,pattern,bone,reach)=>{
-        const middle=her.at(bone),cells=new Map(),p=V()
-        for(const mesh of her.pick(pattern)){
-          mesh.skeleton.update()
-          for(let j=0;j<mesh.geometry.attributes.position.count;j++){
-            mesh.getVertexPosition(j,p).applyMatrix4(mesh.matrixWorld)
-            if(Math.hypot(p.x-middle.x,p.z-middle.z)>reach)continue
-            const key=Math.round(p.x/.015)+','+Math.round(p.z/.015)
-            if(!(cells.get(key)?.y<p.y))cells.set(key,p.clone())
-          }
-        }
-        const all=[...cells.values()].map(q=>q.y-height(q)).filter(Number.isFinite).sort((a,b)=>a-b)
+      const cloth=['FittedSheet','PillowFace'].map(k=>surface(part(k),k))
+      const zone=(name,pattern,bone,near)=>{
+        const all=gaps(her.pick(pattern),her.at(bone),near,cloth)
         assert.ok(all.length>12,name+'只量到 '+all.length+' 处')
-        gaps[name]=[all[0],all[Math.floor(all.length*.2)]]
+        apart[name]=[all[0],all[Math.floor(all.length*.2)]]
       }
       zone('肩',/^(25|33|34|19|21)__/,'ClavicleL',.12);zone('肩右',/^(25|33|34|19|21)__/,'ClavicleR',.12)
       zone('胯',/^1[02]__/,'Hips',.10);zone('左脚跟',/^32·袜脚/,'FootL',.09);zone('右脚跟',/^20·袜脚/,'FootR',.09)
@@ -122,14 +106,14 @@ test('床垫、枕头是软的：坐下去陷进去再颠一下，头慢慢枕�
   const quick=list=>Math.max(...list.map((x,i)=>i?Math.abs(x-list[i-1]):0)),top=(k,a,b)=>Math.max(...deep[k].slice(a*hz,b*hz)),last=k=>Math.max(...deep[k].slice(-hz).map(Math.abs))
   const settled=deep.床沿[Math.round(5.1*hz)],first=deep.枕头.findIndex(x=>x>.005),full=deep.枕头.findIndex(x=>x>.95*top('枕头',0,12))
   console.log('坐下时床沿最深、坐稳后 mm',mm(top('床沿',3,5)),mm(settled),'枕头最深 mm',mm(top('枕头',0,12)),'几秒陷到底',((full-first)/hz).toFixed(2),'一帧最多动 mm',mm(quick(deep.床沿)),mm(quick(deep.枕头)),
-    '身子离床单最近、两成处 mm',Object.entries(gaps).map(([k,g])=>k+' '+g.map(mm).join('/')).join(' '))
+    '身子离床单最近、两成处 mm',Object.entries(apart).map(([k,g])=>k+' '+g.map(mm).join('/')).join(' '))
   assert.ok(top('床沿',3,5)>.045,'坐下去床沿没有陷')
   assert.ok(top('床沿',3,5)>settled+.002,'坐下去没有颠一下')
   assert.ok(top('枕头',0,12)>.12,'头没有陷进枕头')
   assert.ok((full-first)/hz>.3,'枕头一下子凹下去')
   assert.ok(quick(deep.床沿)<.015&&quick(deep.枕头)<.015,'布面跳了一下')
   assert.ok(last('床沿')<.001&&last('枕头')<.001,'人走了坑还在')
-  for(const [name,[low,most]] of Object.entries(gaps)){
+  for(const [name,[low,most]] of Object.entries(apart)){
     assert.ok(low>-.012,name+'陷进床单里了')
     assert.ok(low<.012&&most<.03,name+'悬在床单上面')
   }

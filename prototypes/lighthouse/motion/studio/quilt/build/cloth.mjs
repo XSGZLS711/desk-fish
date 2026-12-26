@@ -57,6 +57,8 @@ export function cloth({cols,rows,gap,thick,bend=.02,shear=1e-4,place}){
   const hash=new Hash(gap,count)
   const close=(i,j)=>{const a=floor(i/rows)-floor(j/rows),b=i%rows-j%rows;return hypot(a,b)*gap<thick*1.25&&hypot(a,b)<2.3}
   const s={count,cols,rows,gap,thick,x,v,w,at,bend,shear,drag:1.2,gravity:9.8,grip:.4}
+  // 把第 k 个数慢慢往 goal 挪，不带起速度。far 是一小步最多挪多少。
+  s.nudge=(k,goal,share,far)=>{const d=max(-far,min(far,share*(goal-x[k])));x[k]+=d;old[k]+=d}
   // solid(p,i,old) 把点从身子和床垫里推出来，返回这一处有多涩，没碰着返回 0。
   s.step=(frame,steps,{solid,hold}={})=>{
     const dt=frame/steps,fastest=.2*thick/dt,alpha=[0,s.shear/dt/dt,s.bend/dt/dt]

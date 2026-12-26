@@ -1,9 +1,9 @@
 // 跟随真实翻边的表面。只检查手底下那几格布面和指腹的外轮廓，不改手指蒙皮或布面顶点。
 import {Vector3} from 'three'
-import {quiltFor} from '../studio/quilt.mjs'
+import {quiltCols,quiltFor} from '../studio/quilt.mjs'
 import {outline,touch} from '@desk/hands/touch.mjs'
-// 手宽不到这么多格，竖着每格两厘米出头。
-const SPAN=5
+// 手宽不到这么多格，竖着每格两厘米出头。指尖伸过翻边，搭到后面的被面上，再多看这几格。
+const SPAN=5,PAST=[9,10,11,12,13]
 /** near 是手搭在竖着第几成。 */
 export function restOnFold(rig,s,amount,near,adjust){
  if(!amount)return
@@ -12,6 +12,7 @@ export function restOnFold(rig,s,amount,near,adjust){
    const row=[]
    for(let i=3;i>0;i--)row.push(at('HeadHem',i/6,j/46).point)
    for(let i=0;i<=13;i++)row.push(at('Turn',i/13,j/46).point)
+   for(const i of PAST)row.push(at('Top',i/quiltCols.Top,j/46).point)
    rows.push(row)
  }
  const arm=rig.root.getObjectByName('30__右臂和手')

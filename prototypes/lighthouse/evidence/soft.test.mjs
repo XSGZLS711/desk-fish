@@ -4,7 +4,7 @@ import test from 'node:test'
 import {T,glb} from '../motion/model-test.mjs'
 import {layout} from '../layout.mjs'
 const {dressBed}=await import('../motion/studio/linens.mjs')
-const {quiltAt}=await import('../motion/studio/quilt.mjs')
+const {lasts,quiltAt,rolls}=await import('../motion/studio/quilt.mjs')
 const {loadSeat,deformSupport,dent,pads,presser}=await import('../motion/support.mjs')
 const {upholstery}=await import('../motion/upholstery.mjs')
 const get=async name=>{
@@ -155,10 +155,11 @@ test('针织毯在粗一点的网上算，和一个点一个点老实算的看�
  assert.notDeepEqual(all.map(m=>m.geometry.attributes.position.version),before,'手按下来，床却没有跟着陷')
  update({})
 })
-test('手部查询、近侧被面在盖上和推开时贴合同一条曲面',()=>{
+test('手部查询、近侧被面在盖上、翻身和推开时贴合同一条曲面',()=>{
  let worst=0
- // 从叠在床尾、拉到一半、盖稳、看平板、侧过身，到起身推回去。
- for(const cover of [{weight:0},{weight:.6,clock:6.4,breath:.26},{weight:1,clock:8.33},{weight:1,clock:8.33,view:1},{weight:1,clock:8.33,side:1,breath:.5},{weight:1,clock:8.33,out:1,breath:.3},{weight:.5,clock:6.6,out:1}]){
+ // 从叠在床尾、拉到一半、盖稳、看平板，睡着以后四趟翻身各取半路和停稳，到起身推回去。
+ const turned=rolls.flatMap((_,i)=>[2,lasts(rolls[i])].map(t=>({weight:1,clock:8.33,breath:.5,pass:i+1,t})))
+ for(const cover of [{weight:0},{weight:.6,clock:6.4,breath:.26},{weight:1,clock:8.33},{weight:1,clock:8.33,view:1},...turned,{weight:1,clock:8.33,out:1,breath:.3},{weight:.5,clock:6.6,out:1}]){
    update({pose:{cover}})
    // 被头那条翻边单独是一块裁片，和被面接成一张。
    const cloth={Top:['Top','Turn'],Turn:['Turn'],HeadHem:['HeadHem']}

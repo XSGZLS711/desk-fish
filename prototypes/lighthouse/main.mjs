@@ -20,6 +20,7 @@ import {bindUI} from './ui.mjs'
 import {createDuty,deviceOf,gaitOf,excuse,pressing} from './activity/duty.mjs'
 import {createBelongings} from './activity/belongings.mjs'
 import {createRoam,ramble,spotOf} from './activity/roam.mjs'
+import {snooze} from './activity/snooze.mjs'
 import {release,releaseContext} from '@desk/room3d/release.mjs'
 const vec=(...a)=>new T.Vector3(...a)
 const toVector=a=>vec(...a)
@@ -78,7 +79,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   const objects=livingObjects(scene,registrations,lamps=>{keep.lamps=lamps;host.lamp?.()})
   const actor=createMotion({scene,parts,fringeInertia:true,model:actorModel,layout,planWalk,floorY,plush,response:reactions(objects),social:host.social,keep})
   owned.push(()=>actor.dispose())
-  const life=routine(),duty=createDuty(host.report),roam=createRoam()
+  const life=routine(),duty=createDuty(host.report),roam=createRoam(),zzz=snooze(scene)
   const belongings=host.social?createBelongings(keep,{clock:host.clock}):null
   // 单页里没有平板和手机，空架子也收起来。
   if(!belongings)scene.getObjectByName('desk_Stands').visible=false
@@ -601,6 +602,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     // 写译稿时镜头一直停在桌边特写，不随画一颗星的时长退回去。
     photo.frame(dt,canvas.clientWidth/canvas.clientHeight,pose,gesture?.name==='desk'?gesture.job?Math.min(age,8):age:0)
     actor.root.visible=photo.interior
+    zzz(photo.interior?pose.zzz:null)
     if(previousIsland!==photo.outside){previousIsland=photo.outside;ui.outside(previousIsland)}
     const atWindow=gesture?.name==='window' && gesture.until===undefined && pose.phase==='watch'
     const frameState={time,dt:delta,weather,sky,windowRain:atWindow && sky==='rain',stars:lantern.visible,camera,gesture,pose}
@@ -616,8 +618,8 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     // 画好这一帧才回报。对方可能立刻交来下一件事。
     for(const phase of ['ready','complete'])if(pose.told?.[phase])duty.tell(phase)
   }
-  // 躺着睡或捧着平板看久了，画面动得慢，帧率减半。
-  const calm=()=>gesture?.job&&!duty.busy&&time-gesture.at>14
+  // 躺着睡或捧着平板看久了，画面动得慢，帧率减半。翻身时照常。
+  const calm=()=>gesture?.job&&!duty.busy&&time-gesture.at>14&&pose.phase!=='roll'
   function tick(now) {
     frame=requestAnimationFrame(tick)
     if(document.hidden || lost) return

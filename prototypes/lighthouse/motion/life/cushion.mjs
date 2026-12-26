@@ -21,6 +21,7 @@ uniform vec4 whaleAxes;
 uniform vec3 kneeL;
 uniform vec3 kneeR;
 uniform vec3 pelvis;
+uniform vec3 haunch;
 uniform vec2 sag;
 uniform vec2 facing;
 uniform mat4 backToActor;
@@ -114,8 +115,7 @@ if((seatShape.x>.00001&&supportKind>.1)||(byWindow>.00001&&supportKind==1.)){
    float over=pt.y-.482+.034*smoothstep(-.02,.13,along)+.11*smoothstep(.10,.25,across),ease=clamp(over+.03,0.,.06);
    float sink=max(over,ease*ease/.12)*.83*smoothstep(-.15,-.037,pt.z);
    // 躺下和坐起来的半路上膝盖还拱着，布搭在腿上，只能压到腿面为止。
-   vec3 root=.068*vec3(left.x,0.,left.y);
-   float lay=max(max(overLeg(pt.xz,pelvis+root,kneeL,.088,.040),overLeg(pt.xz,pelvis-root,kneeR,.088,.040)),
+   float lay=max(max(overLeg(pt.xz,pelvis+haunch,kneeL,.088,.040),overLeg(pt.xz,pelvis-haunch,kneeR,.088,.040)),
                  max(overLeg(pt.xz,kneeL,ankleL,.040,.030),overLeg(pt.xz,kneeR,ankleR,.040,.030)));
    float excess=sink-pt.y+lay+(hemPart>8.5?.012:hemPart==8.?.003:.007);
    sink-=smoothstep(0.,.02,sink)*.5*(excess+sqrt(excess*excess+.00012));
@@ -317,7 +317,7 @@ export function settle(rig,layout){
    v.set(tuft.x+x*d,tuft.y+y*d,tuft.z+z*d).applyMatrix4(backToActor.value)
  }
  const facing={value:new T.Vector2(0,1)}
- const byWindow={value:0},brim={value:0},seatShape={value:new T.Vector4(0,0,0,0)},kneeL={value:V()},kneeR={value:V()},pelvis={value:V()},backToActor={value:new T.Matrix4()}
+ const byWindow={value:0},brim={value:0},seatShape={value:new T.Vector4(0,0,0,0)},kneeL={value:V()},kneeR={value:V()},pelvis={value:V()},haunch={value:V()},backToActor={value:new T.Matrix4()}
  const pleat={value:0},seated={value:0},sag={value:new T.Vector2(0,0)},ankleL={value:V()},ankleR={value:V()}
  const pressA={value:Array.from({length:bearings},()=>new T.Vector4())},pressB={value:Array.from({length:bearings},V)}
  let press=[]
@@ -331,7 +331,7 @@ export function settle(rig,layout){
    m.customProgramCacheKey=()=>key
    m.onBeforeCompile=(shader,r)=>{
      hook.call(m,shader,r)
-     Object.assign(shader.uniforms,{whaleCore,whaleAxes,facing,pleat,seated,ankleL,ankleR,pressA,pressB,byWindow,brim,seatShape,kneeL,kneeR,pelvis,sag,backToActor})
+     Object.assign(shader.uniforms,{whaleCore,whaleAxes,facing,pleat,seated,ankleL,ankleR,pressA,pressB,byWindow,brim,seatShape,kneeL,kneeR,pelvis,haunch,sag,backToActor})
      shader.vertexShader=support+shader.vertexShader.replace('#include <skinning_vertex>','#include <skinning_vertex>\n'+bend)
    }
  }
@@ -397,8 +397,8 @@ export function settle(rig,layout){
        if(seatShape.value.w){
          const over=v.y-.482+.034*smooth(along,-.02,.13)+.11*smooth(across,.10,.25),ease=max(0,min(.06,over+.03))
          let sink=max(over,ease*ease/.12)*.83*smooth(v.z,-.15,-.037)
-         const P=pelvis.value,L=kneeL.value,R=kneeR.value,rx=.068*az,rz=-.068*ax
-         const lay=max(overLeg(v,P.x+rx,P.y,P.z+rz,L,.088,.040),overLeg(v,P.x-rx,P.y,P.z-rz,R,.088,.040),
+         const P=pelvis.value,L=kneeL.value,R=kneeR.value,H=haunch.value
+         const lay=max(overLeg(v,P.x+H.x,P.y+H.y,P.z+H.z,L,.088,.040),overLeg(v,P.x-H.x,P.y-H.y,P.z-H.z,R,.088,.040),
            overLeg(v,L.x,L.y,L.z,ankleL.value,.040,.030),overLeg(v,R.x,R.y,R.z,ankleR.value,.040,.030))
          const excess=sink-v.y+lay+(part===9?.012:part===8?.003:.007)
          sink-=smooth(sink,0,.02)*.5*(excess+Math.sqrt(excess*excess+.00012))
@@ -555,6 +555,9 @@ export function settle(rig,layout){
    ankleL.value.copy(world(rig.bones.FootL));ankleR.value.copy(world(rig.bones.FootR))
    kneeL.value.copy(world(rig.bones.ShinL));kneeR.value.copy(world(rig.bones.ShinR))
    pelvis.value.copy(s.p)
+   // 左边胯窝在胯的哪一侧。侧着时两条腿一上一下。
+   const [L,R,P]=[kneeL,kneeR,pelvis].map(k=>k.value),ax=L.x+R.x-2*P.x,az=L.z+R.z-2*P.z,wide=.068*cos(s.spin??0)/hypot(ax,az)
+   haunch.value.set(az*wide,.068*sin(s.spin??0),-ax*wide)
    facing.value.set(sin(s.yaw),cos(s.yaw))
    // 两边膝盖各比胯低多少。腿蹬直又弯起来时膝盖一格能跳一厘米多，布慢一点跟，裙边才不抖。
    const dt=pose.lifeTime-last,ease=dt>=0&&dt<.2?1-exp(-dt/.05):1

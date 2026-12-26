@@ -207,3 +207,6 @@ export function marks(root, bones) {
     for (let i = list.length; i < pool.length; i++) pool[i].visible = false
   }
 }
+
+/** 单取一种符号的图案。灯塔画室里她睡着时，头上飘的也是这一套 z。 */
+export const printed = (kind, ink) => print(kind, inks[ink])

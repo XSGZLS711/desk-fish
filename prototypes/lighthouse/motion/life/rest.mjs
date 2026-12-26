@@ -90,7 +90,7 @@ export function restCycle(layout,actions){
    const {stay}=r,enter=whole(r)
    const limit=s.hold?Infinity:enter+stay
    const end=Math.min(cut,limit)
-   const exiting=t>=end&&end>=enter?r.release?.(end-enter,t-end):null
+   const exiting=t>=end&&end>=enter?r.release?.(end-enter,t-end,{seed:at,limit:limit-enter,tablet:s.tablet}):null
    const leave=exiting?.duration??r.leave??.83
    let tick=Math.min(enter,t),rest=Math.max(0,t-enter),fade=1
    if(t>=end){
@@ -111,10 +111,10 @@ export function restCycle(layout,actions){
      if(end<stop)({tick,elapsed,land}=interruptStep(end,t,r.landings,s.site))
      else {elapsed=stop-tick;tick=Math.max(stop,tick)}
    }
-   const doze=s.tablet?phase(t-(s.nap??Infinity),...nod):0
+   const nap=s.tablet?t-(s.nap??Infinity):0,doze=phase(nap,...nod)
    const bare=T.MathUtils.clamp((tick-DOFF)/SLIP,0,1)
    tick=tick<DOFF?tick:Math.max(DOFF,tick-SLIP)
-   const pose=r.body(Math.max(tick,0),rest,fade,layout,s.variant,exiting,t>=end?phase(t-end,0,.49):0,+s.tablet,doze,bare)
+   const pose=r.body(Math.max(tick,0),rest,fade,layout,s.variant,exiting,t>=end?phase(t-end,0,.49):0,+s.tablet,doze,bare,{seed:at,limit:limit-enter,dozed:nap-nod[1]})
    pose.routine=r
    pose.enter=tick;pose.restAge=rest;pose.fade=fade
    pose.returning=t>=end;pose.at=Math.max(tick,0)
@@ -166,5 +166,5 @@ export function blendRest(p,w,s){
  p.visit=s
  p.look=s.look??0;p.eyes=p.look;p.shoulders=.27*p.look
  Object.assign(w,{site:s.site,age:s.time,busy:true,atBed:s.site==='bed',atWindow:s.site==='window',x:s.p.x,z:s.p.z,yaw:s.yaw,
- moving:false,seated:s.sit===1,returning:s.returning,phase:s.returning?'return':s.phase,book:s.book,cover:s.cover})
+ moving:false,seated:s.sit===1,returning:s.returning,phase:s.returning?'return':s.phase,book:s.book,cover:s.cover,zzz:s.zzz})
 }

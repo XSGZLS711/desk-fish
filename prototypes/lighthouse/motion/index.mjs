@@ -123,12 +123,20 @@ function expression(pose,time,gesture,lookAt,cameraPosition,floorY) {
   return a
 }
 
+// 躺着翻身：整个身子绕着胯、顺着身长转过去，胸和头再各自多转、少转一点。
+function rollOver({root,hip},p,yaw,angle){
+  root.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(vec(Math.sin(yaw),0,Math.cos(yaw)),angle))
+  root.position.copy(p).sub(hip.clone().applyQuaternion(root.quaternion).multiplyScalar(root.scale.x))
+  root.updateWorldMatrix(true,false)
+}
 function poseBody(rig,hair,pose,time,a) {
   const {active,sway,beat,twist} = pose, run = pose.run??0, cycle = pose.cycle??0
   const {pitch,yaw,roll,breath,tilt,shoulders} = a
   // 走路时胯往抬腿那侧沉，上身往反方向找平。小跑已经前倾，左右晃得少。
   const hips=(.062-.033*run)*sway,ribs=-(.045-.019*run)*sway+(a.chestRoll??0)
+  rig.root.rotation.set(0,0,0)
   rig.frame(pose.p,pose.yaw)
+  if(pose.spin)rollOver(rig,pose.p,pose.yaw,pose.spin)
   pose.hips=rotate(a.hipTilt??0,twist,hips)
   rig.orient('Hips',pose.hips.clone())
   const chest=rotate(tilt,shoulders,ribs)

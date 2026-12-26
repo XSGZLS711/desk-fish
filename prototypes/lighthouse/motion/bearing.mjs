@@ -5,11 +5,11 @@ import {pads} from './support.mjs'
 const {max,min,exp,hypot}=Math,{lerp,smoothstep}=MathUtils
 const V=(...p)=>new Vector3(...p)
 // 每截是一根两头圆的柱子，a、b 是两头在哪根骨头上。under 是柱子轴线到贴着垫子那一面多远，两头不一样粗的写两个数。
-// round 是那一面有多平，越大越平。
+// round 是那一面有多平，越大越平。flank 是侧过来以后换成身侧贴着垫子，那一面有多远，不写就一样远。
 const parts=[
-  {a:'ThighL',b:'ThighR',under:.073,round:.15},
-  {a:'Spine',b:'ClavicleL',under:.056,round:.14},
-  {a:'UpperArmL',b:'UpperArmR',under:.058,round:.075},
+  {a:'ThighL',b:'ThighR',under:.073,flank:.058,round:.15},
+  {a:'Spine',b:'ClavicleL',under:.056,flank:.112,round:.14},
+  {a:'UpperArmL',b:'UpperArmR',under:.058,flank:.044,round:.075},
   {a:'ThighL',b:'ShinL',under:[.070,.048],round:.07},
   {a:'ThighR',b:'ShinR',under:[.070,.048],round:.07},
   {a:'ShinL',b:'FootL',under:[.050,.038],round:.05},
@@ -23,6 +23,8 @@ const parts=[
   {a:'Head',b:'Head',middle:[0,1.25,.2],under:.185,round:.23},
 ]
 export const bearings=parts.length
+// 胯和肩各侧过来几成：两边一高一低，差得越多越是侧着。
+const turned=(rig,a,b)=>{const p=rig.bones[a].getWorldPosition(V()),q=rig.bones[b].getWorldPosition(V());return smoothstep(Math.abs(p.y-q.y)/p.distanceTo(q),.45,.9)}
 // 松开以后这么多秒鼓回来一大半。
 const BACK=.32
 // 离垫子边沿多远，在垫子上是正数。垂在床沿外面的小腿不算压着。
@@ -40,10 +42,13 @@ export function bearing(rig){
     return {a:rig.bones[a],b:rig.bones[b],middle:middle&&V(...middle).applyMatrix4(inverse),u:V(),v:V()}
   })
   // 每截贴着垫子的那条线此刻在哪：两头各是 x、最低处的 y、z。
-  const now=({site,nest})=>ends.map(({a,b,middle,u,v},i)=>{
-    const {under,round}=parts[i],[p,q]=[under,under].flat().map(r=>r+(site==='desk'?THIN:0))
+  const now=({site,nest})=>{const over=site==='bed'?[turned(rig,'ThighL','ThighR'),turned(rig,'UpperArmL','UpperArmR')]:[0,0];return ends.map(({a,b,middle,u,v},i)=>{
+    const part=parts[i],{under,round,flank}=part,side=flank?over[part.a==='ThighL'?0:1]:0
+    const [p,q]=[under,under].flat().map(r=>lerp(r,flank??r,side)+(site==='desk'?THIN:0))
     if(middle){a.localToWorld(u.copy(middle));v.copy(u)}
     else{a.getWorldPosition(u);b.getWorldPosition(v)}
+    // 侧着时一边叠在另一边上面，只有底下那一头挨着垫子。
+    if(side&&part.a!=='Spine')u.y>v.y?u.lerp(v,side):v.lerp(u,side)
     const c={ax:u.x,ay:u.y-p,az:u.z,bx:v.x,by:v.y-q,bz:v.z,under:p,over:q,round}
     // 头枕稳以后枕头留着枕出来的窝。头往下压得比窝还深，窝才跟着走。
     if(nest&&parts[i].a==='Head'){
@@ -58,7 +63,7 @@ export function bearing(rig){
       if(s<0)Object.assign(c,{ax:x,ay:y,az:z});else Object.assign(c,{bx:x,by:y,bz:z})
     }
     return c
-  })
+  })}
   // 压下去是当场的，抬起来以后垫子慢慢鼓回来，人走开了坑还要留一会儿。
   let marks=null,where=null,last=0
   return (support,time)=>{

@@ -1,6 +1,6 @@
 // 被子和头发。搭在被子上的几缕跟着被子起伏，换姿势的半路上也不沉到被子底下。
 import * as T from 'three'
-import {quiltNodes} from '../../../motion/studio/quilt.mjs'
+import {lasts,quiltNodes,rolls} from '../../../motion/studio/quilt.mjs'
 const {hypot,max,min,abs,ceil,floor}=Math
 const smooth=T.MathUtils.smoothstep
 // 靠枕头那一片被子，格子从哪起，每格多大，几列几行。
@@ -9,9 +9,9 @@ const HEM={x:1.84,z:-.38,step:.016,columns:38,rows:28}
 const strips=[['HeadHem',6],['HeadHem',3],...[0,2,4,6,8,10,13].map(i=>['Turn',i]),...[10,12,14,16,18,20,22,24,26].map(i=>['Top',i])],across=17
 // 头发搭过被边时垫的坡最多这么陡。
 const steep=2.5
-// 被子的六样数变了这么多才重新量高低：盖到几成、往哪边侧、呼吸、拉到第几秒、起身占几成、是不是看平板。
-// 睡着时只有呼吸在变，差这一点不到半毫米。
-const STALE={weight:.002,side:.02,breath:.05,clock:.01,out:.02,view:.02},telling=Object.keys(STALE)
+// 被子的几样数变了这么多才重新量高低：盖到几成、呼吸、拉到第几秒、松手几秒了、起身占几成、是不是看平板、翻的哪一趟、翻了几秒。
+// 睡着不动时只有呼吸在变，差这一点不到半毫米。
+const STALE={weight:.002,breath:.05,clock:.01,after:.01,out:.02,view:.02,pass:.5,t:.01},telling=Object.keys(STALE)
 
 // 一个三角形盖住的格子，记下最高的一面。
 function tile(to,a,b,c){
@@ -110,13 +110,14 @@ export function overQuilt({chains,rows,ways,covers,laid,share}){
     }
   }
   // 换姿势时被边会从发束底下顶上来。半路上每一点最多要抬多高，先算好，到时候照一道弧线抬起、放下，不等碰到了才跳上去。
-  // 前一份是平躺和翻头之间的，后一份是平躺和看平板之间的。
-  const arcs=[1,2].map(to=>{
-    const n=chains*rows,arc=new Float32Array(n),P=new Float32Array(3*n),was=new Float32Array(n),W=new Float32Array(n).fill(1),[flat,turned]=covers
+  // 依次是平躺和侧躺之间、平躺和看平板之间、侧躺和看平板之间的，被子各走到哪一步。
+  const [flat,turned]=covers,arcs=[[0,1,t=>({...turned,t:t*lasts('curl')})],[0,2,()=>flat],[1,2,t=>({...turned,pass:1+rolls.indexOf('unroll'),t:t*lasts('unroll')})]].map(([from,to,cover])=>{
+    const n=chains*rows,arc=new Float32Array(n),P=new Float32Array(3*n),was=new Float32Array(n),W=new Float32Array(n).fill(1)
     for(const t of [.15,.3,.45,.6,.75,.9]){
-      for(let c=0;c<chains;c++){share[3*c]=1-t;share[3*c+1]=share[3*c+2]=0;share[3*c+to]=t}
-      for(let j=0;j<n;j++)for(let r=0;r<3;r++)P[3*j+r]=laid[0][4*j+r]+(laid[to][4*j+r]-laid[0][4*j+r])*t
-      ride({...flat,side:to===1?flat.side+(turned.side-flat.side)*t:flat.side},P)
+      share.fill(0)
+      for(let c=0;c<chains;c++){share[3*c+from]=1-t;share[3*c+to]=t}
+      for(let j=0;j<n;j++)for(let r=0;r<3;r++)P[3*j+r]=laid[from][4*j+r]+(laid[to][4*j+r]-laid[from][4*j+r])*t
+      ride(cover(t),P)
       for(let j=0;j<n;j++)was[j]=P[3*j+1]
       clear(P,W)
       for(let j=0;j<n;j++)arc[j]=max(arc[j],(P[3*j+1]-was[j])/(4*t*(1-t)))
@@ -126,5 +127,5 @@ export function overQuilt({chains,rows,ways,covers,laid,share}){
     return arc
   })
   return {ride,clear,
-    arch(P){for(const {j,c} of near){const a=share[3*c],b=share[3*c+1],v=share[3*c+2];P[3*j+1]+=4*a*b*arcs[0][j]+4*(a+b)*v*arcs[1][j]}}}
+    arch(P){for(const {j,c} of near){const a=share[3*c],b=share[3*c+1],v=share[3*c+2];P[3*j+1]+=4*(a*b*arcs[0][j]+a*v*arcs[1][j]+b*v*arcs[2][j])}}}
 }
