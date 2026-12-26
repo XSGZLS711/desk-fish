@@ -113,7 +113,7 @@ const during=(frames,from,to)=>frames.filter(f=>f.time>=from&&f.time<=to)
 const most=(frames,key)=>max(...frames.map(f=>f[key]))
 // 画嘴的方格、额头和眼眶放得下多少，就到多少为止。
 function fits(f,said) {
-  assert.ok(f.half>=4&&f.half+abs(f.side)<50&&f.open<=34&&abs(f.lift)<=17&&f.lift<.85*f.half,`${said} 嘴 ${f.half.toFixed(0)} ${f.lift.toFixed(0)} ${f.open.toFixed(0)}`)
+  assert.ok(f.half>=4&&f.half+abs(f.side)<50&&f.open<=34&&abs(f.lift)<=17&&f.lift<.85*f.half&&f.lift>-.7*f.half,`${said} 嘴 ${f.half.toFixed(0)} ${f.lift.toFixed(0)} ${f.open.toFixed(0)}`)
   assert.ok(max(abs(f.browL),abs(f.browR))<=13&&max(abs(f.knitL),abs(f.knitR))<=1.3,`${said} 眉毛 ${f.browL.toFixed(0)} ${f.browR.toFixed(0)}`)
   assert.ok(f.pupil>.8&&f.pupil<1.25&&f.shine>.9&&f.shine<1.6&&f.flush>=0&&f.flush<=1,said)
 }

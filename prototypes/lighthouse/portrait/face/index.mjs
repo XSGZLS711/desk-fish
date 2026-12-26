@@ -104,8 +104,8 @@ export function createFace(head,bone,height) {
   const open=soft(size.z,34),tall=max(open,10*round)
   // 圆口就圆成一个小 o，不停在半圆半方，也不压扁、不拉长。
   size.x=T.MathUtils.lerp(max(.88*size.x,6),clamp(.88*size.x,.42*tall,.68*tall+2),round)
-  // 嘴越窄，嘴角也翘得越少，不然会尖成一个 V。
-  size.y=soft(size.y,size.y>0?clamp(1.1*size.x-6,4,17):17)*(1-.34*T.MathUtils.smoothstep(open,2,15)*(1-round))
+  // 嘴越窄，嘴角翘得、撇得也越少，不然会尖成一个 V，或者像顶小帐篷。
+  size.y=soft(size.y,clamp(size.y>0?1.1*size.x-6:.6*size.x,4,17))*(1-.34*T.MathUtils.smoothstep(open,2,15)*(1-round))
   size.z=tall
   size.w=round
   value.flush.value=clamp(f.flush,0,1)

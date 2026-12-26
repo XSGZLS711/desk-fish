@@ -105,7 +105,9 @@ test('醒来先睁一只眼。做了不开心的梦扁着嘴',()=>{
   assert.ok(peek.length>10,`只有 ${peek.length} 格`)
   assert.ok(at(frames,begin+2.5).lidR<.4)
   const dream=film(time=>({...seat('bed')(time+begin+20),a:{close:1,lay:1,knit:1}}),2)
-  assert.ok(most(dream,'wave')>.8&&at(dream,2).lift<-4)
+  // 嘴唇一抖一抖的，可抖得不能把嘴扯歪。
+  const quiver=during(dream,1,2)
+  assert.ok(most(quiver,'wave')-least(quiver,'wave')>.3&&most(quiver,'wave')<.8&&at(dream,2).lift<-4)
 })
 
 test('被戳了先一惊再瞪你一眼又笑，手上的事那一会儿让到一边',()=>{

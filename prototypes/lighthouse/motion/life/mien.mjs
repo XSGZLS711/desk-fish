@@ -213,7 +213,7 @@ export function expressive() {
    // 做了不开心的梦，扁着嘴，嘴唇一抖一抖的。
    const woe=w*(a.knit??0)
    add({...both('mouthFrown',.3),mouthPucker:.3},woe)
-   f.wave+=woe*(.7+.4*sin(7*time))
+   f.wave+=woe*(.35+.25*sin(7*time))
    if(!out)play([['sweet',5.9,.5,.8]],at,w*sleep)
    f.cat+=5*w*sleep*pulse(visit.idle??0,0,.8,2.2,4)
    // 醒来先睁一只眼看看，另一只舍不得睁开。
