@@ -29,7 +29,7 @@ class Bones:
             w = np.exp(-((angle - c) / 9)**2 / 2 - ((y - HEIGHTS[:-1, None]) / .10)**2 / 2)
             d = gaussian_filter1d((w @ out - .1) / (w.sum(1) + 1), .8, mode='nearest')
             depth[c] = np.r_[d, d[-1]]
-        self.chain = np.array([hang(np.full(len(HEIGHTS), c), HEIGHTS, depth[abs(c)], limit=False)[0] for c in ANGLES])
+        self.chain = np.array([hang(np.full(len(HEIGHTS), c), HEIGHTS, depth[abs(c)]) for c in ANGLES])
 
     def nodes(self, inverse):
         """骨头的节点、静止矩阵的逆，和每列末端再往下多长。inverse 是人物模型里头那一节的，照抄过来，挂上去位置就对得上。"""

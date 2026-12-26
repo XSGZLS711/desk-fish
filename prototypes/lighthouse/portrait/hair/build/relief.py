@@ -6,10 +6,9 @@ import numpy as np
 EMPTY = -9.                     # 没有东西的地方
 
 
-def triangles(things, *names):
-    """名字以这几样开头的东西，每个三角形三个角。不给名字就是全部。"""
-    return np.concatenate([np.frombuffer(base64.b64decode(text), '<f4').reshape(-1, 3, 3).astype(float)
-                           for name, text in things.items() if name.startswith(names or '')])
+def triangles(things):
+    """每个三角形三个角。"""
+    return np.concatenate([np.frombuffer(base64.b64decode(text), '<f4').reshape(-1, 3, 3).astype(float) for text in things.values()])
 
 
 def heights(triangles, u0, v0, step, columns, rows):
@@ -47,21 +46,6 @@ def banked(high, step, steep=1.1):
             row[:] = np.maximum.accumulate(row + ramp) - ramp
             row[::-1] = np.maximum.accumulate(row[::-1] + ramp) - ramp
     return out
-
-
-def bed(empty, sleep, turned):
-    """床面，每格四个高度：平躺着压下去的，翻过头压下去的，没人压的，没人压又连折着的被子一起算的。
-
-    后两样把陡的边垫成坡。返回存成十六位整数的高度，满格一米，和格子从哪起。
-    """
-    x, z, step, columns, rows = 1.40, -1.04, .004, 300, 420
-
-    def top(things, *names):
-        return heights(triangles(things, *names), x, z, step, columns, rows)
-    bare = 'bed_FittedSheet', 'bed_Pillow', 'bed_Case'
-    plain = top(empty, *bare)
-    high = np.stack([top(sleep, *bare), top(turned, *bare), banked(plain, step), banked(np.maximum(plain, top(empty, 'bed_Fold_')), step)], -1)
-    return np.round(np.clip(high, 0, 1) * 65535).astype('<u2').reshape(-1, 4), dict(x=x, z=z, step=step, columns=columns)
 
 
 def window(seat, rests):

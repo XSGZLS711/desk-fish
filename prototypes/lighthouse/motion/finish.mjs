@@ -17,7 +17,11 @@ const outward=`
   float crown=smoothstep(.30,1.24,seamLocal.y);
   vec3 outward=roomPoint-mix(nape,headCenter,crown);
   outward.y*=mix(.34,1.,crown);
-  outward*=inversesqrt(.003+dot(outward,outward));`
+  outward*=inversesqrt(.003+dot(outward,outward));
+  // 头发照格子弯时朝外的方向跟着弯，见 portrait/hair/lying.mjs。
+  #ifdef HAIR_LAID
+    outward=normalize(mix(outward,laid.xyz,laid.w));
+  #endif`
 // 脸不按一粒一粒的面受光，换成一个光滑的蛋形，眼皮的褶、眼角的小碎片就不会脏。两侧往里收一点，藏在鬓发底下。
 const egg=`
   #include <morphnormal_vertex>

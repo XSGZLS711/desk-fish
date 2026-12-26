@@ -9,7 +9,7 @@ const {createMotion}=await import('../motion/index.mjs')
 const {dressBed}=await import('../motion/studio/linens.mjs')
 const {surface}=await import('../motion/life/readproof/mesh.mjs')
 const {reach}=await import('./probe.mjs')
-const {bedVisit}=await import('../motion/life/bed.mjs')
+const {bedView,bedVisit}=await import('../motion/life/bed.mjs')
 const {whole}=await import('../motion/life/rest.mjs')
 const {SETTLE,firstTime,passes,turns}=await import('../motion/life/asleep.mjs')
 const V=(...a)=>new T.Vector3(...a),hz=60,up=V(0,1,0),down=V(0,-1,0)
@@ -73,7 +73,7 @@ for(const [label,extra,things] of [
   ['睡着了',{},{tablet:'desk',phone:'pocket'}],
   ['躺着看平板',{variant:'tablet',job:video},{tablet:'hand',phone:'desk'}],
 ])test(label+'，躺下拉上被子、起身掀开被子，衣服都是整片的，被子不从腿里穿过，裙边不陷进床单',async()=>{
-  const gesture={name:'bed',at:0,hold:true,...extra},her=await enter(gesture,things),leave=12.5,worst={bare:0,torn:0,through:0,sunk:0,checked:0}
+  const gesture={name:'bed',at:0,hold:true,...extra},her=await enter(gesture,things),leave=whole(extra.variant?bedView:bedVisit)+5,worst={bare:0,torn:0,through:0,sunk:0,checked:0}
   let state=null,before=null
   for(let frame=1;frame<=(leave+7)*hz;frame++){
     const time=frame/hz,going=time>=leave

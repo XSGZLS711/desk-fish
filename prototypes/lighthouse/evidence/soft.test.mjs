@@ -4,9 +4,12 @@ import test from 'node:test'
 import {T,glb} from '../motion/model-test.mjs'
 import {layout} from '../layout.mjs'
 const {dressBed}=await import('../motion/studio/linens.mjs')
-const {lasts,quiltAt,rolls}=await import('../motion/studio/quilt.mjs')
+const {AFTER,lasts,quiltAt,rolls}=await import('../motion/studio/quilt.mjs')
 const {loadSeat,deformSupport,dent,pads,presser}=await import('../motion/support.mjs')
 const {upholstery}=await import('../motion/upholstery.mjs')
+const {bedView,bedVisit}=await import('../motion/life/bed.mjs')
+// 躺着时胯在哪。拢好头发躺稳是动作的第几秒，不拢头发的是第几秒。
+const berth=layout.contact.bed.pillow[2]+.5,lain=bedVisit.enter,down=bedView.enter
 const get=async name=>{
   const scene=(await glb(new URL('../studio/models/'+name+'.glb',import.meta.url))).scene
   scene.updateMatrixWorld(true)
@@ -36,15 +39,15 @@ function settled(site,x,z,{load=1,recline=0}={}){
 test('实物床单与枕心分别在落座、躺倒时受压，离开后可精确还原',()=>{
  const sheet=pick('FittedSheet'),face=pick('PillowFace')
  const a=xyz(sheet),b=xyz(face)
- const seat=settled('bed',1.893,-.046)
+ const seat=settled('bed',1.893,berth)
  update({pose:seat})
  assert.ok(min(sheet,a)<-.045,'坐下去床垫只陷了 '+min(sheet,a))
  assert.equal(min(face,b),0)
- const down=settled('bed',1.893,-.046,{recline:1})
- update({pose:down})
+ const lying=settled('bed',1.893,berth,{recline:1})
+ update({pose:lying})
  assert.ok(min(face,b)<-.12,'枕头只陷了 '+min(face,b))
  const fixed=xyz(sheet).array
- update({pose:down})
+ update({pose:lying})
  assert.deepEqual(xyz(sheet).array,fixed)
  update({})
  assert.deepEqual(xyz(sheet).array,a.array)
@@ -90,7 +93,7 @@ test('垫子只重算她压着的一圈，形状和法线同整块重算逐位�
  for(const [site,cx,cz,groups] of [
    ['window',-.64,-1.65,[['window',seat('Pad05')],['window',seat('Pad06')],['window',seat('StripedThrow')],['indigo',seat('IndigoRest')],['sailor',seat('SailorRest')]]],
    ['desk',x,z,[['desk',desk.getObjectByName('desk_Cushion')]]],
-   ['bed',1.893,-.046,[['bed',bed.getObjectByName('bed_FeatherBed')],['pillow',bed.getObjectByName('bed_HeadRest')]]],
+   ['bed',1.893,berth,[['bed',bed.getObjectByName('bed_FeatherBed')],['pillow',bed.getObjectByName('bed_HeadRest')]]],
  ]){
    for(const [,group] of groups)group.updateWorldMatrix(true,true)
    const cloth=groups.flatMap(([kind,group])=>group.getObjectsByProperty('isMesh',true).map(m=>({kind,m,world:xyz(m)})))
@@ -129,7 +132,7 @@ test('垫子只重算她压着的一圈，形状和法线同整块重算逐位�
 test('针织毯在粗一点的网上算，和一个点一个点老实算的看不出差别；悬着的手脚怎么动都不重算',()=>{
  const knit=pick('KnittedThrow').getObjectsByProperty('isMesh',true).map(m=>({m,world:xyz(m)})),a=new T.Vector3(),b=new T.Vector3()
  let worst=0,deepest=0,many=0,off=0
- for(const [x,z,load,recline] of [[1.50,.14,1,0],[1.893,-.046,1,1],[1.70,.12,.6,0]]){
+ for(const [x,z,load,recline] of [[1.50,.24,1,0],[1.893,berth,1,1],[1.70,.22,.6,0]]){
   const {support}=settled('bed',x,z,{load,recline})
   update({pose:{support}})
   for(const {m,world} of knit){
@@ -156,10 +159,10 @@ test('针织毯在粗一点的网上算，和一个点一个点老实算的看�
  update({})
 })
 test('手部查询、近侧被面在盖上、翻身和推开时贴合同一条曲面',()=>{
- let worst=0
- // 从叠在床尾、拉到一半、盖稳、看平板，睡着以后四趟翻身各取半路和停稳，到起身推回去。
- const turned=rolls.flatMap((_,i)=>[2,lasts(rolls[i])].map(t=>({weight:1,clock:8.33,breath:.5,pass:i+1,t})))
- for(const cover of [{weight:0},{weight:.6,clock:6.4,breath:.26},{weight:1,clock:8.33},{weight:1,clock:8.33,view:1},...turned,{weight:1,clock:8.33,out:1,breath:.3},{weight:.5,clock:6.6,out:1}]){
+ let worst=0,sum=0,count=0
+ // 从叠在床尾、拉到一半、刚躺下、盖稳、看平板，睡着以后四趟翻身各取半路和停稳，到起身推回去。
+ const turned=rolls.flatMap((_,i)=>[2,lasts(rolls[i])].map(t=>({weight:1,clock:lain,breath:.5,pass:i+1,t})))
+ for(const cover of [{weight:0},{weight:.6,clock:6.4,breath:.26},{weight:1,clock:lain},{weight:1,clock:lain,after:AFTER},{weight:1,clock:down,view:1},...turned,{weight:1,clock:down,out:1,breath:.3},{weight:.5,clock:6.6,out:1}]){
    update({pose:{cover}})
    // 被头那条翻边单独是一块裁片，和被面接成一张。
    const cloth={Top:['Top','Turn'],Turn:['Turn'],HeadHem:['HeadHem']}
@@ -176,17 +179,19 @@ test('手部查询、近侧被面在盖上、翻身和推开时贴合同一条�
          tri.c.fromBufferAttribute(p,index.getX(t+2))
          d=Math.min(d,tri.closestPointToPoint(point,near).distanceTo(point))
        }
-       worst=Math.max(worst,d)
-       // 三角形在针脚的弯处抄近路，差的就是这一点。
-       assert.ok(d<.001,[JSON.stringify(cover),kind,u,v,d].join(','))
+       worst=Math.max(worst,d);sum+=d;count++
+       // 三角形在针脚的弯处抄近路，差的就是这一点。正好压在褶子里的多差一点。
+       assert.ok(d<.0025,[JSON.stringify(cover),kind,u,v,d].join(','))
      }
    }
  }
- // 起身时被头从胸口推回脚边，落到床面上。
- const edge=clock=>quiltAt({weight:1,clock,out:1},'Turn',.42,.5).point
- const shove=edge(5.4).sub(edge(8.33))
- console.log('被边采样最大曲面误差 mm',worst*1000,'推被位移 mm',shove.multiplyScalar(1000).toArray())
- assert.ok(shove.z>400&&shove.y<-20)
+ assert.ok(sum/count<.0004,'平均差了 '+sum/count)
+ // 起身时被头从胸口推回脚边。坐直时已经推开了，两脚下床以后落稳。
+ const edge=clock=>quiltAt({weight:1,clock,out:1},'Turn',.42,.5).point,chest=edge(down)
+ const shove=edge(5.4).sub(chest).multiplyScalar(1000),rested=edge(4.2).sub(chest).multiplyScalar(1000)
+ console.log('被边采样曲面误差最大、平均 mm',worst*1000,1000*sum/count,'推被位移 mm',shove.toArray(),'落稳',rested.toArray())
+ assert.ok(shove.z>400&&shove.y<0)
+ assert.ok(rested.z>400&&rested.y<-20)
  update({})
 })
 test('背绒墨线、内芯和墩顶分层压缩，手指解算点与实物面一致，松手后尾柄回弹',async()=>{

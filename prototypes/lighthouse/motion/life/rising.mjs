@@ -34,7 +34,8 @@ export function turnOut(s,t,bed,w){
  if(!w)return
  const start=bed?3.48:3.51,end=bed?5.93:5.91
  const time=end-t
- const blend=w*phase(time,0,.52)
+ // 坐在床沿、窗沿的那一头也慢慢接上，两边算的髋差着几毫米。
+ const blend=w*phase(time,0,.52)*phase(t,start,start+.25)
  if(t<=start||time<=0)return
  const drift=bed?time:time*.97
  const swivel=phase(drift,.09,1.72)
@@ -44,7 +45,7 @@ export function turnOut(s,t,bed,w){
    :.46*phase(drift,.08,.84)+.54*phase(drift,.77,1.67)
  const lift=pulse(drift,.09,.47,.57,.96)+.79*pulse(drift,1.05,1.39,1.47,1.91)
  const x=bed?1.893-.394*advance:-.645+.043*lean
- const z=bed?-.046-.016*advance+.036*lean:-2.075+.442*advance
+ const z=bed?.134-.016*advance+.036*lean:-2.075+.442*advance
  const yaw=bed?-PI/2*swivel:1.08*(1-swivel)
  const level=bed?.394:.272
  s.p.lerp(V(x,level+.016*lift,z),blend)

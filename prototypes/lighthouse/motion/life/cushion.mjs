@@ -1,5 +1,5 @@
 // 在蒙皮之后处理软垫支撑，影子和离线测量使用同一弧面。裙摆托在膝上。
-// 长发坐下、躺下以后换成 portrait/hair/strands 里的那一副，自己托在布面上，不经过这里。平时那一副挨着靠垫时才在这里让开。
+// 长发在这里只让开软墩上的鲸背。躺在床上、靠在飘窗上时怎么摆，由 portrait/hair/lying.mjs 和 nook.mjs 管。
 import * as T from 'three'
 import {tailor} from '../../portrait/skirt.mjs'
 import {brimGLSL,brimmed,dent,dentGLSL,pads,propped} from '../support.mjs'
@@ -247,7 +247,7 @@ if((seatShape.x>.00001&&supportKind>.1)||(byWindow>.00001&&supportKind==1.)){
  }
  if(!windowSeat && (supportKind<1.5 || supportKind==5.)){
    // 床枕的径向轮廓取自原生 tuft 曲面，照头和肩压出来的坑凹下去。
-   vec2 q=pt.xz-vec2(1.897,-.546);
+   vec2 q=pt.xz-vec2(1.897,-.366);
    vec2 d=q/vec2(.33,.254);
    float radius=max(0.,1.-d.x*d.x)*max(0.,1.-d.y*d.y);
    float face=.361+.1335*pow(radius,.46)-.0057*smoothstep(.33,.58,radius);
@@ -337,7 +337,7 @@ export function settle(rig,layout){
  }
  install(depth)
  rig.root.traverse(mesh=>{
-   if(!mesh.isSkinnedMesh||mesh.name.startsWith('散开·'))return
+   if(!mesh.isSkinnedMesh)return
    const name=mesh.name
    const type=name.startsWith('21__')?4:/^((02|05|06|24)__|围裙_)/.test(name)?2:/^(10|12|20|32)__/.test(name)?3:/^(30|31|35|38)__/.test(name)?4:/^(03|07|16|17)__/.test(name)?5:/^23__/.test(name)?6:/^(25|33|34)__/.test(name)?7:0
    const p=mesh.geometry.attributes.position
@@ -519,7 +519,7 @@ export function settle(rig,layout){
        }
      }
      if(!window&&(type===1||type===5)){
-       const dx=v.x-1.897,dz=v.z+.546
+       const dx=v.x-1.897,dz=v.z+.366
        const radius=max(0,1-(dx/.33)**2)*max(0,1-(dz/.254)**2)
        let top=.361+.1335*radius**.46-.0057*smooth(radius,.33,.58)
        top-=propped(seatShape.value.w)*dent(press,v.x,top,v.z,pads.pillow.far)

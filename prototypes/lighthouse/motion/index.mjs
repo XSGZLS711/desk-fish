@@ -8,7 +8,7 @@ import { phase } from '@desk/room3d/actor/steps.mjs'
 import {greet,handover,restHands,supportArms,swingArms} from './life/arms.mjs'
 import { hello,notice,presence } from './life/performance.mjs'
 import { fond,petArms } from './life/fish.mjs'
-import { bedVisit } from './life/bed.mjs'
+import { bedView,bedVisit } from './life/bed.mjs'
 import { windowVisit,windowView } from './life/window.mjs'
 import { restCycle,blendRest,whole } from './life/rest.mjs'
 import { watchFeet } from './life/shoes.mjs'
@@ -42,7 +42,7 @@ import { lapHands } from './seat/move.mjs'
 
 export const gestureDurations = { plush: 5.75, wave: 3.25, notice:4.4, gaze: 7, window: 7, bed: 4, desk: drawingDuration, device: Infinity }
 // view 是在那里看平板的一套动作。
-const routines={window:{...windowVisit,view:windowView},bed:{...bedVisit,view:bedVisit}}
+const routines={window:{...windowVisit,view:windowView},bed:{...bedVisit,view:bedView}}
 for(const [k,r] of Object.entries(routines))gestureDurations[k]=2*whole(r)+r.stay+(r.leave??.83)
 const vec = (x,y,z) => new T.Vector3(x,y,z)
 const pulse = (t,a,b,c,d) => phase(t,a,b) * (1 - phase(t,c,d))
@@ -159,7 +159,10 @@ function poseBody(rig,hair,pose,time,a) {
   let hem=0
   for (const side of ['L','R']) {
     const sign=side==='L'?1:-1
-    rig.orient('Fin'+side,rotate(0,0,sign*flick).multiply(head))
+    const fin=rotate(0,0,sign*flick).multiply(head)
+    // 朝屋里侧着睡时，右边那只压在枕头上，往后折平。
+    if(side==='R'&&pose.tuckFin)fin.multiply(rotate(0,-1.25*pose.tuckFin,0))
+    rig.orient('Fin'+side,fin)
     rig.poseLeg(side,pose[side])
     const thigh=place('Shin'+side).sub(place('Thigh'+side)),raise=Math.atan2(thigh.z,-thigh.y)-.33
     const push=-.36*(raise*stroll+Math.max(0,raise)*(a.pointing??0))

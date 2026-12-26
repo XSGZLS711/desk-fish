@@ -1,10 +1,10 @@
 // 灯塔画室的长发。和桌面挂件是同一头，只是接上了会摆的骨头，脑后多两条细辫、一只蝴蝶结，都在单独一个文件里。
 // 刘海、鬓角和呆毛是人物原来的，跟着头走。桌面挂件不经过这里。
-// 有两副，样子一样：平时用整片的，坐在飘窗上也是它，见 nook.mjs。坐到床上换成剪成一绺一绺的，见 strands/。
+// 平时由弹簧骨推着摆，坐在飘窗上怎么让开靠垫见 nook.mjs，上了床怎么铺、怎么跟着翻身见 lying.mjs。
 import * as T from 'three'
 import {springs} from './springs.mjs'
 import {byWindow} from './nook.mjs'
-import {createStrands} from './strands/index.mjs'
+import {lying} from './lying.mjs'
 // 人物模型里原来的那几块：左右长发、内层、耳下两绺和中央细束。
 const former=/^(00|01|04|11|14|22)__/
 export function attachHair(rig,part,layout){
@@ -33,18 +33,12 @@ export function attachHair(rig,part,layout){
     temple.parent.add(mesh)
   }
   const sway=springs(rig,skeleton,long.userData,layout)
-  const loose=name=>part.getObjectByName('散开·'+name)
-  const lean=byWindow(rig,[long,braids,bow],loose('窗面'))
-  const strands=createStrands({
-    meshes:{spread:loose('长发'),crown:loose('头顶')},materials:{spread:dye('散开'),crown:dye('头顶')},
-    joints:loose('骨节'),bed:loose('床面'),skeleton,parent:temple.parent})
-  // 穿哪一副由 strands 定：坐到床上就换上，起身以后等头发离开床沿再换回来。
-  let loosened=false,clock
+  const lean=byWindow(rig,[long,braids,bow],part.getObjectByName('让开·窗面')),bed=lying(rig,long,bow)
+  let clock,laid=false
   return {follow(time,seat){
     const near=lean(time-clock)
     clock=time
-    sway.follow(time,seat,loosened||near)
-    loosened=strands.follow(time,seat)
-    long.visible=!loosened
+    sway.follow(time,seat,laid||near)
+    laid=bed(time,seat)
   }}
 }

@@ -11,13 +11,13 @@ const NEAR=[.95,1.15],INSIDE=[1.60,1.68]
 // 发梢离坐垫至少多远。坐垫边上鼓起来的一圈不算，最高只当成这么高。
 const HOVER=.02,FLAT=.215
 // 发根那一层在头上多高，往下这么多米以内贴着头，不动。最底下这么高的一截是发梢的卷，整个抬起来。
-const ROOT=[0,1.45,.2],TIGHT=.10,CURL=.16
+const ROOT=[0,1.45,.2],TIGHT=.04,CURL=.16
 // 离靠垫、离窗这么近就开始让，越近让得越多，不会一下子顶上去。
 const PAD=.08,GLASS=.05,GAP=.0135
 // 靠垫四周的坡，横着每走一米退多少米。头发从靠垫旁边到靠垫前面是慢慢过去的。
 const SLOPE=1.2
 // 抬起来多少，用这么多秒跟上。
-const LATE=.04
+const LATE=.025
 
 // 坐垫按 (x,z) 量的高度，靠垫按 (z,y) 量的前面在哪，存成一张图。
 function surfaces({geometry,userData:{columns,pad,back}}){

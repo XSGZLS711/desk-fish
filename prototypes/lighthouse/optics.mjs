@@ -148,7 +148,7 @@ export function optics(renderer,scene,camera) {
     renderer.info.reset()
     renderer.setRenderTarget(main)
     // 同一渲染目标下预编译一次，包括开场由近墙遮住的材质。
-    if(!ready){renderer.compile(scene,camera);ready=true}
+    if(!ready){renderer.compile(scene,camera);draw.compile();ready=true}
     draw()
     ambient(near);horizontal(h);vertical(v);canvas(null)
   }

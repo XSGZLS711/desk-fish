@@ -23,7 +23,7 @@ const compile=(material,{uniforms,vertexShader,fragmentShader})=>{
 }
 
 test('只描编了号的大件、头发和脑后的蝴蝶结。线挂在原来那块底下，一起藏起来，一起变形',()=>{
-  const root=new T.Group(),drawn=[['02__百褶裙','缎面','woven'],['31__左臂和手','暖瓷','skin'],['长发','夜蓝 · 长发','hair'],['散开·长发','夜蓝 · 散开','hair'],['脑后蝴蝶结','缎面','woven']].map(a=>wear(...a))
+  const root=new T.Group(),drawn=[['02__百褶裙','缎面','woven'],['31__左臂和手','暖瓷','skin'],['长发','夜蓝 · 长发','hair'],['发辫','夜蓝 · 发辫','hair'],['脑后蝴蝶结','缎面','woven']].map(a=>wear(...a))
   const plain=[['09__脸和颈部','','face'],['36__左眼','','iris'],['头皮','头皮','lining'],['腰带_·_海螺纹','银边','trinket']].map(a=>wear(...a))
   drawn[1].morphTargetInfluences=[0]
   drawn[3].visible=false

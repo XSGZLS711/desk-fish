@@ -3,7 +3,7 @@
 import * as T from 'three'
 import {marksAt,printed} from '@desk/desktop3d/marks.mjs'
 // 桌面上刚冒出来时在画面的哪里，对着屋里的哪一点。往右飘的，在屋里朝床尾飘。
-const FROM=[1.18,2.02],AT=[1.79,.73,-.31]
+const FROM=[1.18,2.02],AT=[1.79,.73,-.13]
 // 桌面上的一格，在屋里飘这么多米，画这么大。
 const DRIFT=.27,SIZE=.2
 export function snooze(scene){

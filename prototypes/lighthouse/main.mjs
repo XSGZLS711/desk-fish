@@ -26,12 +26,12 @@ import {release,releaseContext} from '@desk/room3d/release.mjs'
 const vec=(...a)=>new T.Vector3(...a)
 const toVector=a=>vec(...a)
 const day=['sunset','night','rain']
-const toLook={plush:toVector(layout.contact.plush.top),gaze:toVector(layout.whale),desk:vec(-2.22,.41,-.07),bed:vec(2,.55,-.58),window:vec(-.3,1.2,-3)}
+const toLook={plush:toVector(layout.contact.plush.top),gaze:toVector(layout.whale),desk:vec(-2.22,.41,-.07),bed:vec(2,.55,-.40),window:vec(-.3,1.2,-3)}
 const defaultStyle={plush:'curious',window:'curious',gaze:'happy',desk:'daily',bed:'sleepy'}
 // 捧手机、看视频和给你看分享都站在屋子中间，面朝镜头。
 const stand={...layout.start,face:true}
 // 推开门时她已经忙到哪一步。单位为秒，从到位算起，镜头也在这之前靠近。
-const poised={desk:8.7,bed:9.6,window:7.4,device:1.1}
+const poised={desk:8.7,bed:15.6,window:7.4,device:1.1}
 
 // assets(名字) 给出模型的 ArrayBuffer。单页不传 host，行为和原来一样。
 // 挂件传 host：canvas 画布、parent 控件挂在哪、still 减弱动态、social 手机和平板的姿势、

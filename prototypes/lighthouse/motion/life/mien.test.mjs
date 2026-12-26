@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import '../alias.mjs'
-const {expressive}=await import('./mien.mjs')
+const {expressive}=await import('./mien.mjs'),{bedView,bedVisit}=await import('./bed.mjs')
 const {abs,hypot,max,min,round}=Math
 
 const body={yaw:0,eyes:0,pitch:0,yawn:0,close:0,inspect:0,curl:0,knit:0}
@@ -35,7 +35,7 @@ const things={
   明信片:gesture('notice','artwork'),床头灯:gesture('notice','bedLight'),看别的:gesture('notice'),
   被戳:time=>({poke:time<begin?null:{at:begin}}),睡着被戳:time=>({poke:time<begin?null:{at:begin,asleep:true},a:{close:1}}),
   看书:seat('window',()=>({book:true})),看海:seat('window'),听雨:time=>({...seat('window')(time),rain:true}),
-  上床:seat('bed',t=>({restAge:max(0,t-8.33),recline:t>7.9?1:0})),醒来:seat('bed',t=>({recline:1,awake:min(1,t/1.4)})),
+  上床:seat('bed',t=>({restAge:max(0,t-bedVisit.enter),recline:t>bedVisit.enter-.43?1:0})),醒来:seat('bed',t=>({recline:1,awake:min(1,t/1.4)})),
   画星星:seat('desk',t=>({draw:{},turn:t})),写译稿:seat('desk',()=>({draw:{work:{busy:true,page:page('write'),offer:0,turn:0,hold:{up:0}}}})),
   交稿:seat('desk',t=>({draw:{work:{busy:true,page:page('back'),offer:t,turn:0,hold:{up:1}}}})),
   ...Object.fromEntries(['view','browse','subtitles','comments','draft','comment','message','write','waitReply','reply','share'].map(k=>[k,screen(k)])),
@@ -96,7 +96,7 @@ test('看你的时候眼珠转向镜头，镜头绕到背后就不勉强，睡�
   assert.ok(look(left)>look(left,{pose:pose({yaw:.3})})+2,'身子转过去了，眼珠就不用转那么多')
   // 躺着看平板，看累了抬眼，也不勉强扭过来找你。
   const tablet=more=>at(film(time=>({...screen('view')(time+begin),camera:left,pose:pose(more)}),7),6.3).lookX
-  assert.ok(tablet()>5&&abs(tablet({visit:{site:'bed',at:8.33,restAge:9,recline:1}}))<3)
+  assert.ok(tablet()>5&&abs(tablet({visit:{site:'bed',at:bedView.enter,restAge:9,recline:1}}))<3)
   const asleep=film(time=>({...seat('bed',()=>({recline:1}))(time+begin+20),a:{close:1}}),30)
   assert.ok(asleep.every(f=>!f.lookX&&!f.lookY))
   assert.ok(new Set(nothing.map(f=>f.lookX.toFixed(2))).size>5,'醒着的时候眼珠隔一会儿要动一下')

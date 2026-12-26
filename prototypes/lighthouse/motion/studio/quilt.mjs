@@ -13,7 +13,7 @@ const drawn=(()=>{
 })()
 // takes 说每一趟是从第几张起、一共几张、头一张是第几秒。
 const shot=(name,i)=>{const [from,n]=takes[name];return use[from+min(n-1,max(0,i))]}
-const settled=shot('enter',Infinity),viewing=shot('view',0)
+const settled=shot('enter',Infinity)
 /** 松手以后动作的钟停在 end，被子还要这么多秒才落稳。 */
 export const AFTER=(takes.enter[1]-1)*every-(end-takes.enter[2])
 /** cover.pass 里 1、2、3、4 各是哪一趟翻身，和 life/asleep.mjs 的 turns 一样。 */
@@ -30,15 +30,16 @@ const blend=(a,b,w)=>w?a.map((x,k)=>x+w*(b[k]-x)):a
 const lifted=7.68
 const raised=t=>t>lifted?blend(moment('leave',lifted),settled,smooth(t,lifted,8.30)):moment('leave',t)
 /**
- * cover 里 clock 是躺下动作的第几秒，after 是动作停下以后又过了几秒，out 是起身占几成，view 是躺着看平板。
+ * cover 里 clock 是躺下动作的第几秒，from 是起身以前停在第几秒，after 是动作停下以后又过了几秒，out 是起身占几成，view 是躺着看平板。
  * pass 是睡着以后翻的哪一趟，t 是翻了几秒，没翻过时是 0。只给 weight 时按盖上几成估。
  */
-function amounts({weight=0,clock=takes.enter[2]+weight*(end-takes.enter[2]),after=0,out=0,view=0,pass=0,t:rolled=0}){
+function amounts({weight=0,clock=takes.enter[2]+weight*(end-takes.enter[2]),from=clock,after=0,out=0,view=0,pass=0,t:rolled=0}){
   if(pass)return moment(rolls[pass-1],rolled)
-  // 看平板时只拉到腰，就停在那儿。
-  const over=view*smooth(clock,6.92,7.70),t=clock-over*max(0,clock-6.95)
-  const now=blend(moment('enter',t+after*(1-over)),out?raised(t):[],out)
-  return blend(now,viewing,over)
+  // 看平板时只拉到腰，有自己的一趟。起身时先从那儿接到推开被子的样子。
+  const watch=view*(1-out*(1-smooth(clock,6.92,7.70)))
+  if(watch===1)return moment('view',from+after)
+  const now=blend(moment('enter',from+after),out?raised(clock):[],out)
+  return blend(now,watch?moment('view',from+after):[],watch)
 }
 const shape=now=>{
   const n=3*count,x=drawn.slice(0,n)
@@ -49,12 +50,12 @@ const shape=now=>{
   return x
 }
 // 胸口跟着呼吸起伏，越往胸口越明显。照停稳时每一点离胸口多近，翻过身以后胸口换了地方，另有一份。
-const swell=(now,middle)=>{const x=shape(now);return Float32Array.from({length:count},(_,i)=>exp(-(((x[3*i]-middle)/.17)**4))*(.0028+.0060*(1-smooth(x[3*i+2],-.18,.03)))*(1-smooth(x[3*i+2],.05,.22)))}
+const swell=(now,middle)=>{const x=shape(now);return Float32Array.from({length:count},(_,i)=>exp(-(((x[3*i]-middle)/.17)**4))*(.0028+.0060*(1-smooth(x[3*i+2],0,.21)))*(1-smooth(x[3*i+2],.23,.40)))}
 const heave=[[swell(settled,1.89)],...rolls.map(name=>[shot(name,0),shot(name,Infinity)].map((now,k)=>swell(now,(name==='curl')===!!k&&name!=='tuck'?1.93:1.89)))]
 /** 中面上每个点的位置，屋里的坐标。i 从被头数起，j 从靠墙那边数起，挨着排。 */
 let kept=[]
 export function quiltSheet(cover={}){
-  const {weight=0,clock=-1,after=0,out=0,view=0,pass=0,t=0,breath=0}=cover,key=[weight,clock,after,out,view,pass,t,breath]
+  const {weight=0,clock=-1,from=clock,after=0,out=0,view=0,pass=0,t=0,breath=0}=cover,key=[weight,clock,from,after,out,view,pass,t,breath]
   const found=kept.find(k=>k.key.every((v,i)=>v===key[i]))
   if(found)return found.x
   const x=shape(amounts(cover))

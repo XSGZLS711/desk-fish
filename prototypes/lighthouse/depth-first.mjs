@@ -20,7 +20,7 @@ export function borrow(m,name,options,fragment,edit) {
   return copy
 }
 
-// 返回一个函数，代替 renderer.render，画到当前的画布上。
+// 返回一个函数，代替 renderer.render，画到当前的画布上。它身上的 compile 在头一回画以前叫一次。
 export function depthFirst(renderer,scene,camera) {
   const nothing=new T.MeshBasicMaterial({visible:false}),plain=new Map(),twins=new Map(),swapped=[]
   function twin(m) {
@@ -50,7 +50,16 @@ export function depthFirst(renderer,scene,camera) {
     for(const [o,m] of swapped)o.material=m
     swapped.length=0
   }
-  return ()=>{
+  // 一进屋就把着色器都备好，藏着的也算上：脱了鞋才露出来的袜脚，等露面时再备，那一下会卡。
+  function compile() {
+    scene.traverse(o=>{
+      if(!o.isMesh)return
+      const m=solid(o)
+      if(m!==nothing){swapped.push([o,o.material]);o.material=m}
+    })
+    try{renderer.compile(scene,camera)}finally{restore()}
+  }
+  return Object.assign(()=>{
     const {shadowMap,autoClear}=renderer,{render,autoUpdate}=shadowMap,{background,matrixWorldAutoUpdate}=scene
     // 引擎记下这一遍要画的，才去画影子。这时材质已经可以还回去，影子照原来的材质画。
     shadowMap.render=(...args)=>{restore();render.apply(shadowMap,args)}
@@ -67,5 +76,5 @@ export function depthFirst(renderer,scene,camera) {
       Object.assign(scene,{background,matrixWorldAutoUpdate})
       renderer.autoClear=autoClear
     }
-  }
+  },{compile})
 }

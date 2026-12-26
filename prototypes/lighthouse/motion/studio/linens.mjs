@@ -7,7 +7,7 @@ import {cols,rows,size} from './quilt/shape.mjs'
 import {batch,shade,sprite} from '../../art/kit.mjs'
 import {point} from '../../art/details.mjs'
 import {hangCord} from './cord.mjs'
-const {exp,max,min,sqrt}=Math
+const {ceil,exp,floor,max,min,sqrt}=Math
 const bell=(x,s)=>exp(-x*x/(s*s))
 // 一条线上 n 个点，每两个中间补一个，照左右各两个点走圆滑的线，变成 2n-1 个。共 lines 条线，
 // step、next 是读的那一份里点和点、线和线隔多远，step2、next2 是写的那一份。
@@ -77,7 +77,7 @@ function folded(quilt,{bed}){
     // 针脚的沟里暗一点，格子才看得出是鼓的。
     spots.forEach((s,i)=>geo.attributes.color.setXYZ(i,s.dim,s.dim*.995,s.dim*1.01))
     // 被子拉到哪都在这个球里，用鼠标点它时照着找，不用每一帧重算。
-    geo.boundingSphere=new T.Sphere(new T.Vector3(.27,.36,.05),.95)
+    geo.boundingSphere=new T.Sphere(new T.Vector3(.45,.36,.05),.95)
     piece.geometry.dispose()
     piece.geometry=geo
     piece.material=piece.material.clone()
@@ -128,7 +128,7 @@ function folded(quilt,{bed}){
 }
 // 床单原来两厘米半一格，压出来的坑会有棱角。她坐得到、躺得到的地方每个面分成四个，新点按两头的法线补圆。
 // 靠墙那一条和床尾最多跟着矮几毫米，不用分。reach 是分到离屋子多远、离床头多远为止，屋里的坐标。
-function finer(sheet,reach={x:2.22,z:.36}){
+function finer(sheet,reach={x:2.22,z:.54}){
   sheet.updateWorldMatrix(true,true)
   const {geometry}=sheet,{index}=geometry,first=geometry.attributes.position.count,made=new Map(),faces=[],pairs=[]
   const world=geometry.attributes.position.clone().applyMatrix4(sheet.matrixWorld)
@@ -177,8 +177,49 @@ function plump(pillow){
     o.geometry.computeVertexNormals()
   })
 }
+// 从上往下看一块网格，屋里 x、z 处多高。先记在一厘米一格的图上，格子中间照四角取。
+const CELL=.01
+function heights(mesh){
+  const {index,attributes:{position}}=mesh.geometry,at=position.clone().applyMatrix4(mesh.matrixWorld)
+  const {min:from,max:to}=new T.Box3().setFromBufferAttribute(at),deep=ceil((to.z-from.z)/CELL)+2
+  const high=new Float32Array(deep*(ceil((to.x-from.x)/CELL)+2)),[a,b,c]=[0,1,2].map(()=>new T.Vector3())
+  for(let t=0;t<index.count;t+=3){
+    ;[a,b,c].forEach((p,k)=>{p.fromBufferAttribute(at,index.getX(t+k));p.x=(p.x-from.x)/CELL;p.z=(p.z-from.z)/CELL})
+    const all=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z)
+    for(let i=ceil(min(a.x,b.x,c.x));i<=max(a.x,b.x,c.x);i++)for(let j=ceil(min(a.z,b.z,c.z));j<=max(a.z,b.z,c.z);j++){
+      const p=((b.z-c.z)*(i-c.x)+(c.x-b.x)*(j-c.z))/all,q=((c.z-a.z)*(i-c.x)+(a.x-c.x)*(j-c.z))/all,k=i*deep+j
+      if(p>=0&&q>=0&&p+q<=1)high[k]=max(high[k],p*a.y+q*b.y+(1-p-q)*c.y)
+    }
+  }
+  return (x,z)=>{
+    const u=(x-from.x)/CELL,v=(z-from.z)/CELL,i=floor(u),j=floor(v),p=u-i,q=v-j,k=i*deep+j
+    return (high[k]*(1-q)+high[k+1]*q)*(1-p)+(high[k+deep]*(1-q)+high[k+deep+1]*q)*p
+  }
+}
+// 搭毯在模型里照它底下的床单铺好了，挪开以后床单的鼓包会从毯子里顶出来。
+// 每个点照新旧两处床单差多少抬起来或者放下去，垂在床边的那一截跟着床沿走。
+const BRINK=1.475
+function relaid(throwOver,sheet,by){
+  throwOver.updateWorldMatrix(true,true);sheet.updateWorldMatrix(true,false)
+  const high=heights(sheet),rise=(x,z)=>high(max(x,BRINK),z)-high(max(x,BRINK),z-by),p=new T.Vector3(),n=new T.Vector3()
+  throwOver.traverse(o=>{
+    if(!o.isMesh)return
+    const {position,normal}=o.geometry.attributes,back=o.matrixWorld.clone().invert()
+    for(let i=0;i<position.count;i++){
+      const {x,y,z}=p.fromBufferAttribute(position,i).applyMatrix4(o.matrixWorld)
+      n.fromBufferAttribute(normal,i).transformDirection(o.matrixWorld)
+      n.x-=n.y*(rise(x+CELL,z)-rise(x-CELL,z))/(2*CELL);n.z-=n.y*(rise(x,z+CELL)-rise(x,z-CELL))/(2*CELL)
+      position.setXYZ(i,...p.setY(y+rise(x,z)).applyMatrix4(back));normal.setXYZ(i,...n.transformDirection(back))
+    }
+  })
+}
+// 枕头比模型里往床尾挪这么多米：原来几乎顶着床头板，头发没处搭。她跟着枕头挪，activity/coordinates.mjs 说的那几处也要跟着改。
+// 搭毯让她一点，还露出原来那么宽。床尾有立柱挡着，被子和两只玩偶留在原处。
+const ROOM={HeadRest:.18,KnittedThrow:.10}
 export function dressBed({parts,layout,register,m}){
   const node=k=>parts.bed.getObjectByName('bed_'+k)
+  for(const [k,by] of Object.entries(ROOM))node(k).position.x+=by
+  relaid(node('KnittedThrow'),node('FittedSheet'),ROOM.KnittedThrow)
   const suite=node('Suite'),light=node('Light'),rug=node('Carpet')
   finer(node('FittedSheet'));plump(node('HeadRest'))
   const port=node('SeaWindow'),glass=node('Bulb').material
@@ -205,7 +246,7 @@ export function dressBed({parts,layout,register,m}){
   for(let i=0;i<pts.count;i++){
     const x=pts.getX(i),z=pts.getZ(i)
     let c=1
-    for(const [a,b,w,h,strength] of [[-.514,.104,.221,.297,.67],[-.521,-.382,.151,.138,.73],
+    for(const [a,b,w,h,strength] of [[-.334,.104,.221,.297,.67],[-.521,-.382,.151,.138,.73],
       [.365,-.381,.126,.055,.80],[.577,-.382,.116,.095,.85],[.703,.128,.163,.481,.44]]){
       c*=1-strength*bell(x-a,w)*bell(z-b,h)
     }

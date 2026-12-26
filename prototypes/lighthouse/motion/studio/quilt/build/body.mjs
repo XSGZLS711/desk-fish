@@ -1,14 +1,14 @@
 // 把盖被子、起身、翻身这一路上她身子的上表面量成高度图，给布料模拟当障碍。要先还原私有素材，见 docs/ASSETS.md。
 import {glb,T} from '../../../model-test.mjs'
-import {bed} from './scene.mjs'
+import {SUNK,bed} from './scene.mjs'
 const {layout}=await import('../../../../layout.mjs')
 const {floorY,planWalk}=await import('../../../../navigation.mjs')
 const {createMotion}=await import('../../../index.mjs')
 const {createSocial}=await import('../../../../../../apps/widget/room3d/social.mjs')
 const {passes,firstTime,SETTLE}=await import('../../../life/asleep.mjs')
-const {bedVisit}=await import('../../../life/bed.mjs')
+const {bedVisit,bedView}=await import('../../../life/bed.mjs')
 const {whole}=await import('../../../life/rest.mjs')
-const RATE=30,step=.01,x0=1.30,z0=-.42,nx=134,nz=124
+const RATE=30,step=.01,x0=1.30,z0=-.24,nx=134,nz=124
 // 在被子底下的：身子、腿、袜脚、左臂、衣裙。头发、头和右臂在外面。躺着看平板时两只手都在外面。
 const under=/^(02|05|06|08|10|12|19|20|24|25|26|31|32|33|34)__|^围裙_|袜脚|^腰带_/,left=/^(19|31)__/,right=/^(21|30)__/
 async function actor({tablet=false,at=0}={}){
@@ -78,10 +78,10 @@ function elbows(skins){
   }
   return smoothed(wide,0)
 }
-// 身子连左臂。右臂时常在外面，另外量。
-function survey({skins,arms}){
+// 身子连左臂。右臂时常在外面，另外量。inside 是左手伸进被子底下几成。
+function survey({skins,arms},inside=1){
   const map=smoothed(heights(skins)),arm=elbows(arms.L)
-  return map.map((y,k)=>Math.max(y,arm[k]))
+  return map.map((y,k)=>Math.max(y,arm[k]-SUNK*(1-inside)))
 }
 function smoothed(map,floor=.30){
   // 先往四周撑开一格再抹平，坡度才算得稳，脚尖这样的小尖也不会被抹掉。
@@ -89,7 +89,7 @@ function smoothed(map,floor=.30){
   // 脚尖那里多留八毫米：存的时候会压掉一点细节，尖的地方先露馅。
   let smooth=map.map((y,k)=>{
     const i=k%nx,j=(k-i)/nx
-    return (z0+j*step>.28&&y>.38?.008:0)+Math.max(x0+i*step<bed.edge?0:floor,y,i?map[k-1]:0,i<nx-1?map[k+1]:0,j?map[k-nx]:0,j<nz-1?map[k+nx]:0)
+    return (z0+j*step>.46&&y>.38?.008:0)+Math.max(x0+i*step<bed.edge?0:floor,y,i?map[k-1]:0,i<nx-1?map[k+1]:0,j?map[k-nx]:0,j<nz-1?map[k+nx]:0)
   })
   for(let r=0;r<2;r++){
     const old=smooth.slice()
@@ -112,8 +112,11 @@ function soonest(which){
  */
 export async function survey30(which){
   const roll=passes[which],at=roll?soonest(which):0,she=await actor({tablet:which==='view',at}),frames=[],clocks=[],extra={arm:[],wrists:[],lean:[]}
-  // 躺好以后动作的钟停在 8.33，手还在动，接着往下数。
-  const take=()=>{const {clock,t}=she.cover;frames.push(survey(she));clocks.push(roll?t:clock+Math.max(0,she.time-whole(bedVisit)));return clocks.at(-1)}
+  // 躺好以后动作的钟就停了，手还在动，接着往下数。
+  const visit=which==='view'?bedView:bedVisit
+  // 左手刚去捏被头的时候，叠着的那一摞还没掀开，手不去顶它。
+  const lifted=clock=>T.MathUtils.smoothstep(clock,5.9,6.3)
+  const take=()=>{const {clock,t}=she.cover;frames.push(survey(she,roll?1:lifted(clock)));clocks.push(roll?t:clock+Math.max(0,she.time-whole(visit)));return clocks.at(-1)}
   if(roll){
     const start=at+whole(bedVisit)+firstTime(which,at)
     she.to(at+whole(bedVisit)+1)
@@ -127,11 +130,11 @@ export async function survey30(which){
   }
   // 连脱鞋的那一段，动作里的第 4.6 秒大约在上床以后的第 6.6 秒。
   she.to(6.5)
-  if(which==='enter'||which==='view'){do she.to(she.time+1/RATE);while(take()<9.1)}
+  if(which==='enter'||which==='view'){do she.to(she.time+1/RATE);while(take()<visit.enter+(which==='view'?1.2:4.3))}
   if(which==='leave'){
-    const go=11.2
+    const go=whole(bedVisit)+.93
     she.to(go+1.4,go)
-    do{she.to(she.time+1/RATE,go);frames.push(survey(she));clocks.push(she.cover.clock)}while(clocks.at(-1)>4.7)
+    do{she.to(she.time+1/RATE,go);const {clock}=she.cover;frames.push(survey(she,lifted(clock)));clocks.push(clock)}while(clocks.at(-1)>4.7)
     frames.reverse();clocks.reverse()
   }
   return {step,x0,z0,nx,nz,frames,clocks}

@@ -1,18 +1,18 @@
-// 被子模拟的场子：床垫、床沿、搭毯、床上的玩偶，加上她身子的高度图。
+// 被子模拟的场子：床垫、床沿、床尾、搭毯、床上的玩偶，加上她身子的高度图。都是屋里的坐标，搭毯照 linens.mjs 挪过以后的地方。
 const {max,min,floor,hypot,exp,sin,cos,PI,sqrt,abs}=Math
 const smooth=(x,a,b)=>{const u=min(1,max(0,(x-a)/(b-a)));return u*u*(3-2*u)}
-// 床垫近侧边沿、上沿圆角、床单多高。
-export const bed={edge:1.437,round:.030,top:.336}
+// 床垫近侧边沿、上沿圆角、床单多高。foot 是床尾：那儿有立柱挡着，被子伸不过去。
+export const bed={edge:1.437,round:.030,top:.336,foot:.762}
 // 针织毯搭在床沿的这一片，被子从它上面过。
-const throwAt=(x,z)=>.024*smooth(z,.225,.262)*(1-smooth(z,.550,.588))*(1-smooth(x,1.985,2.035))
+const throwAt=(x,z)=>.024*smooth(z,.325,.362)*(1-smooth(z,.650,.688))*(1-smooth(x,1.985,2.035))
 // 毯子从床沿挂下去的那一截鼓在外面，照模型量，比床垫往屋里多出来这么多，圆角也大些。床单下面还有一道床架的横档。
-const hung=z=>smooth(z,.212,.236)*(1-smooth(z,.576,.602))
+const hung=z=>smooth(z,.312,.336)*(1-smooth(z,.676,.702))
 const side=z=>bed.edge-.095*hung(z),corner=z=>bed.round+.040*hung(z)
 const rail=(y,z)=>.018*(1-hung(z))*(1-smooth(y,.225,.245))
 const sheet=(x,z)=>{const a=z+.055,t=2.03-x;return bed.top+.006*sin(12*a+6*t)+.006*cos(8*a-2*t)+throwAt(x,z)}
 const toys=[[2.40,.44,.262,.120],[2.41,.45,.525,.118]]
-// 还没伸进被子的那只手臂先沉到这么深，不去顶被子。
-const SUNK=.25
+// 还没伸进被子的手臂先沉到这么深，不去顶被子。
+export const SUNK=.25
 /** 高度图 map 是一帧一帧量好的，at 是第几帧，可以带小数。arm 是另外量的右臂，sleeve 是它在被子底下占几成。 */
 export function solids({step,x0,z0,nx,nz,arm},frames,half,{slick=.06,rough=.35}={}){
   const now=new Float32Array(nx*nz)
@@ -48,6 +48,8 @@ export function solids({step,x0,z0,nx,nz,arm},frames,half,{slick=.06,rough=.35}=
       const dx=p[k]-a,dy=p[k+1]-b,dz=p[k+2]-c,d=hypot(dx,dy,dz),R=r+half
       if(d<R&&d>0){const g=(R-d)/d;p[k]+=g*dx;p[k+1]+=g*dy;p[k+2]+=g*dz;hit=slick}
     }
+    const past=p[k+2]+half-bed.foot
+    if(past>0){p[k+2]-=past;hit=max(hit,s.rough)}
     // 床垫：上面、近侧的圆边、立着的侧面。
     const turn=corner(p[k+2]),top=sheet(p[k],p[k+2])-turn,out=side(p[k+2])+turn,a=out-p[k],b=p[k+1]-top,R=turn+half
     if(a<=0){if(b<R){p[k+1]=top+R;hit=max(hit,s.rough)}}
@@ -57,8 +59,8 @@ export function solids({step,x0,z0,nx,nz,arm},frames,half,{slick=.06,rough=.35}=
   }
   return s
 }
-/** 叠在床尾的样子：一层压一层来回折，被头在最上面，朝她伸出来一截。i 从被头数起，j 从靠墙那边数起。 */
-export function folded({gap,thick,flap=.36,front=.490,back=.692,far=2.285,layers=5}){
+/** 叠在床尾的样子：一层压一层来回折，从 front 到 back，被头在最上面，从 flap 起。i 从被头数起，j 从靠墙那边数起。 */
+export function folded({gap,thick,flap=.525,front=.535,back=.735,far=2.285,layers=5}){
   const r=thick/2,lane=back-front-2*r
   return (i,j)=>{
     let u=i*gap,z,rise

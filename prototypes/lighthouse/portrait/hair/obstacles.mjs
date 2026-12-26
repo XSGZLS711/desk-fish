@@ -4,8 +4,8 @@ import {VRMSpringBoneCollider as Collider,VRMSpringBoneColliderShapeCapsule as C
 const {hypot,max,abs}=Math
 const smooth=T.MathUtils.smoothstep
 // 身子用几个球和胶囊代替。位置是模型站直时的坐标，和半径一样按模型单位，一个单位合 20 厘米。
-const scale=.2
-const parts=[
+export const scale=.2
+export const parts=[
   ['Head',[0,1.32,.20],null,1.20],
   ['Head',[0,.78,.30],null,.98],
   ['Spine',[0,.20,.46],[0,-.55,.46],.56],
@@ -31,7 +31,7 @@ export function solids(rig,{desk}){
   const body=parts.map(([name,from,to,r])=>{
     const bone=rig.bones[name],inverse=boneInverses[bones.indexOf(bone)]
     const local=p=>new T.Vector3(...p).applyMatrix4(inverse)
-    // 躺下以后头发夹在身子和床中间，铺成什么样由 strands/ 定，身子不再推。
+    // 躺下以后头发夹在身子和床中间，铺成什么样由 lying.mjs 定，身子不再推。
     return add(bone,to?new Capsule({offset:local(from),tail:local(to),radius:r*scale}):new Sphere({offset:local(from),radius:r*scale}),()=>yielding)
   })
   // 桌边按世界坐标算，也要挂在她身上：弹簧骨每步只刷新它们共同的上一级，有一个没处挂，身子那几块就全留在原地不跟着走。
@@ -81,6 +81,11 @@ export function furniture({window:win}){
     },
     // 床，连枕头一起
     (x,y,z,r,t)=>bed(x,z)?ledge(y-r*.7-bedTop(x,z),1.45-x,(d,out,up)=>set(t,d,-out,up,0)):1,
+    // 叠在床尾的被子，朝着枕头那一面是齐的，靠屋里的一头从床沿上垂下来一点。她躺下、起来那一阵被子摊开着，头发另由 lying.mjs 摆。
+    (x,y,z,r,t)=>{
+      const front=.505-z,end=1.25-x
+      return z<.77?ledge(y-r*.7-.475,max(front,end)-r*.5,(d,out,up)=>front>end?set(t,d,0,up,-out):set(t,d,-out,up,0)):1
+    },
     // 床的里侧是塔墙，床头是一块矮板。
     (x,y,z,r,t)=>{
       const radius=hypot(x,z)
@@ -91,7 +96,7 @@ export function furniture({window:win}){
 }
 // 床面，连枕头一起，有多高。枕头四周垫一道斜坡：头发从枕头上搭下来本来就悬着一段，发尾滑上去时也不会一下子跳高。
 function bedTop(x,z){
-  const u=(x-1.897)/.33,v=(z+.546)/.254,pillow=max(0,1-u*u)*max(0,1-v*v)
+  const u=(x-1.897)/.33,v=(z+.366)/.254,pillow=max(0,1-u*u)*max(0,1-v*v)
   if(pillow>0)return max(.39,.361+.094*pillow**.46)
   return .334+.056*smooth(-hypot(max(0,abs(u)-1)*.33,max(0,abs(v)-1)*.254),-.06,0)
 }

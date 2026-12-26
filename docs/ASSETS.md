@@ -41,7 +41,7 @@ npm test
 
 **啾啾的手**：2026-12-22 起清单里的 `docs/blender/tripo/standing/jiujiu-h35.glb` 换了两条手臂和手，哈希以 `7f7b2278` 开头，旧手的是 `36e6a640`。新模型由[装手臂的脚本](blender/tripo/hands/README.md#重做模型)从旧模型和只在本机的站姿原件生成。代码和模型要一起换，新代码配旧模型时三维版打不开。
 
-**灯塔画室的头发**：`prototypes/lighthouse/studio/models/hair.glb` 和 `hair.json` 由[做头发的脚本](../prototypes/lighthouse/portrait/hair/build/README.md)生成，画室缺了它们打不开。2026-12-26 起换成和桌面挂件同一头的长发，哈希以 `ad4896be`、`b07ed9dc` 开头，原来半扎的那一版是 `ecf360ff`、`c1590c01`。代码和模型要一起换，新代码配旧模型时画室打不开。`verify` 或 `restore` 报这两个文件缺或对不上，是私有仓的副本太旧，先拉到最新的 main。
+**灯塔画室的头发**：`prototypes/lighthouse/studio/models/hair.glb` 和 `hair.json` 由[做头发的脚本](../prototypes/lighthouse/portrait/hair/build/README.md)生成，画室缺了它们打不开。2026-12-26 起换成和桌面挂件同一头的长发，哈希以 `7c69d196`、`3caaf516` 开头，原来半扎的那一版是 `ecf360ff`、`c1590c01`。代码和模型要一起换，新代码配旧模型时画室打不开。`verify` 或 `restore` 报这两个文件缺或对不上，是私有仓的副本太旧，先拉到最新的 main。
 
 工具离线运行。先检查清单所列的所有源文件和本地冲突，再逐个创建缺失文件。相同文件保留，遇到不同内容、链接、非法路径或 Git 未忽略的目标会拒绝还原。写入中断可能留下已创建的文件，先核查再重试，必要时换新副本。恢复后按[样屋说明](../prototypes/lighthouse/README.md)构建。Electron 桌面预览还需要挂件自己的依赖。
 

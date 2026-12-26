@@ -3,7 +3,7 @@
     python3 bake.py [输出.glb]
 
 头发取自桌面挂件，照它载入时梳好的样子，人物模型本身不动。这里接上会摆的骨头，脑后加两条细辫和一只蝴蝶结，
-再剪出坐到床上时换上的那一副。想改哪里，看 README。
+再量出飘窗的坐垫和靠垫有多高，好让头发让开。想改哪里，看 README。
 """
 import base64
 import hashlib
@@ -23,7 +23,6 @@ import braids
 import glb
 import mantle
 import relief
-import strands
 from bones import ANGLES, JOINTS, Bones
 from head import Head
 
@@ -34,7 +33,7 @@ SCALP = ('00', '01', '04', '03', '07', '27')
 
 
 def measured():
-    """挂件梳好的长发，和头发要让开的几面。"""
+    """挂件梳好的长发，和坐在飘窗上时头发要让开的几面。"""
     with tempfile.TemporaryDirectory() as folder:
         paths = [pathlib.Path(folder) / f'{name}.json' for name in ('widget', 'scenes')]
         runs = [subprocess.Popen(['node', HERE / f'{path.stem}.mjs', path], cwd=REPO) for path in paths]
@@ -75,18 +74,16 @@ class Model:
         self.doc['skins'].append(dict(joints=list(range(len(nodes))), skeleton=0, inverseBindMatrices=glb.append(
             self.doc, self.binary, binds.astype(np.float32).reshape(-1, 16), 'MAT4')))
 
-    def put(self, key, values):
-        """写进一组数，返回编号。整数读出来是 0 到 1 或 -1 到 1，骨头的编号除外。"""
+    def put(self, values):
+        """写进一组数，返回编号。"""
         if values.dtype.kind == 'f':
             values = values.astype(np.float32)
         width = values.shape[1]
-        return glb.append(self.doc, self.binary, values, f'VEC{width}', 34962, bounds=width == 3,
-                          normalized=values.dtype.kind in 'iu' and not key.startswith(('JOINTS', '_BONE')))
+        return glb.append(self.doc, self.binary, values, f'VEC{width}' if width > 1 else 'SCALAR', 34962, bounds=width == 3)
 
     def add(self, name, attributes, faces=None, **node):
-        """加一个网格。写过的数组直接给编号，和别的网格共用一份。没有面的只是带着数。返回各组数的编号。"""
-        attributes = {key: v if isinstance(v, int) else self.put(key, v) for key, v in attributes.items()}
-        part = dict(attributes=attributes, material=0)
+        """加一个网格。没有面的只是带着数。"""
+        part = dict(attributes={key: self.put(values) for key, values in attributes.items()}, material=0)
         if faces is None:
             part['mode'] = 0
         else:
@@ -95,7 +92,6 @@ class Model:
         self.doc['meshes'].append(dict(name=name, primitives=[part]))
         self.doc['scenes'][0]['nodes'].append(len(self.doc['nodes']))
         self.doc['nodes'].append(dict(name=name, mesh=len(self.doc['meshes']) - 1, **node))
-        return attributes
 
 
 def dressed(p, n, colour, weights):
@@ -108,24 +104,15 @@ def model(actor, sheet, scenes):
     skeleton, head = Bones(sheet.p), Head([actor.piece(k)[0] for k in SCALP])
     nodes, binds, tips = skeleton.nodes(actor.head())
     file = Model(nodes, binds)
-    # —— 平时的一副 ——
-    long = file.add('长发', dressed(sheet.p, sheet.lit, sheet.c, skeleton.sheet(sheet.p)), sheet.f, skin=0,
-                    extras=dict(columns=ANGLES.tolist(), rows=JOINTS, tips=tips))
+    file.add('长发', dressed(sheet.p, sheet.lit, sheet.c, skeleton.sheet(sheet.p)), sheet.f, skin=0,
+             extras=dict(columns=ANGLES.tolist(), rows=JOINTS, tips=tips))
     p, n, f = braids.braids(head)
     file.add('发辫', dressed(p, n, (1, 1, 1, 1), skeleton.firm(p)), f, skin=0)
     p, n, f = braids.bow(actor.piece('23'), braids.tie(head))
     file.add('脑后蝴蝶结', dressed(p, n, braids.PEARL, skeleton.bow(p)), f, skin=0)
-    # —— 坐到床上换上的一副：头顶还是原来的面，往下剪成一绺一绺 ——
-    crown, locks = mantle.locks(sheet)
-    threads = strands.Threads(locks, skeleton)
-    file.add('散开·长发', *threads.spread(sheet.lit))
-    file.add('散开·头顶', dict(long), crown, skin=0)
-    file.add('散开·骨节', threads.joints(), extras=dict(rows=strands.JOINTS))
-    # —— 头发要让开的几面 ——
-    high, extras = relief.bed(*(scenes[name] for name in ('empty', 'sleep', 'turned')))
-    file.add('散开·床面', dict(_HIGH=high), extras=extras)
+    # 坐在飘窗上时头发要让开的。
     faces, extras = relief.window(scenes['seat'], scenes['rests'])
-    file.add('散开·窗面', dict(_FACES=faces), extras=extras)
+    file.add('让开·窗面', dict(_FACES=faces), extras=extras)
     return file.doc, file.binary
 
 

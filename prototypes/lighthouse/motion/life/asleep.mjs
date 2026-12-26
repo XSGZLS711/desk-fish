@@ -1,5 +1,5 @@
 // 睡着以后不是一动不动。仰着、朝屋里侧着、摊开手脚，隔一阵换一种，手有时塞在被窝里，有时伸出来，偶尔还做个小梦。
-// 被子照这里的动作用布料算好（studio/quilt/build/），头发照停下来的样子铺好（portrait/hair/build/），改了睡姿或翻身的快慢，两样都要重做。
+// 被子照这里的动作用布料算好（studio/quilt/build/），头发也照它一刻一刻铺好（portrait/hair/lying/build/），改了睡姿或翻身的快慢，两样都要重做。
 import {MathUtils,Vector3} from 'three'
 import {phase} from '@desk/room3d/actor/steps.mjs'
 import {aim} from '@desk/hands/rig.mjs'
@@ -11,17 +11,17 @@ const pulse=(t,a,b,c,d)=>phase(t,a,b)*(1-phase(t,c,d))
 // p 是胯在哪，spin、chest、head 是胯、胸、头往屋里侧过多少弧度，tilt、pitch、yaw 是胸和头前后、左右的弯，nest 是枕头上的窝。
 // 脚写脚踝在哪、脚尖朝哪。手写手腕在哪、指尖和掌心朝哪、肘尖朝哪。
 export const lying={
- back:{spin:0,chest:.045,head:.453,tilt:-1.50,pitch:-.93,yaw:-.143,nest:[1.902,.314,-.558]},
+ back:{spin:0,chest:.045,head:.453,tilt:-1.50,pitch:-.93,yaw:-.143,nest:[1.902,.314,-.378]},
  // 朝屋里侧着，屈着膝，两只手塞在被窝里，靠近下巴。
- side:{p:[1.965,.492,-.040],spin:1.45,chest:1.52,head:1.18,tilt:-1.36,pitch:-1.02,yaw:-.05,nest:[1.828,.313,-.546],
-  L:{at:[1.880,.435,.225],yaw:0,pitch:-.75},R:{at:[1.835,.376,.200],yaw:-.05,pitch:-.80},
-  hands:{L:{wrist:[1.785,.485,-.155],fingers:[-.80,-.55,.10],palm:[-.2,-.6,-.6],elbow:[.1,.2,1]},
-   R:{wrist:[1.725,.382,-.175],fingers:[-.80,.05,-.55],palm:[0,1,.1],elbow:[-.2,-.2,1]}}},
+ side:{p:[1.965,.492,.140],spin:1.45,chest:1.52,head:1.18,tilt:-1.36,pitch:-1.02,yaw:-.05,nest:[1.828,.313,-.366],
+  L:{at:[1.880,.435,.405],yaw:0,pitch:-.75},R:{at:[1.835,.376,.380],yaw:-.05,pitch:-.80},
+  hands:{L:{wrist:[1.785,.485,.025],fingers:[-.80,-.55,.10],palm:[-.2,-.6,-.6],elbow:[.1,.2,1]},
+   R:{wrist:[1.725,.382,.005],fingers:[-.80,.05,-.55],palm:[0,1,.1],elbow:[-.2,-.2,1]}}},
  // 摊开手脚，右手甩到被子外面，左脚从靠墙那边的被边底下伸出来。
- sprawl:{p:[1.900,.409,-.046],spin:-.06,chest:-.02,head:.52,tilt:-1.50,pitch:-.93,yaw:-.14,nest:[1.902,.314,-.558],
-  L:{at:[2.125,.392,.262],yaw:.50,pitch:-.95},R:{at:[1.565,.385,.215],yaw:-.55,pitch:-.95},
-  hands:{L:{wrist:[2.040,.389,-.032],fingers:[0,0,1],palm:[0,-1,0],elbow:[1,0,0]},
-   R:{wrist:[1.575,.352,-.300],fingers:[-.95,-.10,-.25],palm:[-.05,1,.1],elbow:[-.1,-.3,1]}}},
+ sprawl:{p:[1.900,.409,.134],spin:-.06,chest:-.02,head:.52,tilt:-1.50,pitch:-.93,yaw:-.14,nest:[1.902,.314,-.378],
+  L:{at:[2.125,.392,.442],yaw:.50,pitch:-.95},R:{at:[1.565,.385,.395],yaw:-.55,pitch:-.95},
+  hands:{L:{wrist:[2.040,.389,.148],fingers:[0,0,1],palm:[0,-1,0],elbow:[1,0,0]},
+   R:{wrist:[1.575,.352,-.120],fingers:[-.95,-.10,-.25],palm:[-.05,1,.1],elbow:[-.1,-.3,1]}}},
 }
 
 // —— 翻身 ——
@@ -39,20 +39,21 @@ function along(list,t){
 /**
  * 一趟一趟的翻身，long 是几秒。roll 说照哪一条曲线转、从第几秒开始转，没有就是身子不转。
  * feet 是两只脚各在第几秒之间挪、半路抬多高。hands 是手腕半路上经过哪里：第几秒，屋里的坐标。
+ * chin 是被头从嘴边过的那一阵下巴往上让：从第几秒抬起、第几秒抬到、第几秒往回收、第几秒收完，抬多少弧度。
  */
 export const passes={
  // 右手先从肚子上收到下巴边，左手在里面提着被头盖过来，身子朝屋里翻。
- curl:{from:'back',to:'side',long:3.4,roll:['over',.45],feet:{L:[.2,2.9,.05],R:[.1,2.7,.03]},
-  hands:{L:[[.6,2.000,.455,-.185],[1.3,1.930,.560,-.195],[2.1,1.845,.575,-.190]],R:[[.75,1.745,.560,-.255],[1.25,1.725,.520,-.290],[1.9,1.715,.430,-.265]]}},
+ curl:{from:'back',to:'side',long:3.4,roll:['over',.45],chin:[1.4,2.0,2.6,3.3,.06],feet:{L:[.2,2.9,.05],R:[.1,2.7,.03]},
+  hands:{L:[[.6,2.000,.455,-.005],[1.3,1.930,.560,-.015],[2.1,1.845,.575,-.006]],R:[[.75,1.730,.555,-.055],[1.25,1.700,.515,-.085],[1.9,1.700,.430,-.075]]}},
  // 翻回仰面，左手把被子往屋里推开一点，右手甩到枕头边上，左腿抬起来从被边伸到外面。
  flop:{from:'side',to:'sprawl',long:4,roll:['back',0],feet:{L:[.6,3.3,.12],R:[1.2,3.7,.05]},
-  hands:{L:[[.9,1.800,.520,-.190],[1.7,1.900,.560,-.175],[2.6,2.040,.460,-.135]],R:[[.9,1.700,.400,-.260],[1.6,1.640,.460,-.305],[2.3,1.588,.430,-.315]]}},
+  hands:{L:[[.9,1.800,.520,-.010],[1.7,1.900,.560,.005],[2.6,2.040,.460,.045]],R:[[.9,1.700,.400,-.080],[1.6,1.640,.460,-.125],[2.3,1.588,.430,-.135]]}},
  // 有点凉，左手把被子往墙那边拽回来，脚缩进被窝，右手收回来搭在肚子上。
  tuck:{from:'sprawl',to:'back',long:3.2,feet:{L:[1.1,2.8,.02],R:[.1,1.7,.03]},
-  hands:{L:[[.7,1.985,.500,-.165],[1.2,2.060,.515,-.175],[1.8,2.120,.450,-.165],[2.3,2.080,.400,-.090]],R:[[.8,1.607,.430,-.280],[1.5,1.660,.490,-.220],[2.2,1.750,.550,-.150]]}},
+  hands:{L:[[.7,1.985,.500,.015],[1.2,2.060,.515,.005],[1.8,2.120,.450,.015],[2.3,2.080,.400,.090]],R:[[.8,1.607,.430,-.100],[1.5,1.660,.490,-.040],[2.2,1.750,.550,.030]]}},
  // 从侧着直接翻回仰面。
- unroll:{from:'side',to:'back',long:3.8,roll:['back',0],feet:{L:[.3,3.0,.05],R:[.7,3.4,.05]},
-  hands:{L:[[.9,1.800,.520,-.185],[1.8,1.920,.540,-.165],[2.8,2.030,.440,-.090]],R:[[.9,1.700,.420,-.270],[1.7,1.690,.520,-.290],[2.6,1.730,.560,-.200]]}},
+ unroll:{from:'side',to:'back',long:3.8,roll:['back',0],chin:[.3,1.1,1.7,2.5,.125],feet:{L:[.3,3.0,.05],R:[.7,3.4,.05]},
+  hands:{L:[[.9,1.800,.520,-.005],[1.8,1.920,.540,.015],[2.8,2.030,.440,.090]],R:[[.9,1.700,.420,-.090],[1.7,1.690,.520,-.110],[2.6,1.730,.560,-.020]]}},
 }
 export const turns=Object.keys(passes)
 /** 身子到了以后，被子还要这么多秒才落稳。 */
@@ -83,6 +84,11 @@ export function slumber(idle,seed=0,limit=Infinity){
   if(idle<go+long)return {at,k,came,pass:name,t:idle-go,since:idle-t}
   mark={seed,limit,t:go+long,k:k+1,at:to,came:name}
  }
+}
+// 同 slumber，只是第 woken 秒叫醒以后不再开始翻下一趟。不然刚要翻身时叫她，被子会停在那一趟上不动。
+function doing(idle,{seed,limit,woken=Infinity}){
+ const now=slumber(min(idle,woken),seed,limit),late=max(0,idle-woken)
+ return now.pass?now:{...now,since:now.since+late,left:now.left-late}
 }
 /** seed 这一觉里，睡着以后第几秒第一次翻 pass 这一趟。 */
 export function firstTime(pass,seed=0){
@@ -130,12 +136,12 @@ function dream({k,since,left},seed){
 }
 
 // —— 头上飘的 zzz ——
-// 待稳这么多秒以后开始一个一个冒，一翻身就散掉，翻好了再从头冒起。
-const SOUND=1.5
+// 待稳这么多秒以后开始一个一个冒，一翻身就散掉，翻好了再从头冒起。刚躺下时要先抽出手、盖好被子、合上眼，多等一会儿。
+const SOUND=1.5,DRIFT=2.4
 /** 这一串飘了几秒（t）、有多浓（much）。图案和怎么飘在 activity/snooze.mjs。 */
-export function snore(idle,{seed,limit}){
- const {since,pass,t}=slumber(idle,seed,limit)
- return {t:since-SOUND,much:pass?1-phase(t,0,.6):1}
+export function snore(idle,nap){
+ const {k,since,pass,t}=doing(idle,nap)
+ return {t:since-SOUND-(k?0:DRIFT),much:pass?1-phase(t,0,.6):1}
 }
 
 // 每一处在三种睡姿里各占几成。
@@ -149,8 +155,8 @@ const names=Object.keys(lying)
  * 这一刻睡成什么样。of(part,pick) 照 part 这一处翻到几成，从三种睡姿里取出一个数。waking 是 rouse 给的，since 是叫醒几秒了。
  * joy、woe 是梦得多开心、多不开心。叫醒的头一下还是原来那个梦，由 bed.mjs 让它散掉。
  */
-export function sleeper(idle,{seed,limit},waking,since){
- const asleep=slumber(idle,seed,limit),now=waking?waking.at(since):asleep,parts={hips:weights(now,'hips'),chest:weights(now,'chest'),head:weights(now,'head')}
+export function sleeper(idle,nap,waking,since){
+ const {seed}=nap,asleep=doing(idle,nap),now=waking?waking.at(since):asleep,parts={hips:weights(now,'hips'),chest:weights(now,'chest'),head:weights(now,'head')}
  return {...now,...(asleep.pass?{joy:0,woe:0,age:0}:dream(asleep,seed)),parts,
   of:(part,pick)=>names.reduce((sum,n)=>parts[part][n]?sum+parts[part][n]*pick(lying[n]):sum,0)}
 }

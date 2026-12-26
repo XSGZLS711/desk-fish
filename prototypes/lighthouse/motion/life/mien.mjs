@@ -220,21 +220,22 @@ export function expressive() {
   let peek=0
   if(site==='bed'){
    const {at,awake=0,out,sleep=1}=visit
-   // 做了不开心的梦，扁着嘴，嘴唇一抖一抖的。
+   // 做了不开心的梦，眉头揪起来，扁着嘴，嘴唇一抖一抖的。
    const woe=w*(a.knit??0)
-   add({...both('mouthFrown',.3),mouthPucker:.3},woe)
+   add({browInnerUp:.8,...both('mouthFrown',.3),mouthPucker:.3},woe)
    f.wave+=woe*(.35+.25*sin(7*time))
    // 梦里笑弯的眼睛，叫醒时慢一点放平。
    f.arc=max(f.arc??0,phase((a.delight??0)+.79*(a.laugh??0),.18,.7))
    if(!out)play([['sweet',5.9,.5,.8]],at,w*sleep)
-   f.cat+=5*w*sleep*pulse(visit.restAge,0,.8,2.2,4)
+   // 被子拉到胸口，闭上眼，抿嘴一笑。
+   f.cat+=5*w*sleep*pulse(visit.restAge,2.7,3.5,4.9,6.7)
    // 醒来先睁开朝着屋里的那只眼看看，另一只舍不得睁开。
    peek=w*pulse(awake,.06,.3,.62,.95)
    add({browOuterUpRight:1,eyeBlinkLeft:1,mouthPucker:.4},peek)
    if(out)play([['smile',.3,1.6,.9]],3.9-at,w*(at<3.9?1:0))
   }
   // 打哈欠时眼睛挤到一块儿，眉头提起来。正往外看的那只留条缝。
-  const gape=w*phase(a.yawn??0,.12,.55)
+  const gape=w*phase(a.yawn??0,.10,.50)
   add({browInnerUp:1,eyesClosed:1-.5*peek},gape)
 
   // —— 手机和平板 ——

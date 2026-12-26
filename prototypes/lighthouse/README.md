@@ -11,7 +11,7 @@ node tools/assets.mjs verify
 node prototypes/lighthouse/build.mjs
 ```
 
-打开输出的 `prototypes/lighthouse/灯塔画室.html`。生成页约 82.1 MiB，内嵌 138 个本地模块和全部模型，仅供获准的本地使用，不要提交或外传。使用 `--out=/path/to/preview.html` 可输出到其他目录。
+打开输出的 `prototypes/lighthouse/灯塔画室.html`。生成页约 81.7 MiB，内嵌 147 个本地模块和全部模型，仅供获准的本地使用，不要提交或外传。使用 `--out=/path/to/preview.html` 可输出到其他目录。
 
 - `2` 窗边读书，`3` 摸布偶，`4` 画画，`5` 上床睡觉。再按一次结束对应活动，也可以直接点选别处。
 - 点地板走动，点啾啾打招呼。拖动绕看，滚轮缩放。`I` 切换室内与岛外，`1` 俯看，`0` 复位，空格暂停。

@@ -1,4 +1,4 @@
-// 站着、走着时头发碰到家具以后怎么让。坐下、躺下以后看得见的是 strands/ 里拆开的那一副，由它自己让。
+// 站着、走着、坐着时头发碰到家具以后怎么让。躺下以后由 lying.mjs 照存好的样子摆。
 // 弹簧骨从发根往发梢一节一节算，哪一节碰到东西就只有它自己转开，上面几节不跟着让，弯全挤在一处，发尾拧成一团。
 // 这里把每列当成一条不能伸缩的软绳，发根钉在头上，其余各点一起挪，反复几遍，弯就匀开了。这是基于位置的约束，布料和绳子常用。
 // 没碰到家具的几列一点不动，站着、走着、跑着还是弹簧骨算出来的样子。
@@ -11,7 +11,7 @@ const loops=8
 const tight=rad(38),loose=rad(62)
 // 贴着布面时只滑得动原来的这么多。陷进去以后每秒最多往外挪几米。转身时被身子带着扫过去，每秒最多几米。
 const slip=.15,speed=1.5,rush=1.1
-// 换成拆开的那一副以后，这里的家具用这么多秒沉下去这么多米，头发从头上自己垂着。
+// 整头头发由 lying.mjs 或 nook.mjs 摆着时，这里的家具用这么多秒沉下去这么多米，头发从头上自己垂着。
 const sink=1,sinking=.3
 // 面朝哪边慢慢转过去，用这么多秒。
 const settle=.10
@@ -54,7 +54,7 @@ export function drape(joints,{columns,rows,center,head,colliders,faces}){
     pressed:i=>{const c=(i-i%rows)/rows,b=c*row+i%rows;return live[c]*(touch[b]+touch[b+1])/2*(1-D[3*i+1]**2)},
     // 时钟跳了一段，重新落好之前先忘掉原来贴着哪。
     reset(){ready=false;touch.fill(0);live.fill(0)},
-    // 弹簧骨刚算完一步，接着让开家具。away 是换成了拆开的那一副，turning 是她转身有多快。
+    // 弹簧骨刚算完一步，接着让开家具。away 是头发由别处摆着，turning 是她转身有多快。
     step(dt,away,turning){
       read()
       if(!ready){Q.set(P);ready=true}
@@ -70,7 +70,7 @@ export function drape(joints,{columns,rows,center,head,colliders,faces}){
           if(f<.003){near=true;if(!touch[i]){N[3*i]=t[0];N[3*i+1]=t[1];N[3*i+2]=t[2]}}
         }
         live[c]+=((near?1:0)-live[c])*(1-exp(-dt/(near?.06:.20)))
-        if(!near&&live[c]<.02&&turned(c)<.03)live[c]=0
+        if(!near&&live[c]<.02&&turned(c)<.0002)live[c]=0
         any||=live[c]>0
       }
       if(!any){finish(dt);return}

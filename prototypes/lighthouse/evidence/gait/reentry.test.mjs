@@ -10,7 +10,8 @@ const stops={bed:2.36,window:2.39,desk:2.54}
 const other={x:.1,z:.07}
 const transitions=[
  ['window',7.5,7.8],['window',18.65,19.35],['bed',11,11.23],['desk',9.81,10.1],
- ['window',7.5,13.05],['bed',11,18.75],['desk',9.81,16.42],
+ // 手已经松开一半才改主意。床上躺到一半的倒着坐起来，躺稳了的先醒一醒，两种都试。
+ ['window',7.5,13.05],['bed',11,18.4],['bed',14,23.7],['desk',9.81,16.42],
  ['window',7.5,13.05,13.16],['bed',11,11.2,17.5],['desk',9.81,10.1,13.3],
  ['window',7.5,14.3,null,true],['bed',11,21.8,null,true],['desk',9.81,17.6,null,true],
  ['window',.58,.72,null,true],['bed',.72,.96,null,true],['desk',.92,1.08,null,true]

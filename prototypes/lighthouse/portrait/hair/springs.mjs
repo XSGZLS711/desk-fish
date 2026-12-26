@@ -51,7 +51,7 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
   rig.root.updateWorldMatrix(true,true)
   manager.setInitState()
   const lay=drape(joints,{columns,rows,center:pace,head,colliders:solid.body,faces:furniture(layout)})
-  // away 是看得见的换成了 strands/ 里的那一副，lying 是躺下了几成。
+  // away 是整头头发由 lying.mjs 或 nook.mjs 摆着，这里不用躲家具，lying 是躺下了几成。
   let clock,last=step,spin=0,facing=0,away=false,lying=0
   const at=new T.Vector3(),was=new T.Vector3(),air=new T.Vector3()
   // 每一节指着哪边，和左右两列的平均差多少。捏好的样子里本来就有的差别按头的朝向记下来，不算在内。
@@ -124,8 +124,8 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
     for(let i=0;i<150;i++)advance(step)
     flatten(1)
   }
-  function follow(time,seat,replaced=false){
-    away=replaced;lying=seat?.recline||0
+  function follow(time,seat,taken=false){
+    away=taken;lying=seat?.recline||0
     const dt=time-clock
     clock=time
     if(!(dt>=0&&dt<=.6)){settle();return}

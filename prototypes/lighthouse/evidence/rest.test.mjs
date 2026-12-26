@@ -9,6 +9,8 @@ const {createMotion}=await import('../motion/index.mjs')
 const {dressBed}=await import('../motion/studio/linens.mjs')
 const {surface}=await import('../motion/life/readproof/mesh.mjs')
 const {gaps}=await import('./probe.mjs')
+const {bedVisit}=await import('../motion/life/bed.mjs')
+const {whole}=await import('../motion/life/rest.mjs')
 const V=(...a)=>new T.Vector3(...a),hz=60,things={tablet:'desk',phone:'pocket'},sides=['L','R'],mm=x=>(1000*x).toFixed(1)
 
 async function enter(site,leave){
@@ -71,7 +73,7 @@ for(const [site,label,leave] of [['window','飘窗',9],['bed','床',12]])test('�
 })
 
 test('床垫、枕头是软的：坐下去陷进去再颠一下，头慢慢枕进枕头，起身后都鼓回来；躺稳了身子贴着床单',async()=>{
-  const {scene:bed}=await glb(new URL('../studio/models/bed.glb',import.meta.url)),leave=12
+  const {scene:bed}=await glb(new URL('../studio/models/bed.glb',import.meta.url)),asleep=whole(bedVisit),leave=asleep+1.7,[x,,z]=layout.contact.bed.pillow
   bed.updateMatrixWorld(true)
   const dress=dressBed({parts:{bed},layout,register(){}}),her=await enter('bed',leave),part=name=>bed.getObjectByName('bed_'+name)
   // 布面上离 (x,z) 最近的那个点此刻多高。
@@ -85,13 +87,13 @@ test('床垫、枕头是软的：坐下去陷进去再颠一下，头慢慢枕�
     }
     return ()=>v.fromBufferAttribute(p,best).applyMatrix4(m.matrixWorld).y
   }
-  const spots={床沿:probe('FittedSheet',1.50,-.06),枕头:probe('PillowFace',1.90,-.556)},free=Object.fromEntries(Object.entries(spots).map(([k,y])=>[k,y()]))
+  const spots={床沿:probe('FittedSheet',1.50,z+.49),枕头:probe('PillowFace',x,z-.01)},free=Object.fromEntries(Object.entries(spots).map(([k,y])=>[k,y()]))
   const deep={床沿:[],枕头:[]},apart={}
   for(let i=0;i<=(leave+12)*hz;i++){
     const {time,state}=her.step()
     dress({pose:state})
     for(const k in spots)deep[k].push(free[k]-spots[k]())
-    if(Math.abs(time-11.5)<.5/hz){
+    if(Math.abs(time-asleep-1.2)<.5/hz){
       // 躺稳了：每处身子朝下最低的那些点，离正下方的床单多远。
       const cloth=['FittedSheet','PillowFace'].map(k=>surface(part(k),k))
       const zone=(name,pattern,bone,near)=>{
@@ -104,12 +106,12 @@ test('床垫、枕头是软的：坐下去陷进去再颠一下，头慢慢枕�
     }
   }
   const quick=list=>Math.max(...list.map((x,i)=>i?Math.abs(x-list[i-1]):0)),top=(k,a,b)=>Math.max(...deep[k].slice(a*hz,b*hz)),last=k=>Math.max(...deep[k].slice(-hz).map(Math.abs))
-  const settled=deep.床沿[Math.round(5.1*hz)],first=deep.枕头.findIndex(x=>x>.005),full=deep.枕头.findIndex(x=>x>.95*top('枕头',0,12))
-  console.log('坐下时床沿最深、坐稳后 mm',mm(top('床沿',3,5)),mm(settled),'枕头最深 mm',mm(top('枕头',0,12)),'几秒陷到底',((full-first)/hz).toFixed(2),'一帧最多动 mm',mm(quick(deep.床沿)),mm(quick(deep.枕头)),
+  const settled=deep.床沿[Math.round(5.1*hz)],first=deep.枕头.findIndex(x=>x>.005),full=deep.枕头.findIndex(x=>x>.95*top('枕头',0,leave))
+  console.log('坐下时床沿最深、坐稳后 mm',mm(top('床沿',3,5)),mm(settled),'枕头最深 mm',mm(top('枕头',0,leave)),'几秒陷到底',((full-first)/hz).toFixed(2),'一帧最多动 mm',mm(quick(deep.床沿)),mm(quick(deep.枕头)),
     '身子离床单最近、两成处 mm',Object.entries(apart).map(([k,g])=>k+' '+g.map(mm).join('/')).join(' '))
   assert.ok(top('床沿',3,5)>.045,'坐下去床沿没有陷')
   assert.ok(top('床沿',3,5)>settled+.002,'坐下去没有颠一下')
-  assert.ok(top('枕头',0,12)>.12,'头没有陷进枕头')
+  assert.ok(top('枕头',0,leave)>.12,'头没有陷进枕头')
   assert.ok((full-first)/hz>.3,'枕头一下子凹下去')
   assert.ok(quick(deep.床沿)<.015&&quick(deep.枕头)<.015,'布面跳了一下')
   assert.ok(last('床沿')<.001&&last('枕头')<.001,'人走了坑还在')

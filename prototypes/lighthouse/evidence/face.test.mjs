@@ -179,6 +179,8 @@ test('上床打哈欠时眼睛闭紧，睡着了抿着嘴笑，眼珠不动。�
   while(her.state?.phase!=='sleep'&&her.time<20)frames.push(her.step())
   assert.equal(her.state.phase,'sleep','没有躺下睡着')
   assert.ok(frames.filter(f=>f.open>26).every(f=>f.shutL>.98&&f.shutR>.98)&&most(frames,'open')>26,'打哈欠时眼睛没有闭紧')
+  // 躺稳了还睁着眼，把被子拉到胸口才闭上。
+  frames.push(...her.run(3.8))
   const asleep=her.run(5)
   assert.ok(asleep.every(f=>f.shutL>.98&&f.shutR>.98&&abs(f.lookX)<.1&&abs(f.lookY)<.1)&&most(asleep,'cat')>4)
   her.order.gesture.until=her.time

@@ -41,20 +41,12 @@ def outward(p):
     return unit(k * q + (1 - k) * (q * np.array([1, 0, 1.])))
 
 
-def hang(angle, y, out=0., limit=True):
-    """方位角、高度、离外形的距离 → 空间点和朝外的方向。limit 为假时，最低处再往下顺着外形的趋势延长。"""
-    h = np.clip(y, LOW, HIGH) if limit else y
+def hang(angle, y, out):
+    """方位角、高度、离外形的距离 → 空间点。最低处再往下顺着外形的趋势延长。"""
     r = np.radians(angle)
-    a, b = wide(h), thick(h)
+    a, b = wide(y), thick(y)
     n = unit(np.stack([np.sin(r) / a, 0 * r, -np.cos(r) / b], -1))
-    p = np.stack([a * np.sin(r), np.broadcast_to(y, r.shape).astype(float), middle(h) - b * np.cos(r)], -1)
-    return p + n * np.asarray(out)[..., None], n
-
-
-def girth(angle, y):
-    """在这个方位和高度，方位角转一弧度走多远。"""
-    h, r = np.clip(y, LOW, HIGH), np.radians(np.clip(angle, -120, 120))
-    return np.hypot(wide(h) * np.cos(r), thick(h) * np.sin(r))
+    return np.stack([a * np.sin(r), y, middle(y) - b * np.cos(r)], -1) + n * out[:, None]
 
 
 def bearing(p):
@@ -64,12 +56,6 @@ def bearing(p):
     q = np.arctan2(p[:, 0] / a, -(p[:, 2] - z) / b)
     out = (np.hypot(p[:, 0] / a, (p[:, 2] - z) / b) - 1) * np.hypot(a * np.sin(q), b * np.cos(q))
     return np.degrees(q), out
-
-
-def elevation(p):
-    """从头心看出去的方位角和仰角。"""
-    d = unit(p - CENTRE)
-    return np.degrees(np.arctan2(d[:, 0], -d[:, 2])), np.degrees(np.arcsin(np.clip(d[:, 1], -1, 1)))
 
 
 def direction(angle, up):
@@ -112,12 +98,7 @@ class Head:
         level = unit(np.stack([d[..., 0], np.maximum(d[..., 1], 0), d[..., 2]], -1))
         return self.radius(level) * (1 - .13 * smooth(-e, 0, 62))
 
-    def dome(self, angle, up, lift=0.):
-        """头顶上的点和朝外的方向。"""
-        d = direction(angle, up)
-        return CENTRE + d * (self.radius(d) + lift)[..., None], d
-
     def nape(self, angle, up, lift=0.):
-        """同 dome，可以一直量到后颈。"""
+        """头壳上的点和朝外的方向，一直量到后颈。"""
         d = direction(angle, up)
         return CENTRE + d * (self.wrap(d) + lift)[..., None], d

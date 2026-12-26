@@ -114,14 +114,6 @@ test('头发的几块网格共用一副骨架，随人物挂上去，不单独�
  assert.equal(bones[0].name,'Head')
  assert.equal(bones.length,1+columns.length*rows)
  assert.equal(tips.length,columns.length)
- // 坐到床上时换上的那一副，和它要照着躺的床面。飘窗上不换，照窗面让开。
- const spare=['长发','头顶','骨节','床面','窗面'].map(name=>'散开·'+name)
- for(const name of [...names,...spare])assert.ok(hair.getObjectByName(name)&&!scene.getObjectByName(name),name)
- // 每一缕一条线，线上的点一样多。发面上每一点都认得自己挨着哪一缕。
- const {geometry,userData}=hair.getObjectByName('散开·骨节'),chains=geometry.attributes.position.count/userData.rows
- assert.ok(Number.isInteger(chains)&&chains>40&&chains<=128)
- const {_stilln}=hair.getObjectByName('散开·长发').geometry.attributes,worn=new Set()
- for(let i=0;i<_stilln.count;i++)worn.add(Math.round(127*_stilln.getW(i)))
- assert.equal(worn.size,chains)
- assert.equal(Math.max(...worn),chains-1)
+ // 坐在飘窗上时头发要让开的坐垫和靠垫，也存在这个文件里。
+ for(const name of [...names,'让开·窗面'])assert.ok(hair.getObjectByName(name)&&!scene.getObjectByName(name),name)
 })

@@ -1,7 +1,7 @@
 // 每一趟被子有几十张，每张两千个点。它们其实只在几十个样子之间变，所以只存这些样子，和每一张各用多少。
 const {sqrt,abs,max,round,hypot}=Math
-// 对称矩阵的特征向量，雅可比转法。
-function jacobi(a,n){
+/** 对称矩阵的特征向量，雅可比转法。 */
+export function jacobi(a,n){
   const v=Array.from({length:n},(_,i)=>Float64Array.from({length:n},(_,j)=>+(i===j)))
   for(let sweep=0;sweep<60;sweep++){
     let off=0
