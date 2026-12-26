@@ -1,5 +1,5 @@
 // 头皮。她的脑袋是空的，头发和脸只是一层壳：右边的鬓角一拨到耳后，从太阳穴的缝里就看穿到窗外的海了。
-// 贴着这层壳的里面垫一层，跟着头走，颜色是头发底下最暗的那一档。
+// 贴着这层壳的里面垫一层，跟着头走，颜色是头发底下最暗的那一档，两眼背后是皮肤的颜色。
 import * as T from 'three'
 const {PI,acos,atan2,max,min,round}=Math
 // 从头里面这一点往四面八方量，到壳有多远。单位是模型里的 1。
@@ -48,8 +48,15 @@ export function addScalp(rig){
   }
   lining.setAttribute('skinIndex',new T.BufferAttribute(new Uint16Array(p.count*4).map((_,i)=>i%4?0:head),4))
   lining.setAttribute('skinWeight',new T.BufferAttribute(new Float32Array(p.count*4).map((_,i)=>i%4?0:1),4))
-  const material=new T.MeshBasicMaterial({name:'头皮'})
-  // 颜色在 living-light.mjs。
+  // 两眼背后的那一片画成皮肤。眼角和眼皮之间有一道细缝，眯眼时露得出来，露出来的不能是头发的深色。额头和两鬓还是头发底下的暗色。
+  const {smoothstep}=T.MathUtils,skin=new Float32Array(p.count*3)
+  for(let k=0;k<p.count;k++){
+    const x=Math.abs(p.getX(k)),y=p.getY(k),z=p.getZ(k)
+    skin.fill(smoothstep(z,.7,.85)*(1-smoothstep(x,.45,.7))*(1-smoothstep(y,.85,1.02)),3*k,3*k+3)
+  }
+  lining.setAttribute('color',new T.BufferAttribute(skin,3))
+  const material=new T.MeshBasicMaterial({name:'头皮',vertexColors:true})
+  // 颜色在 living-light.mjs，顶点上的数是有几成算皮肤。
   material.customProgramCacheKey=()=>'scalp-lining'
   const scalp=new T.SkinnedMesh(lining,material)
   scalp.name='头皮'

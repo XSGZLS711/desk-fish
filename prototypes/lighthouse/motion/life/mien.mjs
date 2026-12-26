@@ -95,7 +95,8 @@ const errands={
 // —— 演多久看身子的 ——
 // 配方里没有的几张脸，还是用苹果 ARKit 的名字搭。
 const more={
- wince:{seconds:[.25,1],shapes:{...both('browDown',.9),...both('eyeSquint',1),eyesClosed:.42,...both('mouthStretch',1),...both('mouthFrown',.35)}},
+ // 眼皮落到只剩一条缝，才像被灯晃着。
+ wince:{seconds:[.25,1],shapes:{...both('browDown',.9),...both('eyeSquint',1),eyesClosed:.6,...both('mouthStretch',1),...both('mouthFrown',.35)}},
  pout:{seconds:[.5,1],shapes:{...both('browDown',.8),...both('mouthFrown',.7),mouthPucker:.9}},
  listen:{seconds:[.4,2],shapes:{browOuterUpLeft:.6,browOuterUpRight:1,...both('eyeWide',.35),mouthPucker:.4}},
  sigh:{seconds:[.9,1.4],shapes:{browInnerUp:.8,mouthSmile:.2,mouthPucker:.3}},

@@ -77,7 +77,8 @@ const paints={
   shoe:[marks.cloth,`${room}${small}outgoingLight=paintShoe(seamLocal,tone,shadow)*${cool};`],
   // 扣子、珠子留一点自己的反光。
   trinket:[marks.cloth,`${room}outgoingLight=diffuseColor.rgb*(.69+.34*smoothstep(.15,1.1,lit))*${cool}+.34*totalSpecular;`],
-  lining:[marks.cloth,`outgoingLight=${under};`],
+  // 两眼背后的那一片是皮肤，比脸上深一点，露出来只像一道浅浅的褶。
+  lining:[marks.line,`outgoingLight=mix(${under},vec3(.83,.48,.39)*${warm},diffuseColor.r);`],
   // 眼睛和脸上的线条都是平涂的，不受光。眼睛跟着天色变一点，最浅的高光不变。
   iris:[marks.line,`outgoingLight*=mix(${sky('.78,.83,.95','.94,.96,.99')},vec3(1.),smoothstep(.80,.99,min(pigment.g,pigment.b)));`],
 }
