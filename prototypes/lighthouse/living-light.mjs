@@ -62,7 +62,7 @@ const paints={
     outgoingLight=ink*air*${warm}+glow;
     outgoingLight*=${settled('outgoingLight','.62')};`],
   // 刘海底下、下巴和两鬓收深一点，鼻尖总是亮的。脸的网格到太阳穴那里边是碎的，画一条顺的发际，往后都算头发底下。
-  face:[marks.face,`${room}
+  face:[marks.line,`${room}
     float side=abs(portrait.x),bangs=(1.-smoothstep(470.,558.,portrait.y))*(.76+.24*side/153.);
     float hollow=.50*bangs+.40*smoothstep(595.,676.,portrait.y)+.10*smoothstep(34.,165.,side);
     float t=smoothstep(.34,.95,lit);

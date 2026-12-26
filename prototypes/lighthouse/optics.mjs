@@ -5,7 +5,7 @@ import {palette} from '@desk/desktop3d/paint.mjs'
 import {depthFirst} from './depth-first.mjs'
 // 她身上的颜色照挂件那套画好就不再改，不过房间的色调曲线，只在贴近的地方收一点影子。画她的材质把透明度写成这几个数，
 // 这里就认得出来，也分得清是哪一样，见 living-light.mjs。
-export const marks={cloth:'.3',skin:'.15',face:'.12',line:'.05'}
+export const marks={cloth:'.3',skin:'.15',line:'.05'}
 const vertex=`
 varying vec2 coord;
 void main(){
@@ -81,8 +81,8 @@ void main(){
   float ao=gain/max(.001,total);
   // 飘在她前面的半透明的东西会把记号冲淡，冲淡几成就按房间的算几成。
   float hers=clamp((1.-seen.a)/.7,0.,1.);
-  // 布上的影子偏紫，皮肤上的偏暖，脸上只收一点点，眼睛和线条不收。
-  vec3 tuck=seen.a<.08?vec3(0.):seen.a<.135?vec3(.17,.28,.27):seen.a<.22?vec3(.55,.92,.90):vec3(.90,.98,.68);
+  // 布上的影子偏紫，手脚上的偏暖。脸、眼睛和线条不收，不然合上眼时眼皮的褶子会像皱纹。
+  vec3 tuck=seen.a<.1?vec3(0.):seen.a<.22?vec3(.55,.92,.90):vec3(.90,.98,.68);
   vec3 her=min(vec3(1.),underWhite(color*pow(vec3(ao),tuck)+light*.13));
   float spec=smoothstep(.45,1.7,luminance(color));
   color*=mix(vec3(.97,1.,1.03)*ao+vec3(.03,0.,-.03),vec3(1.),.14+.47*spec);
