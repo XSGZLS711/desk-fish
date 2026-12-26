@@ -131,7 +131,7 @@ export function fitPortrait(rig,part){
      fin.quaternion.premultiply(parent.clone().invert().multiply(fold).multiply(parent))
    }
    const f=wear(data.face),close=T.MathUtils.clamp(data.close||0,0,1)
-   knit.value=T.MathUtils.clamp((data.knit||0)+.55*Math.max(0,f.knitL+f.knitR-.1),0,1)
+   knit.value=T.MathUtils.clamp(.55*Math.max(0,f.knitL+f.knitR-.1),0,1)
    face.draw(data,f)
    const smile=T.MathUtils.clamp(.215*(data.smile||0)+.44*(data.laugh||0)+.73*(data.delight||0)-.041,0,1)
    const wide=T.MathUtils.clamp((data.notice||0)*.84,0,1)*(1-smile)

@@ -1,6 +1,5 @@
 // Blender 可编辑部件在入场后只合并同材质、同遮挡、同交互层。动作始终在对应原件上执行。
 import {upholstery} from '../../motion/upholstery.mjs'
-import {nudge} from '../../motion/nudge.mjs'
 import {attachTower} from './tower.mjs'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -77,7 +76,6 @@ function reading({parts,register,layout}){
     ['window',staticSet(part(bay,'bay_StripedThrow'))],
     ['indigo',staticSet(part(bay,'bay_IndigoRest'))],['sailor',staticSet(part(bay,'bay_SailorRest'))]
   ])
-  const rests=['bay_IndigoRest','bay_SailorRest'].map(k=>nudge(part(bay,k),[0,0,-1],{swing:1.6}))
   register(staticSet(seat),'window')
   const book=part(bay,'bay_Book')
   const rest=book.position.clone(),attitude=book.quaternion.clone()
@@ -93,12 +91,8 @@ function reading({parts,register,layout}){
   let phase=-1
   return ({pose})=>{
     press(pose)
-    const s=pose?.support?.site==='window'?pose.support:null
-    for(const rock of rests)rock(s)
     const hold=pose?.book
     book.position.copy(hold?.position??rest)
-    // 画册还摊在垫子上时，她一坐下来跟着颠一下。
-    book.position.y-=.4*(s?.bob??0)*(1-(pose.touch??0))
     book.quaternion.copy(hold?.quaternion??attitude)
     const t=(hold?.turn??0)*Math.PI
     if(t===phase)return

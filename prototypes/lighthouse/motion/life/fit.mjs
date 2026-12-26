@@ -4,8 +4,6 @@ import {rotate} from '@desk/room3d/actor/rig.mjs'
 import {phase} from '@desk/room3d/actor/steps.mjs'
 import {V} from './rest.mjs'
 const world=o=>o.getWorldPosition(V())
-// 腿伸到最直的那一下，差几毫米膝盖就会弹高一厘米多。快伸直时先留一点点弯，膝盖就慢慢地起来、慢慢地放平。这里一格是二十厘米。
-const GIVE=.01
 export function limbAngles(rig){
  const legs=[]
  for(const side of ['L','R']){
@@ -16,7 +14,7 @@ export function limbAngles(rig){
    legs.push((s,k)=>{
      const goal=s[side],delta=goal.yaw-s.yaw
      const axis=rig.root.worldToLocal(goal.position.clone()).sub(rig.root.worldToLocal(world(a)))
-     const full=upper+lower,d=Math.max(.05,full-GIVE*Math.log1p(Math.exp((full-axis.length())/GIVE)))
+     const d=T.MathUtils.clamp(axis.length(),.05,upper+lower-.0001)
      axis.normalize()
      const split=(d*d+upper*upper-lower*lower)/(2*d)
      const radius=Math.sqrt(Math.max(0,upper*upper-split*split)),sign=side==='L'?1:-1

@@ -33,9 +33,9 @@ function read(src) {
     return cache.get(src)
   }
   cache.set(src,-1)
-  // 只取用得着的平滑插值和入睡的时刻，避开桌面状态模块和本样屋无关的循环导入。
+  // 只取当前骨架依赖的平滑插值，避开桌面状态模块和本样屋无关的循环导入。
   const input = src===path.join(widget,'desktop3d/motion.mjs')
-    ? [/export const ASLEEP_AT = .*/,/export function smooth\(t\) \{[\s\S]*?\n\}/].map(part=>text(src).match(part)[0]).join('\n') : text(src)
+    ? text(src).match(/export function smooth\(t\) \{[\s\S]*?\n\}/)[0] : text(src)
   const source = trial ? input : input.replace(/  \/\/ 测量区开始[\s\S]*?  \/\/ 测量区结束/g,'')
   // 贴图写成相对本模块的地址，单页里没有这些文件，换成内嵌数据。
   const packed = source.replace(/new URL\((["'])(\.[^"']+\.(jpe?g|png|webp))\1, *import\.meta\.url\)\.href/g, (_, q, name, kind) =>

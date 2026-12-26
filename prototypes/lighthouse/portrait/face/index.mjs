@@ -114,9 +114,9 @@ export function createFace(head,bone,height) {
   value.look.value.set((f.lookX+gaze)/far-gaze,f.lookY/far)
   value.pupil.value=1+f.pupil
   value.shine.value=1+f.shine
-  const {notice=0,delight=0,laugh=0,down=0,intent=0,knit=0}=p
-  // intent 是用力，眉头往下压。knit 是发愁，眉头往上提。
-  const raise=13*notice+5*delight+4*laugh-3*down-6*intent,press=.7*intent-1.5*knit
+  const {notice=0,delight=0,laugh=0,down=0,intent=0}=p
+  // intent 是用力，眉头往下压。
+  const raise=13*notice+5*delight+4*laugh-3*down-6*intent,press=.7*intent
   // 抬得再高也有一半露在刘海底下，压得再低也不碰到眼皮。
   value.brows.value.set(soft(raise+f.browL,13),soft(raise+f.browR,13),soft(press+f.knitL,1.3),soft(press+f.knitR,1.3))
  }

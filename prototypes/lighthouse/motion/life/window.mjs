@@ -1,8 +1,7 @@
 // 坐到弧窗前沿，撑手挪入，先左脚后右脚探上软垫。转头看雨时书仍由腿和两手共同托住。
 // 看视频时同样坐上来，书留在窗台上，撑稳以后两手去捧平板。
 import {turnOut} from './rising.mjs'
-import {bounce,loadSeat} from '../support.mjs'
-import {SLIP} from './shoes.mjs'
+import {loadSeat} from '../support.mjs'
 import { phase } from '@desk/room3d/actor/steps.mjs'
 import { rotate } from '@desk/room3d/actor/rig.mjs'
 import { V,pulse,local,sitStart,landing } from './rest.mjs'
@@ -37,16 +36,15 @@ function release(age,dt){
  const u=k+.083*phase(start,1.75,2.37)*sin(PI*k)**2
  return {duration,leaf:Math.max(0,Math.min(2.37,start*(1-u)+speed*dt*(1-x)**2))}
 }
-function sit(t,l,out,bare){
+function sit(t,l,out){
  const {seat,yaw}=l.contact.window
- const s=sitStart(l.spots.window,route,t,V(seat[0],0,-1.633),seat[1],true,out,bare)
+ const s=sitStart(l.spots.window,route,t,V(seat[0],0,-1.633),seat[1],true,out)
  const a=phase(t,3.52,4.15),b=phase(t,4.14,4.99),c=phase(t,5.15,5.91)
  s.p.z-=.074*a+.212*b+.156*c
  s.p.y+=.012*sin(a*PI)+.021*sin(b*PI)+.017*sin(c*PI)
  s.p.x-=.031*sin(a*PI)-.023*sin(b*PI)
  s.yaw+=yaw*(.36*a+.56*b+.08*c)
- // 脚跟踩进软垫里一厘米多。
- const pivot=V(seat[0],.274,-1.919)
+ const pivot=V(seat[0],.292,-1.919)
  for(const [side,sign] of [['L',1],['R',-1]]){
    const lift=sign>0?phase(t,3.67,4.86):phase(t,3.89,5.12)
    const heading=yaw+.094*sign
@@ -62,17 +60,16 @@ function sit(t,l,out,bare){
    const moving=s[side].position
    const extend=phase(lift,.061,.391)*(1-phase(t,4.97,5.45))
    const arc=local(s.p,s.yaw,sign*(.071+.035*travel),0,.383)
-   arc.y=Math.min(moving.y,.290+.002*travel)
+   arc.y=Math.min(moving.y,.302+.002*travel)
    moving.lerp(arc,extend)
  }
  s.look=.25*pulse(t,.11,.45,1.82,2.52)+.33*pulse(t,3.36,4.53,5.5,6.07)
  s.out=out
  turnOut(s,t,false,out)
- // 坐上来软垫颠两下，挪进去坐稳时再轻轻一下。
- return loadSeat(s,'window',{bob:(bounce(t-3.05+SLIP*bare,.032)+bounce(t-5.22,.013))*(1-out)})
+ return loadSeat(s,'window')
 }
-function body(t,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0){
- const s=sit(t,l,out,bare)
+function body(t,idle,fade,l,variant,exit,out=0){
+ const s=sit(t,l,out)
  const book=l.contact.book
  const touch=phase(t,5.99,6.76)
  const move=phase(t,6.71,8.05)
@@ -134,12 +131,12 @@ function expression(a,s){
 // 平板比站着时抬高一掌、放平一些，往怀里收一点，下沿刚好在裙子上方，两臂还弯着。
 // 大半时间盯着屏幕，隔半分钟抬头望一眼海，再朝屋里笑笑。
 const cycle=31.4
-function lounge(t,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0){
- const s=sit(t,l,out,bare),clock=Math.max(0,idle%cycle-cycle+8.9)
+function lounge(t,idle,fade,l,variant,exit,out=0){
+ const s=sit(t,l,out),clock=Math.max(0,idle%cycle-cycle+8.9)
  const watch=pulse(clock,1.35,3.19,6.59,8.41)*fade
  const hold=phase(t,5.13,5.91)
  return Object.assign(s,{reach:0,move:0,flip:0,hold,watch,clock,relax:hold*(.12+.05*watch),
-   roomy:t<1.5,spare:t<1.95||t>=(out?5.78:5.16),free:t>=5.36,ahead:Math.max(watch,pulse(clock,6.49,7.37,8.07,8.88)*fade),desk:{tilt:.4,lift:.161,out:-.045,cup:.5,elbows:{L:.6,R:.4}},
+   roomy:t<1.5,spare:t<1.95||t>=(out?5.78:5.16),free:t>=5.36,ahead:Math.max(watch,pulse(clock,6.49,7.37,8.07,8.88)*fade),desk:{tilt:.4,lift:.155,out:-.045,cup:.5,elbows:{L:.6,R:.4}},
    phase:s.sit<1?'approach':t<5.91?'settle':'view'})
 }
 export const windowVisit={landings:route.map(step=>step[0]),enter,stay,leave:release(stay,0).duration,release,body,expression,arms:readArms}

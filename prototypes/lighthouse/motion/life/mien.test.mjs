@@ -6,7 +6,7 @@ import '../alias.mjs'
 const {expressive}=await import('./mien.mjs')
 const {abs,hypot,max,min,round}=Math
 
-const body={yaw:0,eyes:0,pitch:0,yawn:0,close:0,inspect:0,curl:0,knit:0}
+const body={yaw:0,eyes:0,pitch:0,yawn:0,close:0,inspect:0,curl:0}
 const pose=(more={})=>({p:{x:0,y:0,z:0},yaw:0,mood:{},active:0,run:0,idleWeight:0,idleClock:0,...more})
 // 从 from 秒放到 to 秒，一格一格记下来。scene 给出每一刻的姿势，a 是身子那边已经定下的表情。
 function film(scene,to,{from=0,hz=60,mien=expressive()}={}) {
@@ -102,15 +102,11 @@ test('看你的时候眼珠转向镜头，镜头绕到背后就不勉强，睡�
   assert.ok(new Set(nothing.map(f=>f.lookX.toFixed(2))).size>5,'醒着的时候眼珠隔一会儿要动一下')
 })
 
-test('醒来先睁一只眼。做了不开心的梦扁着嘴',()=>{
+test('醒来先睁一只眼看看，过一会儿两只才都睁开',()=>{
   const {醒来:frames}=films
   const peek=during(frames,begin,begin+1.4).filter(f=>f.lidL>.7&&f.lidR<.3)
   assert.ok(peek.length>10,`只有 ${peek.length} 格`)
   assert.ok(at(frames,begin+2.5).lidL<.4)
-  const dream=film(time=>({...seat('bed')(time+begin+20),a:{close:1,knit:1}}),2)
-  // 嘴唇一抖一抖的，可抖得不能把嘴扯歪。
-  const quiver=during(dream,1,2)
-  assert.ok(most(quiver,'wave')-least(quiver,'wave')>.3&&most(quiver,'wave')<.8&&at(dream,2).lift<-4)
 })
 
 test('被戳了先一惊再瞪你一眼又笑，手上的事那一会儿让到一边',()=>{

@@ -83,7 +83,7 @@ export function carry({rig,social,hosts={},scene,pouch}){
   const embrace={at:fromHip(hug.at).add(hip),turn:rotate(hug.lean,0,0)}
   const wrap=place('L',table.tabletHug),flat=place('L',table.handsetPocket)
   const over=place('L',table.tabletHugOver),under=place('R',table.tabletHugUnder)
-  const look=slide(raise,lower),clasp=slide(.70,.68),aid=slide(.62,.85),loose=slide(.30,.10)
+  const look=slide(raise,lower),clasp=slide(.70,.68),aid=slide(.62,.62)
   aid.set(1)
   const size=Object.fromEntries(names.map(name=>[name,items[name].scale.x]))
   const at=Object.fromEntries(names.map(name=>[name,null]))
@@ -156,9 +156,6 @@ export function carry({rig,social,hosts={},scene,pouch}){
       if(action.previous&&(action.mix=phase(action.t,0,raise))===1)action.previous=null
     }else if(!look.raw)action=null
     aid.toward(spare,dt)
-    // 右手整只离开平板以后，手指才慢慢去贴别的东西。
-    loose.toward(!aid.raw,dt)
-    if(aid.raw)loose.set(0)
     if(item!=='tablet')clasp.set(0)
     if(!clasp.raw){want=slant=0;before=[]}
     social.light(item==='tablet'?look.value:0)
@@ -167,7 +164,7 @@ export function carry({rig,social,hosts={},scene,pouch}){
     // 手机在兜里时兜面微微鼓着，手伸进来时撑开。
     pouch.shape(beat?.deep??Number(things.phone==='pocket'),beat?.open??0)
     if(!item)return null
-    return {item,errand,beat,action,dt,look:look.value,clasp:clasp.value,aid:aid.value,loose:loose.value,spot:errand?.place?spotOf(errand.place,item):null,
+    return {item,errand,beat,action,dt,look:look.value,clasp:clasp.value,aid:aid.value,spot:errand?.place?spotOf(errand.place,item):null,
       // 收手时手里还是上一件事，不能替刚接到的下一件报进度。
       ready:mine&&action.t>=raise&&look.raw===1,complete:mine&&action.t>=social.duration(action.activity)}
   }
@@ -195,37 +192,26 @@ export function carry({rig,social,hosts={},scene,pouch}){
     }
     let body=along(lean,seat?{tilt:seat.tilt*weight,lift:seat.lift*weight,out:seat.out*weight}:{},pose.chest)(now)
     const grips={L:{...now.hands.L},R:{...now.hands.R}}
-    // 拉被子、推被子时平板让到身子左边，竖着夹在手里，不挡着被子。右手还扶着就先不动，等它松开。
-    const away=(seat?.aside?.k??0)*(1-aid)
     if(seat&&weight){
       const apart=1-clasp,rise=overLap(body,pose.chest,weight)*phase(weight,0,.12)*(1-look)*apart*(1-(seat.flat??0))
       // 平板是斜着捧的，手从下面托上来，指尖朝上，手腕才不往小指那边折。举得越高，手越往下角挪，也离脸远一点。
       const high=min(1,rise/.16)
       body.at.add(V(0,rise,.022*high).divideScalar(unit).applyQuaternion(pose.chest))
       for(const side of ['L','R']){
-        grips[side]=hinge(grips[side],(seat.cup*weight+.4*high)*apart*(1-away))
+        grips[side]=hinge(grips[side],(seat.cup*weight+.4*high)*apart)
         grips[side].at.y-=.05/unit*high*apart
       }
-    }
-    if(away){
-      const {at:p,turn}=seat.aside
-      body=lerp(body,{at:root.worldToLocal(p.clone()),turn:root.quaternion.clone().invert().multiply(turn)},away)
-      // 半路抬高一点，从身前绕过去，不蹭着围裙。躺着要起身时本来就举得高，再抬胳膊就绷直了，rise 收着一点。
-      body.at.add(V(0,.09,.05).multiplyScalar((seat.aside.rise??1)*sin(PI*away)/unit))
     }
     const full=beat?beat.reach:1,grip=beat?beat.grip:1
     // 右手去拉被子以前先整只离开平板，后面按被面摆手的那一步才接得上。
     const both=phase(seat?.both??0,.12,1)
     let left=0
     if(clasp){
-      // 躺着时下沿搁在被头上面，不压进被子里。
       // 抱进怀里：平板先贴过来，左手绕过边框搂到外面，搂稳了右手才松开。半路往外让开，拇指从边框外面绕，不从平板里穿。
-      const near=phase(clasp,0,.82),lying=seat?.flat??0
-      const chest=along(1,seat?{lift:.4*seat.lift*weight*(1-lying)+.020*lying,out:.012*lying}:{},pose.chest)(embrace)
+      const near=phase(clasp,0,.82),chest=along(1,seat?{lift:.4*seat.lift*weight}:{},pose.chest)(embrace)
       body=lerp(body,chest,near)
       const leaning=against(body,(1-weight)*phase(clasp,0,.12),held.dt)
-      // 躺着时平板举得高，先往怀里收一截，手再绕过去。
-      left=phase(clasp,.08+.12*lying,.72+.12*lying)
+      left=phase(clasp,.08,.72)
       // 平板斜过去时手指跟着往下偏一点，手腕才不往拇指那边折。
       grips.L=lerp(grips.L,lerp({...wrap,turn:rotate(0,0,.45*leaning).multiply(wrap.turn)},over,both),left)
       grips.L.at.add(V(.32,0,.04).multiplyScalar(sin(PI*left)))
@@ -236,8 +222,6 @@ export function carry({rig,social,hosts={},scene,pouch}){
       grips.R.weight*=1-phase(clasp,.62,1)*(1-both)
     }
     grips.R.weight*=aid
-    // 右手松开、扶回来都从边框外面绕，拇指不从平板里穿。
-    if(aid>0&&aid<1)grips.R.at.add(V(-.10*sin(PI*aid),0,0))
     if(spot){
       const rest=resting(errand.place,item)
       body=lerp(body,rest,beat.there)

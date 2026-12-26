@@ -1,185 +1,57 @@
-// 床单、枕头和被子的材质来自床舱母工程。床单和枕头照她的身子凹下去，被子照布料模拟的结果铺。
+// 所有裁片来自床舱母工程。保持原纹理、实厚和包边，给折起的被头增加沿铺面展开与呼吸的位移。
 import * as T from 'three'
 import {upholstery} from '../upholstery.mjs'
-import {nudge} from '../nudge.mjs'
-import {band,loft,quiltSheet,rim,rimHigh} from './quilt.mjs'
-import {cols,rows,size} from './quilt/shape.mjs'
+import {quiltWarp} from './quilt.mjs'
+import {all,smoothNormals} from '../normals.mjs'
 import {batch,shade,sprite} from '../../art/kit.mjs'
 import {point} from '../../art/details.mjs'
-const {exp,max,min,sqrt}=Math
+const {sin,cos,abs,exp,PI,sqrt}=Math
+const smooth=T.MathUtils.smoothstep
 const bell=(x,s)=>exp(-x*x/(s*s))
-// 一条线上 n 个点，每两个中间补一个，照左右各两个点走圆滑的线，变成 2n-1 个。共 lines 条线，
-// step、next 是读的那一份里点和点、线和线隔多远，step2、next2 是写的那一份。
-function finely(from,to,n,lines,step,next,step2,next2){
-  for(let l=0;l<lines;l++)for(let i=0;i<n;i++){
-    const a=l*next+i*step,o=l*next2+2*i*step2
-    to[o]=from[a];to[o+1]=from[a+1];to[o+2]=from[a+2]
-    if(i===n-1)continue
-    const b=a+step,c=i?a-step:a,d=i<n-2?b+step:b,m=o+step2
-    for(let k=0;k<3;k++)to[m+k]=.5625*(from[a+k]+from[b+k])-.0625*(from[c+k]+from[d+k])
-  }
-}
-// 一张 wide 乘 tall 的格子，每个点朝哪边。每格沿对角线分成两个三角形，各按面积出一份，和 cut 里排的三角形一致。
-// side 是 -1 时朝另一面。
-function facing(xyz,out,wide,tall,side){
-  const row=3*tall
-  out.fill(0)
-  for(let i=0;i<wide-1;i++)for(let j=0,a=i*row;j<tall-1;j++,a+=3){
-    const b=a+row,c=b+3,d=a+3,x=xyz[a],y=xyz[a+1],z=xyz[a+2]
-    const bx=xyz[b]-x,by=xyz[b+1]-y,bz=xyz[b+2]-z,cx=xyz[c]-x,cy=xyz[c+1]-y,cz=xyz[c+2]-z,dx=xyz[d]-x,dy=xyz[d+1]-y,dz=xyz[d+2]-z
-    const px=cy*bz-cz*by,py=cz*bx-cx*bz,pz=cx*by-cy*bx,qx=dy*cz-dz*cy,qy=dz*cx-dx*cz,qz=dx*cy-dy*cx
-    out[a]+=px+qx;out[a+1]+=py+qy;out[a+2]+=pz+qz
-    out[b]+=px;out[b+1]+=py;out[b+2]+=pz
-    out[c]+=px+qx;out[c+1]+=py+qy;out[c+2]+=pz+qz
-    out[d]+=qx;out[d+1]+=qy;out[d+2]+=qz
-  }
-  for(let k=0;k<out.length;k+=3){
-    const x=out[k],y=out[k+1],z=out[k+2],n=side/(sqrt(x*x+y*y+z*z)||1)
-    out[k]=x*n;out[k+1]=y*n;out[k+2]=z*n
-  }
-}
-// 被子的七块裁片照 quilt.mjs 算出来的中面重新铺：被面鼓、里子平，四边包着一圈圆边，被头多压一条翻边。
-// 中面先细分，一格布分成两格。拉被子时每一帧都要重铺两万个点，所以全用数组直接读写。
-const FINE=2
-function folded(quilt,{bed}){
-  const across=(cols-1)*FINE+1,down=(rows-1)*FINE+1,step=size.gap/FINE,at=(i,j)=>i*down+j
-  const half=new Float32Array(3*cols*down),mid=new Float32Array(3*across*down),up=new Float32Array(3*across*down)
-  function spread(x){
-    finely(x,half,rows,cols,3,3*rows,3,3*down)
-    finely(half,mid,cols,down,3*down,3,3*down,3)
-    // 中面每个点朝外的方向，照前后左右四个点算。
-    for(let i=0,k=0;i<across;i++)for(let j=0;j<down;j++,k+=3){
-      const a=i<across-1?k+3*down:k,b=i?k-3*down:k,c=j<down-1?k+3:k,d=j?k-3:k
-      const ux=mid[a]-mid[b],uy=mid[a+1]-mid[b+1],uz=mid[a+2]-mid[b+2],vx=mid[c]-mid[d],vy=mid[c+1]-mid[d+1],vz=mid[c+2]-mid[d+2]
-      const x=vy*uz-vz*uy,y=vz*ux-vx*uz,z=vx*uy-vy*ux,n=1/(sqrt(x*x+y*y+z*z)||1)
-      up[k]=x*n;up[k+1]=y*n;up[k+2]=z*n
-    }
-  }
-  // 每块裁片是一串点：贴着中面的哪一点、沿朝外的方向挪多少、往边外挪多少。
+function folded(quilt,layout){
   const cuts=[]
-  function cut(kind,wide,tall,node,flip){
-    const piece=quilt.children.find(o=>o.isMesh&&o.name==='bed_Fold_'+kind)
-    if(!piece)throw Error('缺少床尾裁片 '+kind)
-    const spots=[]
-    for(let i=0;i<wide;i++)for(let j=0;j<tall;j++)spots.push(node(i,j))
-    const index=[]
-    for(let i=0;i<wide-1;i++)for(let j=0;j<tall-1;j++){
-      const a=i*tall+j,b=a+tall,c=b+1,d=a+1
-      index.push(...flip?[a,b,c,a,c,d]:[a,c,b,a,d,c])
-    }
-    const geo=new T.BufferGeometry(),n=spots.length
-    geo.setIndex(index)
-    for(const name of ['position','normal','color'])geo.setAttribute(name,new T.BufferAttribute(new Float32Array(3*n),3))
-    // 一张花纹铺多大：格子布一米一张，素色的几块要密得多，不然织纹看着像波浪。
-    const tight={Top:1,Liner:3}[kind]??8
-    geo.setAttribute('uv',new T.BufferAttribute(Float32Array.from(spots.flatMap(s=>[tight*s.u,1-tight*s.v])),2))
-    // 针脚的沟里暗一点，格子才看得出是鼓的。
-    spots.forEach((s,i)=>geo.attributes.color.setXYZ(i,s.dim,s.dim*.995,s.dim*1.01))
-    // 被子拉到哪都在这个球里，用鼠标点它时照着找，不用每一帧重算。
-    geo.boundingSphere=new T.Sphere(new T.Vector3(.27,.36,.05),.95)
-    piece.geometry.dispose()
-    piece.geometry=geo
-    piece.material=piece.material.clone()
-    piece.material.vertexColors=true
-    // 被面的点会挪到两米外再回来，一直画着，不按最初的位置裁掉。
-    piece.frustumCulled=false
-    const hem=spots[0].in===undefined?null:{inner:Int32Array.from(spots,s=>s.in),out:Float32Array.from(spots,s=>s.out)}
-    cuts.push({geo,wide,tall,side:flip?-1:1,at:Int32Array.from(spots,s=>s.k),off:Float32Array.from(spots,s=>s.off),hem})
-  }
-  const flat=(from,side)=>(i,j)=>{
-    const u=(i+from)*step,v=j*step,high=loft(u,v)
-    return {k:3*at(i+from,j),off:side>0?high:-.72*high,u,v,dim:side>0?1-.42*exp(-(high-.0065)/.0032)*(u<band?.25:1):.9}
-  }
-  const strip=Math.round(band/step)
-  cut('Top',across-strip,down,flat(strip,1),false)
-  cut('Turn',strip+1,down,flat(0,1),false)
-  cut('Liner',across,down,flat(0,-1),true)
-  const round=(edge,head)=>(i,j)=>{
-    const [p,q]=edge(i),[out,off]=rim[j],a=j*.004
-    return {k:3*at(p,q),in:3*at(...edge(i,1)),off:rimHigh(off,p*step),out,u:p*step+(head?a:0),v:q*step+(head?0:a),dim:.95}
-  }
-  cut('HeadHem',down,rim.length,round((n,b=0)=>[b,n],1),false)
-  cut('FootHem',down,rim.length,round((n,b=0)=>[across-1-b,n],1),true)
-  cut('FarHem',across,rim.length,round((n,b=0)=>[n,b],0),true)
-  cut('NearHem',across,rim.length,round((n,b=0)=>[n,down-1-b],0),false)
-  quilt.userData.keep=true
-  let before=null
-  return cover=>{
-    const x=quiltSheet(cover)
-    if(x===before)return
-    before=x
-    spread(x)
-    for(const {geo,wide,tall,side,at,off,hem} of cuts){
-      const p=geo.attributes.position,n=geo.attributes.normal,xyz=p.array
-      for(let i=0,j=0;i<at.length;i++,j+=3){
-        const k=at[i],high=off[i]
-        let x=mid[k]+high*up[k],y=mid[k+1]+high*up[k+1],z=mid[k+2]+high*up[k+2]
-        if(hem){
-          const q=hem.inner[i],dx=mid[k]-mid[q],dy=mid[k+1]-mid[q+1],dz=mid[k+2]-mid[q+2],f=hem.out[i]/(sqrt(dx*dx+dy*dy+dz*dz)||1)
-          x+=f*dx;y+=f*dy;z+=f*dz
-        }
-        xyz[j]=z-bed.z;xyz[j+1]=y;xyz[j+2]=bed.x-x
-      }
-      facing(xyz,n.array,wide,tall,side)
-      p.needsUpdate=n.needsUpdate=true
-    }
-  }
-}
-// 床单原来两厘米半一格，压出来的坑会有棱角。她坐得到、躺得到的地方每个面分成四个，新点按两头的法线补圆。
-// 靠墙那一条和床尾最多跟着矮几毫米，不用分。reach 是分到离屋子多远、离床头多远为止，屋里的坐标。
-function finer(sheet,reach={x:2.22,z:.36}){
-  sheet.updateWorldMatrix(true,true)
-  const {geometry}=sheet,{index}=geometry,first=geometry.attributes.position.count,made=new Map(),faces=[],pairs=[]
-  const world=geometry.attributes.position.clone().applyMatrix4(sheet.matrixWorld)
-  const between=(a,b)=>{
-    if((world.getX(a)+world.getX(b))/2>reach.x||(world.getZ(a)+world.getZ(b))/2>reach.z)return -1
-    const key=a<b?a*first+b:b*first+a
-    if(!made.has(key)){made.set(key,first+pairs.length);pairs.push([a,b])}
-    return made.get(key)
-  }
-  for(let i=0;i<index.count;i+=3){
-    const [a,b,c]=[index.getX(i),index.getX(i+1),index.getX(i+2)],mid=[between(a,b),between(b,c),between(c,a)],[d,e,f]=mid
-    if(min(d,e,f)>=0){faces.push(a,d,f,d,b,e,f,e,c,d,e,f);continue}
-    // 交界处只有一两条边分开：从分开的那一点朝其余各点连过去，不留缝。
-    const from=max(0,mid.findIndex(k=>k>=0)),round=[0,1,2].flatMap(k=>[mid[(from+k)%3],[b,c,a][(from+k)%3]]).filter(k=>k>=0)
-    for(let k=1;k<round.length-1;k++)faces.push(round[0],round[k],round[k+1])
-  }
-  const {position,normal}=geometry.attributes,p=new T.Vector3(),q=new T.Vector3(),n=new T.Vector3(),o=new T.Vector3()
-  for(const [name,old] of Object.entries(geometry.attributes)){
-    const size=old.itemSize,next=new Float32Array((first+pairs.length)*size)
-    for(let i=0;i<first;i++)for(let k=0;k<size;k++)next[i*size+k]=old.getComponent(i,k)
-    pairs.forEach(([a,b],i)=>{
-      for(let k=0;k<size;k++)next[(first+i)*size+k]=(old.getComponent(a,k)+old.getComponent(b,k))/2
-      if(old!==position)return
-      p.fromBufferAttribute(position,a);q.fromBufferAttribute(position,b).sub(p)
-      n.fromBufferAttribute(normal,a);o.fromBufferAttribute(normal,b)
-      n.multiplyScalar(q.dot(n)).addScaledVector(o,-q.dot(o))
-      for(let k=0;k<3;k++)next[(first+i)*3+k]-=n.getComponent(k)/8
-    })
-    geometry.setAttribute(name,new T.BufferAttribute(next,size))
-  }
-  geometry.setIndex(faces)
-  geometry.normalizeNormals()
-}
-// 枕头原来最高才九厘米，头一枕就到底。接缝以上的那一半加厚四成，枕着才陷得下去。cushion.mjs 里照同一个高度托头发。
-const PLUMP=1.42,SEAM=.361
-function plump(pillow){
-  pillow.updateWorldMatrix(true,true)
-  const v=new T.Vector3()
-  pillow.traverse(o=>{
-    if(!o.isMesh)return
-    const p=o.geometry.attributes.position,back=o.matrixWorld.clone().invert()
+  for(const piece of quilt.children){
+    if(!piece.isMesh)continue
+    const kind=piece.name.slice('bed_Fold_'.length)
+    const geo=piece.geometry
+    const {uv,position:p,normal:n}=geo.attributes
+    const vertices=p.array.slice()
+    const coords=new Float32Array(p.count*4)
     for(let i=0;i<p.count;i++){
-      v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld)
-      if(v.y>SEAM)p.setXYZ(i,...v.setY(SEAM+PLUMP*(v.y-SEAM)).applyMatrix4(back))
+      const a=uv.getX(i)/1.25,b=(1-uv.getY(i))/1.125
+      const u=kind==='Turn'?a*.144:kind==='HeadHem'?0:kind==='FootHem'?1:a
+      const v=kind==='FarHem'?0:kind==='NearHem'?1:b
+      coords[4*i]=u;coords[4*i+1]=v;coords[4*i+2]=bell(u,.516);coords[4*i+3]=1-smooth(abs(v*2-1),.647,1)
     }
-    o.geometry.computeVertexNormals()
-  })
+    // 原生模型床尾的叠被压缝与侧边共用支点。打断、翻身和拉被均使用无累积的初始坐标。
+    piece.frustumCulled=false
+    const index=geo.index.array
+    cuts.push({geo,p,n,uv:uv.array,coords,vertices,kind,index,faces:all(index.length/3),points:all(p.count)})
+  }
+  if(cuts.length!==7)throw Error('缺少床尾裁片')
+  quilt.userData.keep=true
+  let before=''
+  return ({weight=0,breath=0,side=0,peel=0,low=0}={})=>{
+    const state=[weight,breath,side,peel,low].join(':')
+    if(state===before)return
+    before=state
+    const bend=quiltWarp({weight,side,breath,peel,low}),vtx=new T.Vector3()
+    for(const {geo,p,n,uv,coords,vertices,kind,index,faces,points} of cuts){
+      const xyz=p.array
+      for(let i=0;i<points.length;i++){
+        const j=i*4,k=i*3
+        bend(vtx,vertices[k],vertices[k+1],vertices[k+2],coords[j],coords[j+1],uv[2*i]/1.25,uv[2*i+1]/1.125,coords[j+2],coords[j+3],kind)
+        xyz[k]=vtx.x;xyz[k+1]=vtx.y;xyz[k+2]=vtx.z
+      }
+      smoothNormals(n.array,xyz,index,faces,points)
+      p.needsUpdate=n.needsUpdate=true
+      geo.computeBoundingSphere()
+    }
+  }
 }
 export function dressBed({parts,layout,register,m}){
   const node=k=>parts.bed.getObjectByName('bed_'+k)
   const suite=node('Suite'),light=node('Light'),rug=node('Carpet')
-  finer(node('FittedSheet'));plump(node('HeadRest'))
   const port=node('SeaWindow'),glass=node('Bulb').material
   // 多层塔墙一同开孔时直接看见外景，不在孔内铺面。封闭展示件才带独立的玻璃面。
   if(port){
@@ -213,10 +85,7 @@ export function dressBed({parts,layout,register,m}){
   sheet.geometry.setAttribute('color',occlusion)
   sheet.material=sheet.material.clone()
   sheet.material.vertexColors=true
-  // 搭毯跟着床垫一起凹，两只玩偶跟着颠，先各自合成一块。
-  for(const k of ['KnittedThrow','Polaris','Dreamer'])batch(node(k))
-  const press=upholstery('bed',[['bed',node('FeatherBed')],['throw',node('KnittedThrow')],['pillow',node('HeadRest')]])
-  const toys=['Polaris','Dreamer'].map(k=>nudge(node(k),[1,0,0]))
+  const press=upholstery('bed',[['bed',node('FeatherBed')],['pillow',node('HeadRest')]])
   const cover=folded(node('Quilt'),layout)
   glass.name='bedGlass';glass.emissive.setHex(0xffe1ad);glass.emissiveIntensity=1.68
   glass.color.setHex(0xffecd6)
@@ -247,8 +116,6 @@ export function dressBed({parts,layout,register,m}){
       port.material=m.porthole
     }
     press(pose);cover(pose?.cover)
-    const s=pose?.support
-    for(const rock of toys)rock(s?.site==='bed'?s:null)
   }
   move({})
   return move

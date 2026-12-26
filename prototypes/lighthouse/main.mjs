@@ -20,7 +20,6 @@ import {bindUI} from './ui.mjs'
 import {createDuty,deviceOf,gaitOf,excuse,pressing} from './activity/duty.mjs'
 import {createBelongings} from './activity/belongings.mjs'
 import {createRoam,ramble,spotOf} from './activity/roam.mjs'
-import {snooze} from './activity/snooze.mjs'
 import {release,releaseContext} from '@desk/room3d/release.mjs'
 const vec=(...a)=>new T.Vector3(...a)
 const toVector=a=>vec(...a)
@@ -79,7 +78,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   const objects=livingObjects(scene,registrations,lamps=>{keep.lamps=lamps;host.lamp?.()})
   const actor=createMotion({scene,parts,fringeInertia:true,model:actorModel,layout,planWalk,floorY,plush,response:reactions(objects),social:host.social,keep})
   owned.push(()=>actor.dispose())
-  const life=routine(),duty=createDuty(host.report),roam=createRoam(),zzz=snooze(scene)
+  const life=routine(),duty=createDuty(host.report),roam=createRoam()
   const belongings=host.social?createBelongings(keep,{clock:host.clock}):null
   // 单页里没有平板和手机，空架子也收起来。
   if(!belongings)scene.getObjectByName('desk_Stands').visible=false
@@ -116,7 +115,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   }
   marker.visible=false
   scene.add(marker)
-  // 细小接触影跟鞋底，脱在地上的鞋也有，主体投影由真实网格计算。
+  // 细小接触影跟鞋底，主体投影由真实网格计算。
   const shade=document.createElement('canvas')
   shade.width=shade.height=64
   const paint=shade.getContext('2d')
@@ -124,16 +123,16 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   grad.addColorStop(0,'rgba(6,4,3,1)');grad.addColorStop(.38,'rgba(11,8,6,.81)');grad.addColorStop(.70,'rgba(14,10,9,.24)');grad.addColorStop(1,'rgba(17,13,11,0)')
   paint.fillStyle=grad;paint.fillRect(0,0,64,64)
   const texture=new T.CanvasTexture(shade)
-  const footShadows=['ShoeL','ShoeR'].map(id=>{
-    const shoe=actor.root.getObjectByName(id)
+  const footShadows=['FootL','FootR'].map(id=>{
+    const foot=actor.root.getObjectByName(id)
     const pad=new T.Mesh(new T.PlaneGeometry(.29,.415),new T.MeshBasicMaterial({map:texture,depthWrite:false,transparent:true,toneMapped:false}))
     pad.userData.passThrough=true;pad.rotation.order='YXZ';pad.rotation.x=-Math.PI/2
     scene.add(pad)
     return ()=> {
-      const p=shoe.localToWorld(vec(0,.22,0)),heel=shoe.getWorldPosition(vec())
+      const p=foot.localToWorld(vec(0,.22,0))
       const height=floorY(p.x,p.z)
       pad.position.set(p.x,height+.003,p.z)
-      pad.rotation.y=shoe.position.lengthSq()?Math.atan2(p.x-heel.x,p.z-heel.z):pose.yaw
+      pad.rotation.y=pose.yaw
       pad.material.opacity=.84*(1-T.MathUtils.smoothstep(p.y-height,.072,.161))
     }
   })
@@ -602,7 +601,6 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     // 写译稿时镜头一直停在桌边特写，不随画一颗星的时长退回去。
     photo.frame(dt,canvas.clientWidth/canvas.clientHeight,pose,gesture?.name==='desk'?gesture.job?Math.min(age,8):age:0)
     actor.root.visible=photo.interior
-    zzz(photo.interior?pose.zzz:null)
     if(previousIsland!==photo.outside){previousIsland=photo.outside;ui.outside(previousIsland)}
     const atWindow=gesture?.name==='window' && gesture.until===undefined && pose.phase==='watch'
     const frameState={time,dt:delta,weather,sky,windowRain:atWindow && sky==='rain',stars:lantern.visible,camera,gesture,pose}
@@ -618,8 +616,8 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     // 画好这一帧才回报。对方可能立刻交来下一件事。
     for(const phase of ['ready','complete'])if(pose.told?.[phase])duty.tell(phase)
   }
-  // 躺着睡或捧着平板看久了，画面动得慢，帧率减半。翻身时照常。
-  const calm=()=>gesture?.job&&!duty.busy&&time-gesture.at>14&&pose.phase!=='roll'
+  // 躺着睡或捧着平板看久了，画面动得慢，帧率减半。
+  const calm=()=>gesture?.job&&!duty.busy&&time-gesture.at>14
   function tick(now) {
     frame=requestAnimationFrame(tick)
     if(document.hidden || lost) return

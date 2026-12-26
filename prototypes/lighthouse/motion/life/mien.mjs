@@ -211,12 +211,6 @@ export function expressive() {
   let peek=0
   if(site==='bed'){
    const {at,awake=0,out,sleep=1}=visit
-   // 做了不开心的梦，扁着嘴，嘴唇一抖一抖的。
-   const woe=w*(a.knit??0)
-   add({...both('mouthFrown',.3),mouthPucker:.3},woe)
-   f.wave+=woe*(.35+.25*sin(7*time))
-   // 梦里笑弯的眼睛，叫醒时慢一点放平。
-   f.arc=max(f.arc??0,phase((a.delight??0)+.79*(a.laugh??0),.18,.7))
    if(!out)play([['sweet',5.9,.5,.8]],at,w*sleep)
    f.cat+=5*w*sleep*pulse(visit.restAge,0,.8,2.2,4)
    // 醒来先睁开朝着屋里的那只眼看看，另一只舍不得睁开。
