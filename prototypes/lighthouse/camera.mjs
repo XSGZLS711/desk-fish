@@ -27,6 +27,29 @@ const narrow = {
   lamp: [-.59,1.08,-.42,.01,.084,2.9,3.57,3.88],
   gaze: [-.554,1.14,-.43,-.242,.065,2.92,3.53,4.48],
 }
+// 站在柜子前、床边碰东西时的近景，跟着她手上的事走。前一个数是第几秒，两个机位之间顺着绕过去。
+// 这几个机位贴着墙，照镜头在哪、看哪、视角多大来写，换成上面那样的八个数。
+function eye(x,y,z,tx,ty,tz,fov,w=1.1){
+  const d=[x-tx,y-ty,z-tz],r=Math.hypot(...d),h=2*r*Math.tan(fov*Math.PI/360)
+  return [tx,ty,tz,Math.atan2(d[0],d[2]),Math.asin(d[1]/r),r,h,h*w]
+}
+const closeUps={
+  // 先看得见墙上那张和匣子里这张画着同一头鲸，拿到面前时绕到她右前方看脸，举起来比的时候再绕回来一点。
+  artwork:(()=>{
+    const both=eye(-2.35,.95,.42,-1.76,.71,1.49,41),read=eye(-2.5,.91,.90,-1.71,.715,1.44,43),compare=eye(-2.44,.93,.66,-1.77,.74,1.47,42)
+    return [[0,both],[1.9,both],[3.9,read],[8.3,read],[9.9,compare],[12,compare]]
+  })(),
+  // 她、手里的绳头、里头的灯都在画面里，灯变的那一下看得清是她拉的。
+  bedLight:[[0,eye(.95,1.05,1.0,1.35,.92,-.85,43,1.28)]],
+  // 她的侧脸、按着铜帽的手和星星都看得见。
+  starLight:[[0,eye(-1.75,1.05,1.5,-1.0,.74,2.0,60)]],
+}
+function closeUp(shots,age){
+  const i=shots.findLastIndex(([t])=>t<=age)
+  if(i<0||i===shots.length-1)return shots[Math.max(0,i)][1]
+  const [a,p]=shots[i],[b,q]=shots[i+1],k=T.MathUtils.smoothstep(age,a,b)
+  return p.map((v,j)=>v+(q[j]-v)*k)
+}
 // 只在原先可能切到近墙陈设的角度判断遮挡。用软墩外沿和鲸背高度围成圆柱，
 // 检查视线到站立腰际是否经过该轮廓。留出衣料宽度和恢复余量，防止擦边反复跳变。
 function clipsPlush(state,pos,previous) {
@@ -98,7 +121,7 @@ export function studioCamera(camera,segments,registrations,island) {
       target[4]+=.483*Math.sin(k*Math.PI)
     }
     function compose(mix,view){
-      for(let j=0;j<8;j++)target[j]+=(view[j]-target[j])*mix
+      for(let j=0;j<8;j++)target[j]+=(j===3?angle(view[j]-target[j]):view[j]-target[j])*mix
     }
     // 让身体先落稳，再跟着视线靠近书页或枕头。用户手动绕看时不再追镜。
     if(mode==='window'&&!state.atWindow) {
@@ -109,13 +132,10 @@ export function studioCamera(camera,segments,registrations,island) {
       const settle=1-T.MathUtils.smoothstep(state.age,.44,2.7)
       compose(settle,[-.22,.73,-1.33,.31,.178,2.8,2.71,2.64])
     }
-    if(mode==='cabinet'&&state.variant){
-      const orb=state.variant==='orb'
-      const star=state.variant==='starLight'
-      const close=orb?[-1.198,.791,1.882,3.991,.234,1.31,1.146,1.37]:
-        star?[-.95,.766,2.006,3.915,.24,1.44,1.336,1.452]:
-        [-1.353,.872,1.808,3.529,.206,1.63,1.58,1.72]
-      const k=T.MathUtils.smoothstep(state.inspectAge,0,.84)*(1-T.MathUtils.smoothstep(state.inspectAge,3.21,4.39))
+    if((mode==='cabinet'||mode==='bed'&&closeUps[state.variant])&&state.variant){
+      const shots=closeUps[state.variant],close=shots?closeUp(shots,state.inspectAge):[-1.198,.791,1.882,3.991,.234,1.31,1.146,1.37]
+      const over=state.inspectFor??4.4
+      const k=T.MathUtils.smoothstep(state.inspectAge,0,.84)*(1-T.MathUtils.smoothstep(state.inspectAge,over-1.19,over-.01))
       compose(k,close)
     }
     if(mode!=='window')reading=0
@@ -236,10 +256,13 @@ export function studioCamera(camera,segments,registrations,island) {
       for(const {object} of segments)object.visible=inside || object.name.includes('外廊护栏')
       return
     }
+    // 墙的内面离屋子中心 2.74 米。贴着墙的近景还在屋里，身后那面墙留着，不然画面边上会露出海。
+    const edge=closeUps[state.variant]&&(mode==='cabinet'||mode==='bed')?2.7:2.52
     for(const {object,azimuth,roof} of segments) {
       const side=Math.sin(azimuth)*pos.x+Math.cos(azimuth)*pos.z
-      const front = (object.userData.cutDesk && (pos.x< -2.02 || (mode==="desk" && closeMix>.13))) || side>2.52 || (side>2.06 && Math.abs(azimuth)>3 && Math.hypot(pos.x,pos.z)>2.67)
-      if(object===cabinet&&state.interaction==='notice'){object.visible=true;continue}
+      const front = (object.userData.cutDesk && (pos.x< -2.02 || (mode==="desk" && closeMix>.13))) || side>edge || (side>2.06 && Math.abs(azimuth)>3 && Math.hypot(pos.x,pos.z)>2.67)
+      // 她在柜子跟前做事时柜子一直留着。拉床头灯时用不着它，从外头看总镜头时不该冒出来挡着。
+      if(object===cabinet&&state.interaction==='notice'&&state.variant!=='bedLight'&&!state.leaving){object.visible=true;continue}
       object.visible = roof ? !(pos.y>2.52 || pitch>.6 || (front && pos.y>2.05)) : !front
     }
     // 只剖切挡在镜头前的闲置陈设。动作、收手与离席期间，互动双方使用同一深度测试。

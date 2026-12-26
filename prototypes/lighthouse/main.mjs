@@ -6,6 +6,7 @@ import {layout} from './layout.mjs'
 import {room} from './studio/load.mjs'
 import {travelMood} from './activity/travel.mjs'
 import {createMotion,gestureDurations} from './motion/index.mjs'
+import {acted,contact,landed,lasting,leaving} from './motion/life/spans.mjs'
 import {planWalk,floorY,canStand} from './navigation.mjs'
 import {reflect} from './reflection.mjs'
 import {optics} from './optics.mjs'
@@ -254,8 +255,11 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     if(key==='actor'&&host.poke)return poke()
     if(props.includes(key)){
       if(paused)pause(false)
+      // 她正要去做、手里正做着这一样，再点一次不用从头来。灯要等手真的碰过了，才算又点一次。
+      const same=goal?goal==='notice'&&intent.variant===key:gesture?.variant===key&&gesture.until===undefined&&(key==='artwork'||gesture.respondAt!=null)
+      if(same&&key!=='orb')return
       const occupied=duty.busy||gesture?.job||pose.busy||goal||stars===2||gesture?.name==='gaze'||gesture?.name==='plush'
-      const wait=!occupied&&(key==="orb"||key==="starLight"||!p)
+      const wait=!occupied&&key!=='artwork'
       const effect=objects.hit(key,time,p,wait)
       if(!effect)return
       const {where,point,text}=effect
@@ -264,7 +268,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
         if(!auto)ui.notice(text,1450)
         return
       }
-      return aim('notice',where,{auto,point,text:text??labels[key],wait,variant:key,view:key==='bedLight'?'bed':'cabinet'})
+      return aim('notice',where,{auto,point,text:key==='artwork'?labels[key]:text??labels[key],wait,variant:key,view:key==='bedLight'?'bed':'cabinet'})
     }
     // 译稿、来信和要给你看的分享先做完。灯、天色和镜头随时能动。
     if(duty.busy&&!auto&&key!=='actor')return ui.notice(excuse(duty.activity),1700)
@@ -491,7 +495,14 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   }
   // 该拿的先拿，该放的先放，路上顺便做完，再去原来要去的地方。
   function chores(){
-    if(!belongings||paused)return
+    if(paused)return
+    // 事情办完了还站在桌边、床边、柜子跟前，回屋子中间来。
+    const stranded=()=>!errand&&!goal&&!target&&!gesture&&!pose.busy&&!pose.moving&&!canStand(pose)
+    const back=()=>{
+      target={...stand,back:true}
+      if(!manual&&['cabinet','bed'].includes(photo.mode))photo.go('home')
+    }
+    if(!belongings){if(stranded())back();return}
     const doing=goal?intent:gesture?.until===undefined?gesture:null
     const free=!goal&&!gesture&&!pose.busy&&(!pose.moving||belongings.busy)&&!duty.job&&stars!==2
     errand=belongings.step({time,at:pose,goal,next:goal?target:null,free,
@@ -503,13 +514,14 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     if(errand?.target&&gesture)gesture.until??=time
     if(errand&&belongings.cleaning&&!tidying)ui.notice('先把东西放回原处',1700)
     tidying=belongings.cleaning
-    // 事情办完了还站在桌边、床边，回屋子中间来。
-    if(!errand&&!goal&&!target&&!gesture&&!pose.busy&&!pose.moving&&!canStand(pose))target={...stand,back:true}
+    if(stranded())back()
   }
   function startActivity(offset=0){
     if(goal!=='invite')gesture={name:goal,at:time-offset,hold:!!intent?.job||manualSite(goal)&&!intent?.auto,
       variant:intent?.variant,point:intent?.point,auto:!!intent?.auto,job:intent?.job??null,
-      respondAt:intent?.wait?time+(intent.variant==='orb'||intent.variant==='starLight'?1.175:.35):null}
+      respondAt:intent?.wait?time+contact(intent.variant):null}
+    // 这一下是要开灯还是关灯，她脸上的样子不一样。
+    if(gesture?.name==='notice')gesture.lit=objects.lit(gesture.variant)===false
     if(offset)gesture.resume=true
     goal=null
   }
@@ -526,14 +538,14 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     const spontaneous=life.next(time,sky,blocked)
     if(spontaneous)action(spontaneous,null,true)
     if(gesture) {
-      const duration=gestureDurations[gesture.name]
-      if((!gesture.hold && time>=gesture.at+duration) || time>=gesture.until+.42) {
+      const duration=lasting(gesture,gestureDurations[gesture.name])
+      if((!gesture.hold && time>=gesture.at+duration) || time>=gesture.until+leaving(gesture)) {
         if(gesture.name==='gaze' && stars===3 && gesture.until===undefined) ui.phase(3,true,true)
-        if(['desk','window','bed'].includes(gesture.name) && !goal && gesture.until===undefined)target=null
+        if((['desk','window','bed'].includes(gesture.name)||acted(gesture)) && !goal && gesture.until===undefined)target=null
         gesture=null
       }
     }
-    if(gesture?.respondAt!=null&&gesture.until===undefined&&time>=gesture.respondAt){
+    if(gesture?.respondAt!=null&&landed(gesture)&&time>=gesture.respondAt){
       const text=objects.trigger(gesture.variant,time)
       if(!gesture.auto)ui.notice(text,1320)
       gesture.respondAt=null
@@ -556,6 +568,8 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     if(gesture?.name==='notice'){
       pose.variant=gesture.variant
       pose.inspectAge=time-gesture.at
+      pose.inspectFor=lasting(gesture,gestureDurations.notice)
+      pose.leaving=gesture.until!==undefined
     }
     if(settling && !pose.busy) {
       settling=false

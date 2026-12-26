@@ -5,6 +5,7 @@ import {quiltWarp} from './quilt.mjs'
 import {all,smoothNormals} from '../normals.mjs'
 import {batch,shade,sprite} from '../../art/kit.mjs'
 import {point} from '../../art/details.mjs'
+import {hangCord} from './cord.mjs'
 const {sin,cos,abs,exp,PI,sqrt}=Math
 const smooth=T.MathUtils.smoothstep
 const bell=(x,s)=>exp(-x*x/(s*s))
@@ -108,7 +109,9 @@ export function dressBed({parts,layout,register,m}){
   const fibers=node('Loops').material
   fibers.bumpMap=fibers.map;fibers.bumpScale=.007
   if(fibers.map)fibers.map.anisotropy=4
+  const cord=hangCord(parts.bed,suite)
   register(batch(light),'bedLight')
+  register(cord,'bedLight')
   register(batch(suite),'bed')
   register(batch(rug),'floor')
   const move=({pose})=>{
