@@ -77,7 +77,7 @@ export function createBubble(el, { answer, asking, place } = {}) {
     rest,
     /** 随状态推来的那件事（没有是 null）和她醒没醒。 */
     wait(next, up) {
-      const same = saying === 'ask' && next?.id === ask?.id && next?.text === ask?.text
+      const same = saying === 'ask' && JSON.stringify(next) === JSON.stringify(ask) // 按钮多一个少一个也要换，点的是第几个
       ask = next ?? null
       awake = up
       if (!same && saying !== 'words') rest()

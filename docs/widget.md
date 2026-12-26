@@ -163,7 +163,7 @@ npx electron . --translate=/path/a.pdf --skip-translation
 新增的 IPC（进程间通信）接口为：
 
 - 主 → 渲染：`fish:chat-incoming` / `onChatIncoming(cb)`、`fish:chat-reply` / `onChatReply(cb)`、`fish:open-chat` / `onOpenChat(cb)`、`fish:pointer` / `onPointer(cb)` 鼠标在窗口里的位置 `{ x, y }`，窗口外面也算，看不见时是 `null`。订阅均可取消。
-- 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:open-room` / `openRoom()` 打开房间窗口；`fish:room-config` / `roomConfig()` 返回 `{ packaged, has3d }`（是不是打包版、有没有房间模型）；`room:ready` / `roomReady()` 房间页的握手；`room:interact` / `interact(kind)` 房间里的一次互动（主进程去抖后上报桥插件）；`fish:answer` / `answer(go)` 点了她等你的那句话，`true` 是按钮，`false` 是「知道了」。
+- 渲染 → 主：`fish:say` / `say(text)`，通过 `invoke` 返回 `{ ok, sessionId }` 或 `{ ok: false, error }`；`fish:open-room` / `openRoom()` 打开房间窗口；`fish:room-config` / `roomConfig()` 返回 `{ packaged, has3d }`（是不是打包版、有没有房间模型）；`room:ready` / `roomReady()` 房间页的握手；`room:interact` / `interact(kind)` 房间里的一次互动（主进程去抖后上报桥插件）；`fish:answer` / `answer(id, button)` 点了她等你的哪件事的第几个按钮。
 - 主 → 房间页：`room:activity` / `onRoomActivity(cb)` 当前活动（只有状态、阶段和编号）；`fish:life` / `onLife(cb)` 作息；`fish:growth` / `onGrowth(cb)` 成长；`fish:room-sound` / `onRoomSound(cb)` 音效开关 `{ enabled }`。
 
 原有的 `fish:state`、`fish:bubble`、`fish:progress`、`fish:translate-done`（只有房间页用）、打开 DSH、放 PDF、菜单、调试和拖动接口保留。状态仍由调试锁定 > 本地翻译临时状态 > 桥轮询结果决定。
@@ -214,7 +214,7 @@ npx electron . --translate=/path/a.pdf --skip-translation
 | DSH 停下来等你批准 | 老大，我想给你回话，等你点头～ | 去 DSH 点「允许一次」 |
 | 她在 DSH 里问了问题 | 老大，有件事想问你～ | 去 DSH 回答我 |
 | 有方案等你说装不装 | 「CyberChef」查好啦，要装吗？占 Windows 1.6 GB | 装、不装、先放着 |
-| 方案里是插件、MCP 这类 | 「claude-mem」查好啦，要你自己装～Claude Code 的持久记忆插件 | 把命令发我、不装、先放着 |
+| 方案里是插件、MCP 这类 | 「claude-mem」查好啦，要你自己装～Claude Code 的持久记忆插件 | 复制步骤、不装、先放着 |
 | 查完没有值得装的 | 「python-audio-separator」查过啦，没有值得装的～ | 知道了 |
 
 - **想做什么**照 `live.want` 说（「改 日记.md」「去网上查：番茄钟」）。旧桥没有这个字段，就照工具名说一句笼统的，比如「改一个文件」。
@@ -222,10 +222,10 @@ npx electron . --translate=/path/a.pdf --skip-translation
 - **方案**一次只问一份，新的先问，答完再问下一份。
   - 醒着时自己说一遍，12 秒后收起，留着「!」。点「!」再说，留一分钟。鼠标停在气泡上时不收，写给你的完整总结在悬停提示里。
   - 点「装」或「不装」，她收到的是「装，方案 20261108-4546（CyberChef）」，照人设里的规矩去办，结果由她自己回。没送到会说为什么，「!」还亮着。
-  - 一份里推荐了几样就一起说，按钮是「都装」，只想装其中一样就打字告诉她。插件和 MCP `claude-task` 不动手装，所以按钮是「把命令发我」，她把命令私信过来。
+  - 一份里推荐了几样就一起说，按钮是「都装」，只想装其中一样就打字告诉她。插件和 MCP `claude-task` 不动手装，只写了步骤，所以按钮是「复制步骤」，整段放进剪贴板，贴给 Claude Code 照着装。
   - 没有值得装的，点「知道了」她收到的是「不装，方案 …」，把那份划掉。
   - 点「先放着」就不再问，菜单「待确认的方案」里随时能答。答过和先放着的记在 `readPlans`。
-  - 是什么、占多大要从 `GET /desk-fish/plans` 读，来了新方案才读一次。没读到就先只说名字，英文的说明不念。
+  - 是什么、占多大、怎么装要从 `GET /desk-fish/plans` 读，来了新方案才读一次。没读到就先只说名字，英文的说明不念。
 - 点气泡上的字只是收起来，「!」留着，点它再说一遍。
 - 刚换上的话半秒内点了不算，免得连点两下，第二下替下一份作了答。
 - 气泡挂着时「!」收起来，她缩到刚好站在气泡下面（最大 82%），字再多也挡不住呆毛。

@@ -31,7 +31,7 @@ export function wantOf({ tool, want }) {
   return WANTS.find(([name]) => name.test(tool ?? ''))?.[1] ?? '做一件事'
 }
 
-const AUTO = ['skill', 'app'] // claude-task 会动手装的。别的它只给命令，要你自己跑
+const AUTO = ['skill', 'app'] // claude-task 会动手装的。别的它只写步骤，要你自己装
 
 /** 一小段话说它是什么：「Claude Code 的持久记忆插件：用 hooks 自动……」取冒号前面。说明是英文的就不说。 */
 function gist({ name, summary }) {
@@ -40,7 +40,13 @@ function gist({ name, summary }) {
   return /\p{Script=Han}/u.test(first) ? truncateBubble(first, 20) : ''
 }
 
-/** 一份方案怎么问你。是什么、多大只有 /desk-fish/plans 里有，没读到就只说名字。 */
+/** 要你自己装的，把步骤复制给你。让她发不行：挂件来的信她只在挂件上回，那儿放不下。步骤里命令和说明混着写，所以整段给。 */
+function howTo(projects) {
+  return projects.filter(({ install }) => install?.steps?.length).map(({ name, repo, install }) =>
+    [`装 ${[name, repo].filter(Boolean).join('，')}：`, ...install.steps.map((step, i) => `${i + 1}. ${step}`)].join('\n')).join('\n\n')
+}
+
+/** 一份方案怎么问你。是什么、多大、怎么装只有 /desk-fish/plans 里有，没读到就只说名字。 */
 function planAsk({ id, brief, projects = [], summary_for_owner: more }) {
   const good = projects.filter(project => project.recommend), many = good.length > 1
   const names = truncateBubble((good.length ? good : projects).map(project => project.name).join('、') || brief, 20)
@@ -57,9 +63,10 @@ function planAsk({ id, brief, projects = [], summary_for_owner: more }) {
     gb >= 1 && `占\u00a0Windows\u00a0${gb.toFixed(1)}\u00a0GB`,
   ].filter(Boolean).join('，')
   const question = `${it}查好啦，${many ? `有\u00a0${good.length}\u00a0样值得装，` : ''}${byHand ? '要你自己装～' : '要装吗？'}`
-  return ask(about ? `${question}\n${about}` : question, byHand
-    ? { label: '把命令发我', say: `装，${plan}。要我自己跑的命令用私信发我，挂件上放不下` }
-    : { label: many ? '都装' : '装', say: `装，${plan}` }, no, { label: '先放着', then: '好，先放着～想装了右键点我' })
+  const steps = byHand && howTo(good)
+  const yes = !byHand ? [{ label: many ? '都装' : '装', say: `装，${plan}` }]
+    : steps ? [{ label: '复制步骤', copy: steps, then: '步骤复制好啦，贴给 Claude Code 照着装～' }] : []
+  return ask(about ? `${question}\n${about}` : question, ...yes, no, { label: '先放着', then: '好，先放着～想装了右键点我' })
 }
 
 /** 等你说装不装的方案，新的在前，每份是一句问你的话。 */
@@ -75,9 +82,9 @@ const find = (mark, what) => `左边标着「${mark}」的就是我，${what}。
  * @param {object[]} [plans]   status 的 plans
  * @param {string[]} [read]    你答过、先放着的方案 id
  * @returns {{ id: string, text: string, more?: string, stay: boolean, how?: string,
- *   buttons: { label: string, say?: string, then?: string }[] }|null}
+ *   buttons: { label: string, say?: string, copy?: string, then?: string }[] }|null}
  *   id 换了才是另一件事；more 鼠标停在上面时看的全文；how 点了按钮以后告诉你怎么找；
- *   按钮的 say 是要带给她的话，then 是她接着说的（没写就是「收到～」）
+ *   按钮的 say 是要带给她的话，copy 是要放进剪贴板的步骤，then 是她接着说的（没写就是「收到～」）
  */
 export function askOf(live, plans, read = []) {
   if (live?.phase === 'waiting') {

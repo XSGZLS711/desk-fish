@@ -101,7 +101,7 @@ DSH 的网页端有两道自带的门：
 |---|---|---|---|
 | 主人的浏览器（Mac） | DSH 网页 | `http://127.0.0.1:57544/`，经转发 | 看鱼、聊天、管理 |
 | `apps/widget` | 桥插件 `/desk-fish/status` | 每 5 秒 GET，经转发，带 `X-Desk-Fish-Key` | 拿 `fish.state`、待确认方案数、`chat`，决定挂件的表情和房间里她去哪 |
-| `apps/widget` | 桥插件 `/desk-fish/plans` | 来了新方案时 GET 一次 | 问主人装不装时说得出是什么、占多大 |
+| `apps/widget` | 桥插件 `/desk-fish/plans` | 来了新方案时 GET 一次 | 问主人装不装时说得出是什么、占多大，要自己装的把步骤复制给主人 |
 | `apps/widget` | 桥插件 `/desk-fish/say` | POST `{ text }` | 从桌面往鱼的会话里投一句话 |
 | `apps/widget` | `packages/pdf-translate` | 进程内调用 `translatePdf(file, { onProgress })` | 拖 PDF 翻译 |
 | `packages/pdf-translate` | BabelDOC | 子进程 `uv run --quiet babeldoc …` | 产出双语 PDF |

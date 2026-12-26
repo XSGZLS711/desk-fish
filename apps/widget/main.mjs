@@ -20,14 +20,14 @@
  *   刚开始回话（replying）就接上看手机（fish:chat-incoming），她的回复照旧从 chat.latest 来；
  *   live 并进 fish:life 一起推给房间页（life.live，变了才推），小屋按它判断她醒没醒、笔记本上写什么。旧桥插件没有 live 时一切照旧。
  * - 她有事等你：等你批准 / 回答，或者有方案等你说装不装时，状态里带着那句话（ask，见 lib/ask.mjs），由窗口的气泡说出来。
- *   点按钮（fish:answer）去 DSH，或者把「装」「不装」连方案号带给她；答过、先放着的方案记进 widget.json 的 readPlans，感叹号不再为它亮。
+ *   点按钮（fish:answer）去 DSH，或者把「装」「不装」连方案号带给她，要你自己装的把步骤放进剪贴板；答过、先放着的方案记进 widget.json 的 readPlans，感叹号不再为它亮。
  * - 养成：每 5 分钟 GET /desk-fish/growth（等级、称号、进度、计数、最近的回忆），normalizeGrowth 后推给房间页 fish:growth（右键她显示状态条）；
  * - 房间互动（2026-11-09）：房间页 room:interact 报上来的戳她、点台灯和笔记本攒着，去抖 3 秒后 POST /desk-fish/interact 给桥插件（成长 + 当日汇总记忆）；
  *   桥不在线就留着每分钟重试，退出前写进 widget.json 的 interact。托盘「房间音效」开关记在 widget.json 的 sound，推给房间页 fish:room-sound；
  *   新升一级、新得称号时她开心一下（happy + 气泡，两个窗口都看得到），庆祝过的记在 widget.json 的 growth（{ level, titles }），同一个只庆祝一次；
  *   第一次拿到只记下来不庆祝。拿不到（旧桥插件 404、离线）就推 null，房间不显示状态条。
  */
-import { app, BrowserWindow, Tray, Menu, nativeImage, shell, ipcMain, screen, dialog, powerMonitor } from 'electron'
+import { app, BrowserWindow, Tray, Menu, nativeImage, shell, clipboard, ipcMain, screen, dialog, powerMonitor } from 'electron'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -943,16 +943,17 @@ function openDsh() {
   shell.openExternal(DSH_URL)
 }
 
-/** 你点了哪件事的第几个按钮。在 DSH 里等你的就打开 DSH；方案的，把你的话带给她，没送到感叹号就还亮着。 */
+/** 你点了哪件事的第几个按钮。在 DSH 里等你的就打开 DSH；方案的，把你的话带给她，或者把安装步骤复制给你，没送到感叹号就还亮着。 */
 async function answer(id, button) {
   const ask = [currentView().ask, ...fish.plans].find((one) => one?.id === id)
   const reply = ask?.buttons[button]
   if (!reply) return
   if (ask.stay) return openDsh()
+  if (reply.copy) clipboard.writeText(reply.copy)
   const { ok, error } = reply.say ? await say(reply.say) : { ok: true }
   bubble(ok ? reply.then ?? '收到～' : error)
   if (!ok) return
-  readPlans = fish.plans.map((plan) => plan.id).filter((known) => known === id || readPlans.includes(known))
+  readPlans = [...new Set([id, ...readPlans])].slice(0, 50) // 只添不清：等回信时可能正好断线，手上没有方案单子可以对
   saveWidgetState()
   poll()
 }

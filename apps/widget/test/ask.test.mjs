@@ -62,10 +62,13 @@ test('方案一份一份地问：叫什么、是什么、占多大，按钮上�
   assert.equal(says(english)[0], '「CyberChef」查好啦，要装吗？\n占 Windows 1.6 GB', '英文的说明不念')
   assert.equal(askOf(null, [english]).more, '写给你的总结')
 
-  // claude-task 不动手装插件和 MCP，只给命令，不能说得像点一下就装好了。
-  const plugin = full(plan('p', ['claude-mem', 'plugin']), { summary: 'Claude Code 的持久记忆插件：用 hooks 自动记录每次会话。' })
-  assert.deepEqual(says(plugin), ['「claude-mem」查好啦，要你自己装～\nClaude Code 的持久记忆插件', '把命令发我', '不装', '先放着'])
-  assert.equal(say(plugin), '装，方案 p（claude-mem）。要我自己跑的命令用私信发我，挂件上放不下')
+  // claude-task 不动手装插件和 MCP，只写步骤，不能说得像点一下就装好了。
+  const plugin = full(plan('p', ['claude-mem', 'plugin']), { summary: 'Claude Code 的持久记忆插件：用 hooks 自动记录每次会话。',
+    repo: 'https://github.com/thedotmack/claude-mem', install: { target: 'claude-code', steps: ['/plugin install claude-mem', '重启 Claude Code'] } })
+  assert.deepEqual(says(plugin), ['「claude-mem」查好啦，要你自己装～\nClaude Code 的持久记忆插件', '复制步骤', '不装', '先放着'])
+  assert.deepEqual(askOf(null, [plugin]).buttons[0], { label: '复制步骤', then: '步骤复制好啦，贴给 Claude Code 照着装～',
+    copy: '装 claude-mem，https://github.com/thedotmack/claude-mem：\n1. /plugin install claude-mem\n2. 重启 Claude Code' }, '不发给她：挂件来的信她只在挂件上回，那儿放不下')
+  assert.deepEqual(says(plan('p', ['claude-mem', 'plugin'])), ['「claude-mem」查好啦，要你自己装～', '不装', '先放着'], '还没读到步骤，就没有可复制的')
 
   // 一份里有几样，只说推荐的那几样。
   const singing = full(plan('p', ['Retrieval-based-Voice-Conversion-WebUI'], ['ultimatevocalremovergui'], ['python-audio-separator', 'app', false]),
@@ -205,20 +208,21 @@ test('字多的时候她缩得更小，插一句别的话不变', () => {
   assert.equal(ui.body.properties['--ask'], 94)
 })
 
-/** 真的主进程。bridge 是桥的回答：status 和 plans 照给的回，say 收到的话记在 said 里。 */
+/** 真的主进程。bridge 是桥的回答：status 和 plans 照给的回，say 收到的话记在 said 里，sending 是送信路上发生的事。 */
 function mount(t, saved = '{}') {
   const ui = renderer(), app = main(ui)
-  const opened = [], menus = [], written = [], said = [], asked = []
+  const opened = [], menus = [], written = [], said = [], asked = [], copied = []
   const bridge = { plans: { plans: [] }, say: { ok: true } }
   t.mock.method(Date, 'now', () => START + 60_000 + ui.time.now())
   Object.assign(app.run('globalThis'), {
     mapStatus, statusLive, extractNote, powerMonitor: { on() {} },
     Menu: { buildFromTemplate(items) { menus.push(items); return items } },
-    shell: { openExternal: async url => opened.push(url) },
+    shell: { openExternal: async url => opened.push(url) }, clipboard: { writeText: text => copied.push(text) },
     fetch: async (url, { body } = {}) => {
       const route = url.split('/').at(-1)
       asked.push(route)
       if (body) said.push(JSON.parse(body).text)
+      if (body) await bridge.sending?.()
       return { ok: true, json: async () => bridge[route] }
     },
     save: text => written.push(JSON.parse(text)),
@@ -242,7 +246,7 @@ function mount(t, saved = '{}') {
     await app.handlers['fish:answer']({}, ...ui.answers.at(-1))
     await new Promise(setImmediate)
   }
-  return { app, ui, bridge, poll, press, opened, menus, labels, written, said, asked }
+  return { app, ui, bridge, poll, press, opened, menus, labels, written, said, asked, copied }
 }
 
 test('等你批准时按钮和托盘那一行都打开 DSH，点字只是收起来。过一夜还在等', async t => {
@@ -281,7 +285,7 @@ test('答一份，她收到的话里就是那一份，再问下一份。全答�
   assert.ok(lit())
   await press('不装')
   assert.deepEqual(said.slice(1), ['不装，方案 p1（天气）'])
-  assert.deepEqual(written.at(-1).readPlans, ['p0', 'p1'])
+  assert.deepEqual(written.at(-1).readPlans, ['p1', 'p0'])
   ui.time.advance(4000)
   assert.ok(!lit() && !ui.bubble.classList.contains('show'))
   await poll(both)
@@ -293,7 +297,35 @@ test('答一份，她收到的话里就是那一份，再问下一份。全答�
   await again.poll(status({ state: 'awake', plans: [plan('p2', ['日历']), weather] }))
   assert.match(again.ui.text.textContent, /日历/)
   await again.press('先放着')
-  assert.deepEqual(again.written.at(-1).readPlans, ['p2', 'p1'], '办完的那份不用再记')
+  assert.deepEqual(again.written.at(-1).readPlans, ['p2', 'p1', 'p0'])
+})
+
+test('送信路上正好断线，答过的、先放着的都还记得', async t => {
+  const { ui, bridge, poll, press, written } = mount(t, '{"readPlans":["p0"]}')
+  const both = status({ state: 'awake', plans: [dictionary, weather] })
+  await poll(both)
+  bridge.sending = () => poll(null) // 这一轮读不到状态，手上的方案单子空了
+  await press('装')
+  assert.deepEqual(written.at(-1).readPlans, ['p1', 'p0'])
+  await poll(both)
+  assert.ok(!ui.body.classList.contains('wait'))
+})
+
+test('要你自己装的，步骤进剪贴板，不发话给她。步骤读到得晚，按钮跟着换', async t => {
+  const { ui, bridge, poll, press, written, said, copied } = mount(t)
+  const plugin = plan('p0', ['claude-mem', 'plugin'])
+  const shown = () => ui.buttons.filter(button => !button.hidden).map(button => button.textContent)
+  bridge.plans = { ok: false, error: '还没好' }
+  await poll(status({ state: 'awake', plans: [plugin] }))
+  assert.deepEqual(shown(), ['不装', '先放着'])
+  bridge.plans = { plans: [full(plugin, { install: { steps: ['/plugin install claude-mem'] } })] }
+  await poll(status({ state: 'awake', plans: [plugin] }))
+  assert.deepEqual(shown(), ['复制步骤', '不装', '先放着'], '字没变，按钮也要换，不然点的是第几个就对不上了')
+  await press('复制步骤')
+  assert.deepEqual(copied, ['装 claude-mem：\n1. /plugin install claude-mem'])
+  assert.deepEqual(said, [])
+  assert.match(ui.text.textContent, /贴给 Claude Code/)
+  assert.deepEqual(written.at(-1).readPlans, ['p0'])
 })
 
 test('先放着的不发话给她，以后从菜单里还能答', async t => {
