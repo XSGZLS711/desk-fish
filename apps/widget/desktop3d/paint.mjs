@@ -30,30 +30,36 @@ export const palette = /* glsl */ `
 `
 
 export const hair = /* glsl */ `
+  // 垂在身后的头发，从前面看到的是里层，当成在影子里，前面的发束靠它衬出来。front 是这一面朝她正前方多少。
+  float insideOf(vec3 at, float front) {
+    return .85 * smoothstep(.05,.55,front) * (1. - smoothstep(-.35,.25,at.z)) * smoothstep(-.9,.1,at.y) * (1. - smoothstep(1.6,2.1,at.y));
+  }
+
   vec3 paintHair(vec3 at, vec3 dye, vec3 n, float key, float tone, float shadow) {
     // 覆盖底色里的环状反光，保留发梢从夜蓝到浅蓝的渐变。
     float x = at.x, y = at.y;
     // 前发和后发共用材质，在额前保留柔和的夜蓝色与短笔触，脸颊下方再过渡到侧发。
     float fringe = smoothstep(.48,.87,at.z) * smoothstep(.75,.89,y) * (1. - smoothstep(2.4,2.53,y));
     float crown = smoothstep(.33,1.05,y);
-    vec3 ends = dye * vec3(.874,1.005,.916);
-    vec3 top = mix(vec3(.054,.050,.150), vec3(.058,.051,.152), fringe);
-    vec3 color = mix(ends, top, .98 * crown);
+    // 头顶是夜蓝，红和绿要压得低，多一点就发灰。发梢越浅越往紫里带，原画是蓝紫色，不是天蓝。
+    vec3 ends = dye * vec3(mix(.78,1.04,smoothstep(.05,.30,dye.g)),.96,1.);
+    vec3 color = mix(ends, vec3(.035,.041,.146), .98 * crown);
     float light = .53*tone + .30*smoothstep(-.17,.16,key) + .17*smoothstep(.56,.79,key);
-    vec3 ink = color * mix(vec3(.36,.37,.55), vec3(1.62,1.58,1.46), light);
+    vec3 ink = color * mix(vec3(.32,.34,.53), vec3(1.80,1.75,1.70), light);
     ink += vec3(.002,.003,.010);
-    ink += mix(vec3(.009,.008,.013),vec3(.007,.006,.007),fringe) * smoothstep(1.83,2.73,y) * (1. - smoothstep(2.77,3.,y));
+    // 越往发带底下越深。
+    ink *= 1. - vec3(.30,.30,.21) * smoothstep(1.86,2.70,y) * (1. - smoothstep(2.77,3.,y));
     // 上层发束向发根收拢，发尾用更长的弧线。笔触贴在发束上，随头转动。
     float u = x*(1. + .41*(y - 1.71)) + .024*y - .083*sin(2.6*y + .7*x);
     float swept = x*(1. + .54*(y - 1.71)) + .071*y - .073*sin(2.86*y + .73*x) - .047;
     float flow = mix(x + clamp(x*2.,-1.,1.)*.28*sin(y*2.94 - .045) + .18*at.z, swept, crown);
     flow = mix(flow, mix(x + .19*sin(y*3.06 + .53*x) + .13*at.z, u, crown), fringe);
     float split = .51*sin(19.*flow+.42*y) + .28*sin(34.*flow+1.18*y) + .21*sin(63.*flow+1.41*y);
-    ink *= 1. + split * mix(mix(.127,.072,crown),mix(.107,.061,crown),fringe);
+    ink *= 1. + split * mix(mix(.127,.115,crown),mix(.107,.098,crown),fringe);
     float narrow = sin(34.*flow + 2.33*y + .78*sin(13.*flow));
     ink *= 1. - .073 * smoothstep(.79,1.,narrow) * smoothstep(-.64,.78,sin(7.*flow-4.*y));
     ink *= mix(.80,1.,smoothstep(.06,.58,abs(n.z)));
-    ink *= 1. - shadow * vec3(.195,.19,.145);
+    ink *= 1. - shadow * vec3(.42,.40,.24);
     // 脸庞的发梢被肤色映暖，耳下和肩边带少量天光。
     float temple = smoothstep(.43,1.25,at.z) * (1. - smoothstep(.77,1.02,abs(x)));
     float rim = (1. - smoothstep(.84,1.53,y)) * smoothstep(.39,.78,y) * temple * (1. - fringe);
@@ -79,7 +85,7 @@ export const hair = /* glsl */ `
     float stroke = (1. - smoothstep(-aa,aa,edge)) * smoothstep(.0,.93,tuft);
     float bleed = (1. - smoothstep(.04,.195,abs(v))) * (.22 + .72*tuft);
     float front = smoothstep(.49,.99,at.z) * (1. - smoothstep(1.11,1.31,abs(x)));
-    return ink + vec3(.185,.150,.300) * front * (stroke * (.60+.40*tip) + .42*bleed) * (.62 + .38*tone);
+    return ink + vec3(.30,.245,.41) * front * (stroke * (.60+.40*tip) + .18*bleed) * (.62 + .38*tone);
   }
 `
 
@@ -89,9 +95,9 @@ export const fin = /* glsl */ `
     // 两侧鳍耳的渐变和小光点来自立绘，覆盖模型上被拉长的旧白斑。
     vec2 p = vec2(abs(at.x)*200.,701. - at.y*200.);
     float h = p.y - .16 * (p.x - 309.);
-    vec3 dye = mix(vec3(.031,.044,.119),vec3(.096,.135,.279),smoothstep(300.,386.,h));
-    dye = mix(dye,vec3(.18,.388,.692),smoothstep(350.,412.,h));
-    dye = mix(dye,vec3(.43,.699,.91),smoothstep(387.,423.,h));
+    vec3 dye = mix(vec3(.030,.035,.125),vec3(.052,.066,.215),smoothstep(300.,386.,h));
+    dye = mix(dye,vec3(.125,.265,.640),smoothstep(350.,412.,h));
+    dye = mix(dye,vec3(.36,.64,.93),smoothstep(387.,423.,h));
     float dot1 = 1. - smoothstep(3.1,5.6,length(p-vec2(296.,333.)));
     float dot2 = 1. - smoothstep(1.6,3.4,length(p-vec2(313.,345.)));
     vec3 ink = dye * (.72 + .36*tone) * (1. - .16*shadow);

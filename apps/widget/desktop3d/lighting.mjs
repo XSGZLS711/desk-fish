@@ -89,9 +89,9 @@ const metal = /* glsl */ `
   outgoingLight += vec3(.016,.016,.022) * sky * sky;
   outgoingLight *= 1. - shadow * vec3(.385,.385,.33);
 `
-// 头发、鳍耳和鞋跟灯塔画室里画的是同一份，见 paint.mjs。
+// 头发、鳍耳和鞋跟灯塔画室里画的是同一份，见 paint.mjs。桌面上总是从正面看她，朝着镜头就是朝她前面。
 const pigments = {
-  hair: 'outgoingLight = paintHair(cloth, diffuseColor.rgb, normal, key, tone, shadow);',
+  hair: 'outgoingLight = paintHair(cloth, diffuseColor.rgb, normal, key, tone, max(shadow, insideOf(cloth, normal.z)));',
   fins: 'outgoingLight = paintFin(cloth, tone, shadow);',
   shoes: 'outgoingLight = paintShoe(cloth, tone, shadow);',
   fabric, plush, navy, skin, metal, base, desktop,
