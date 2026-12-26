@@ -6,10 +6,14 @@ const root=process.env.SAMPLE_ROOT?pathToFileURL(process.env.SAMPLE_ROOT+'/'):ne
 const load=path=>import(new URL(path,root))
 const {model,T}=await load('motion/model-test.mjs')
 const {layout}=await load('layout.mjs'),{createMotion}=await load('motion/index.mjs')
+const {allSpots,within}=await load('activity/places.mjs'),{stoop}=await load('motion/life/reach.mjs')
 const V=(...a)=>new T.Vector3(...a)
 // 离绒鲸远一些，坐垫会把裙摆压开。
 const start={x:-6,z:0,yaw:0},far={x:-6,z:30}
-const actor=createMotion({model,scene:new T.Scene(),layout:{...layout,start},planWalk:(a,b)=>[a,b],floorY:()=>0,seating:false,painting:false})
+// 弯腰、歪胯那一条里她摆成什么样，由 bend 给。
+let bend=null
+const response={body:(a,pose)=>bend(a,pose),hands(){}}
+const actor=createMotion({model,scene:new T.Scene(),layout:{...layout,start},planWalk:(a,b)=>[a,b],floorY:()=>0,seating:false,painting:false,response})
 const skins=pattern=>{
   const found=[]
   actor.root.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))found.push(o)})
@@ -29,8 +33,8 @@ function points(mesh,hips,yaw) {
   })
 }
 // 腿上哪一点离最外层裙面最近，单位米，正数就是伸到裙子外面了。外面没有裙面盖着的小腿不算。
-// 换成裙面和围裙，量的就是裙子有没有从围裙里顶出来。
-function poke(yaw,outer=skirts,inner=legs) {
+// 换成裙面和围裙，量的就是裙子有没有从围裙里顶出来。top 是从胯往上多高开始量。
+function poke(yaw,outer=skirts,inner=legs,top=0) {
   actor.root.updateMatrixWorld(true)
   const hips=actor.root.getObjectByName('Hips').getWorldPosition(V()),bins=new Map()
   for(const mesh of outer) {
@@ -39,7 +43,7 @@ function poke(yaw,outer=skirts,inner=legs) {
       const face=[0,1,2].map(k=>all[index.getX(i+k)])
       let turn=face.map(p=>Math.atan2(p.x,p.z))
       if(Math.max(...turn)-Math.min(...turn)>Math.PI)turn=turn.map(a=>a<0?a+2*Math.PI:a)
-      const heights=face.map(p=>-p.y/cell),from=sector(Math.min(...turn)),to=sector(Math.max(...turn))
+      const heights=face.map(p=>(top-p.y)/cell),from=sector(Math.min(...turn)),to=sector(Math.max(...turn))
       if(to-from>around/3)continue
       for(let a=from;a<=to;a++)for(let h=Math.max(0,Math.floor(Math.min(...heights)));h<=Math.min(layers-1,Math.floor(Math.max(...heights)));h++) {
         const key=(a%around)*layers+h
@@ -49,7 +53,7 @@ function poke(yaw,outer=skirts,inner=legs) {
   }
   let most=-Infinity
   for(const mesh of inner)for(const p of points(mesh,hips,yaw)) {
-    const h=Math.floor(-p.y/cell),a=Math.atan2(p.x,p.z),radius=Math.hypot(p.x,p.z),s=Math.sin(a),c=Math.cos(a)
+    const h=Math.floor((top-p.y)/cell),a=Math.atan2(p.x,p.z),radius=Math.hypot(p.x,p.z),s=Math.sin(a),c=Math.cos(a)
     if(h<0||h>=layers)continue
     let shell=0
     for(const [A,B,C] of bins.get((sector(a)%around)*layers+h)??[]) {
@@ -87,4 +91,19 @@ test('招手时点步、收脚，腿不钻出裙子，裙子也不顶穿围裙',
   assert.ok(leg<0,'腿从裙子里钻出来了')
   // 站着不动时围裙花边上就有两毫米。
   assert.ok(cloth<.005,'裙子从围裙里顶出来了')
+})
+test('弯腰拿东西、歪着胯站时，大腿根不从裙腰旁边顶出来',()=>{
+  let time=100
+  function measure(name,pose){
+    bend=pose
+    let yaw
+    for(let i=0;i<3;i++)({yaw}=actor.update({time:time+=1/60,gesture:{name:'notice',variant:'orb',at:time-1}}))
+    const most=poke(yaw,skirts,legs,.1)
+    assert.ok(most<0,name+' 腿从裙子里露出来 '+(most*1000).toFixed(1)+' 毫米')
+    return most
+  }
+  let most=-Infinity
+  for(const spot of [...allSpots(),within.mail])most=Math.max(most,measure('去'+[spot.name??'匣子',spot.item].join(' '),(a,p)=>stoop(a,p,spot,{bow:1,look:0})))
+  for(const side of [-1,1])most=Math.max(most,measure('歪胯',(a,p)=>{a.hipTilt=.05;a.hipRoll=.12*side;p.twist=.2*side}))
+  console.log('弯腰','腿离裙面最近 mm',(-most*1000).toFixed(1))
 })

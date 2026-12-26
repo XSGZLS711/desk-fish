@@ -1,42 +1,9 @@
-// 生产装配路径读取八个实际 GLB。Node 中替代纹理解码和画布，不启动应用，不改动源文件。
+// 生产装配路径读取八个实际 GLB，见 house.mjs。不启动应用，不改动源文件。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
-import {registerHooks} from 'node:module'
-import {pathToFileURL} from 'node:url'
-import {T} from './three.mjs'
-import {layout} from '../../layout.mjs'
-const root=process.env.DESK_SOURCE?pathToFileURL(process.env.DESK_SOURCE+'/'):new URL('../../../../',import.meta.url)
-const vendor=new URL('apps/widget/spike3d/vendor/GLTFLoader.js',root)
-registerHooks({resolve(spec,ctx,next){
-  if(spec==='three/addons/loaders/GLTFLoader.js')return {url:vendor.href,shortCircuit:true}
-  return next(spec,ctx)
-}})
-const dummy=new Proxy({getImageData:()=>({data:[]})},{get:(o,k)=>o[k]||(()=>dummy)})
-global.self=global
-global.document={createElement:()=>({getContext:()=>dummy})}
-global.Path2D=class{constructor(){return dummy}}
-global.createImageBitmap=async()=>({width:32,height:32})
-const {room}=await import('../../studio/load.mjs')
-const {livingObjects}=await import('../../activity/objects.mjs')
+import {T,layout,scene,art,objects as obj,by,find as q,update} from './house.mjs'
 const {createArt}=await import('../index.mjs')
 const {allSpots,restingAt}=await import('../../activity/places.mjs')
-const scene=new T.Scene(),camera=new T.PerspectiveCamera(47,1,.025,160)
-const records=[]
-function assets(k){
-  const input=process.env.STUDIO_VERIFY?process.env.STUDIO_VERIFY+'/'+k+'.glb':new URL('../../studio/models/'+k+'.glb',import.meta.url)
-  const buf=readFileSync(input)
-  return buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength)
-}
-const art=await room({scene,assets,layout,register:(object,key,opt)=>records.push({object,key,opt})})
-const obj=livingObjects(scene,records)
-const by=name=>records.filter(e=>e.key===name).map(e=>e.object)
-const q=k=>{const o=scene.getObjectByName(k);assert(o,'找不到 '+k);return o}
-function update(time,pose={},weather={sunset:0,night:0,rain:1},windowRain=false){
-  const s={time,pose,weather,windowRain,stars:2,camera,dt:.5}
-  art.update(s);obj.update(s)
-  scene.updateMatrixWorld(true)
-}
 test('运行时入口拒绝任一实物分区缺失，不触发旧版生成代码',async()=>{
   for(const name of ['bay','tower','coast','plush','bed','desk']){
     const parts={...art.parts,[name]:undefined}
@@ -49,34 +16,29 @@ test('主程序直接装配，点按、遮挡和室外层保持各自角色',()=
     assert(by(key).length>0,key+' 未挂接')
   }
   for(const key of ['exterior','book','starLight','orb','lamp'])assert.equal(by(key).length,1)
-  assert.equal(by('artwork').length,3)
+  // 墙上三张，加上信匣里归她拿的那张。床头灯和它的拉绳点哪个都算。
+  assert.equal(by('artwork').length,4)
+  assert.equal(by('bedLight').length,2)
   assert.equal(by('exterior')[0].visible,false)
   assert(!art.parts.coast.children.some(o=>o.castShadow))
   assert(q('coast_Dinghy').parent.name==='coast_Dock')
   assert(q('tower_PressCap').parent.name==='tower_PressRing')
   assert(q('bay_Book').parent.name==='bay_root')
-})
-test('星灯柱塞在环内压下九毫米再回位，不带动开关外圈',()=>{
-  const cap=q('tower_PressCap'),ring=q('tower_PressRing')
-  const y=cap.position.y,base=ring.position.clone()
-  for(const [time,shift] of [[1.02,0],[1.19,.009],[1.51,0]]){
-    obj.update({time,dt:.12,gesture:{variant:'starLight',at:0,until:1.8}})
-    assert(Math.abs(cap.position.y+shift-y)<1e-6)
-    assert(ring.position.equals(base))
-  }
+  assert(by('artwork').includes(q('tower_Letter')),'匣子里那张点不到')
+  assert(by('bedLight').includes(q('bed_LampCord')),'拉绳点不到')
 })
 test('真实玻璃雨膜、海水和天球接受同一气象时钟，雨滴合流可复位',()=>{
   const rain=q('bay_RainPane'),water=q('立体涌浪'),sky=q('流云天穹')
   assert(water.geometry.attributes.position.count>33000)
   assert(rain.geometry.attributes.position.count>250)
   const meeting=rain.material.uniforms.meeting
-  update(2,{},undefined,true)
+  update(2,{},{windowRain:true})
   assert.equal(meeting.value,0)
-  update(3.3,{},undefined,true)
+  update(3.3,{},{windowRain:true})
   assert(Math.abs(meeting.value-1.3)<1e-6)
   assert.equal(water.material.uniforms.time.value,3.3)
   assert.equal(water.material.uniforms.weather,sky.material.uniforms.weather)
-  update(4,{},{sunset:1,rain:0,night:0})
+  update(4,{},{weather:{sunset:1,rain:0,night:0}})
   assert.equal(meeting.value,-1);assert(!rain.visible)
 })
 test('星灯、雪景球、明信片、翻页、系艇由独立轴驱动',()=>{

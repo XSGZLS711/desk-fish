@@ -2,6 +2,7 @@
 import * as T from 'three'
 import {sprite} from '../kit.mjs'
 import {point} from '../details.mjs'
+import {openMail} from './mail.mjs'
 export function attachTower({parts,m,layout,register},part,staticSet){
   const root=parts.tower
   const node=name=>part(root,'tower_'+name)
@@ -43,5 +44,6 @@ export function attachTower({parts,m,layout,register},part,staticSet){
   staticSet(core)
   register(staticSet(node('Orb')),'orb')
   for(let i=0;i<3;i++)register(staticSet(node('Card'+i)),'artwork')
+  register(staticSet(openMail(part,root)),'artwork')
   group('Cabinet',(layout.cabinet.start+layout.cabinet.end)*Math.PI/360)
 }
