@@ -70,9 +70,11 @@ function planAsk({ id, brief, projects = [], summary_for_owner: more }) {
   return ask(about ? `${question}\n${about}` : question, ...yes, no, { label: '先放着', then: '好，先放着～想装了右键点我' })
 }
 
+const PLAN_ID = /^[\w-]{1,64}$/ // 和 claude-task 认的一样。别的样子它找不到，也不该放进你的话里
+
 /** 等你说装不装的方案，新的在前，每份是一句问你的话。 */
 export function planAsks(plans) {
-  return (Array.isArray(plans) ? plans : []).filter(plan => plan?.status === 'pending').map(planAsk)
+  return (Array.isArray(plans) ? plans : []).filter(plan => plan?.status === 'pending' && PLAN_ID.test(plan.id)).map(planAsk)
 }
 
 // 网页要先登录过才打得开，Windows 上的窗口总是能用。
