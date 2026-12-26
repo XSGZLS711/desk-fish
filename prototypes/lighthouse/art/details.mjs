@@ -36,6 +36,18 @@ export function knob(g,m,x,y,z,size=1){
   arch.position.z=.005
   box(o,m.gold,0,.001,.016,.084,.006,.033,.002,1)
 }
+// 一头朝左的小鲸，横着从 58 到 342，竖着从 80 到 250。小画作和明信片上的邮票共用。
+export function whale(c){
+  const ellipse=(x,y,a,b,col)=>{c.fillStyle=col;c.beginPath();c.ellipse(x,y,a,b,0,0,TAU);c.fill()}
+  c.fillStyle='#46699b';c.beginPath();c.moveTo(58,175)
+  c.bezierCurveTo(57,80,155,102,207,149)
+  c.bezierCurveTo(238,181,291,182,289,117)
+  c.quadraticCurveTo(246,116,243,80);c.quadraticCurveTo(273,79,293,100)
+  c.quadraticCurveTo(315,74,342,89);c.quadraticCurveTo(330,122,304,119)
+  c.bezierCurveTo(320,249,99,268,58,175);c.fill()
+  c.fillStyle='#fbefe0';c.beginPath();c.moveTo(58,175);c.quadraticCurveTo(161,204,260,205);c.quadraticCurveTo(134,277,58,175);c.fill()
+  ellipse(107,156,7,8,'#17265c');ellipse(130,168,12,7,'#ef9e92')
+}
 // 小画作以独立画布绘制，用在夹绳、窗座画集、桌面稿纸和电脑屏幕上。
 export function print(m,kind=0){
   m.prints??=[]
@@ -51,14 +63,7 @@ export function print(m,kind=0){
     const poly=(col,...pts)=>{c.fillStyle=col;c.beginPath();for(let i=0;i<pts.length;i+=2)c.lineTo(pts[i],pts[i+1]);c.fill()}
     if(kind===3||kind===4){
       c.fillStyle=kind===4?'#fff2d6':'#e4f0ef';c.fillRect(0,0,w,h)
-      c.fillStyle='#46699b';c.beginPath();c.moveTo(58,175)
-      c.bezierCurveTo(57,80,155,102,207,149)
-      c.bezierCurveTo(238,181,291,182,289,117)
-      c.quadraticCurveTo(246,116,243,80);c.quadraticCurveTo(273,79,293,100)
-      c.quadraticCurveTo(315,74,342,89);c.quadraticCurveTo(330,122,304,119)
-      c.bezierCurveTo(320,249,99,268,58,175);c.fill()
-      c.fillStyle='#fbefe0';c.beginPath();c.moveTo(58,175);c.quadraticCurveTo(161,204,260,205);c.quadraticCurveTo(134,277,58,175);c.fill()
-      ellipse(107,156,7,8,'#17265c');ellipse(130,168,12,7,'#ef9e92')
+      whale(c)
       c.fillStyle='#334771';c.beginPath();c.ellipse(183,197,33,14,.65,0,TAU);c.fill()
       for(let k=-1;k<=1;k++)ellipse(124+k*22,80+Math.abs(k)*10,6,9,'#71abc4')
     }else{

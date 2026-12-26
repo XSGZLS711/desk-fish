@@ -22,6 +22,7 @@ import {staticSet} from '../art/studio/index.mjs'
 import { walkFrame } from './walk.mjs'
 import { carry } from './device.mjs'
 import { flinch } from './life/poke.mjs'
+import { acted,lasting,leaving,release } from './life/spans.mjs'
 import { expressive } from './life/mien.mjs'
 import { fitPortrait, attend } from '../portrait/eyes/index.mjs'
 import { attachFringe } from '../portrait/fringe/index.mjs'
@@ -35,7 +36,6 @@ import { onDesk } from './seat/draft.mjs'
 import { lapHands } from './seat/move.mjs'
 
 export const gestureDurations = { plush: 5.75, wave: 3.25, notice:4.4, gaze: 7, window: 7, bed: 4, desk: drawingDuration, device: Infinity }
-const release = .42
 // view 是在那里看平板的一套动作。
 const routines={window:{...windowVisit,view:windowView},bed:{...bedVisit,view:bedVisit}}
 for(const [k,r] of Object.entries(routines))gestureDurations[k]=2*r.enter+r.stay+(r.leave??.83)
@@ -105,7 +105,7 @@ function expression(pose,time,gesture,lookAt,cameraPosition,floorY) {
       hello(a,pose,age,weight,gesture.cameraYaw??lookYaw(cameraPosition,pose),floorY)
       break
     case 'notice':
-      notice(a,pose,age,weight,lookYaw(lookAt,pose),lookAt,gesture.variant)
+      if(!acted(gesture))notice(a,pose,age,weight,lookYaw(lookAt,pose),lookAt,gesture.variant)
       break
     case 'desk': {
       const examine=act(.08,1.01,2.90,4)
@@ -125,7 +125,7 @@ function poseBody(rig,hair,pose,time,a) {
   const {active,sway,beat,twist} = pose, run = pose.run??0, cycle = pose.cycle??0
   const {pitch,yaw,roll,breath,tilt,shoulders} = a
   // 走路时胯往抬腿那侧沉，上身往反方向找平。小跑已经前倾，左右晃得少。
-  const hips=(.062-.033*run)*sway,ribs=-(.045-.019*run)*sway+(a.chestRoll??0)
+  const hips=(.062-.033*run)*sway+(a.hipRoll??0),ribs=-(.045-.019*run)*sway+(a.chestRoll??0)
   rig.frame(pose.p,pose.yaw)
   pose.hips=rotate(a.hipTilt??0,twist,hips)
   rig.orient('Hips',pose.hips.clone())
@@ -179,6 +179,7 @@ function poseArms(rig,pose,a) {
     wrist.x+=.043*sign*gentle
     if(a.loose)wrist.x-=sign*a.loose*.05
     if(side==='L')wrist.z+=.25*a.bow
+    wrist.z+=a.front?.[side]??0
     rig.poseHand(side,wrist,flatHand(side),0,0,{weight:0,free:1,back:Math.max(0,-swing)**2,
       bend:.31+.06*gentle+(.035+.025*sign)*soft-.29*open+.042*active-.152*sign*pose.beat+lift+.053*a.breath*(1-active)+.21*a.stretch,
       trail:.086+.061*sign*soft+.09*open+(.147*sign*Math.cos(cycle-.5)-.09)*active})
@@ -238,7 +239,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
       previous={...gesture}
     } else if (previous && Number.isFinite(gesture?.until)) previous.until=gesture.until
     if (!gesture && previous && previous.until==null) previous.until=time
-    if (previous && (time>=previous.until+release || time>=previous.at+gestureDurations[previous.name])) previous=null
+    if (previous && (time>=previous.until+leaving(previous) || time>=previous.at+lasting(previous,gestureDurations[previous.name]))) previous=null
     if(chair && previous?.name==='desk')previous=null
     // 原站位只是导航锚点，只有明确复选且仍是当前目标时才就地重入。
     gait.reenter=reenter&&layout.spots[reenter]===target?reenter:null

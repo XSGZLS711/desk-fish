@@ -80,7 +80,7 @@
 - 往旁边看时眼睛先到，头半秒到一秒转完，胸口转头的一半，胯再晚一点、转得更少。转到就停住，不来回晃。
 - 重心一次只挪一到三厘米，挪过去能站十几秒。做手势时身子几乎不动。
 
-`takes.mjs` 是换算好的数据，每个量都是「比站直时多了多少」，全是零就是她站直的样子。换算是一次性做的，脚本没有放进仓库。`enact.mjs` 读它，`sway.mjs` 排先后、歇多久、手放在哪。垂手的位置量自 VRM Viewer 的 `Relax`，叠手量自 Desktop Homunculus 的 `idle-maid`，背手是自己摆的，写在 [grips.mjs](../hands/grips.mjs) 的 `rest`、`clasp`、`behind` 几行，手指在 [shapes.mjs](../hands/shapes.mjs)。
+`takes.mjs` 是换算好的数据，每个量都是「比站直时多了多少」，全是零就是她站直的样子。换算是一次性做的，脚本没有放进仓库。`enact.mjs` 读它，怎么读在 `curves.mjs`，灯塔画室里她照真人做的几段也用这一套；`sway.mjs` 排先后、歇多久、手放在哪。垂手的位置量自 VRM Viewer 的 `Relax`，叠手量自 Desktop Homunculus 的 `idle-maid`，背手是自己摆的，写在 [grips.mjs](../hands/grips.mjs) 的 `rest`、`clasp`、`behind` 几行，手指在 [shapes.mjs](../hands/shapes.mjs)。
 
 长发和裙摆挂在弹簧骨上（`flow.mjs`），身子动了它们晚一拍跟上，停下几秒就收住，站定时和原来的模型一模一样。腿抬起来会把裙子顶开，头发甩得再开也不出窗口。
 
