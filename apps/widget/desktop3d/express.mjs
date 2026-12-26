@@ -18,6 +18,11 @@ export const recipes = {
   cross: { seconds: [1, 1.5], shapes: { browDownLeft: 1, browDownRight: 1, mouthFrownLeft: 1, mouthFrownRight: 1, bodyRotateX: .15 } }, // 😠
   scream: { seconds: [.5, 1.5], shapes: { browInnerUp: .8, eyeWideLeft: .5, eyeWideRight: .5, jawOpen: .7, mouthFunnel: .5 } }, // 😱
   grit: { seconds: [.5, 1.5], shapes: { browDownLeft: 1, browDownRight: 1, browInnerUp: 1, mouthPucker: .5, mouthStretchLeft: 1, mouthStretchRight: 1 } }, // 😬
+  grin: { seconds: [.3, 2], shapes: { browInnerUp: .3, eyeSquintLeft: 1, eyeSquintRight: 1, jawOpen: .2, mouthOpen: .3, mouthSmile: .7 } }, // 😄
+  laugh: { seconds: [.3, 2], shapes: { browInnerUp: .3, eyeSquintLeft: 1, eyeSquintRight: 1, eyesClosed: .6, jawOpen: .3, mouthSmile: .7 } }, // 😆
+  smug: { seconds: [.3, 2], shapes: { browDownRight: .1, browInnerUp: .7, browOuterUpRight: .2, eyeSquintLeft: 1, eyeSquintRight: .8, mouthLeft: .4, mouthPucker: .4, mouthSmile: .2, mouthSmileLeft: .4, mouthSmileRight: .2, mouthStretchLeft: .5 } }, // 😏
+  blank: { seconds: [.3, 2], shapes: { browInnerUp: .4, eyeWideLeft: .7, eyeWideRight: .7, mouthRollLower: .3, mouthStretchLeft: 1, mouthStretchRight: 1 } }, // 😐
+  bored: { seconds: [1, 1], shapes: { browDownRight: .1, browInnerUp: .7, browOuterUpRight: .2, eyeSquintLeft: 1, eyeSquintRight: .8, mouthFrownLeft: 1, mouthFrownRight: 1, mouthLeft: .2, mouthPucker: .5, mouthRollLower: .2, mouthStretchLeft: .5 } }, // 😒
 }
 
 // 没在做表情的时候，眉眼和嘴角隔多久动一下、动多少、停多久。

@@ -16,7 +16,7 @@
 - 桌面上长发和裙摆的晃动，灯塔画室里长发的摆动，都用 [three-vrm](https://github.com/pixiv/three-vrm) 的弹簧骨（[MIT 许可](apps/widget/spike3d/vendor/LICENSE-three-vrm.txt)）。
 - 她身边的漫画符号里，星星、爱心、问号、音符和灯泡的外形来自 [Fluent Emoji](https://github.com/microsoft/fluentui-emoji)（[MIT](apps/widget/desktop3d/LICENSE-fluent-emoji.txt)，Microsoft），颜色和描边照经典原画重新上过。
 - 她在桌面上怎么站、伸懒腰、打哈欠这些动作是真人演的，取自微软 [Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) 的动作捕捉（[MIT](apps/widget/desktop3d/LICENSE-rocketbox.txt)），换算到她的身材上，有改动。垂手量自 TK256 的 [VRM Viewer](https://github.com/tk256ailab/vrm-viewer)（[MIT](apps/widget/desktop3d/LICENSE-vrm-viewer.txt)），叠手量自 not-elm 的 [Desktop Homunculus](https://github.com/not-elm/desktop_homunculus)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。
-- 她的表情和眼神也用了现成的做法：表情的配方和节奏取自 [TalkingHead](https://github.com/met4citizen/TalkingHead)（[MIT](apps/widget/desktop3d/LICENSE-talkinghead.txt)），眼珠隔多久跳一下取自 [AIRI](https://github.com/moeru-ai/airi)（[MIT](apps/widget/desktop3d/LICENSE-airi.txt)），转头怎么起步和收住取自 [pixi-live2d-display](https://github.com/guansss/pixi-live2d-display)（[MIT](apps/widget/desktop3d/LICENSE-pixi-live2d-display.txt)）。
+- 她在桌面上和灯塔画室里的表情、眼神也用了现成的做法：表情的配方和节奏取自 [TalkingHead](https://github.com/met4citizen/TalkingHead)（[MIT](apps/widget/desktop3d/LICENSE-talkinghead.txt)），眼珠隔多久跳一下取自 [AIRI](https://github.com/moeru-ai/airi)（[MIT](apps/widget/desktop3d/LICENSE-airi.txt)），转头怎么起步和收住取自 [pixi-live2d-display](https://github.com/guansss/pixi-live2d-display)（[MIT](apps/widget/desktop3d/LICENSE-pixi-live2d-display.txt)）。
 - 公开仓保留代码和资源清单，三维运行素材另存于私有仓 `desk-fish-assets`。原始下载仅保留在本地。请先看[素材还原与公开验证](docs/ASSETS.md)。
 
 ## 现状（2026-11-04）

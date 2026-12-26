@@ -2,6 +2,17 @@
 
 更新时间：2026-12-26
 
+## 2026-12-26：灯塔画室里的她换上和桌面上一样的表情，原来的眉毛去掉
+分支 `claude/project-thread-3jmd3e`，草稿 PR #70，从 main 的 `e713380` 接着做。用户看过桌面挂件的新表情，要房间里的她照同样的方法把所有表情改一遍，原来模型残留的眉毛建模也去掉。
+
+- **原来**：屋里的脸只有微笑、惊讶、低头几样混在一起，大半动作看着都是同一张脸。眉毛是额头上贴着的两条硬片，挡在刘海后面，从来不动，额头上还雕着一道印子。
+- **现在**：招手、摸小鲸、看星星、看书、写译稿、回消息，每件事都有自己的一张脸，没事时眉毛和嘴角也会自己动，看你时眼珠对着镜头（[说明](docs/jiujiu-room3d.md#表情)）。身子的动作没有改。
+- **和桌面共用**：嘴、眉毛的画法和表情的配方只写一份，[features.mjs](apps/widget/desktop3d/features.mjs) 是从桌面的 `face.mjs` 里原样拆出来的，桌面上的样子没有变。
+- **旧眉毛**：载入时把额头抹平、硬片去掉（[forehead.mjs](prototypes/lighthouse/portrait/face/forehead.mjs)），模型文件没有动。
+- 新加 [mien.test.mjs](prototypes/lighthouse/motion/life/mien.test.mjs) 查每件事的表情有没有做出来、会不会忽然跳一下，[face.test.mjs](prototypes/lighthouse/evidence/face.test.mjs) 查旧眉毛抹没抹平、眼珠会不会钻到眼皮底下。
+- **睡觉那一份**：PR #69 还在改，也动到屋里的动作和眼睛，这一份不等它，单独合。两边接好、冲突解完的一版留在本分支的提交 `9282d45`，做梦时的表情也在那一版里。#69 要接上 main 时，先合这个提交（分支删了就先 `git fetch origin pull/70/head`），再 `git merge -s ours origin/main`，不用重新解。
+- **还没做的**：只在云端逐格看过，没有在 Mac 上看过。
+
 ## 2026-12-25：桌面上的她活起来，动作照真人来
 分支 `claude/project-thread-4sr3fh`，从 main 的 `cd6505d` 接着做。用户说她表情和身体都很僵硬，像个木偶，优化了很多次也没有生命力。
 
