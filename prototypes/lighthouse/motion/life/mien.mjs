@@ -3,7 +3,7 @@
 import {phase} from '@desk/room3d/actor/steps.mjs'
 import {ease,faceOf,moods,pick,recipes} from '@desk/desktop3d/express.mjs'
 import {aside,nextSaccade} from '@desk/desktop3d/gaze.mjs'
-const {abs,atan2,cos,exp,floor,hypot,max,min,sin}=Math
+const {atan2,cos,exp,floor,hypot,max,min,sin}=Math
 const clamp=(x,a,b)=>min(b,max(a,x))
 const pulse=(t,a,b,c,d)=>phase(t,a,b)*(1-phase(t,c,d))
 // 同一个号码总得到同一个数，重播时表情和上回一样。
@@ -208,22 +208,25 @@ export function expressive() {
    // 坐稳了舒一口气。
    if(!returning)play([['smile',4.6,.8,.9]],at,w)
   }
+  let peek=0
   if(site==='bed'){
    const {at,awake=0,out,sleep=1}=visit
    // 做了不开心的梦，扁着嘴，嘴唇一抖一抖的。
    const woe=w*(a.knit??0)
    add({...both('mouthFrown',.3),mouthPucker:.3},woe)
    f.wave+=woe*(.35+.25*sin(7*time))
+   // 梦里笑弯的眼睛，叫醒时慢一点放平。
+   f.arc=max(f.arc??0,phase((a.delight??0)+.79*(a.laugh??0),.18,.7))
    if(!out)play([['sweet',5.9,.5,.8]],at,w*sleep)
-   f.cat+=5*w*sleep*pulse(visit.idle??0,0,.8,2.2,4)
-   // 醒来先睁一只眼看看，另一只舍不得睁开。
-   const peek=w*pulse(awake,.06,.3,.62,.95)
-   add({browOuterUpLeft:1,eyeBlinkRight:1,mouthPucker:.4},peek)
+   f.cat+=5*w*sleep*pulse(visit.restAge,0,.8,2.2,4)
+   // 醒来先睁开朝着屋里的那只眼看看，另一只舍不得睁开。
+   peek=w*pulse(awake,.06,.3,.62,.95)
+   add({browOuterUpRight:1,eyeBlinkLeft:1,mouthPucker:.4},peek)
    if(out)play([['smile',.3,1.6,.9]],3.9-at,w*(at<3.9?1:0))
   }
-  // 打哈欠时眼睛挤到一块儿，眉头提起来。
+  // 打哈欠时眼睛挤到一块儿，眉头提起来。正往外看的那只留条缝。
   const gape=w*phase(a.yawn??0,.12,.55)
-  add({browInnerUp:1,eyesClosed:.8},gape)
+  add({browInnerUp:1,eyesClosed:1-.5*peek},gape)
 
   // —— 手机和平板 ——
   if(held?.action&&held.look){
@@ -290,8 +293,8 @@ export function expressive() {
   const hop=hopAt(time)
   drawn.lookX=aside(hop.x)*still
   drawn.lookY=40*hop.y*still
-  if(you&&camera&&!a.lay){
-   // 镜头在她脸的哪一边。头偏开太多就不勉强。
+  if(you&&camera&&!visit?.recline){
+   // 镜头在她脸的哪一边。头偏开太多、躺着的时候不勉强。
    const dx=camera.x-pose.p.x,dz=camera.z-pose.p.z,turn=atan2(dx,dz)-pose.yaw,gaze=clamp(7*a.yaw+a.eyes,-11,11)
    const yaw=atan2(sin(turn),cos(turn))-a.yaw,pitch=-atan2(camera.y-pose.p.y-.43,hypot(dx,dz))-a.pitch
    const k=you*(1-phase(hypot(yaw,pitch),.6,.95))

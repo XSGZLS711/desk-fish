@@ -1,5 +1,5 @@
 // 房间里那张脸用真的模型量：原来雕在额头上的眉毛抹平了没有、有没有破洞，新画的眉毛贴不贴额头，眼珠会不会钻到眼皮底下，左右眼能不能各眨各的。
-// 再让她真的招手、掏手机、坐到飘窗上看书，看做到哪一下脸上变成什么样、有没有忽然跳一下。着色程序只核对接得上，真正编译要开窗口。
+// 再让她真的招手、掏手机、坐到飘窗上看书、上床睡觉再叫醒，看做到哪一下脸上变成什么样、有没有忽然跳一下。着色程序只核对接得上，真正编译要开窗口。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {glb,T} from '../motion/model-test.mjs'
@@ -232,4 +232,20 @@ test('坐在飘窗上看书：抬头听见动静嘴圆起来，再朝屋里的�
   her.order.target={x:0,z:.3}
   frames.push(...her.run(5))
   smooth(frames,'飘窗')
+})
+
+test('上床打哈欠时眼睛闭紧，睡着了抿着嘴笑，眼珠不动。叫醒她，先睁一只眼看看，再两只都睁开。整段没有一样忽然跳一下',async()=>{
+  const her=await enter({start:layout.spots.bed}),frames=[]
+  her.order.gesture={name:'bed',at:0,hold:true}
+  while(her.state?.phase!=='sleep'&&her.time<20)frames.push(her.step())
+  assert.equal(her.state.phase,'sleep','没有躺下睡着')
+  assert.ok(frames.filter(f=>f.open>26).every(f=>f.shutL>.98&&f.shutR>.98)&&most(frames,'open')>26,'打哈欠时眼睛没有闭紧')
+  const asleep=her.run(5)
+  assert.ok(asleep.every(f=>f.shutL>.98&&f.shutR>.98&&abs(f.lookX)<.1&&abs(f.lookY)<.1)&&most(asleep,'cat')>4)
+  her.order.gesture.until=her.time
+  her.order.target={x:0,z:.2}
+  const woken=her.time,wake=her.run(9)
+  assert.ok(during(wake,woken+.65,woken+.85).every(f=>f.shutL>.95&&f.shutR<.75),'没有先睁一只眼')
+  assert.ok(during(wake,woken+1.3,woken+2).some(f=>f.shutL<.05&&f.shutR<.05),'另一只眼没有跟着睁开')
+  smooth([...frames,...asleep,...wake],'床上')
 })

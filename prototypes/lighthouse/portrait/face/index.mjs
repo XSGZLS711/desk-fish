@@ -3,7 +3,7 @@
 import * as T from 'three'
 import {browLine,mouth,plain,withMouth} from '@desk/desktop3d/features.mjs'
 
-const {max,min,hypot}=Math
+const {max,hypot}=Math
 const clamp=T.MathUtils.clamp
 // 越往上越使不上劲，怎么加也过不了 most。
 const soft=(x,most)=>most*Math.tanh(x/most)

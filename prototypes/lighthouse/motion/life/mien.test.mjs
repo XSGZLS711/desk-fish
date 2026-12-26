@@ -25,7 +25,7 @@ const least=(frames,key)=>min(...frames.map(f=>f[key]))
 // 每件事一个替身，begin 之前站着。
 const begin=1
 const gesture=(name,variant)=>time=>({gesture:time<begin?null:{name,variant,at:begin}})
-const seat=(site,more)=>time=>time<begin?{}:{pose:pose({visit:{site,look:1,hold:1,fade:1,clock:(time-begin)%13.1,at:time-begin,time:time-begin,restAge:time-begin,idle:0,...more?.(time-begin)}})}
+const seat=(site,more)=>time=>time<begin?{}:{pose:pose({visit:{site,look:1,hold:1,fade:1,clock:(time-begin)%13.1,at:time-begin,time:time-begin,restAge:time-begin,...more?.(time-begin)}})}
 const screen=activity=>time=>time<begin?{}:{held:{look:1,action:{activity,t:time-begin}}}
 const errand=kind=>time=>time<begin?{}:{held:{look:0,errand:{kind,at:begin},beat:{look:1,dip:0,deep:0}}}
 const walking=style=>time=>({pose:pose({active:time<begin?0:1,mood:{[style]:1},run:style==='run'&&time>=begin?1:0})})
@@ -35,7 +35,7 @@ const things={
   明信片:gesture('notice','artwork'),床头灯:gesture('notice','bedLight'),看别的:gesture('notice'),
   被戳:time=>({poke:time<begin?null:{at:begin}}),睡着被戳:time=>({poke:time<begin?null:{at:begin,asleep:true},a:{close:1}}),
   看书:seat('window',()=>({book:true})),看海:seat('window'),听雨:time=>({...seat('window')(time),rain:true}),
-  上床:seat('bed'),醒来:seat('bed',t=>({awake:min(1,t/1.4)})),
+  上床:seat('bed',t=>({restAge:max(0,t-8.33),recline:t>7.9?1:0})),醒来:seat('bed',t=>({recline:1,awake:min(1,t/1.4)})),
   画星星:seat('desk',t=>({draw:{},turn:t})),写译稿:seat('desk',()=>({draw:{work:{busy:true,page:page('write'),offer:0,turn:0,hold:{up:0}}}})),
   交稿:seat('desk',t=>({draw:{work:{busy:true,page:page('back'),offer:t,turn:0,hold:{up:1}}}})),
   ...Object.fromEntries(['view','browse','subtitles','comments','draft','comment','message','write','waitReply','reply','share'].map(k=>[k,screen(k)])),
@@ -94,17 +94,20 @@ test('看你的时候眼珠转向镜头，镜头绕到背后就不勉强，睡�
   assert.ok(look(left)>5&&look(right)<-5&&abs(look({x:0,y:.6,z:3}))<3)
   assert.ok(abs(look({x:0,y:.6,z:-2}))<3)
   assert.ok(look(left)>look(left,{pose:pose({yaw:.3})})+2,'身子转过去了，眼珠就不用转那么多')
-  const asleep=film(time=>({...seat('bed')(time+begin+20),a:{close:1,lay:1}}),30)
+  // 躺着看平板，看累了抬眼，也不勉强扭过来找你。
+  const tablet=more=>at(film(time=>({...screen('view')(time+begin),camera:left,pose:pose(more)}),7),6.3).lookX
+  assert.ok(tablet()>5&&abs(tablet({visit:{site:'bed',at:8.33,restAge:9,recline:1}}))<3)
+  const asleep=film(time=>({...seat('bed',()=>({recline:1}))(time+begin+20),a:{close:1}}),30)
   assert.ok(asleep.every(f=>!f.lookX&&!f.lookY))
   assert.ok(new Set(nothing.map(f=>f.lookX.toFixed(2))).size>5,'醒着的时候眼珠隔一会儿要动一下')
 })
 
 test('醒来先睁一只眼。做了不开心的梦扁着嘴',()=>{
   const {醒来:frames}=films
-  const peek=during(frames,begin,begin+1.4).filter(f=>f.lidR>.7&&f.lidL<.3)
+  const peek=during(frames,begin,begin+1.4).filter(f=>f.lidL>.7&&f.lidR<.3)
   assert.ok(peek.length>10,`只有 ${peek.length} 格`)
-  assert.ok(at(frames,begin+2.5).lidR<.4)
-  const dream=film(time=>({...seat('bed')(time+begin+20),a:{close:1,lay:1,knit:1}}),2)
+  assert.ok(at(frames,begin+2.5).lidL<.4)
+  const dream=film(time=>({...seat('bed')(time+begin+20),a:{close:1,knit:1}}),2)
   // 嘴唇一抖一抖的，可抖得不能把嘴扯歪。
   const quiver=during(dream,1,2)
   assert.ok(most(quiver,'wave')-least(quiver,'wave')>.3&&most(quiver,'wave')<.8&&at(dream,2).lift<-4)
