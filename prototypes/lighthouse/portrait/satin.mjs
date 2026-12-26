@@ -1,4 +1,5 @@
 // 按裁片区分缎带、泡袖和棉围裙。所有针脚在原生绑定坐标系，布料的受力方向随最终蒙皮法线转动。
+// 这里只算哪里鼓、哪里凹、哪里有针脚，上什么颜色见 ../living-light.mjs。
 import {pouchSeams} from './pouch.mjs'
 export const weave=/* glsl */`
  vec3 weaveP=seamLocal*200.;
@@ -65,22 +66,6 @@ export const weave=/* glsl */`
  stitching+=apron*stitchLine*stitches;
  stitching+=front*exp(-.346*(abs(band)-7.5)*(abs(band)-7.5))*(.53+.47*cos(.74*xw));
 ${pouchSeams}
- diffuseColor.rgb*=1.+linen+rib+fold-.147*welt+.117*seam*basting+tailoring;
- diffuseColor.rgb*=vec3(1.)-vec3(.84,1.,.89)*canvasShadow;
- diffuseColor.rgb+=vec3(.014,.008,.018)*indigo*(.46+.5*bow+.35*cuff);
-`
-export const sheen=/* glsl */`
- float satin=pow(1.-clamp(dot(normal,geometryViewDir),0.,1.),2.);
- vec3 halfSatin=normalize(geometryViewDir+vec3(-.52,.68,.34));
- float velvet=pow(max(.0,dot(normal,halfSatin)),4.);
- float bounce=.21+.37*smoothstep(-.43,.67,roomNormal.y)+.23*velvet;
- float nap=(.67+tailoring)*bounce;
- outgoingLight=totalDiffuse*.757+diffuseColor.rgb*vec3(.135,.124,.148)+.135*totalSpecular;
- outgoingLight+=satin*vec3(.041,.046,.077)*(.53+.47*max(0.,roomNormal.y));
- outgoingLight+=vec3(.053,.061,.09)*(seam*basting+.201*satin);
- outgoingLight+=indigo*vec3(.049,.039,.131)*nap*(.41+.92*cuff+.69*bow);
- outgoingLight+=indigo*vec3(.049,.029,.072)*velvet*(.32+.49*bow+.58*cuff)*(.88+tailoring);
- outgoingLight+=vec3(.152,.117,.13)*stitching*(.41+bounce);
 `
 // 面料厚度只转动法线，全部装饰仍挂在同一块可形变布面上。
 export const pleatedNormal=/* glsl */`
@@ -90,19 +75,4 @@ export const pleatedNormal=/* glsl */`
   float depthThread=.0051*tailoring-.0024*canvasShadow+.00032*stitching;
   vec3 grad=dFdx(depthThread)*ns+dFdy(depthThread)*nt;
   normal=normalize(max(1.e-9,abs(det))*normal-sign(det)*grad);
-`
-// 手臂保留原肤色。受光侧前臂有柔和暖边，关节内侧向桃色过渡。
-export const peach=/* glsl */`
-  vec3 armLocal=seamLocal*200.;
-  float reach=abs(armLocal.x);
-  float arm=smoothstep(176.,227.,reach);
-  float elbow=exp(-.00087*(reach-312.)*(reach-312.));
-  float fingers=smoothstep(381.,466.,reach);
-  float contour=1.-clamp(dot(normal,geometryViewDir),0.,1.);
-  float halfTone=smoothstep(-.62,.66,roomNormal.y);
-  vec3 skinLight=totalDiffuse*(.639+.12*halfTone)+diffuseColor.rgb*vec3(.293,.228,.19);
-  skinLight*=vec3(1.)-arm*vec3(.004,.108,.085)*(.77*elbow+.42*fingers+.61*contour);
-  skinLight+=arm*vec3(.069,.027,.018)*contour*halfTone;
-  skinLight+=arm*vec3(.054,.041,.024)*pow(max(.0,dot(normal,normalize(vec3(.48,.64,.67)))),5.);
-  outgoingLight=skinLight;
 `

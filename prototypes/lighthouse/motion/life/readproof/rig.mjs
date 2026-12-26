@@ -8,7 +8,7 @@ const {floorY,planWalk}=await read('navigation.mjs')
 const {createMotion}=await read('motion/index.mjs')
 const {attachStudio}=await read('art/studio/index.mjs')
 export const parts={},scene=new T.Scene(),V=(...a)=>new T.Vector3(...a)
-for(const n of ['neck','bay',...(process.env.PORTRAIT==='1'?['eyes','fringe']:[])]){
+for(const n of ['neck','bay']){
   parts[n]=(await glb(new URL('studio/models/'+n+'.glb',base))).scene
   scene.add(parts[n])
 }

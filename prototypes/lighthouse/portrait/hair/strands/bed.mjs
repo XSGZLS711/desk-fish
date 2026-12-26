@@ -18,22 +18,22 @@ const FOLD=[.6,.92],PASSES=4
 // 贴着圆角翻下去的那一段有多长。
 const BRIM=ROUND*PI/2
 
-// 数组都是一点三个数，S 是站着的样子，L 是躺稳的样子，D 写进让开以后的样子。landing 写进每一缕落到床上的是第几点，可以是小数。
-export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
+// 数组都是一点三个数，S 是站着的样子，L 是躺稳的样子，D 写进让开以后的样子。
+export function dragging({chains,rows,side,S,L,D},{top,lift}){
   const n=chains*rows,F=()=>new Float32Array(n)
   // 每一节贴着床面几成，压实了几成。后面的不比前面的少。
   const grip=F(),pressed=F(),touch=F(),heading=F(),bends=F()
   const outward=new Float32Array(chains),swing=new Float32Array(chains),spot=[0,0,0]
   // 从 D 里第 p 点起，顺着床面朝 (ux,uz) 走 l 这么长，写进 spot。到床沿就翻下去，翻过以后越来越往下垂，不再听原来朝哪。
   function crawl(p,ux,uz,l){
-    const x=D[p],y=D[p+1],z=D[p+2],brim=top(EDGE,z,'loose')+GAP
+    const x=D[p],y=D[p+1],z=D[p+2],brim=top(EDGE,z,true)+GAP
     let down,Z=z
     if(x>=EDGE){
       const out=ux<0?(EDGE-x)/ux:Infinity
       // 顺着坡走，长短按坡面量。
-      let run=0,short=(top(x,z,'loose')+GAP-y)**2-l*l
+      let run=0,short=(top(x,z,true)+GAP-y)**2-l*l
       for(let t=1;t<=6&&short<0;t++){
-        const next=l*t/6,over=next*next+(top(max(EDGE,x+ux*next),z+uz*next,'loose')+GAP-y)**2-l*l
+        const next=l*t/6,over=next*next+(top(max(EDGE,x+ux*next),z+uz*next,true)+GAP-y)**2-l*l
         run=over<0?next:next-l/6*over/(over-short);short=over
       }
       if(run<=out){
@@ -47,7 +47,7 @@ export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
           a=max(.1,(spot[0]-x)/(run||1));b=(spot[2]-z)/(run||1)
           const long=hypot(a,b);a/=long;b/=long
         }
-        spot[1]=run?top(spot[0],spot[2],'loose')+GAP:y-l
+        spot[1]=run?top(spot[0],spot[2],true)+GAP:y-l
         return
       }
       down=run-out
@@ -57,7 +57,7 @@ export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
       const g=smooth(at,0,BRIM),a=g-ux*(1-g),b=uz*(1-g),far=sqrt(max(0,l*l-max(0,y-rim)**2))/(hypot(a,b)||1)
       down=at+a*far;Z+=b*far
       if(!far){spot[0]=x;spot[1]=y-l;spot[2]=z;return}
-      if(down<0){spot[0]=EDGE-down;spot[2]=Z;spot[1]=top(spot[0],Z,'loose')+GAP;return}
+      if(down<0){spot[0]=EDGE-down;spot[2]=Z;spot[1]=top(spot[0],Z,true)+GAP;return}
     }
     const turn=min(down,BRIM)/ROUND
     spot[0]=EDGE-(ROUND+GAP)*sin(turn);spot[1]=brim-ROUND*(1-cos(turn))-max(0,down-BRIM);spot[2]=Z
@@ -67,7 +67,7 @@ export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
     const o=3*c*rows,e=o+3*(rows-1),a=o+12
     let x=S[e],z=S[e+2],above=-1
     for(let i=o;i<=e;i+=3){
-      const deep=top(max(S[i],EDGE),S[i+2],'loose')+GAP-S[i+1]
+      const deep=top(max(S[i],EDGE),S[i+2],true)+GAP-S[i+1]
       if(deep>0){
         const f=i>o?above/(above-deep):0
         x=i>o?S[i-3]+(S[i]-S[i-3])*f:S[i];z=i>o?S[i-1]+(S[i+2]-S[i-1])*f:S[i+2]
@@ -77,7 +77,7 @@ export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
     }
     const to=atan2(x-cx,z-cz),still=fresh||!touch[c*rows+rows-1]
     outward[c]=still?to:outward[c]+wrap(to-outward[c])*(1-exp(-dt/CALM))
-    const lying=ways[c].over?atan2(.1,-.03):atan2(L[e]-L[a],L[e+2]-L[a+2]),d=wrap(lying-outward[c])
+    const lying=atan2(L[e]-L[a],L[e+2]-L[a+2]),d=wrap(lying-outward[c])
     swing[c]=still||lean<=0||lean>=1?d:swing[c]+wrap(d-swing[c])
     return [outward[c]+swing[c]*lean,x]
   }
@@ -118,18 +118,15 @@ export function dragging({chains,rows,ways,S,L,D,landing},{top,lift}){
     bend()
     const lean=smooth(recline,...LEAN),cx=at.x+BASE*sin(at.yaw),cz=at.z+BASE*cos(at.yaw),quick=dt/SPREAD
     for(let c=0;c<chains;c++){
-      const o=c*rows,[aim,x]=bearing(c,fresh,dt,lean,cx,cz),vary=sin(.9*c),curl=ways[c].side*(vary<-.4?-1:1)*(CURL+VARY*vary)
+      const o=c*rows,[aim,x]=bearing(c,fresh,dt,lean,cx,cz),vary=sin(.9*c),curl=side[c]*(vary<-.4?-1:1)*(CURL+VARY*vary)
       // 落在床面上的往上托，从床沿外面垂下去的只往外让，陷得深也不跳到另一边。
       const on=smooth(x,SIDE,EDGE)
       for(let k=3*o;k<3*o+3;k++)D[k]=S[k]
-      let wave=0,laid=0,above=0
-      landing[c]=rows-1
+      let wave=0,laid=0
       touch[o]=0
       for(let j=o+1;j<o+rows;j++){
         const i=3*j,p=i-3,x=S[i]-S[p],y=S[i+1]-S[p+1],z=S[i+2]-S[p+2],l=hypot(x,y,z)
-        const X=D[p]+x,Y=D[p+1]+y,Z=D[p+2]+z,deep=top(max(X,EDGE),Z,'loose')+GAP-Y,inside=smooth(X,SIDE,EDGE)
-        if(deep>0&&above>=0)landing[c]+=(j-o-1+above/(above+deep)-landing[c])*inside
-        above=deep>0?-1:above<0?above:-deep
+        const X=D[p]+x,Y=D[p+1]+y,Z=D[p+2]+z,deep=top(max(X,EDGE),Z,true)+GAP-Y,inside=smooth(X,SIDE,EDGE)
         const want=smooth(deep,...PRESS)*inside
         pressed[j]=fresh?want:pressed[j]+clamp(want-pressed[j],quick)
         touch[j]=max(touch[j-1],pressed[j])

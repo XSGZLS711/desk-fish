@@ -280,13 +280,8 @@ export function expressive() {
    add(set,1.7*k*free)
   }
   const drawn=faceOf(shapes)
-  for(const [side,name] of [['L','Left'],['R','Right']]){
-   // 眯眼在这张脸上是下眼皮托起来，不是上眼皮落下去。眼睛本来就快闭上了，就让它闭紧。
-   const squint=min(1,shapes['eyeSquint'+name]??0)*(1-drawn.arc)
-   const lid=drawn['lid'+side]-.26*squint*(1-phase(drawn['lid'+side],.6,.85))
-   drawn['squint'+side]=.9*squint
-   drawn['lid'+side]=lid+(1-lid)*phase(lid,.78,.94)
-  }
+  // 眼睛快闭上了，就让它闭紧。
+  for(const key of ['lidL','lidR'])drawn[key]+=(1-drawn[key])*phase(drawn[key],.78,.94)
   // 笑弯了闭着的眼，是这里另外给的和配方里的取大的一边。
   const arc=max(drawn.arc,f.arc??0)
   Object.assign(drawn,f,{arc,lidL:max(drawn.lidL,arc),lidR:max(drawn.lidR,arc)})

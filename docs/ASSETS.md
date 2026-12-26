@@ -41,10 +41,10 @@ npm test
 
 **啾啾的手**：2026-12-22 起清单里的 `docs/blender/tripo/standing/jiujiu-h35.glb` 换了两条手臂和手，哈希以 `7f7b2278` 开头，旧手的是 `36e6a640`。新模型由[装手臂的脚本](blender/tripo/hands/README.md#重做模型)从旧模型和只在本机的站姿原件生成。代码和模型要一起换，新代码配旧模型时三维版打不开。
 
-**灯塔画室的头发**：2026-12-23 起清单里多了 `prototypes/lighthouse/studio/models/hair.glb` 和 `hair.json`，由[做头发的脚本](../prototypes/lighthouse/portrait/hair/build/README.md)生成。画室的代码从这一版起要读它们，缺了打不开。2026-12-26 床、被子和睡姿改过以后，躺着的头发重新铺了一遍，哈希从 `ecf360ff`、`c1590c01` 换成 `91ad7ba3`、`e0c357f6` 开头。代码和模型要一起换，旧的那一份是照旧的床、被子和睡姿铺的。`verify` 或 `restore` 报缺这两个文件，是私有仓的副本太旧，先拉到最新的 main。
+**灯塔画室的头发**：`prototypes/lighthouse/studio/models/hair.glb` 和 `hair.json` 由[做头发的脚本](../prototypes/lighthouse/portrait/hair/build/README.md)生成，画室缺了它们打不开。2026-12-26 起换成和桌面挂件同一头的长发，哈希以 `ad4896be`、`b07ed9dc` 开头，原来半扎的那一版是 `ecf360ff`、`c1590c01`。代码和模型要一起换，新代码配旧模型时画室打不开。`verify` 或 `restore` 报这两个文件缺或对不上，是私有仓的副本太旧，先拉到最新的 main。
 
 工具离线运行。先检查清单所列的所有源文件和本地冲突，再逐个创建缺失文件。相同文件保留，遇到不同内容、链接、非法路径或 Git 未忽略的目标会拒绝还原。写入中断可能留下已创建的文件，先核查再重试，必要时换新副本。恢复后按[样屋说明](../prototypes/lighthouse/README.md)构建。Electron 桌面预览还需要挂件自己的依赖。
 
 ## 更新与回退
 
-在受控副本中运行 `node tools/assets.mjs manifest ../desk-fish-assets`，将标准输出另存到临时目录，审查差异后再更新清单。只纳入获准的资源，清单路径本身会公开。旧 2D 房间的 27 项骨骼贴图（`apps/widget/assets/room2/rigs/`）和旧立体小屋的 `apps/widget/room3d/scene/room.glb` 已从清单移除。私有仓里还留着它们，不影响还原，但下次生成清单前要先在私有仓删掉，否则工具会拒绝。新增路径要同时核对工具允许范围和 `.gitignore`。禁止强制添加私有素材或把内嵌模型的网页传到公开仓。记录两仓匹配版本，回退时在新目录检出旧版本组合并重跑校验。摘要验证内容一致性，来源与使用权限另行核对。
+在受控副本中运行 `node tools/assets.mjs manifest ../desk-fish-assets`，将标准输出另存到临时目录，审查差异后再更新清单。只纳入获准的资源，清单路径本身会公开。旧 2D 房间的 27 项骨骼贴图（`apps/widget/assets/room2/rigs/`）和旧立体小屋的 `apps/widget/room3d/scene/room.glb` 已从清单移除。私有仓里还留着它们，不影响还原，但下次生成清单前要先在私有仓删掉，否则工具会拒绝。画室原来另做的眼睛和刘海（`prototypes/lighthouse/studio/models/` 里的 `eyes.glb`、`fringe.glb` 和同名的 `.json`）2026-12-26 也从清单移除，同样要先在私有仓删掉，不然会又被列进来。新增路径要同时核对工具允许范围和 `.gitignore`。禁止强制添加私有素材或把内嵌模型的网页传到公开仓。记录两仓匹配版本，回退时在新目录检出旧版本组合并重跑校验。摘要验证内容一致性，来源与使用权限另行核对。

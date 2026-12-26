@@ -339,24 +339,33 @@ export function settle(rig,layout){
  rig.root.traverse(mesh=>{
    if(!mesh.isSkinnedMesh||mesh.name.startsWith('散开·'))return
    const name=mesh.name
-   const type=name.startsWith('21__')?4:/^半扎/.test(name)?1:/^((02|05|06|24)__|围裙_)/.test(name)?2:/^(10|12|20|32)__/.test(name)?3:/^(30|31|35|38)__/.test(name)?4:/^(03|07|16|17)__/.test(name)?5:/^23__/.test(name)?6:/^(25|33|34)__/.test(name)?7:0
+   const type=name.startsWith('21__')?4:/^((02|05|06|24)__|围裙_)/.test(name)?2:/^(10|12|20|32)__/.test(name)?3:/^(30|31|35|38)__/.test(name)?4:/^(03|07|16|17)__/.test(name)?5:/^23__/.test(name)?6:/^(25|33|34)__/.test(name)?7:0
    const p=mesh.geometry.attributes.position
    // 围裙是 9。缝在它上面的小兜和小鲸鱼跟着同一条弧线，各高一点，高多少折进编号的小数里，两厘米合一。
    const loft=mesh.geometry.attributes.loft
    const part=loft?9:({12:1,10:2,20:3,32:4,'05':5,21:6,'02':7,24:8,'06':9})[name.slice(0,2)]??0
-   const tail=/^半扎/.test(name)
+   const tail=name==='长发'
    const zones=new Float32Array(p.count).fill(tail?-1:part)
    if(loft)for(let i=0;i<p.count;i++)zones[i]+=loft.getX(i)/.02
    mesh.geometry.setAttribute('hemPart',new T.Float32BufferAttribute(zones,1))
    mesh.geometry.setAttribute('supportKind',new T.Float32BufferAttribute(new Float32Array(p.count).fill(type),1))
    install(mesh.material)
+   // 长发碰到鲸背时让开，影子跟着让。靠垫、窗子由 portrait/hair/nook.mjs 管。
+   if(tail){
+     const sample=mesh.getVertexPosition
+     install(mesh.customDepthMaterial)
+     mesh.getVertexPosition=(i,target)=>{
+       sample.call(mesh,i,target)
+       if(core.w>0)overWhale(target,mesh.matrixWorld)
+       return target
+     }
+   }
    if(!type)return
    mesh.customDepthMaterial=depth
    if(type===2)skirts.push(mesh)
    const sample=mesh.getVertexPosition
    mesh.getVertexPosition=function(i,target){
      sample.call(this,i,target)
-     if(tail&&core.w>0)overWhale(target,this.matrixWorld)
      const mix=type===1?max(byWindow.value,smooth(seatShape.value.x,0,.185)):seatShape.value.x
      if(!mix)return target
      const v=target.clone().applyMatrix4(this.matrixWorld)
