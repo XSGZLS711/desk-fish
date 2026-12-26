@@ -1,7 +1,7 @@
 // 头发被什么挡住、往哪拉，和怎么存成一格。takes.mjs 里每一趟用它一刻一刻往前或者往回算。
-import {GRID,bearing,count,level,spot} from '../cage.mjs'
+import {bearing,count,level,spot} from '../cage.mjs'
 import {held,roll} from './bundle.mjs'
-import {NA,NY,createCloak,id,measure,n,standing} from './cloak.mjs'
+import {NA,NY,createCloak,measure,n,standing} from './cloak.mjs'
 import {inner,middle,outer} from './layers.mjs'
 import {rooted,spread} from './spread.mjs'
 import {apply,inverse,lerp,mul,rotate,smooth,turnOf,undo} from './turns.mjs'

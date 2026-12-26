@@ -30,6 +30,7 @@ import { fitFace } from '../portrait/face.mjs'
 import { swingTemples } from '../portrait/temples.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
+import { closeArmholes } from '../portrait/armholes.mjs'
 import { loosenShoes } from '../portrait/shoes.mjs'
 import { attachHair } from '../portrait/hair/index.mjs'
 import { addScalp } from '../portrait/scalp.mjs'
@@ -224,6 +225,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const life=restCycle(layout,routines)
   const pouch=sewPouch(model.scene)
   hangApron(model.scene)
+  closeArmholes(model.scene)
   const shoes=loosenShoes(model.scene)
   const rig=createRig(model,.2)
   rig.neck=fitNeck(rig,parts?.neck)

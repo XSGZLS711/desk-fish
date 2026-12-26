@@ -2,7 +2,7 @@
 // 它从床尾叠着拉到胸口、睡着以后跟着她翻身的每一刻，都是照她真实的身子用布料模拟算好的（quilt/build/），这里按动作的进度取出来。
 import * as T from 'three'
 import {cols,rows,size,every,end,takes,scale,use,data} from './quilt/shape.mjs'
-const {min,max,exp,abs,sin,cos,PI,floor,hypot}=Math
+const {min,max,exp,abs,sin,cos,PI,floor}=Math
 const smooth=T.MathUtils.smoothstep
 const count=cols*rows,modes=scale.length-1
 // 后面补几份空的，凑成四的倍数，铺的时候四份一起加。

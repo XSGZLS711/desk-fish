@@ -2,7 +2,7 @@
 import {cloth} from './cloth.mjs'
 import {folded,solids} from './scene.mjs'
 import {EVERY} from './plans.mjs'
-const {min,max,round,PI,cos,hypot}=Math
+const {min,max,round,hypot}=Math
 export const size={long:1.0,wide:1.0,gap:.025,thick:.027,far:2.285}
 export const cols=round(size.long/size.gap)+1,rows=round(size.wide/size.gap)+1
 const HALF=.0145,FPS=60,STEPS=14

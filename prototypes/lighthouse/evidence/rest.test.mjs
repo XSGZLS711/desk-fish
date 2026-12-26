@@ -120,3 +120,32 @@ test('床垫、枕头是软的：坐下去陷进去再颠一下，头慢慢枕�
     assert.ok(low<.012&&most<.03,name+'悬在床单上面')
   }
 })
+
+test('坐下、拱起膝盖、往后靠的时候衣服不破：腰带待在腰上，肩带跟着胸口；两边袖窿补上了，抬起胳膊也看不进衣服里头',async()=>{
+  const most={}
+  let her
+  for(const [site,until] of [['window',9],['bed',whole(bedVisit)+1]]){
+    her=await enter(site,Infinity)
+    const [apron]=her.pick(/^06__/),at=apron.geometry.attributes.position,upper=[],p=V(),q=V()
+    for(let i=0;i<at.count;i+=3)if(at.getY(i)>-.62&&at.getZ(i)>.45)upper.push(i)
+    most[site]=0
+    for(let i=0;i<=until*hz;i++){
+      her.step()
+      if(i%6)continue
+      apron.skeleton.update()
+      // 腰带往上没有别的来碰它，就该待在骨架把它带到的地方。裙摆怎么垂、怎么托在膝盖上，都不该动到它。
+      for(const k of upper)most[site]=Math.max(most[site],.2*apron.getVertexPosition(k,p).distanceTo(T.SkinnedMesh.prototype.getVertexPosition.call(apron,k,q)))
+    }
+  }
+  console.log('腰带、肩带被裙摆带着多挪 mm',Object.values(most).map(mm).join('/'))
+  assert.ok(Object.values(most).every(d=>d<.001),'腰带或肩带跟着裙摆跑了')
+  const ray=new T.Raycaster()
+  for(const [side,pattern] of [[1,/^33__/],[-1,/^34__/]]){
+    const cloth=new T.Mesh(her.pick(pattern)[0].geometry,new T.MeshBasicMaterial({side:T.DoubleSide}))
+    for(let k=0;k<36;k++){
+      const a=k*Math.PI/6,r=.1*Math.floor(k/12)
+      ray.set(V(side,-.02+r*Math.sin(a),.46+r*Math.cos(a)),V(-side,0,0))
+      assert.ok(Math.abs(ray.intersectObject(cloth)[0]?.point.x)>.5,'袖窿有洞')
+    }
+  }
+})

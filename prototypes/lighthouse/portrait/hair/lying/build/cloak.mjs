@@ -4,7 +4,7 @@
 import {GRID,spot} from '../cage.mjs'
 import {middle} from './layers.mjs'
 import {fromAxes,inverse,mul,rotate,unit} from './turns.mjs'
-const {hypot,max,min,sqrt,exp,atan2}=Math
+const {hypot,max,min,exp,atan2}=Math
 export const {across:NA,down:NY}=GRID,n=NA*NY
 /** 结点按列存：第 i 列第 j 行。格子里是按行存的。 */
 export const id=(i,j)=>i*NY+j

@@ -1,5 +1,5 @@
 // 被子模拟的场子：床垫、床沿、床尾、搭毯、床上的玩偶，加上她身子的高度图。都是屋里的坐标，搭毯照 linens.mjs 挪过以后的地方。
-const {max,min,floor,hypot,exp,sin,cos,PI,sqrt,abs}=Math
+const {max,min,floor,hypot,sin,cos,PI,sqrt}=Math
 const smooth=(x,a,b)=>{const u=min(1,max(0,(x-a)/(b-a)));return u*u*(3-2*u)}
 // 床垫近侧边沿、上沿圆角、床单多高。foot 是床尾：那儿有立柱挡着，被子伸不过去。
 export const bed={edge:1.437,round:.030,top:.336,foot:.762}

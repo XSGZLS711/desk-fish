@@ -31,14 +31,15 @@ async function enter(gesture,things){
   const facing=V(Math.sin(layout.spots.bed.yaw),.2,Math.cos(layout.spots.bed.yaw)).normalize()
   const shown=(cloth,over)=>cloth.map(s=>s.vs.map((_,i)=>i).filter(i=>i%6===0&&s.mesh.geometry.attributes.position.getZ(i)>.3&&reach(over,s.vs[i],facing,.07)===Infinity))
   const faces=shown(apron,[...legs,...front]),ribbon=shown(bow,front)
-  // 露在被子外面的点里，从 view 这边看，有几成陷进 over 里三毫米以上。
-  function buried(cloth,points,over,view){
+  // 露在被子外面的点里，从 view 这边看，有几成陷进 over 里三毫米以上。over 外面还有 wrap 裹着的不算：
+  // 膝盖拱起来、往前弯着的时候，腰带本来就在大腿后面，腿上盖着裙子和围裙，看不见。
+  function buried(cloth,points,over,view,wrap=[]){
     let seen=0,bad=0
     cloth.forEach((s,k)=>{for(const i of points[k]){
       if(reach(quilt,s.vs[i],viewer,.6)<Infinity)continue
       seen++
       const deep=reach(over,s.vs[i],view,.07)
-      if(deep>.003&&deep<Infinity)bad++
+      if(deep>.003&&deep<Infinity&&reach(wrap,s.vs[i].clone().addScaledVector(view,deep),view,.3)===Infinity)bad++
     }})
     return seen>40?bad/seen:0
   }
@@ -63,7 +64,7 @@ async function enter(gesture,things){
       }
       // 被头没过胸口以前，领结本来就压在被子下面。
       const chest=at('ThighL').sub(at('ThighR')).cross(at('Nape').sub(at('Hips'))).normalize()
-      return {bare:buried(apron,faces,legs,viewer),torn:state.cover.weight<.9?buried(bow,ribbon,front,chest):0,through,sunk:laid?sunk/laid:0}
+      return {bare:buried(apron,faces,legs,viewer,[...apron,...skirt]),torn:state.cover.weight<.9?buried(bow,ribbon,front,chest):0,through,sunk:laid?sunk/laid:0}
     },
   }
 }
