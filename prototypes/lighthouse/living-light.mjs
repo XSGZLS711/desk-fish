@@ -34,13 +34,13 @@ const paints={
   hair:[marks.cloth,`${room}
     vec3 ahead=normalize(vec3(cameraPosition.x-headCenter.x,.0001,cameraPosition.z-headCenter.z)),aside=vec3(ahead.z,0.,-ahead.x);
     float key=mix(dot(roomNormal,normalize(.650*ahead-.313*aside+vec3(0.,.691,0.))),1.35*smoothstep(.25,1.1,lit)-.35,.35);
-    float tone=.76*smoothstep(-.42,1.07,key)+.24*smoothstep(.1,.9,lit),shadow=.8*(1.-smoothstep(.12,.60,lit));
+    float tone=.76*smoothstep(-.42,1.07,key)+.24*smoothstep(.1,.9,lit),shadow=max(.8*(1.-smoothstep(.12,.60,lit)),insideOf(seamLocal,dot(roomNormal,cross(herLeft,vec3(0.,1.,0.)))));
     vec3 ink=paintHair(seamLocal,diffuseColor.rgb,vec3(dot(roomNormal,herLeft),roomNormal.y,dot(roomNormal,actorView)),key,tone,shadow);
     // 朝外鼓着的一面亮，贴着邻居的侧面收深，正反都有。
     ink*=mix(vec3(.42,.42,.512),vec3(1.10,1.083,1.061),smoothstep(.18,.93,dot(roomNormal,outward)));
     ink*=mix(vec3(.74,.75,.86),vec3(1.03,1.03,1.02),smoothstep(.18,1.25,lit));
     // 夕阳直照的地方会发灰，把颜色补浓一点。
-    ink=max(vec3(0.),mix(vec3(luminance(ink)),ink,1.+.30*smoothstep(.55,1.5,lit)));
+    ink=max(vec3(0.),mix(vec3(luminance(ink)),ink,1.+.12*smoothstep(.55,1.5,lit)));
     outgoingLight=ink*${cool}+glow*vec3(.35,.42,.8);`],
   // 褶子和针脚也算明暗：凹下去的往暗里走一档，不是盖一层灰。
   woven:[marks.cloth,`${room}
