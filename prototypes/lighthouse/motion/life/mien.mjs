@@ -11,7 +11,7 @@ const dice=(n,k=0)=>{const x=sin(n*127.1+k*311.7+74.7)*43758.5453;return x-floor
 const both=(name,k)=>({[name+'Left']:k,[name+'Right']:k})
 
 // —— 按着时刻演的 ——
-// 一段写成 [配方,从第几秒起,停几秒,做几成,快慢]，快慢小于一更快。look 不是配方，是眼睛看着镜头前的你。
+// 一段写成 [配方,从第几秒起,停几秒,做几成,快慢,收多久]，快慢小于一更快，后三样可以不写。look 不是配方，是眼睛看着镜头前的你。
 const wave=[['look',0,3.1],['bright',.02,.12,.55,.4],['grin',.62,.42,.9,.9],['laugh',1.24,.3,.9,.5]]
 const gestures={
  // 认出你先挑一下眉，挥着手笑开，笑得眼睛弯起来。最后有时朝你眨一只眼。
@@ -30,7 +30,7 @@ const gestures={
  notice:()=>[['bright',.1,.4,.6,.5],['smile',1.3,1.5,.85]],
 }
 // 被戳了先一惊，瞪你一眼，又笑起来。
-const poked=[['look',.4,2.1],['scream',0,.1,.62,.14],['pout',.4,.42,.9,.3],['sweet',1.12,.95,1,.6]]
+const poked=[['look',.5,2.1],['scream',0,.28,.45,.14,.16],['flush',0,.28,.55,.2,.16],['pout',.5,.42,.9,.3],['sweet',1.24,.95,1,.6]]
 // 画完一颗星，左看右看，挺得意。
 const starred=[['bright',4.95,.3,.75,.6],['smug',5.75,.7,.85,.9]]
 const offered=[['look',2.65,2.35],['bright',2.7,.45,1,.7],['laugh',3.72,.35,.85,.6],['smug',4.45,.45,.8,.7]]
@@ -134,11 +134,11 @@ export function expressive() {
   const add=(set,k)=>{if(k)for(const name in set)shapes[name]=(shapes[name]??0)+set[name]*k}
   // t 是这件事做了几秒，w 是还剩几成。
   function play(beats,t,w=1) {
-   for(const [name,at,hold,gain=1,pace=1] of beats) {
+   for(const [name,at,hold,gain=1,pace=1,fade=FADE] of beats) {
     const s=t-at
     if(s<=0||w<=0)continue
     const {seconds:[rise],shapes:set}=name==='look'?{seconds:[.12]}:recipes[name]??more[name]
-    const up=rise*pace,k=s<up+hold?ease(s/up):1-ease((s-up-hold)/FADE)
+    const up=rise*pace,k=s<up+hold?ease(s/up):1-ease((s-up-hold)/fade)
     if(k<=0)continue
     if(name==='look'){you=max(you,w*k);continue}
     add(set,gain*w*k)

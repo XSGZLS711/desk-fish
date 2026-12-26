@@ -296,7 +296,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     const a=expression(pose,time,walk.moving?null:previous,lookAt,cameraPosition,floorY)
     if(activity){activity.routine.expression(a,activity);watchFeet(a,activity)}
     if(seat) study(a,pose,lookYaw(cameraPosition,pose))
-    presence(a,pose,time,previous)
+    presence(a,pose,time,previous,poke)
     flinch(a,poke,time)
     // 边走边看，隔几秒抬眼看看路。坐在飘窗时偶尔望望海。
     if(held)device.face(a,pose,held,{lean:activity?.lean,

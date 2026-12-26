@@ -82,7 +82,7 @@ export function notice(a,p,t,w,yaw,point,kind){
  a.twitch=.12*glint
  a.close=Math.max(a.close,.89*act(1.13,1.23,1.25,1.38))
 }
-export function presence(a,p,time,gesture){
+export function presence(a,p,time,gesture,poke=null){
  const {active,mood,visit}=p
  const rest=1-active
  const duration=({wave:3.25,plush:5.75,gaze:7,notice:4.4})[gesture?.name]??100000
@@ -129,9 +129,9 @@ export function presence(a,p,time,gesture){
  a.down+=.42*relaxed*gaze
  a.smile+=.18*a.curl
  a.roll-=.12*relaxed*gaze
- // 星星亮起来那一下眼睛正睁得大大的，不眨。
- const awed=gesture?.name==='gaze'?pulse(time-gesture.at,1.2,1.45,2.3,2.6):0
- a.close=Math.max(a.close,blink*(gesture?.name==='wave'?free:1-awed))
+ // 星星亮起来那一下、被戳得一惊又瞪着你的时候，眼睛睁得大大的，不眨。
+ const awed=Math.max(gesture?.name==='gaze'?pulse(time-gesture.at,1.2,1.45,2.3,2.6):0,poke?pulse(time-poke.at,0,.06,1.2,1.5):0)
+ a.close=Math.max(a.close,blink*(gesture?.name==='wave'?free:1)*(1-awed))
  a.eyes+=relaxed*7.6*(glance-.66*follow)+free*.63*sin(2.49*time)
  a.yaw+=.163*follow*relaxed
  a.roll+=relaxed*(.051*follow+.044*transfer)

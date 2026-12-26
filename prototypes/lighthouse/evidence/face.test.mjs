@@ -198,6 +198,19 @@ test('招手时看着你笑，笑得眼睛弯起来；掏出手机收到回复�
   smooth([...still,...wave,...pause,...frames,...sulk],'站着')
 })
 
+test('戳她一下：缩一缩，瞪圆了眼张着嘴，再嘟嘴瞪你。隔几秒戳一回，瞪着的时候从来不眨眼',async()=>{
+  const her=await enter(),frames=her.run(1)
+  for(let n=0;n<6;n++){
+    her.order.poke={at:her.time}
+    const jab=her.time,after=her.run(3.1),gasp=during(after,jab+.32,jab+.42),glare=during(after,jab+.32,jab+1.2)
+    frames.push(...after)
+    assert.ok(gasp.every(f=>f.round>.9&&f.open>14),'第 '+(n+1)+' 回没有张圆了嘴')
+    assert.ok(glare.every(f=>f.shutL<.2&&f.shutR<.2),'第 '+(n+1)+' 回瞪着瞪着眨眼了')
+    assert.ok(most(during(after,jab+.8,jab+1.15),'lift')<-5&&most(during(after,jab+1.6,jab+2),'lift')>7)
+  }
+  smooth(frames,'戳了几回')
+})
+
 test('坐在飘窗上看书：抬头听见动静嘴圆起来，再朝屋里的你笑。这时戳她，嘴跟着这一下走。半路叫她起来，表情也是慢慢换的',async()=>{
   const her=await enter({start:layout.spots.window}),frames=[]
   her.order.gesture={name:'window',at:0,hold:true}
