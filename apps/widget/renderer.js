@@ -34,9 +34,11 @@ import { embedDesk } from './desktop3d/embed.mjs'
   document.addEventListener('visibilitychange', restOverlay)
 
   // ───────── 气泡 ─────────
-  // 她等你的那句话露着时，她缩小一点，把头顶让出来，感叹号也收起来。
-  const bubble = createBubble(document.getElementById('bubble'), {
+  // 她等你的那句话露着时，她缩小一点，把头顶让出来（字越多缩得越多，见 fish.css），感叹号也收起来。
+  const bubbleEl = document.getElementById('bubble')
+  const bubble = createBubble(bubbleEl, {
     answer: api.answer, asking: on => body.classList.toggle('asking', on),
+    place: kind => { if (kind === 'ask') body.style.setProperty('--ask', bubbleEl.offsetHeight) },
   })
 
   // ───────── 说话 ─────────
