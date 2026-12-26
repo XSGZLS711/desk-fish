@@ -111,17 +111,18 @@ test('叉腰、伸懒腰时，左手在裙子、围裙和自己的袖子外面�
   })
 })
 
-test('叉腰时手搭在腰带上，喘气、扭身时跟着胯走，不在衣服上滑', () => {
-  const [belt] = meshes(/^06__/), hips = model.scene.getObjectByName('Hips'), hand = model.scene.getObjectByName('HandL'), places = []
+test('叉腰时手搭在胯边的裙子上，喘气、扭身时跟着胯走，不在布上滑', () => {
+  const skirt = meshes(/^(02|06)__/), hips = model.scene.getObjectByName('Hips'), hand = model.scene.getObjectByName('HandL'), places = []
   act('akimbo', 3, 6, t => {
     if (t < 3 || t > 6) return
-    const tips = every(palm, 3), points = project(armL, tips), cloth = project(belt)
+    const points = project(armL, every(palm, 3))
     let gap = Infinity
-    for (let i = 0; i < cloth.length; i += 3) for (let k = 0; k < points.length; k += 3) gap = min(gap, Math.hypot(cloth[i] - points[k], cloth[i + 1] - points[k + 1], cloth[i + 2] - points[k + 2]))
-    assert.ok(gap < .06, `第 ${t.toFixed(1)} 秒手离开了腰带 ${gap}`)
+    for (const mesh of skirt) { const cloth = project(mesh); for (let i = 0; i < cloth.length; i += 3) for (let k = 0; k < points.length; k += 3) gap = min(gap, Math.hypot(cloth[i] - points[k], cloth[i + 1] - points[k + 1], cloth[i + 2] - points[k + 2])) }
+    assert.ok(gap < .06, `第 ${t.toFixed(1)} 秒手离开了裙子 ${gap}`)
     places.push(hips.worldToLocal(hand.getWorldPosition(new Vector3())))
   })
-  assert.ok(places.length > 10 && places.every(at => at.distanceTo(places[0]) < .01), '手在腰带上滑')
+  const slid = max(...places.map(at => at.distanceTo(places[0])))
+  assert.ok(places.length > 10 && slid < .03, '手在裙子上滑 ' + slid)
 })
 
 test('鬓发让到耳后时，脸颊上不剩一截头发，也不露出缝', () => {

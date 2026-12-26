@@ -278,11 +278,16 @@ test('小动作各有各的样子，一看就知道在做什么', () => {
   assert.ok(sole('R').low > .1 && sole('L').flat, '先提右脚')
   small('foot', 3.2)
   assert.ok(sole('L').low > .1 && sole('R').low < .01, '再提左脚')
-  // 叉腰：左手搭在腰带左边，比肩膀低一截、比垂着时高一截，手肘往外支着，右手照样垂着。
-  small('akimbo', 4.8)
-  const waist = part('Hips').worldToLocal(point('HandL'))
-  assert.ok(waist.x > .75 && waist.x < .95 && waist.y > .4 && waist.y < .65 && Math.abs(waist.z) < .3, `手没有搭在腰上 ${waist.toArray()}`)
-  assert.ok(point('ForearmL').x > point('HandL').x + .2 && Math.abs(point('HandR').y - hanging[1].y) < .25, '没有叉着腰')
+  // 叉腰：左手搭在胯边的裙子上，胳膊肘往外支着，张得和真人一样开，不折在一起。右手照样垂着。
+  for (let t = 2.7; t < 6.2; t += .5) {
+    small('akimbo', t)
+    const [shoulder, elbow, hand] = ['UpperArmL', 'ForearmL', 'HandL'].map(name => part('Hips').worldToLocal(point(name)))
+    const open = shoulder.sub(elbow).angleTo(hand.clone().sub(elbow)) * 180 / Math.PI
+    assert.ok(open > 80 && open < 112, `叉腰第 ${t} 秒，胳膊肘张开 ${open} 度`)
+    assert.ok(hand.x > .95 && hand.x < 1.15 && hand.y > .05 && hand.y < .3 && hand.z > 0 && hand.z < .3, `叉腰第 ${t} 秒，手没有搭在胯边 ${hand.toArray()}`)
+    assert.ok(elbow.x > hand.x + .15 && elbow.y > hand.y + .3, `叉腰第 ${t} 秒，胳膊肘没有支在外面 ${elbow.toArray()}`)
+    assert.ok(Math.abs(point('HandR').y - hanging[1].y) < .25, `叉腰第 ${t} 秒，右手没有垂着`)
+  }
   // 理头发：手先到鬓角边上，再顺着头发往下捋到肩边，一直在脸的右边。
   const beside = t => { small('tidy', t); return part('Head').worldToLocal(point('HandR')) }
   const [above, below] = [beside(1.2), beside(3.1)]
