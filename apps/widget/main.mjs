@@ -949,10 +949,10 @@ async function answer(id, button) {
   const reply = ask?.buttons[button]
   if (!reply) return
   if (ask.stay) return openDsh()
-  if (reply.copy) clipboard.writeText(reply.copy)
   const { ok, error } = reply.say ? await say(reply.say) : { ok: true }
   bubble(ok ? reply.then ?? '收到～' : error)
   if (!ok) return
+  if (reply.copy) clipboard.writeText(reply.copy)
   readPlans = [...new Set([id, ...readPlans])].slice(0, 50) // 只添不清：等回信时可能正好断线，手上没有方案单子可以对
   saveWidgetState()
   poll()

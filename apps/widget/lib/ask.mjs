@@ -57,16 +57,16 @@ function planAsk({ id, brief, projects = [], summary_for_owner: more }) {
   const no = { label: '不装', say: `不装，${plan}` }
   if (!good.length) return ask(`${it}查过啦，没有值得装的～`, { ...no, label: '知道了' })
 
-  const byHand = !good.some(project => AUTO.includes(project.kind))
+  const yours = good.filter(({ kind }) => !AUTO.includes(kind)), hers = yours.length < good.length // 要你自己装的；有没有她能装的
   const gb = good.reduce((sum, project) => sum + (project.deploy?.disk_mb || 0), 0) / 1024
   const about = [
-    many ? good.map(project => gist(project) || project.name).join('、') : gist(good[0]),
+    many ? good.map(project => (gist(project) || project.name) + (hers && yours.includes(project) ? '（要你自己装）' : '')).join('、') : gist(good[0]),
     gb >= 1 && `占\u00a0Windows\u00a0${gb.toFixed(1)}\u00a0GB`,
   ].filter(Boolean).join('，')
-  const question = `${it}查好啦，${many ? `有\u00a0${good.length}\u00a0样值得装，` : ''}${byHand ? '要你自己装～' : '要装吗？'}`
-  const steps = byHand && howTo(good)
-  const yes = !byHand ? [{ label: many ? '都装' : '装', say: `装，${plan}` }]
-    : steps ? [{ label: '复制步骤', copy: steps, then: '步骤复制好啦，贴给 Claude Code 照着装～' }] : []
+  const question = `${it}查好啦，${many ? `有\u00a0${good.length}\u00a0样值得装，` : ''}${hers ? '要装吗？' : '要你自己装～'}`
+  const copy = howTo(yours) // 两种都有时跟着「都装」一起给：她装完，这份就从菜单里没了
+  const yes = hers ? [{ label: many ? '都装' : '装', say: `装，${plan}`, ...(copy && { copy, then: '收到～要你自己装的，步骤也复制好啦' }) }]
+    : copy ? [{ label: '复制步骤', copy, then: '步骤复制好啦，贴给 Claude Code 照着装～' }] : []
   return ask(about ? `${question}\n${about}` : question, ...yes, no, { label: '先放着', then: '好，先放着～想装了右键点我' })
 }
 

@@ -76,6 +76,14 @@ test('方案一份一份地问：叫什么、是什么、占多大，按钮上�
   const singing = full(plan('p', ['Retrieval-based-Voice-Conversion-WebUI'], ['ultimatevocalremovergui'], ['python-audio-separator', 'app', false]),
     { summary: 'RVC 换声训练和推理的网页界面：用约 10 分钟干净人声训练。', deploy: { disk_mb: 12000 } }, { summary: 'UVR5 桌面程序，把歌曲分成主唱和伴奏。', deploy: { disk_mb: 8000 } })
   assert.deepEqual(says(singing), ['我查好啦，有 2 样值得装，要装吗？\nRVC 换声训练和推理的网页界面、UVR5 桌面程序，占 Windows 19.5 GB', '都装', '不装', '先放着'])
+  // 她能装的和要你自己装的凑在一份里：点一下，她装她的，剩下的步骤给你。
+  const mixed = full(plan('p', ['词典', 'skill'], ['claude-mem', 'plugin']), { summary: '离线词典，查词很快。', install: { steps: ['放进 skills 文件夹'] } },
+    { summary: 'Claude Code 的持久记忆插件：用 hooks 自动记录。', install: { steps: ['/plugin install claude-mem'] } })
+  assert.deepEqual(says(mixed), ['我查好啦，有 2 样值得装，要装吗？\n离线词典、Claude Code 的持久记忆插件（要你自己装）', '都装', '不装', '先放着'])
+  const [both] = askOf(null, [mixed]).buttons
+  assert.equal(both.say, '装，方案 p')
+  assert.match(both.copy, /看一遍。\n\nclaude-mem\n1\. \/plugin install claude-mem$/, '只给要你自己装的那样')
+  assert.match(both.then, /步骤也复制好啦/)
   const useless = plan('p', ['a', 'app', false], ['b', 'mcp', false])
   assert.deepEqual(says(useless), ['「a、b」查过啦，没有值得装的～', '知道了'])
   assert.equal(say(useless), '不装，方案 p', '知道了就让她把那份划掉')
@@ -313,7 +321,7 @@ test('送信路上正好断线，答过的、先放着的都还记得', async t 
 })
 
 test('要你自己装的，步骤进剪贴板，不发话给她。步骤读到得晚，按钮跟着换', async t => {
-  const { ui, bridge, poll, press, written, said, copied } = mount(t)
+  const { ui, bridge, poll, press, menus, written, said, copied } = mount(t)
   const plugin = plan('p0', ['claude-mem', 'plugin'])
   const shown = () => ui.buttons.filter(button => !button.hidden).map(button => button.textContent)
   bridge.plans = { ok: false, error: '还没好' }
@@ -328,6 +336,21 @@ test('要你自己装的，步骤进剪贴板，不发话给她。步骤读到�
   assert.deepEqual(said, [])
   assert.match(ui.text.textContent, /贴给 Claude Code/)
   assert.deepEqual(written.at(-1).readPlans, ['p0'])
+
+  // 两种都有：话送到了才动剪贴板。
+  const mixed = plan('p1', ['词典', 'skill'], ['claude-mem', 'plugin'])
+  bridge.plans = { plans: [full(mixed, {}, { install: { steps: ['/plugin install claude-mem'] } })] }
+  await poll(status({ state: 'awake', plans: [mixed] }))
+  ui.time.advance(4000)
+  bridge.say = { ok: false, error: '说太快了，等一下' }
+  await press('都装')
+  assert.equal(copied.length, 1)
+  bridge.say = { ok: true }
+  menus.at(-1).find(item => item.label === '待确认的方案').submenu[0].submenu[0].click()
+  await new Promise(setImmediate)
+  assert.equal(copied.length, 2)
+  assert.deepEqual(said, ['装，方案 p1', '装，方案 p1'])
+  assert.match(ui.text.textContent, /步骤也复制好啦/)
 })
 
 test('先放着的不发话给她，以后从菜单里还能答', async t => {
