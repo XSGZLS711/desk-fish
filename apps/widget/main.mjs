@@ -41,6 +41,7 @@ import { SHARE_LIMIT, sharedVideos, shareVideoUrl } from './lib/shares.mjs'
 import { fishIconBitmap } from './lib/tray-icon.mjs'
 import { resolveTranslatorUrl } from './lib/translator-path.mjs'
 import { missingModels } from './lib/models.mjs'
+import { watchPointer } from './lib/pointer.mjs'
 import { signalTranslation } from './lib/translation-signal.mjs'
 import { widgetDesk } from './desktop3d/widget.mjs'
 import { statusInterval } from './desktop3d/follow.mjs'
@@ -420,6 +421,7 @@ function suspendPolling() {
   updateShareSource(null, true)
   pushDesk(null)
   pushRoomActivity(null)
+  followPointer()
   refreshTray()
 }
 function resumePolling() {
@@ -433,8 +435,19 @@ function resumePolling() {
     pushDesk(null)
     poll()
   } else pushDesk()
+  followPointer()
   if (lifeTimer) pollLife()
   if (growthTimer) pollGrowth()
+}
+
+// 她站在桌面上时才留意鼠标，藏起来、合上盖子就不看了。
+const pointer = watchPointer({
+  cursor: () => screen.getCursorScreenPoint(), box: () => win.getBounds(),
+  tell: at => { if (win && !win.isDestroyed()) win.webContents.send('fish:pointer', at) },
+})
+function followPointer() {
+  if (rendererReady && !deskHidden && !suspended && !quitting && !SMOKE && !CAPTURE_DIR) pointer.start()
+  else pointer.stop()
 }
 
 // ───────────────────────── 她的生活（/desk-fish/life） ─────────────────────────
@@ -1054,8 +1067,8 @@ function createWindow() {
   win.once('ready-to-show', () => {
     if (!SMOKE) win.showInactive()
   })
-  win.on('show', () => { deskHidden = false; pushDesk(); refreshTray() })
-  win.on('hide', () => { deskHidden = true; pushDesk(); refreshTray() })
+  win.on('show', () => { deskHidden = false; pushDesk(); followPointer(); refreshTray() })
+  win.on('hide', () => { deskHidden = true; pushDesk(); followPointer(); refreshTray() })
   win.on('moved', savePositionSoon)
   win.loadFile(path.join(HERE, 'index.html'))
   console.log(`[widget] 窗口 ${bounds.width}x${bounds.height} @ ${bounds.x},${bounds.y}`)
@@ -1224,6 +1237,7 @@ ipcMain.on('fish:ready', () => {
   if (!first) pushDesk(undefined, true)
   pushState()
   startPolling()
+  followPointer()
   if (first && CHAT_DEMO && !SMOKE && !CAPTURE_DIR) {
     setDebugState('idle')
     setTimeout(() => {
@@ -1399,7 +1413,7 @@ if (!SMOKE && !CAPTURE_DIR && !CHAT_DEMO && !app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {
     // 挂件常驻托盘，窗口没了也不退出
   })
-  app.on('before-quit', () => { quitting = true; if (hasInteractions(interactPending)) saveWidgetState() }) // 退出时房间窗口才真的关；没报出去的互动留到下次
+  app.on('before-quit', () => { quitting = true; pointer.stop(); if (hasInteractions(interactPending)) saveWidgetState() }) // 退出时房间窗口才真的关；没报出去的互动留到下次
   app.whenReady().then(() => {
     app.dock?.hide()
     createWindow()

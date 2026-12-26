@@ -12,10 +12,14 @@ import { viewing, scroll, gripAt, gripTablet } from './viewing.mjs'
 import { quietArms } from './quiet.mjs'
 import { nip, standing } from './stand.mjs'
 import { devices } from './devices.mjs'
+import { flowing } from './flow.mjs'
 import { foam } from './foam.mjs'
 import { marks } from './marks.mjs'
+import { smoothBrows } from './unbrow.mjs'
 import { aim, rigHands } from '../hands/rig.mjs'
 
+// 鞋底踩着的高度。
+const FLOOR = -3.485
 const point = (x, y, z) => new Vector3(x, y, z)
 const rotate = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ'))
 const position = (o) => o.getWorldPosition(new Vector3())
@@ -92,26 +96,6 @@ function drape(mesh) {
   }
 }
 
-// 这副模型的眉毛和两侧刘海共用网格。按眉弓所在的窄带取权重，避免整束头发随眉毛移动。
-function brows(mesh) {
-  const g = mesh.geometry
-  const p = g.attributes.position
-  const delta = new Float32Array(p.count * 3)
-  for (let i = 0; i < p.count; i++) {
-    const x = Math.abs(p.getX(i) * 200)
-    const y = 701 - p.getY(i) * 200
-    const z = p.getZ(i) * 200
-    const arch = 428 + .0032 * (x - 68) ** 2
-    const depth = 310 - .004 * (x - 40) ** 2
-    const weight = smooth((x - 33) / 17) * smooth((156 - x) / 50) *
-      smooth((14 - Math.abs(y - arch)) / 10) * smooth((22 - Math.abs(z - depth)) / 13)
-    delta[i * 3 + 1] = weight * .046
-  }
-  g.morphTargetsRelative = true
-  g.morphAttributes.position = [new Float32BufferAttribute(delta, 3)]
-  mesh.updateMorphTargets()
-}
-
 // 右肘弯起来用触控板或写到纸边时，袖口顺着上臂向肩膀堆起。肩缝保持原位。
 function gatherSleeve(mesh, rest) {
   const g = mesh.geometry, vertices = g.attributes.position
@@ -135,6 +119,38 @@ function gatherSleeve(mesh, rest) {
   }
 }
 
+// 右边的鬓发往耳后让时，hair.mjs 按离中线多远决定让多少，贴在脸颊上的尖和垂到胸前的梢会留在原处，像断在脸上。
+// 眼角以下改成整束一起走。脸颊上的尖走得更快，一动就收到脸颊后面去，不在皮肤上露一截。
+function sweepWhole(mesh) {
+  const { position } = mesh.geometry.attributes, swept = mesh.geometry.morphAttributes.position[0]
+  for (let i = 0; i < position.count; i++) {
+    const x = Math.abs(position.getX(i)), y = position.getY(i), over = smooth((1.33 - y) / .49)
+    const outer = smooth((x - .56) / .225), whole = over * Math.max(outer, smooth((.95 - y) / .2))
+    swept.setXYZ(i, -.127 * whole, 0, -whole * (.675 + (1 - outer) * smooth((y - .38) / .1)))
+  }
+}
+
+// 那绺鬓发的尖原来压在右脸颊上，脸在它底下留着一道没合上的缝，头发一让开就露出来。
+// 从缝的最深处往外走，把两边的点一对一对连上。
+function mendCheek(mesh) {
+  const { index, attributes: { position } } = mesh.geometry, n = position.count, edges = new Set(), before = new Map(), after = new Map(), patch = []
+  const at = i => point().fromBufferAttribute(position, i), near = i => position.getX(i) < -.5 && Math.abs(position.getY(i) - .65) < .15
+  for (let f = 0; f < index.count; f += 3) for (let k = 0; k < 3; k++) {
+    const a = index.getX(f + k), b = index.getX(f + (k + 1) % 3)
+    if (near(a) && near(b) && !edges.delete(b * n + a)) edges.add(a * n + b) // 两个面共用的棱一来一回正好抵掉，剩下的就是边
+  }
+  for (const edge of edges) { const a = Math.floor(edge / n), b = edge % n; after.set(a, b); before.set(b, a) }
+  const deep = point(-.541, .569, 1.138), far = i => at(i).distanceTo(deep)
+  const end = [...after.keys()].reduce((a, b) => far(a) < far(b) ? a : b)
+  let a = before.get(end), b = after.get(end)
+  patch.push(a, b, end)
+  while (Math.max(at(a).x, at(b).x) > -.72) {
+    const c = before.get(a), d = after.get(b)
+    if (at(c).distanceTo(at(b)) < at(d).distanceTo(at(a))) { patch.push(c, b, a); a = c } else { patch.push(a, d, b); b = d }
+  }
+  mesh.geometry.setIndex([...index.array, ...patch])
+}
+
 // 举高手臂时，泡袖会从衣身的袖窿上抬开，腋下露出一道缝。垫一小块同色衬布，平时藏在泡袖里。
 function lining(root, spine) {
   const ball = new SphereGeometry(1, 24, 16)
@@ -154,26 +170,26 @@ function lining(root, spine) {
 
 export function seated(gltf, models) {
   const root = gltf.scene
-  const bones = {}, rest = {}, face = [], eyebrows = [], skirt = []
+  const bones = {}, rest = {}, face = [], skirt = []
   root.updateMatrixWorld(true)
   root.traverse(o => {
     if (o.isSkinnedMesh) {
       if (drape(o)) skirt.push(o)
       o.frustumCulled = false
-      if (/^(03|27)__/.test(o.name)) {
-        brows(o)
-        eyebrows.push(o)
-      } else if (o.morphTargetDictionary && ('闭眼' in o.morphTargetDictionary || '看平板' in o.morphTargetDictionary)) face.push(o)
-      // 眉弓与鬓角共用网格，先按原坐标取眉弓权重。
+      if (o.morphTargetDictionary && ('闭眼' in o.morphTargetDictionary || '看平板' in o.morphTargetDictionary)) face.push(o)
+      smoothBrows(o)
       shapeHair(o)
     }
     if (!o.isBone) return
     bones[o.name] = o
     rest[o.name] = { q: orientation(o), p: position(o) }
   })
+  const flow = flowing(root, bones)
   const tablet = root.getObjectByName('Tablet')
   const sleeve = gatherSleeve(root.getObjectByName('21__右泡袖'), rest)
   const rightLock = root.getObjectByName('07__右鬓角')
+  sweepWhole(rightLock)
+  mendCheek(root.getObjectByName('09__脸和颈部'))
   const nest = bedding(root)
   const desk = study(root)
   const useDevice = devices(root, models)
@@ -189,7 +205,7 @@ export function seated(gltf, models) {
   const base = {}
   for (const [key, bone] of Object.entries(bones)) base[key] = orientation(bone)
   const padPos = position(tablet), padRot = orientation(tablet)
-  const origin = position(bones.Spine)
+  const origin = position(bones.Spine), waist = bones.Spine.position.clone()
   const left = ['UpperArmL', 'ForearmL', 'HandL'].map(n => position(bones[n]))
   const upper = left[0].distanceTo(left[1]), lower = left[1].distanceTo(left[2])
   const watch = viewing(tablet)
@@ -276,11 +292,16 @@ export function seated(gltf, models) {
     const sway = (1 - calm) * (1 - bodies) * (sleep ? .33 * Math.sin(t * .87) : Math.sin(t * 1.33))
     const soft = (1 - calm) * (1 - bodies) * (sleep ? .28 * Math.sin(t * 1.37 - .24) : Math.sin(t * 2.26))
     root.position.set(0, 0, 0)
+    root.rotation.z = 0
+    root.scale.set(1, 1, 1)
     // 空手时站着，坐到浪上后才和别的活动用同一副坐姿。浪刚到时身体先动，脚留在原处，被托起来以后才离地。
     const float = Math.max(0, (bodies - .15) / .85), lifted = float * float * (2 - float)
     const upright = p.quiet ? 1 - lifted : 0
     const carried = point(.16 * bodies + .108 * (wave?.glance ?? 0), .083 * bob - .046 * bodies + (wave?.spring ?? 0), 0)
     stand.pelvis(p, upright, carried)
+    // 吸气时上身整个抬起来一点点。
+    bones.Spine.position.copy(waist)
+    if (upright && breath) move(bones.Spine, position(bones.Spine).add(point(0, .042 * breath * upright, .012 * breath * upright)))
     const device = p.phone || p.laptop
     tablet.visible = !sleep && !script && !device && !p.quiet && release < 1
     nest(p)
@@ -463,7 +484,8 @@ export function seated(gltf, models) {
     if (p.quiet) {
       const middle = position(bones.Spine)
       const chest = v => v.sub(origin).applyQuaternion(torso).add(middle)
-      quietArms(p, { head: orientation(bones.Head), chin: position(bones.Head), torso, chest, ...stand }, hands, releaseHand)
+      const joint = { L: position(bones.UpperArmL), R: position(bones.UpperArmR) }
+      quietArms(p, { head: orientation(bones.Head), chin: position(bones.Head), torso, chest, joint, ...stand }, hands, releaseHand)
     }
     // 转头时后发稍晚跟上，发尾在转动中轻微反向摆动。
     const drift = look - p.hairTurn
@@ -486,9 +508,8 @@ export function seated(gltf, models) {
       const raise = (p[key === 'FinL' ? 'finL' : 'finR'] ?? 0) * loose
       turn(bones[key], rotate(0, 0, side * (.034 * soft + .18 * flick + .07 * look + raise)).multiply(head).multiply(base[key]))
     }
-    for (const brow of eyebrows) brow.morphTargetInfluences[0] = 1.14 * p.notice + .45 * p.joy - .17 * p.down - .56 * p.intent * (1 - bodies)
     rightLock.morphTargetInfluences[0] = Math.max(.88 * (script?.clipR ?? 0) * (1 - arms), smooth((reachR - .12) / .63),
-      Math.max(p.cheerR ?? 0, p.riseR ?? 0) * (1 - arms))
+      (p.cheerR ?? 0) * (1 - arms), (p.tuckR ?? 0) * (1 - arms))
     for (const edge of skirt) {
       const weights = edge.morphTargetInfluences
       weights[0] = (script || p.laptop ? 1 : bodies) * (1 - (wave?.perch ?? 0))
@@ -542,7 +563,19 @@ export function seated(gltf, models) {
     water(root.position, travel)
     hands.apply()
     sleeve(position(bones.UpperArmR), position(bones.ForearmR), position(bones.HandR), script || p.laptop ? 1 - arms : 0)
+    // 吸气时整个人长高一点点。落地时压扁一点，被拎起来时抻长一点，胖瘦跟着反过来。脚底不离地。
+    const drawn = upright * (p.stretch ?? 0), tall = drawn + .008 * upright * breath
+    root.scale.set(1 - .5 * drawn, 1 + tall, 1 - .5 * drawn)
+    root.position.y -= tall * FLOOR
+    // 被拎起来时，连人带东西吊在鼠标下面晃。
+    if (p.hang) {
+      const { angle, x, y, lift } = p.hang, held = point(x, y, 0)
+      root.rotation.z = angle
+      root.position.sub(held).applyQuaternion(rotate(0, 0, angle)).add(held)
+      root.position.y += lift
+    }
     root.updateMatrixWorld(true)
+    flow(t, upright, { L: p.pinchL ?? 0, R: p.pinchR ?? 0 })
     froth(p)
     emblems(p)
   }

@@ -5,17 +5,14 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Box3, OrthographicCamera, Vector3 } from '../spike3d/vendor/three.module.js'
+import { Box3, Vector3 } from '../spike3d/vendor/three.module.js'
 import { seconds } from '../desktop3d/idle.mjs'
 import { player } from '../desktop3d/player.mjs'
-import { seated } from '../desktop3d/pose.mjs'
 import { smallActions } from '../desktop3d/routine.mjs'
-import { open } from './models.mjs'
+import { deskView } from '../desktop3d/view.mjs'
+import { open, seated } from './models.mjs'
 
-const camera = new OrthographicCamera(-2.988, 2.988, 3.6, -3.6, .1, 50)
-camera.position.set(6.9, 2.2, 19)
-camera.lookAt(new Vector3(0, -.014, 0))
-camera.updateMatrixWorld(true)
+const camera = deskView()
 
 const kinds = p => [...new Set(p.marks.map(mark => mark.kind))]
 // 看得见多少：缩到很小或快透明的不算。
@@ -103,12 +100,13 @@ test('会一直循环的活动不是每一轮都冒符号。等你确认时问�
   for (const activity of ['reply', 'subtitles', 'comments', 'comment']) assert.equal(share(activity, 20), 0, activity)
 })
 
-// 图案在画面里占多宽多高。细长的几种按实际宽度算，其余按方的算。
+// 图案在画面里占多宽多高，半个画面是一。细长的几种按实际宽度算，其余按方的算。
 function extent(obj, { kind }) {
   const long = 26 / 32, slim = { stroke: .5, bang: .42, ask: .6, bulb: .64 }[kind] ?? 1
   const w = obj.scale.x * long * slim, h = obj.scale.y * long, turn = obj.material.rotation
   const at = obj.getWorldPosition(new Vector3()).project(camera)
-  return { at, x: (Math.abs(w * Math.cos(turn)) + Math.abs(h * Math.sin(turn))) / 2 / 2.988, y: (Math.abs(w * Math.sin(turn)) + Math.abs(h * Math.cos(turn))) / 2 / 3.6 }
+  const { left, right, top, bottom } = camera
+  return { at, x: (Math.abs(w * Math.cos(turn)) + Math.abs(h * Math.sin(turn))) / (right - left), y: (Math.abs(w * Math.sin(turn)) + Math.abs(h * Math.cos(turn))) / (top - bottom) }
 }
 
 test('每个符号都整个在窗口里，不挡住她的脸', async () => {
@@ -147,14 +145,15 @@ test('每个符号都整个在窗口里，不挡住她的脸', async () => {
         shown++
       })
     }
-    assert.ok(shown || name === 'glance', name + ' 没有符号')
+    // 安安静静的几样不需要符号。
+    assert.ok(shown || ['glance', 'foot', 'akimbo', 'tidy'].includes(name), name + ' 没有符号')
   }
 })
 
 test('换任务、被点到、换场时，没散的符号就地淡掉，没有一个突然不见，也没有越堆越多', () => {
   for (const [from, wait, next] of [['confirm', 3, 'celebrate'], ['confirm', 3, 'browse'], ['confirm', 3, 'tap'], ['celebrate', 1.5, 'idle'],
     ['celebrate', 1.5, 'browse'], ['message', 1.4, 'reply'], ['message', 1.4, 'idle'], ['sleep', 8, 'wake'], ['sleep', 8, 'translate'],
-    ['research', 6.4, 'translate'], ['stretch', 3, 'tap'], ['curtsy', 3.2, 'browse']]) {
+    ['research', 6.4, 'translate'], ['stretch', 4.2, 'tap'], ['curtsy', 3.2, 'browse']]) {
     const show = smallActions.includes(from) ? acting(from) : start(from)
     for (let i = 0; i < wait * 30; i++) show.advance(1 / 30)
     let last = show.frame().marks

@@ -20,6 +20,9 @@ export const stance = {
 }
 // 屈膝礼时捏住裙子两侧的哪一点，往外提多远。按左侧写，用建模时站着的坐标，裙布和手指共用。
 export const nip = { at: [1.05, -1.25, .62], pull: [.29, .35, .02] }
+// 裙布在这个高度松到第几节：0 是贴着胯，1 是挂在上半截，2 是挂在下半截。
+const between = (x, from, to) => max(0, min(1, (x - from) / (to - from)))
+export const slack = y => y > -1.2 ? between(-y, .72, 1.2) : 1 + between(-y, 1.2, 1.75)
 // 从脚踝到鞋尖着地的一点。踮脚时脚绕着它抬起脚跟。
 const toe = point(0, -.43, .57)
 
@@ -96,11 +99,11 @@ export function standing(bones, rest) {
   }
   // 建模时站姿里的一点，随骨盆走到了哪里。
   const waist = v => v.sub(rest.Hips.p).applyQuaternion(seat.q).add(seat.p)
-  // 裙子中段的布一半跟着胯，一半跟着裙摆。
+  // 裙布越往下越跟着裙摆走，腰边跟着胯，份量和 flow.mjs 里分的一样。
   function skirt(side, v) {
-    const bone = bones['Skirt' + side], { p, q } = rest['Skirt' + side]
+    const bone = bones['Skirt' + side], { p, q } = rest['Skirt' + side], loose = min(1, slack(v.y))
     const swung = v.clone().sub(p).applyQuaternion(bone.getWorldQuaternion(new Quaternion()).multiply(q.clone().invert()))
-    return waist(v).lerp(swung.add(bone.getWorldPosition(new Vector3())), .5)
+    return waist(v).lerp(swung.add(bone.getWorldPosition(new Vector3())), loose)
   }
   return { pelvis, leg, skirt, hips: seat.q }
 }

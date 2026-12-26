@@ -1,0 +1,195 @@
+/**
+ * 桌面上的脸：接在 portrait.mjs 后面画的眉毛、嘴、眼珠和左右分开的眼皮，以及把模型上原来凸起的眉毛抹平。
+ * 着色程序只核对文字接得上、用到的量都给了，真正编译要开窗口。前几条用几个三角代替整套模型，后两条用本地站姿模型。
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  Bone, BufferGeometry, Float32BufferAttribute, Group, MeshBasicMaterial, ShaderLib, Skeleton, SkinnedMesh, Uint16BufferAttribute,
+} from '../spike3d/vendor/three.module.js'
+import { liven, plain } from '../desktop3d/face.mjs'
+import { idleMotion, seconds } from '../desktop3d/idle.mjs'
+import { motion } from '../desktop3d/motion.mjs'
+import { paintPortrait } from '../desktop3d/portrait.mjs'
+import { previews, smallActions } from '../desktop3d/routine.mjs'
+import { smoothBrows } from '../desktop3d/unbrow.mjs'
+import { open } from './models.mjs'
+
+const { abs, max, min } = Math
+
+// 一张只有脸皮、两只眼睛和左右眼皮的脸。
+function head() {
+  const root = new Group(), bone = new Bone(), skeleton = new Skeleton([bone])
+  bone.name = 'Head'
+  root.add(bone)
+  const add = (name, lid) => {
+    const g = new BufferGeometry()
+    g.setAttribute('position', new Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3))
+    g.setAttribute('skinIndex', new Uint16BufferAttribute(new Array(12).fill(0), 4))
+    g.setAttribute('skinWeight', new Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4))
+    if (lid) g.morphAttributes.position = [new Float32BufferAttribute(new Array(9).fill(0), 3)]
+    const mesh = new SkinnedMesh(g, new MeshBasicMaterial())
+    mesh.name = name
+    mesh.bind(skeleton)
+    if (lid) mesh.morphTargetDictionary = { 闭眼: 0 }
+    root.add(mesh)
+    return mesh
+  }
+  const skin = add('09__脸'), iris = add('36__左眼')
+  add('37__右眼')
+  return { root, skin, iris, left: add('上眼睑_左', true), right: add('上眼睑_右', true) }
+}
+const compile = mesh => {
+  const { uniforms, vertexShader, fragmentShader } = ShaderLib.basic, shader = { uniforms: { ...uniforms }, vertexShader, fragmentShader }
+  mesh.material.onBeforeCompile(shader)
+  return shader
+}
+
+test('眉眼和嘴接在原来那张脸的着色程序后面：用到的量都给了，每个只声明一次，括号配得上。原来那份改了就报错提醒', () => {
+  const { root, skin, iris } = head()
+  paintPortrait(root)
+  const keys = [skin, iris].map(({ material }) => material.customProgramCacheKey())
+  liven(root)
+  const extra = [compile(skin), compile(iris)].map(({ uniforms, fragmentShader }, i) => {
+    const declared = [...fragmentShader.matchAll(/^\s*uniform (?:float|vec2|vec4) (\w+);/gm)].map(([, name]) => name).filter(name => !(name in ShaderLib.basic.uniforms))
+    assert.equal(new Set(declared).size, declared.length)
+    for (const name of declared) assert.ok(uniforms[name]?.value !== undefined, name)
+    for (const pair of ['()', '{}']) assert.equal(fragmentShader.split(pair[0]).length, fragmentShader.split(pair[1]).length, pair)
+    // 程序是按这个名字缓存的，和原来那份重名就会用错。
+    assert.ok(!keys.includes([skin, iris][i].material.customProgramCacheKey()))
+    return declared
+  })
+  assert.ok(extra[0].includes('lipSize') && extra[1].includes('look'))
+  const other = head()
+  liven(other.root)
+  for (const mesh of [other.skin, other.iris]) assert.throws(() => compile(mesh), /接不上/)
+})
+
+test('左右眼皮分开合：眨眼时一起闭，眨一只时另一只不动，瞪大只比平时开一点', () => {
+  const { root, left, right } = head()
+  paintPortrait(root)
+  const face = liven(root), base = motion(0, -Infinity, 'idle')
+  const lids = more => { face({ ...base, ...more }); return [left, right].map(mesh => mesh.morphTargetInfluences[0]) }
+  const [open] = lids({})
+  assert.deepEqual(lids({}), [open, open])
+  assert.deepEqual(lids({ close: 1 }), [1, 1])
+  assert.deepEqual(lids({ face: { lidL: 1 } }), [1, open])
+  assert.deepEqual(lids({ face: { lidL: .4, lidR: 3 } }).map((v, i) => i ? v === 1 : v > open && v < 1), [true, true])
+  const [wide] = lids({ face: { lidL: -.2 } })
+  assert.ok(wide < open && wide > open - .3)
+  assert.deepEqual(lids({ close: 1, face: { lidL: -.2, lidR: -.2 } }), [1, 1], '瞪着眼也要能闭上')
+})
+
+test('每段活动、每个小动作里，嘴和眉毛都画得下，瞳仁大小合适', () => {
+  const { root, skin, iris } = head()
+  paintPortrait(root)
+  const face = liven(root), { lipSize, lipShape } = compile(skin).uniforms, { pupil } = compile(iris).uniforms
+  const brows = root.getObjectByName('眉毛').material.uniforms.brows
+  const check = (p, label) => {
+    face(p)
+    const [half, lift, open] = lipSize.value.toArray(), [, , skew, side] = lipShape.value.toArray()
+    // 嘴只画在正中往外 64 个单位的方格里。
+    assert.ok(half >= 6 && half + abs(side) < 60, `${label} 嘴宽 ${half}`)
+    assert.ok(abs(lift) + abs(skew) + open < 60, `${label} 嘴张 ${lift} ${open}`)
+    const [left, right, knitL, knitR] = brows.value.toArray()
+    for (const raise of [left, right]) assert.ok(raise > -25 && raise < 45, `${label} 眉毛抬了 ${raise}`)
+    for (const knit of [knitL, knitR]) assert.ok(abs(knit) < 1.6, `${label} 眉头 ${knit}`)
+    assert.ok(pupil.value > .7 && pupil.value < 1.3, `${label} 瞳仁 ${pupil.value}`)
+  }
+  for (const activity in previews) if (/^\d/.test(previews[activity])) {
+    for (let t = 0; t < 16; t += .2) for (const tap of [-Infinity, t - .3, t - 1.4]) check(motion(t, tap, activity), `${activity} ${t.toFixed(1)}`)
+  }
+  for (const name of smallActions) for (let t = 0; t < seconds(name); t += .1) check(idleMotion(30 + t, -Infinity, { act: { name, t }, since: t }), `${name} ${t.toFixed(1)}`)
+  for (let t = 0; t < 150; t += .2) check(idleMotion(t, -Infinity, { seed: 7 }), `站着 ${t.toFixed(1)}`)
+  // 别处忘了给的量都当没有。
+  const bare = idleMotion(0)
+  delete bare.face
+  check(bare, '没有表情')
+  assert.ok(Object.values(plain).every(v => v === 0))
+})
+
+const part = ({ scene }, key) => {
+  let found
+  scene.traverse(o => { if (o.isSkinnedMesh && o.name.startsWith(key)) found = o })
+  return found
+}
+// 从正前方看，(x, y) 处最靠前的那一层有多靠前。单位和 face.mjs 一样，只认得额头到下眼皮这一段。
+function relief(mesh) {
+  const { position } = mesh.geometry.attributes, index = mesh.geometry.index.array
+  const at = Array.from({ length: position.count }, (_, i) => [position.getX(i) * 200, 701 - position.getY(i) * 200, position.getZ(i) * 200])
+  const faces = []
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map(k => at[index[i + k]]), area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+    if (area && max(a[1], b[1], c[1]) > 380 && min(a[1], b[1], c[1]) < 590) faces.push([a, b, c, area])
+  }
+  return (x, y) => {
+    let front = -Infinity
+    for (const [a, b, c, area] of faces) {
+      const u = ((b[0] - x) * (c[1] - y) - (c[0] - x) * (b[1] - y)) / area, v = ((c[0] - x) * (a[1] - y) - (a[0] - x) * (c[1] - y)) / area
+      if (u >= 0 && v >= 0 && u + v <= 1) front = max(front, u * a[2] + v * b[2] + (1 - u - v) * c[2])
+    }
+    return front
+  }
+}
+
+test('模型上原来凸起的眉毛抹平了，不留洞，眉毛以外的头发和脸一点没动', async () => {
+  const [before, after] = await Promise.all([open(), open()])
+  const pairs = ['03__', '07__', '09__', '27__'].map(key => [part(before, key), part(after, key)])
+  for (const [old, now] of pairs) {
+    smoothBrows(now)
+    const was = old.geometry.attributes.position, is = now.geometry.attributes.position
+    for (let i = 0; i < was.count; i++) {
+      const y = 701 - was.getY(i) * 200, far = Math.hypot(...['getX', 'getY', 'getZ'].map(get => (is[get](i) - was[get](i)) * 200))
+      // 架在两绺刘海中间的那一截，离下面的头发有 30 远。再远就是压到脑后去了。
+      assert.ok(far === 0 || y > 415 && y < 525 && far < 35, `${now.name} 第 ${i} 点挪了 ${far}，在 ${y}`)
+    }
+  }
+  // 额头上从上往下划一道，最鼓的那一处比它上下两边高出多少。
+  const bump = (surface, x) => {
+    let most = 0
+    for (let y = 420; y < 445; y++) most = max(most, surface(x, y) - (surface(x, y - 11) + surface(x, y + 11)) / 2)
+    return most
+  }
+  const views = pairs.map(pair => pair.map(relief))
+  for (const x of [-100, -90, -80, -70, -60, 60, 70, 80, 90, 100]) {
+    const [was, is] = views[2].map(surface => bump(surface, x))
+    assert.ok(was > 1.5 && is < .8, `${x} 原来高出 ${was}，现在高出 ${is}`)
+  }
+  // 原来看得见表面的地方，现在也看得见。
+  views.forEach(([was, is], i) => {
+    let seen = 0, lost = 0
+    for (let x = -190; x <= 190; x += 5) for (let y = 415; y <= 525; y += 5) if (was(x, y) > -Infinity) { seen++; lost += +(is(x, y) === -Infinity) }
+    assert.ok(seen > 50 && lost < .03 * seen, `${pairs[i][1].name} 漏了 ${lost} / ${seen}`)
+  })
+})
+
+test('画上去的眉毛贴着额头，不陷进去，也不飘在前面。眼珠偏到头，瞳仁也没钻到眼皮底下', async () => {
+  const model = await open()
+  const skin = part(model, '09__'), iris = part(model, '36__')
+  smoothBrows(skin)
+  paintPortrait(model.scene)
+  const face = liven(model.scene), front = relief(skin), { position } = model.scene.getObjectByName('眉毛').geometry.attributes
+  let met = 0
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i) * 200, y = 701 - position.getY(i) * 200
+    // 眉毛平时就在这一带，抬高压低也差不多。
+    if (abs(x) < 40 || abs(x) > 125 || y < 425 || y > 485) continue
+    const gap = position.getZ(i) * 200 - front(x, y)
+    // 右边额头有一块盖在头发底下，网格上没有。
+    if (gap === Infinity) continue
+    met++
+    assert.ok(gap > -2 && gap < 6, `${x.toFixed(0)}, ${y.toFixed(0)} 离额头 ${gap}`)
+  }
+  assert.ok(met > 60)
+  const { look } = compile(iris).uniforms, eye = relief(iris), base = motion(0, -Infinity, 'idle')
+  for (const gaze of [0, 9, -9]) for (const [x, y] of [[90, 0], [-90, 0], [0, 90], [0, -90], [90, 50], [-90, 50], [90, -50], [-90, -50]]) {
+    face({ ...base, gaze, face: { lookX: x, lookY: y } })
+    // 瞳仁的中心和大小照 portrait.mjs 里画的算，边上允许眼皮压住一点。
+    const cx = 85.8 + gaze + look.value.x, cy = 543.6 + look.value.y
+    for (let a = 0; a < 12; a++) {
+      const u = cx + 12 * Math.cos(a * Math.PI / 6), v = cy + 12.5 * Math.sin(a * Math.PI / 6)
+      assert.ok(eye(u, v) > front(u, v), `往 ${x}, ${y} 看，瞳仁上 ${u.toFixed(0)}, ${v.toFixed(0)} 这一点让眼皮挡住了`)
+    }
+    assert.ok(Math.hypot(gaze + look.value.x, look.value.y) > 12, '还得看得出在往那边看')
+  }
+})

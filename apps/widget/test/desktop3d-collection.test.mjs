@@ -7,10 +7,9 @@ import assert from 'node:assert/strict'
 import { motion } from '../desktop3d/motion.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { passage } from '../desktop3d/passage.mjs'
-import { seated } from '../desktop3d/pose.mjs'
 import { previewArg, previews, routine, sceneOf } from '../desktop3d/routine.mjs'
 import { crossing } from '../desktop3d/surf.mjs'
-import { open } from './models.mjs'
+import { open, seated } from './models.mjs'
 
 const list = 'idle drowse sleep wake receive translate deliver browse subtitles share respond message reply research diary draw confirm celebrate'.split(' ')
 function advance(show, seconds) {

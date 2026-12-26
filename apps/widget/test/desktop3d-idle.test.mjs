@@ -1,13 +1,14 @@
 /**
- * 三维待机的规矩：平时几乎不动，闲上一到三分钟才来一个小动作，有事随时放下。
+ * 三维待机的规矩：平时照真人的样子站着，歇几秒、换条腿或者往旁边看看，闲上一到三分钟才来一个小动作，有事随时放下。
  * 时钟手动推进，随机数用固定的数列。不需要三维素材，不开窗口，不连接桥。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { enact, length } from '../desktop3d/enact.mjs'
 import { idleMotion, seconds } from '../desktop3d/idle.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { isSmall, previewArg, previews, sceneOf, smallActions } from '../desktop3d/routine.mjs'
-import { swaying } from '../desktop3d/sway.mjs'
+import { turnAt } from '../desktop3d/sway.mjs'
 
 const dice = seed => () => (seed = seed * 16807 % 2147483647) / 2147483647
 const advance = (show, time) => { for (let i = 0; i < Math.round(time * 30); i++) show.advance(1 / 30) }
@@ -20,7 +21,7 @@ const doing = (name, time, seed = 5) => {
 }
 
 test('待机只用计划里的小动作，编了号的大动作一个都不在里面', () => {
-  assert.deepEqual(smallActions, ['glance', 'ear', 'stretch', 'yawn', 'curtsy', 'bubbles', 'look'])
+  assert.deepEqual(smallActions, ['glance', 'ear', 'stretch', 'yawn', 'curtsy', 'bubbles', 'look', 'foot', 'akimbo', 'tidy'])
   for (const name of smallActions) {
     assert.doesNotMatch(previews[name], /^\d/)
     assert.equal(sceneOf(name), 'quiet')
@@ -29,31 +30,35 @@ test('待机只用计划里的小动作，编了号的大动作一个都不在�
   for (const [name, title] of Object.entries(previews)) if (/^\d/.test(title)) assert.equal(isSmall(name), false, title)
 })
 
-// 站着时可以变的量，和各自最多离开原位多远。没写在这里的，平时一点也不许动。
+// 站着时可以变的量，和各自最多离开原位多远。没写在这里的，平时一点也不许动。手臂的几组左右一样，后面配上 L、R 和 X、Y、Z。
+const sided = { wrist: .12, elbow: .08, palm: .28 }
 const loose = {
-  breath: 1.7, close: 1.01, gaze: 3.2, down: .06, tiltX: .06, tiltY: .11, tiltZ: .1,
-  shift: .2, push: .03, hipX: .04, hipY: .05, lean: .03, twist: .12, bend: .04, heelL: .14, heelR: .14, shrugL: .16, shrugR: .16,
-  hangLX: .09, hangLY: .04, hangLZ: .16, hangRX: .09, hangRY: .04, hangRZ: .16, swayX: .19, swayY: .02, swayZ: .02, turning: .11,
-  fistL: .25, fistR: .25, claspL: 1.01, claspR: 1.01, behindL: 1.01, behindR: 1.01,
-  hairX: .03, hairY: .03, hairZ: .04, tipX: .01, tipY: .01, tipZ: .01, tuftX: .01, tuftZ: .01, finL: .01, finR: .01,
-  skirtX: .01, skirtY: .01, skirtZ: .01, flare: .01,
+  breath: 1.7, close: 1.01, tiltX: .45, tiltY: 1, tiltZ: .26,
+  shift: .3, push: .14, squat: .04, hipX: .09, hipY: .22, hipZ: .1, lean: .14, twist: .4, bend: .16, shrugL: .32, shrugR: .32,
+  fistL: .1, fistR: .1, claspL: 1.01, claspR: 1.01, behindL: 1.01, behindR: 1.01,
+  hairX: .07, hairY: .22, hairZ: .08, tipX: .03, tipY: .03, tipZ: .02, tuftX: .09, tuftZ: .05, finL: .03, finR: .03,
+  ...Object.fromEntries(['L', 'R'].flatMap(side => [
+    ...Object.entries(sided).flatMap(([part, most]) => ['X', 'Y', 'Z'].map(axis => [part + side + axis, most])),
+    ...['Index', 'Middle', 'Ring', 'Little'].flatMap(name => [1, 2].map(joint => ['curl' + side + name + joint, 95])),
+  ])),
 }
 
-test('平时只有呼吸、眨眼、偶尔换个视线和重心，身子一直轻轻摇着，幅度小，动得慢', () => {
+test('平时只是站着：呼吸、眨眼、换换脚、偶尔看看别处，手不举起来，也不会忽然一跳', () => {
   for (const seed of [7, 40]) {
     const neutral = idleMotion(0, -Infinity, { seed }), blinks = []
     let last
     for (let i = 0; i < 240 * 30; i++) {
       const p = idleMotion(2 + i / 30, -Infinity, { seed })
       for (const key in p) {
+        if (typeof p[key] !== 'number') continue
         if (key in loose) assert.ok(Math.abs(p[key] - neutral[key]) < loose[key], `${key} 离开原位 ${p[key] - neutral[key]}`)
-        else assert.deepEqual(p[key], neutral[key], key)
+        else assert.equal(p[key], neutral[key], key)
       }
       if (last) {
-        // 换重心、换站姿都要一两秒，不是猛地一晃。
-        for (const key of ['shift', 'heelL', 'heelR']) assert.ok(Math.abs(p[key] - last[key]) < .009, key + ' 动得太快')
-        for (const key of ['tiltX', 'tiltY', 'tiltZ', 'twist']) assert.ok(Math.abs(p[key] - last[key]) < .006, key + ' 动得太快')
-        for (const key of ['claspL', 'claspR', 'behindL', 'behindR']) assert.ok(Math.abs(p[key] - last[key]) < .045, key + ' 动得太快')
+        // 一段接一段时不能跳。头转得最快，三十分之一秒画面上也只走三四个像素。
+        for (const [most, ...keys] of [[.03, 'shift', 'push', 'hipY', 'hipZ', 'twist', 'bend', 'lean', 'wristLX', 'wristLY', 'wristLZ', 'wristRX', 'wristRY', 'wristRZ'], [.045, 'tiltX', 'tiltZ', 'claspL', 'claspR', 'behindL', 'behindR'], [.09, 'tiltY']]) {
+          for (const key of keys) assert.ok(Math.abs(p[key] - last[key]) < most, `${key} 一下动了 ${p[key] - last[key]}`)
+        }
         if (p.close > .5 && last.close <= .5) blinks.push(i / 30)
       }
       last = p
@@ -63,44 +68,90 @@ test('平时只有呼吸、眨眼、偶尔换个视线和重心，身子一直�
   }
 })
 
-test('身子的摇晃不会停住，也看不出在循环：一分半钟里找不到一段和前面重样', () => {
-  const keys = ['shift', 'hipY', 'twist', 'bend', 'tiltX', 'tiltZ'], step = .1
+test('身子不会定住三秒，也看不出在循环：一分半钟里找不到一段和前面重样', () => {
+  const keys = ['shift', 'hipY', 'twist', 'bend', 'tiltX', 'tiltY'], step = .1
   for (const seed of [3, 14]) {
-    const curve = Array.from({ length: 1800 }, (_, i) => { const p = swaying(i * step, seed); return keys.map(key => p[key]) })
-    const size = keys.map((_, k) => Math.max(...curve.map(at => Math.abs(at[k]))))
-    // 每个量差多少，按它自己的幅度算，取差得最多的那个。
-    const apart = (a, b) => Math.max(...keys.map((_, k) => Math.abs(a[k] - b[k]) / size[k]))
-    for (let i = 0; i + 20 < curve.length; i++) {
-      assert.ok(Math.max(...curve.slice(i, i + 21).map(at => apart(at, curve[i]))) > .05, `种子 ${seed}，第 ${i * step} 秒起两秒没动`)
+    const neutral = idleMotion(0, -Infinity, { seed })
+    const curve = Array.from({ length: 1800 }, (_, i) => { const p = idleMotion(3 + i * step, -Infinity, { seed }); return keys.map(key => p[key] - neutral[key]) })
+    // 画面上大约挪了几个像素：头和胸口离腰越远，转同样的角度挪得越多。
+    const pixels = [38, 14, 14, 60, 30, 34], apart = (a, b) => Math.max(...pixels.map((size, k) => size * Math.abs(a[k] - b[k])))
+    for (let i = 0; i + 30 < curve.length; i++) {
+      assert.ok(Math.max(...curve.slice(i, i + 31).map(at => apart(at, curve[i]))) > .4, `种子 ${seed}，第 ${i * step} 秒起三秒没动`)
     }
     for (let lag = 40; lag <= 900; lag++) {
       let most = 0
       for (let i = 0; i < 900; i++) most = Math.max(most, apart(curve[i], curve[i + lag]))
-      assert.ok(most > .3, `种子 ${seed}，每 ${lag * step} 秒重复一次`)
+      assert.ok(most > 5, `种子 ${seed}，每 ${lag * step} 秒重复一次`)
     }
   }
 })
 
-test('换重心时各部位先后动：胯先走，胸口、头、左手、右手依次跟上', () => {
-  // 摇晃一直都在，减掉它才看得出是哪一刻开始换的。
-  const at = t => { const p = idleMotion(t, -Infinity, { seed: 7 }), drift = swaying(t, 7); return key => p[key] - drift[key] }
-  const order = ['shift', 'twist', 'tiltZ', 'hangLZ', 'hangRZ'], same = (a, b) => Math.abs(a - b) < 1e-9
-  let from = 40
-  while (same(at(from + 1 / 30)('shift'), at(from)('shift'))) from += 1 / 30
-  const rest = at(from), began = order.map(key => {
-    let t = from
-    while (same(at(t)(key), rest(key))) t += 1 / 60
-    return t - from
-  })
-  began.slice(1).forEach((t, i) => assert.ok(t > began[i] + .05, `${order[i + 1]} 在第 ${t} 秒动，没有比 ${order[i]} 晚`))
-  assert.ok(began.at(-1) < 1.1)
+test('站几秒、动一段、再站几秒：两段之间一定歇着，歇够换手的工夫，同一段不会连着来', () => {
+  for (let seed = 0; seed < 60; seed++) {
+    let last, still = 0, all = 0
+    for (let t = 0; t < 1200;) {
+      const { from, start, to, name } = turnAt(t, seed)
+      assert.ok(Math.abs(from - t) < .02, `${from} ${t}`)
+      assert.ok(start - from > 2.2 && start - from < 7, `歇了 ${start - from} 秒`)
+      assert.ok(Math.abs(to - start - length(name)) < 1e-6)
+      assert.notEqual(name, last)
+      still += start - from
+      all += to - from
+      last = name
+      t = to + .01
+    }
+    assert.ok(still / all > .2 && still / all < .4, '歇着的占 ' + still / all)
+  }
+})
+
+test('每一段真人的动作都从站直开始、回到站直，左右翻过来只是换边', () => {
+  const back = { L: 'R', R: 'L' }, swap = key => key.replace(/^(shrug|step|heel|turn|wrist|elbow|palm|curl|raise|brow)([LR])/, (_, part, side) => part + back[side])
+  const signed = /^(shift|hipY|hipZ|twist|bend|tiltY|tiltZ|eyeY|step.X|turn.)$/
+  const names = new Set([...Array.from({ length: 40 }, (_, seed) => turnAt(0, seed).name), 'stretch', 'yawn', 'look', 'foot', 'akimbo', 'tidy', 'giggle'])
+  assert.equal(names.size, 18)
+  for (const name of names) {
+    const end = length(name)
+    for (const t of [0, .001, end - .001, end, end + 1]) for (const [key, value] of Object.entries(enact(name, t))) assert.ok(Math.abs(value) < .01, `${name} ${t} ${key} ${value}`)
+    const plain = enact(name, .43 * end), other = enact(name, .43 * end, { flip: true })
+    for (const key in plain) assert.ok(Math.abs(plain[key] - (signed.test(key) ? -1 : 1) * other[swap(key)]) < 1e-9, `${name} ${key}`)
+  }
+})
+
+test('手不钉在身侧：平时的每一段里，身子动的时候两只手都跟着挪', () => {
+  const names = new Set(Array.from({ length: 40 }, (_, seed) => turnAt(0, seed).name))
+  for (const name of names) {
+    const path = Array.from({ length: Math.floor(length(name) * 10) }, (_, i) => enact(name, i / 10)), reach = key => { const at = path.map(o => o[key] ?? 0); return Math.max(...at) - Math.min(...at) }
+    for (const side of ['L', 'R']) assert.ok(Math.hypot(...['X', 'Y', 'Z'].map(axis => reach('wrist' + side + axis))) > .035, `${name} ${side} ${Math.hypot(...['X', 'Y', 'Z'].map(axis => reach('wrist' + side + axis)))}`)
+  }
+})
+
+test('往旁边看时多半眼睛先到，头再转过去，胸口跟着转一小半，胯更少', () => {
+  const early = [], chest = [], hips = [], middle = list => list.slice().sort((a, b) => a - b)[list.length >> 1]
+  for (const name of new Set(Array.from({ length: 40 }, (_, seed) => turnAt(0, seed).name))) {
+    const path = Array.from({ length: Math.floor(length(name) * 30) }, (_, i) => enact(name, i / 30)), at = (i, key) => path[Math.max(0, Math.min(path.length - 1, i))][key] ?? 0
+    for (let i = 15; i < path.length - 45; i++) {
+      // 前面站定了半秒，随后一秒里头转出去一大截，才算看了一次。
+      const turned = at(i + 30, 'tiltY') - at(i, 'tiltY')
+      if (Math.abs(turned) < .3 || Math.abs(at(i, 'tiltY') - at(i - 15, 'tiltY')) > .03 || Math.abs(at(i + 3, 'tiltY') - at(i, 'tiltY')) < .02) continue
+      const way = Math.sign(turned)
+      const fastest = key => { let most = 0, when = 0; for (let k = -6; k < 40; k++) { const v = way * (at(i + k + 1, key) - at(i + k, key)); if (v > most) { most = v; when = k } } return when }
+      early.push((fastest('eyeY') - fastest('tiltY')) / 30)
+      chest.push(way * (at(i + 40, 'twist') - at(i, 'twist')) / Math.abs(turned))
+      hips.push(way * (at(i + 40, 'hipY') - at(i, 'hipY')) / Math.abs(turned))
+      i += 60
+    }
+  }
+  assert.ok(early.length >= 8, '只看了 ' + early.length + ' 次')
+  assert.ok(middle(early) < 0, '眼睛比头早 ' + -middle(early) + ' 秒')
+  assert.ok(middle(chest) > .2 && middle(chest) < .6, '胸口转了头的 ' + middle(chest))
+  assert.ok(middle(hips) < .7 * middle(chest), '胯转了头的 ' + middle(hips))
 })
 
 test('三种站姿轮流换：手多半垂着，隔一阵叠到身前或背到身后，每次都先放下来再换', () => {
   const total = { rest: 0, clasp: 0, behind: 0 }
   for (let seed = 0; seed < 20; seed++) {
     const turns = [], step = .25
-    for (let t = 2; t < 200; t += step) {
+    for (let t = 2; t < 400; t += step) {
       const { claspL, claspR, behindL, behindR } = idleMotion(t, -Infinity, { seed })
       assert.ok(Math.max(claspL, claspR) === 0 || Math.max(behindL, behindR) === 0, '一只手叠着，一只手背着')
       const now = claspL + claspR > 1 ? 'clasp' : behindL + behindR > 1 ? 'behind' : 'rest'
@@ -112,16 +163,16 @@ test('三种站姿轮流换：手多半垂着，隔一阵叠到身前或背到�
     turns.slice(1, -1).forEach(({ now, long }, i) => {
       if (now === 'rest') return
       assert.equal(turns[i].now, 'rest', '没有先把手放下来')
-      assert.ok(long > 6.5 && long < 14, `${now} 了 ${long} 秒`)
+      assert.ok(long > 6.5 && long < 28, `${now} 了 ${long} 秒`)
     })
   }
   const all = total.rest + total.clasp + total.behind
-  assert.ok(total.rest > .5 * all && total.clasp > .15 * all && total.behind > .1 * all, JSON.stringify(total))
+  assert.ok(total.rest > .5 * all && total.clasp > .1 * all && total.behind > .08 * all, JSON.stringify(total))
 })
 
 test('手叠着或背着时只来不用手的小动作，手留在原处。要用手的等手放下来才做，做完还是原来的站姿', () => {
   const show = player('idle', { random: dice(17) }), held = p => [p.claspL, p.claspR, p.behindL, p.behindR]
-  const handy = ['curtsy', 'look', 'stretch', 'yawn'], kinds = { free: new Set(), busy: new Set() }
+  const handy = ['akimbo', 'curtsy', 'stretch', 'tidy', 'yawn'], kinds = { free: new Set(), busy: new Set() }
   let frames = 0, place
   for (let i = 0; i < 4 * 3600 * 10; i++) {
     show.advance(.1)
@@ -142,15 +193,15 @@ test('手叠着或背着时只来不用手的小动作，手留在原处。要�
     if (++frames === 24) place = now
     if (place) assert.deepEqual(now, place, name + ' 做到一半手换了地方')
   }
-  assert.deepEqual([...kinds.busy].sort(), ['bubbles', 'ear', 'glance'])
+  assert.deepEqual([...kinds.busy].sort(), ['bubbles', 'ear', 'foot', 'glance', 'look'])
   assert.deepEqual([...kinds.free].filter(name => handy.includes(name)).sort(), handy)
 })
 
-test('闲上一到三分钟来一个小动作，七个都会轮到，不会连着来两次同样的', () => {
+test('闲上一到三分钟来一个小动作，十个都会轮到，不会连着来两次同样的', () => {
   const show = player('idle', { random: dice(11) })
   const seen = []
   let quiet = 0, last = null
-  for (let i = 0; i < 60 * 60 * 10; i++) {
+  for (let i = 0; i < 100 * 60 * 10; i++) {
     show.advance(.1)
     if (show.small && !last) {
       assert.ok(quiet > 59.9 && quiet < 180.2, '隔了 ' + quiet)
@@ -211,7 +262,7 @@ test('有任务时不计时，做完回来重新等，暂停期间也不会攒�
 })
 
 test('做到一半被叫走，马上又没事了，手放下就不再抬起来补做，也重新等一到三分钟', () => {
-  const lifted = p => Math.max(p.riseL, p.riseR, p.visor, p.pinchL, p.pinchR, p.bed?.hand ?? 0) * (1 - (p.travel?.arms ?? 0))
+  const lifted = p => Math.max(p.raiseL, p.raiseR, p.pinchL, p.pinchR, p.bed?.hand ?? 0) * (1 - (p.travel?.arms ?? 0))
   for (const name of smallActions) for (const activity of ['browse', 'message', 'translate']) for (const gone of [.1, .5, .9]) {
     const show = doing(name, seconds(name) * .4)
     show.request({ activity })
@@ -222,7 +273,8 @@ test('做到一半被叫走，马上又没事了，手放下就不再抬起来�
     for (let t = 0; t < 60; t += t < 4 ? 1 / 30 : .2) {
       show.advance(t < 4 ? 1 / 30 : .2)
       const now = lifted(show.frame())
-      assert.ok(now < last + 1e-6, `${name} ${activity} ${gone} 又抬手 ${last} ${now}`)
+      // 垂着的手也会轻轻动一动，抬起不到百分之二看不出来。
+      assert.ok(now < Math.max(last, .02) + 1e-6, `${name} ${activity} ${gone} 又抬手 ${last} ${now}`)
       assert.equal(show.small, null)
       assert.equal(show.activity, 'idle')
       last = now
@@ -251,10 +303,10 @@ test('打断时从手上那一刻接起，前后两帧几乎没有差别，再�
   }
 })
 
-test('试播把七个小动作依次做一遍再回到发呆，单看只做点名的那一个', () => {
+test('试播把十个小动作依次做一遍再回到发呆，单看只做点名的那一个', () => {
   const show = player(previewArg(['--preview=idling']), { random: dice(3) })
   const seen = []
-  for (let i = 0; i < 75 * 30; i++) {
+  for (let i = 0; i < 90 * 30; i++) {
     show.advance(1 / 30)
     if (show.small && show.small !== seen.at(-1)) seen.push(show.small)
     assert.equal(show.activity, 'idle')
@@ -273,23 +325,31 @@ test('试播把七个小动作依次做一遍再回到发呆，单看只做点�
 })
 
 test('每个小动作从发呆的样子开始，也回到发呆的样子，表情和手的量都在范围里', () => {
-  const span = ['close', 'smile', 'delight', 'notice', 'yawn', 'round', 'parted', 'laugh', 'visor', 'tear', 'pinchL', 'pinchR', 'riseL', 'riseR']
+  const span = ['close', 'smile', 'delight', 'notice', 'yawn', 'round', 'parted', 'laugh', 'tear', 'pinchL', 'pinchR', 'raiseL', 'raiseR']
+  const numbers = p => Object.fromEntries(Object.entries(p).filter(([key, value]) => typeof value === 'number' && key !== 'close'))
   for (const name of smallActions) {
-    const end = seconds(name), at = t => idleMotion(20 + t, -Infinity, { act: { name, t }, since: t, seed: 3 })
-    // after 是做完以后几秒，不给就当没做过。做小动作时不换站姿，做完从停下的地方接着数。
-    const rest = (t, after) => idleMotion(20 + t, -Infinity, { since: 20 + t, stand: 20 + Math.max(0, t - end), seed: 3, done: after === undefined ? null : { name, t: after } })
-    const same = (a, b, when) => {
-      for (const key in a) if (typeof a[key] === 'number' && key !== 'close') assert.ok(Math.abs(a[key] - (b[key] ?? 0)) < .001, `${name} ${when} ${key} ${a[key]} ${b[key]}`)
+    // 从发呆里自己开始、自己做完，每六十分之一秒看一眼，开始、做完和停稳都不能跳。
+    const show = player('idle', { random: dice(5) })
+    advance(show, 7)
+    show.request({ activity: name, manual: true })
+    let last = numbers(show.frame()), started = 0, after = 0
+    while (after < 2) {
+      show.advance(1 / 60)
+      const now = show.frame(), doing = show.small === name
+      for (const [key, value] of Object.entries(numbers(now))) {
+        const most = /^curl/.test(key) ? 9 : /^(gaze|start)$/.test(key) ? 2.2 : key === 'leap' ? .2 : .13
+        assert.ok(Math.abs(value - (last[key] ?? 0)) < most, `${name} ${key} 一下动了 ${value - (last[key] ?? 0)}`)
+      }
+      for (const key of span) if (now[key] !== undefined) assert.ok(now[key] >= -.02 && now[key] <= 1.02, `${name} ${key} ${now[key]}`)
+      for (const value of Object.values(now.bed ?? {})) assert.ok(Math.abs(value) <= 1)
+      last = numbers(now)
+      if (doing) started += 1 / 60
+      else if (started) after += 1 / 60
     }
-    same(at(0), rest(0), '开始时')
-    // 刚做完时手臂和发梢还在轻轻晃，发呆时接着晃完，不会一下子定住。一秒半以后和没做过一样。
-    same(at(end), rest(end, 0), '做完时')
-    same(rest(end + 1.5, 1.5), rest(end + 1.5), '停稳后')
-    for (let t = 0; t < seconds(name); t += 1 / 30) {
-      const p = at(t)
-      for (const key of span) if (p[key] !== undefined) assert.ok(p[key] >= -1e-9 && p[key] <= 1, `${name} ${t.toFixed(2)} ${key} ${p[key]}`)
-      for (const value of Object.values(p.bed ?? {})) assert.ok(Math.abs(value) <= 1)
-    }
+    assert.ok(Math.abs(started - seconds(name)) < .04, `${name} 做了 ${started} 秒`)
+    // 停稳以后和站直时一样，只剩呼吸和站着的那一点晃。
+    const neutral = numbers(idleMotion(0, -Infinity))
+    for (const key in last) if (key !== 'breath') assert.ok(Math.abs(last[key] - neutral[key]) < (/^curl/.test(key) ? .01 : /^shrug/.test(key) ? .26 : .12), `${name} 停稳后 ${key} ${last[key]} ${neutral[key]}`)
   }
 })
 

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' file: blob:; img-src 'self' blob: data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-Kr5/OH9OJxUUDvlFjJt6yWfF+RyRHMFi+o5onACB9S4='; style-src 'unsafe-inline'; connect-src 'self' file: blob:; img-src 'self' blob: data:">
   <title>啾啾 · 桌边预览</title>
   <style>
     html, body, canvas { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; user-select: none; }
@@ -12,6 +12,8 @@
 </head>
 <body>
   <canvas aria-label="啾啾在桌边。点击互动，按住拖动，右键选择跟随作息或预览动作。"></canvas>
+  <!-- 头发和裙子用的弹簧骨按 three 这个名字找三维库。改动这一行要同步更新上面的 sha256，由 desktop3d-stage.test.mjs 核对。 -->
+  <script type="importmap">{"imports":{"three":"../spike3d/vendor/three.module.js"}}</script>
   <script type="module" src="./renderer.mjs"></script>
 </body>
 </html>
