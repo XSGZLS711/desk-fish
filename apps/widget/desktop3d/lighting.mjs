@@ -25,6 +25,8 @@ const fabric = /* glsl */ `
   ${shade({ cast: '.50', under: '.24', touch: '.58', far: '.30' })}
   // 袜子在裙摆的影子里，别发灰。
   t = mix(t, max(t, .50 + .40 * t), under);
+  // 发带顶着天光，低头时也别发灰。
+  t = max(t, step(1.5, cloth.y) * (.36 + .40 * t));
   outgoingLight = diffuseColor.rgb * linenRamp(t) * (1. + .020*yarn);
   outgoingLight = underWhite(mix(outgoingLight, diffuseColor.rgb * (.92 + .08 * t), whaleOf(diffuseColor.rgb)));
 `
