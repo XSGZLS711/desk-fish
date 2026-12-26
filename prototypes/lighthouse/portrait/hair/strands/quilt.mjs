@@ -55,9 +55,9 @@ function look(map,x,z){
 // ways 里 quilt 是睡着时压着被子的几缕，covers 是铺的时候被子各盖成什么样，laid 是三种躺姿里每点的位置（四个数一点）。
 // share 是每一缕三种躺姿各占多少，每帧由外面改。
 export function overQuilt({chains,rows,ways,covers,laid,share}){
-  // 会碰到被子的点，和它在三种躺姿里比垫的坡低多少，这么多是允许的。
+  // 会碰到被子的点，和它在三种躺姿里比垫的坡低多少，这么多是允许的。搭过肩膀、贴着被边铺的几缕也算，翻身时被边会拱到它们底下。
   const near=[]
-  for(let c=0;c<chains;c++)if(ways[c].quilt)for(let k=2;k<rows;k++)near.push({c,j:c*rows+k,under:[0,0,0]})
+  for(let c=0;c<chains;c++)if(ways[c].quilt||ways[c].over)for(let k=2;k<rows;k++)near.push({c,j:c*rows+k,under:[0,0,0]})
   // 搭在被子上的点，和它底下是被子的哪个格点。看平板时被子只盖到腰，没有搭着的，半路上照平躺时的被子让。
   const carried=[]
   laid.forEach((at,q)=>{

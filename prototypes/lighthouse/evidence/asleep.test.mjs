@@ -8,7 +8,7 @@ import {floorY,planWalk} from '../navigation.mjs'
 const {createMotion}=await import('../motion/index.mjs')
 const {dressBed}=await import('../motion/studio/linens.mjs')
 const {surface}=await import('../motion/life/readproof/mesh.mjs')
-const {above,gaps,reach}=await import('./probe.mjs')
+const {above,apart,gaps,reach}=await import('./probe.mjs')
 const {bedVisit}=await import('../motion/life/bed.mjs')
 const {whole}=await import('../motion/life/rest.mjs')
 const {quiltSheet}=await import('../motion/studio/quilt.mjs')
@@ -217,6 +217,40 @@ test('仰着时手平平地搭在被面上，侧着时两手塞在被窝里，�
   assert.ok(bare.hidden<.02&&bare.low>-.006&&bare.low<.01,'左脚没有伸到被子外面、搁在床单上')
   assert.ok(inside.hidden>.98&&warm.hidden>.98,'左手、右脚该在被窝里')
   lying('摊开',flat)
+})
+
+test('拉被子、翻身、起身时，两只手和被头都从脸边上让开，不蹭着、不陷进去',async()=>{
+  const told=[]
+  // 每隔一会儿量一次手、前臂和被头离脸最近多远，一厘米以外不细算。
+  const watchFace=async(label,options,each)=>{
+    const her=await night(options),one=pattern=>surface(her.pick(pattern)[0],label)
+    const face=one(/^09__/),things={右手:[one(/^30__/)],左手:[one(/^31__/)],被头:['Turn','HeadHem'].map(k=>surface(her.bed.getObjectByName('bed_Fold_'+k),k))}
+    const nearest={}
+    let seen=0
+    const look=()=>{
+      seen++
+      her.dress()
+      face.refresh()
+      for(const [name,surfaces] of Object.entries(things))for(const s of surfaces){
+        s.refresh()
+        for(const p of s.vs){
+          if(face.root.b.distanceToPoint(p)>.01)continue
+          const k=apart(face,p,.01)
+          if(!(nearest[name]?.k<=k))nearest[name]={k,time:her.time}
+        }
+      }
+    }
+    each(her,(from,to)=>{for(let t=from;t<=to;t+=.1){her.to(t);look()}})
+    assert.ok(seen>20,label+'只量了 '+seen+' 次')
+    told.push([label,'量了 '+seen+' 次',...Object.entries(nearest).map(([name,{k,time}])=>name+' '+mm(k)+'（'+time.toFixed(1)+' 秒）')])
+    for(const [name,{k,time}] of Object.entries(nearest))assert.ok(k>.004,label+'，第 '+time.toFixed(1)+' 秒'+name+'离脸只有 '+mm(k)+' 毫米')
+  }
+  const enter=(her,every)=>every(7,asleep)
+  await watchFace('躺下拉被子',{},enter)
+  await watchFace('抱着平板躺下',{tablet:true},enter)
+  await watchFace('仰着叫醒',{leave:asleep+3},(her,every)=>every(asleep+3,asleep+7))
+  await watchFace('翻身',{},(her,every)=>{for(const pass of turns){her.skip(start(pass));every(start(pass),start(pass)+passes[pass].long+SETTLE)}})
+  for(const row of told)console.log(...row)
 })
 
 // 第一个开心的（joy）或不开心的（woe）梦，在第几秒做到第 age 秒。at 只要这种睡姿里做的。
