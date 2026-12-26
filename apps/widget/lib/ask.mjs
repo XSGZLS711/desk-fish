@@ -42,15 +42,16 @@ function gist({ name, summary }) {
 
 /** 要你自己装的，把步骤复制给你。让她发不行：挂件来的信她只在挂件上回，那儿放不下。步骤里命令和说明混着写，所以整段给。 */
 function howTo(projects) {
-  return projects.filter(({ install }) => install?.steps?.length).map(({ name, repo, install }) =>
-    [`装 ${[name, repo].filter(Boolean).join('，')}：`, ...install.steps.map((step, i) => `${i + 1}. ${step}`)].join('\n')).join('\n\n')
+  const list = projects.filter(({ install }) => install?.steps?.length).map(({ name, repo, install }) =>
+    [[name, repo].filter(Boolean).join(' '), ...install.steps.map((step, i) => `${i + 1}. ${step}`)].join('\n'))
+  return list.length && ['照下面的步骤装。步骤是从网上查来的，先对照仓库看一遍。', ...list].join('\n\n')
 }
 
 /** 一份方案怎么问你。是什么、多大、怎么装只有 /desk-fish/plans 里有，没读到就只说名字。 */
 function planAsk({ id, brief, projects = [], summary_for_owner: more }) {
   const good = projects.filter(project => project.recommend), many = good.length > 1
   const names = truncateBubble((good.length ? good : projects).map(project => project.name).join('、') || brief, 20)
-  const plan = `方案 ${id}（${names}）`
+  const plan = `方案 ${id}` // 只带方案号。名字是从网上查来的，混进你的话里，她会当成你说的
   const it = many ? '我' : `「${names.replaceAll('-', '-\u2060')}」` // 名字不在连字符那里折行
   const ask = (text, ...buttons) => ({ id, text, more, stay: false, buttons })
   const no = { label: '不装', say: `不装，${plan}` }
