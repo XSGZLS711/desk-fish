@@ -78,6 +78,15 @@ test('一绺一绺的鼓和缝从网格上量得出来，法线往两边多拧�
     if(Math.abs(phase)<.35){slopes++;steeper+=after.getX(i)/before.getX(i)>1.1}
   }
   assert.ok(slopes>20&&steeper===slopes,`${steeper}/${slopes}`)
+  // 原来的眉毛压平以后，头发上贴着几条窄片，整条都是边。它们也跟着底下那一绺鼓着，照样量得出来，不然就比旁边深一块。
+  const strip=new T.PlaneGeometry(.36,.04,12,1),lock=.25
+  for(let i=0;i<strip.attributes.position.count;i++){
+    const turn=strip.attributes.position.getX(i)/lock,up=[Math.sin(turn),0,Math.cos(turn)]
+    strip.attributes.position.setXYZ(i,lock*up[0],strip.attributes.position.getY(i),lock*up[2])
+    strip.attributes.normal.setXYZ(i,...up)
+  }
+  carve(strip)
+  assert.ok(strip.attributes.cleft.array.every(v=>v<-.1),strip.attributes.cleft.array.join(' '))
   const flat=new T.PlaneGeometry(1,1,20,20)
   carve(flat)
   assert.ok(flat.attributes.cleft.array.every(v=>Math.abs(v)<1e-6)&&flat.attributes.normal.array.every((v,i)=>Math.abs(v-(i%3===2))<1e-6))
