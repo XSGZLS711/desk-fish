@@ -1,6 +1,7 @@
 // 她在屋里的颜色。颜料和桌面挂件是同一套（desktop3d/paint.mjs），明暗、反光和冷暖全由屋里的灯和天色来，照不到的地方就暗下去，和家具在同一个屋子里。要用的量由 motion/finish.mjs 备好。
 import {fin,palette,shoe,toSkin,tress} from '@desk/desktop3d/paint.mjs'
 import {marks} from './optics.mjs'
+import {hairline} from './portrait/cheek.mjs'
 
 const room=`
   // 照到这里的光有多亮、什么颜色，不算她自己的颜色。三种天气亮得不一样，各按平常的亮度算，1 是平常的受光面。
@@ -75,6 +76,7 @@ const paints={
     outgoingLight=ink*${onSkin}+glow;
     outgoingLight*=${settled('outgoingLight','.62')};`],
   // 刘海底下、下巴和两鬓收深一点，鼻尖总是亮的。脸的网格到太阳穴那里边是碎的，画一条顺的发际，往后都算头发底下。
+  // 右脸颊补过皮肤（portrait/cheek.mjs），发际从耳朵前面斜着往上到太阳穴，鬓角甩开时看到的还是脸。
   face:[marks.line,`${room}
     float side=abs(portrait.x),bangs=(1.-smoothstep(470.,558.,portrait.y))*(.76+.24*side/153.);
     float hollow=.50*bangs+.40*smoothstep(595.,676.,portrait.y)+.10*smoothstep(34.,165.,side);
@@ -84,7 +86,8 @@ const paints={
     vec3 paint=pow((pigment+.055)/1.055,vec3(2.4));
     vec3 ink=paint*rampOf(t,vec3(.66,.47,.47),vec3(.89,.755,.74),vec3(.98,.94,.93),vec3(1.));
     outgoingLight=(ink*${onSkin}+glow)*${settled('paint','.55')};
-    float hairline=seamLocal.y-.66-.12*max(0.,.80-seamLocal.z),crisp=max(.002,fwidth(hairline));
+    float temple=max(.66+.12*max(0.,.80-seamLocal.z),step(seamLocal.x,0.)*(${hairline.base}+${hairline.slope}*seamLocal.z));
+    float hairline=seamLocal.y-temple,crisp=max(.002,fwidth(hairline));
     outgoingLight=mix(outgoingLight,${under},smoothstep(-crisp,crisp,hairline)*step(seamLocal.z,.86)*step(.5,abs(seamLocal.x)));`],
   // 光点是屋里的灯照出来的，不是画的。
   fin:[marks.cloth,`${room}

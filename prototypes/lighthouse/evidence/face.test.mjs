@@ -10,6 +10,7 @@ const {createMotion}=await import('../motion/index.mjs')
 const {createSocial}=await import('@desk/room3d/social.mjs')
 const {aside}=await import('@desk/desktop3d/gaze.mjs')
 const {fitFace}=await import('../portrait/face.mjs')
+const {hairline}=await import('../portrait/cheek.mjs')
 const {abs,cos,hypot,max,min,sin}=Math,hz=60
 const pick=(root,pattern)=>{let found;root.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))found=o});return found}
 
@@ -68,6 +69,12 @@ test('右脸颊上鬓角底下的豁口补上了，从外面哪个方向看都�
   console.log('往右脸颊看了',views.length,'个方向，原来看得穿的',was,'补上以后',holes())
   assert.ok(was>20)
   assert.equal(holes(),0)
+  // 发际画在皮肤上。从她右边正侧面看过去，往上往下四毫米都还是皮肤，补的那块参差的边露不出来。
+  const skin=solid(/^09__|^右脸颊/),sideways=new T.Vector3(1,0,0)
+  for(let z=.62;z<.86;z+=.02)for(const over of [-.02,.02]){
+    ray.set(new T.Vector3(-4,hairline.base+hairline.slope*z+over,z),sideways)
+    assert.ok(ray.intersectObjects(skin)[0]?.distance<3.6,'发际旁边没有皮肤，z '+z.toFixed(2))
+  }
   const hair=solid(/^(03|07|15|27)__/),patch=solid(/^右脸颊/),bare=solid(/^09__/)
   for(const view of views)if(outside(patch,view)>outside(bare,view)+.01)assert.ok(outside(hair,view)>outside(patch,view),'站着时补的皮肤露在头发外面')
 })

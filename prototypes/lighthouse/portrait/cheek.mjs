@@ -1,13 +1,18 @@
 // 右脸颊靠下的一块皮肤。鬓角贴着脸的那一条，模型底下没有做皮肤，从腮边往耳朵豁开一道，站着时头发正好挡住。
-// 躺下时鬓角搭到枕头上，豁口露出来，就看穿到墙上去了。这里照着豁口两边的脸，顺着补上中间这一块。
+// 躺下、起身时鬓角甩开，豁口露出来，就看穿到墙上去了。这里照着豁口两边的脸，顺着补上中间这一块。
 import * as T from 'three'
 const {PI,asin,atan2,ceil,cos,floor,max,min,sin}=Math,{lerp}=T.MathUtils
 // 从头里面这一点往外量，每个方向上皮肤离它多远。单位是模型里的 1。
 const MIDDLE=new T.Vector3(0,1,.4)
 // 方向分成格子，一格一度半。横着从她的右耳往脸前面数，竖着从下往上数。
-const STEP=PI/120,COLUMNS=32,ROWS=22,FIRST=7,LOWEST=-22
-// 豁口在哪几格：往上到太阳穴，再上面归头发管；往前到眼眶，眼眶本来就是空的。
-const gap=(turn,lift)=>turn>9&&lift<.73*turn-16&&turn+lift<20
+const STEP=PI/120,COLUMNS=32,ROWS=24,FIRST=7,LOWEST=-22
+// 发际从耳朵前面斜着往上到太阳穴，往脸前面走 1 升高 slope。再往上是头发底下，living-light.mjs 照这条线涂深。
+export const hairline={base:.369,slope:.72}
+// 豁口在哪几格：往上过了发际再多补一点，参差的边藏在涂深的那一截里；往前到眼眶，眼眶本来就是空的。
+const gap=(turn,lift)=>{
+  const y=MIDDLE.y+.9*sin(lift*STEP),z=MIDDLE.z+.9*cos(lift*STEP)*sin(turn*STEP)
+  return turn>9&&turn+lift<20&&y<hairline.base+hairline.slope*z+.06
+}
 // 两层皮肤叠着的地方，底下那层比上面低多少。
 const UNDER=.006
 
