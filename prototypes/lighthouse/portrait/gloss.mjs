@@ -33,8 +33,9 @@ const lamps=/* glsl */`
   void strandLight(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,const in vec3 geometryClearcoatNormal,const in PhysicalMaterial material,inout ReflectedLight reflectedLight){
     vec3 from=directLight.direction,color=directLight.color,middle=normalize(from+geometryViewDir);
     reflectedLight.directDiffuse+=saturate(dot(geometryNormal,from))*color*BRDF_Lambert(material.diffuseColor);
-    // 背着灯的一面没有反光。引擎走到那里就不算这盏灯了，所以要在那以前淡完，不然断成一道带棱角的硬边。
-    float lit=smoothstep(0.,.40,dot(geometryNormal,from));
+    // 背着灯的一面没有反光。引擎走到那里就不算这盏灯了，所以要在那以前淡完，而且要从正对着灯就开始淡：
+    // 淡得急了，头发往里卷的地方会断成一道带棱角的硬边。
+    float lit=1.35*smoothstep(0.,.90,dot(geometryNormal,from));
     // 地板返上来的光是散的，也不算。夕阳直照太亮，压一压，不然像铁皮。
     float faces=lit*smoothstep(.10,.90,dot(sleek,from))*smoothstep(-.80,-.45,dot(from,viewMatrix[1].xyz));
     vec3 beam=color*faces/(1.+1.3*max(color.r,max(color.g,color.b)));

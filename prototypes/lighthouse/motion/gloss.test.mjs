@@ -84,13 +84,20 @@ test('一绺一绺的鼓和缝从网格上量得出来，法线往两边多拧�
 })
 
 test('一片头发的边上朝向突然换了，反光也是慢慢过渡，不断成一块方的',()=>{
-  // 一张平的，左边那条边的下半截朝旁边歪着，挨着的两个顶点差六十多度。
-  const sheet=new T.PlaneGeometry(2,1,40,20),{normal}=sheet.attributes
-  for(let row=11;row<=20;row++)normal.setXYZ(row*41,.9,0,.436)
-  carve(sheet)
-  const edge=Array.from({length:21},(_,row)=>new T.Vector3().fromBufferAttribute(sheet.attributes.normal,row*41))
-  const jumps=edge.slice(1).map((now,row)=>now.angleTo(edge[row])*180/Math.PI)
-  assert.ok(Math.max(...jumps)<8,jumps.map(Math.round).join(' '))
-  // 歪着的那一头还是歪的，只是过渡放缓了。
-  assert.ok(edge[20].angleTo(edge[0])>.25)
+  // 一张平的，左边下半截有 wide 列朝旁边歪着，上下挨着的两排差六十多度。最边上两列挤在一起，中间全是碎的窄条，和模型上一样。
+  const edgeOf=wide=>{
+    const sheet=new T.PlaneGeometry(2,1,40,20),{position,normal}=sheet.attributes
+    for(let row=0;row<=20;row++){
+      position.setX(row*41+1,position.getX(row*41)+.002)
+      for(let col=0;row>10&&col<wide;col++)normal.setXYZ(row*41+col,.9,0,.436)
+    }
+    carve(sheet)
+    const edge=Array.from({length:21},(_,row)=>new T.Vector3().fromBufferAttribute(sheet.attributes.normal,row*41))
+    const jumps=edge.slice(1).map((now,row)=>now.angleTo(edge[row])*180/Math.PI)
+    assert.ok(Math.max(...jumps)<8,jumps.map(Math.round).join(' '))
+    return edge[20].angleTo(edge[0])
+  }
+  // 一大块都歪着，边上也跟着歪，只是过渡放缓了。只有最边上歪，那是没量准，照里面的来。
+  assert.ok(edgeOf(16)>.9)
+  assert.ok(edgeOf(2)<.3)
 })
