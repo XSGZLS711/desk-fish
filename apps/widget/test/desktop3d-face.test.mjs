@@ -143,6 +143,9 @@ test('模型上原来凸起的眉毛抹平了，不留洞，眉毛以外的头�
       const y = 701 - was.getY(i) * 200, far = Math.hypot(...['getX', 'getY', 'getZ'].map(get => (is[get](i) - was[get](i)) * 200))
       // 架在两绺刘海中间的那一截，离下面的头发有 30 远。再远就是压到脑后去了。
       assert.ok(far === 0 || y > 415 && y < 525 && far < 35, `${now.name} 第 ${i} 点挪了 ${far}，在 ${y}`)
+      // 挪过的都记着是照哪几个顶点补的，灯塔画室给头发另算明暗时要用。
+      const from = now.geometry.userData.filled.get(i)
+      assert.ok(from ? abs(from.reduce((sum, [, w]) => sum + w, 0) - 1) < 1e-9 : far === 0, `${now.name} 第 ${i} 点`)
     }
   }
   // 额头上从上往下划一道，最鼓的那一处比它上下两边高出多少。

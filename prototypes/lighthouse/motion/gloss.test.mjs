@@ -59,12 +59,15 @@ test('屋里和桌面挂件的头发、鳍耳、鞋是同一份颜料，括号�
 
 test('一绺一绺的鼓和缝从网格上量得出来，法线往两边多拧一点',()=>{
   // 一片起伏的布，每半格一道鼓，鼓起来的地方 z 高。
-  const wave=.02,step=Math.PI*2/.5,sheet=new T.PlaneGeometry(2,1,40,20),{position,normal}=sheet.attributes
-  for(let i=0;i<position.count;i++){
-    const x=position.getX(i),up=new T.Vector3(wave*step*Math.sin(step*x),0,1).normalize()
-    position.setZ(i,wave*Math.cos(step*x));normal.setXYZ(i,up.x,up.y,up.z)
+  const wave=.02,step=Math.PI*2/.5,wavy=()=>{
+    const sheet=new T.PlaneGeometry(2,1,40,20),{position,normal}=sheet.attributes
+    for(let i=0;i<position.count;i++){
+      const x=position.getX(i),up=new T.Vector3(wave*step*Math.sin(step*x),0,1).normalize()
+      position.setZ(i,wave*Math.cos(step*x));normal.setXYZ(i,up.x,up.y,up.z)
+    }
+    return sheet
   }
-  const before=normal.clone()
+  const sheet=wavy(),{position,normal:before}=sheet.attributes
   carve(sheet)
   const {cleft,normal:after}=sheet.attributes
   let steeper=0,slopes=0
@@ -78,15 +81,14 @@ test('一绺一绺的鼓和缝从网格上量得出来，法线往两边多拧�
     if(Math.abs(phase)<.35){slopes++;steeper+=after.getX(i)/before.getX(i)>1.1}
   }
   assert.ok(slopes>20&&steeper===slopes,`${steeper}/${slopes}`)
-  // 原来的眉毛压平以后，头发上贴着几条窄片，整条都是边。它们也跟着底下那一绺鼓着，照样量得出来，不然就比旁边深一块。
-  const strip=new T.PlaneGeometry(.36,.04,12,1),lock=.25
-  for(let i=0;i<strip.attributes.position.count;i++){
-    const turn=strip.attributes.position.getX(i)/lock,up=[Math.sin(turn),0,Math.cos(turn)]
-    strip.attributes.position.setXYZ(i,lock*up[0],strip.attributes.position.getY(i),lock*up[2])
-    strip.attributes.normal.setXYZ(i,...up)
-  }
-  carve(strip)
-  assert.ok(strip.attributes.cleft.array.every(v=>v<-.1),strip.attributes.cleft.array.join(' '))
+  // 原来的眉毛抹平以后，头发上贴着些碎片，自己量不准。照补它的那几个顶点来，补它的也是抹平过的，照样接得上。
+  const torn=wavy(),n=position.count,crest=10*41+20,all=torn.attributes
+  torn.setAttribute('position',new T.Float32BufferAttribute([...all.position.array,0,.04,.05,.04,-.04,.05,-.04,-.04,.05],3))
+  torn.setAttribute('normal',new T.Float32BufferAttribute([...all.normal.array,0,0,1,0,0,1,0,0,1],3))
+  torn.setIndex([...torn.index.array,n,n+2,n+1])
+  torn.userData.filled=new Map([[n,[[n+1,.6],[crest,.4]]],[n+1,[[n+2,.6],[crest,.4]]],[n+2,[[n+1,.6],[crest,.4]]]])
+  carve(torn)
+  for(let i=n;i<n+3;i++)assert.ok(Math.abs(torn.attributes.cleft.getX(i)-torn.attributes.cleft.getX(crest))<.02,'碎片上 '+torn.attributes.cleft.getX(i))
   const flat=new T.PlaneGeometry(1,1,20,20)
   carve(flat)
   assert.ok(flat.attributes.cleft.array.every(v=>Math.abs(v)<1e-6)&&flat.attributes.normal.array.every((v,i)=>Math.abs(v-(i%3===2))<1e-6))

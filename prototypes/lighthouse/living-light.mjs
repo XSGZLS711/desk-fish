@@ -46,7 +46,8 @@ const paints={
     vec3 lamp=mix(vec3(1.),clamp(glossOver/max(1e-4,luminance(glossOver)),.4,1.7),.45*min(1.,1.5*over));
     ink+=below*(2.6*dye+vec3(.010,.008,.040))*mix(vec3(1.),lamp,.4)+over*(.8*dye+vec3(.205,.158,.40))*lamp;
     // 从背后擦过来的光，弱的地方是紫的，强的地方才是天色。照原样的橙黄会和蓝头发混成灰褐。每一绺的边上都有，要淡，不然像勾了一道亮线。
-    float graze=1.-saturate(abs(dot(roomNormal,actorView)));
+    // 头顶和刘海照整个头的弧来找边。照网格的朝向找，两片刘海的接缝也算边，她一转身就冒出一条白印。
+    float graze=1.-saturate(abs(dot(sleek,geometryViewDir)));
     float edge=(.66*pow(graze,2.2)*smoothstep(.40,.95,toBay)*(.25+inBay)+.066*luminance(glossEdge)*pow(graze,1.6))*mix(.25,1.,rise)*mix(.3,1.,still)*(1.+strand.w);
     vec3 sun=fromBay/max(fromBay.r,max(fromBay.g,fromBay.b));
     ink=ink*mix(vec3(1.),hue,.12)*dot(dayMix,vec3(1.,.80,.88));

@@ -54,7 +54,7 @@ export function carve(geometry){
     if(round===CLEAN)clean=flat
   }
   // 抹平以后挪开多少：高低沿着法线量，法线照挪开的反方向多拧一点。前三个数是新的法线，第四个是缝。
-  // 边上少一半邻居，朝向量不准，用抹平了的。鼓和缝照量：原来的眉毛压平以后是几条窄片，整条都算边，不量就比旁边深一块。
+  // 边上少一半邻居，朝向量不准，用抹平了的。
   const up=new T.Vector3(),off=new T.Vector3(),gone=k=>off.set(flat[k]-clean[k],flat[k+1]-clean[k+1],flat[k+2]-clean[k+2])
   let shape=new Float32Array(4*seen.size)
   for(let at=0;at<seen.size;at++){
@@ -72,6 +72,13 @@ export function carve(geometry){
     cleft[i]=deep[own[i]]
     up.fromArray(shape,4*own[i]).normalize()
     round.setXYZ(i,up.x,up.y,up.z)
+  }
+  // 原来的眉毛抹平以后（desktop3d/unbrow.mjs）留下些碎片，自己量不准，比旁边深一块。缝和朝向照补它的那几个顶点来，那几个多半也是抹平过的，要多走几遍才和旁边接得上。
+  for(let again=0;again<8;again++)for(const [i,from] of geometry.userData.filled??[]){
+    const mix=get=>from.reduce((sum,[at,w])=>sum+w*get(at),0)
+    up.set(mix(at=>round.getX(at)),mix(at=>round.getY(at)),mix(at=>round.getZ(at))).normalize()
+    round.setXYZ(i,up.x,up.y,up.z)
+    cleft[i]=mix(at=>cleft[at])
   }
   geometry.setAttribute('cleft',new T.BufferAttribute(cleft,1))
   geometry.setAttribute('normal',round)
