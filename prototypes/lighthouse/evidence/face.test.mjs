@@ -69,6 +69,9 @@ test('右脸颊上鬓角底下的豁口补上了，从外面哪个方向看都�
   console.log('往右脸颊看了',views.length,'个方向，原来看得穿的',was,'补上以后',holes())
   assert.ok(was>20)
   assert.equal(holes(),0)
+  // 头发的影子也落在补的皮肤上，不然比旁边的脸亮，边上露出一道印子。
+  const added=pick(scene,/^右脸颊/)
+  assert.ok(added.receiveShadow&&added.castShadow)
   // 发际画在皮肤上。从她右边正侧面看过去，往上往下四毫米都还是皮肤，补的那块参差的边露不出来。
   const skin=solid(/^09__|^右脸颊/),sideways=new T.Vector3(1,0,0)
   for(let z=.62;z<.86;z+=.02)for(const over of [-.02,.02]){
