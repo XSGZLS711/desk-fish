@@ -132,9 +132,10 @@ export async function survey30(which){
   she.to(6.5)
   if(which==='enter'||which==='view'){do she.to(she.time+1/RATE);while(take()<visit.enter+(which==='view'?1.2:4.3))}
   if(which==='leave'){
+    // 推被子比躺下时早一点。
     const go=whole(bedVisit)+.93
-    she.to(go+1.4,go)
-    do{she.to(she.time+1/RATE,go);const {clock}=she.cover;frames.push(survey(she,lifted(clock)));clocks.push(clock)}while(clocks.at(-1)>4.7)
+    she.to(go+bedVisit.leave,go)
+    do{she.to(she.time+1/RATE,go);const {clock}=she.cover;frames.push(survey(she,lifted(clock-.48)));clocks.push(clock)}while(clocks.at(-1)>4.7)
     frames.reverse();clocks.reverse()
   }
   return {step,x0,z0,nx,nz,frames,clocks}

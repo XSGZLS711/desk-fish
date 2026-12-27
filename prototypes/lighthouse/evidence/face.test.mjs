@@ -11,6 +11,7 @@ const {createSocial}=await import('@desk/room3d/social.mjs')
 const {aside}=await import('@desk/desktop3d/gaze.mjs')
 const {fitFace}=await import('../portrait/face.mjs')
 const {paint}=await import('../living-light.mjs')
+const {bedVisit}=await import('../motion/life/bed.mjs')
 const {hairline}=await import('../portrait/cheek.mjs')
 const {abs,cos,hypot,max,min,sin}=Math,hz=60
 const pick=(root,pattern)=>{let found;root.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))found=o});return found}
@@ -276,8 +277,8 @@ test('上床打哈欠时眼睛闭紧，睡着了抿着嘴笑，眼珠不动。�
   assert.ok(asleep.every(f=>f.shutL>.98&&f.shutR>.98&&abs(f.lookX)<.1&&abs(f.lookY)<.1)&&most(asleep,'cat')>4)
   her.order.gesture.until=her.time
   her.order.target={x:0,z:.2}
-  const woken=her.time,wake=her.run(9)
-  assert.ok(during(wake,woken+.65,woken+.85).every(f=>f.shutL>.95&&f.shutR<.75),'没有先睁一只眼')
+  const woken=her.time,wake=her.run(9),{leave}=bedVisit
+  assert.ok(during(wake,woken+.44*leave,woken+.57*leave).every(f=>f.shutL>.95&&f.shutR<.75),'没有先睁一只眼')
   assert.ok(during(wake,woken+1.3,woken+2).some(f=>f.shutL<.15&&f.shutR<.15),'另一只眼没有跟着睁开')
   smooth([...frames,...asleep,...wake],'床上')
 })

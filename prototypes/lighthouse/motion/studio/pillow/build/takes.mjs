@@ -7,7 +7,7 @@ const {min,max,round,floor,hypot}=Math
 const smooth=(x,a,b)=>{const u=min(1,max(0,(x-a)/(b-a)));return u*u*(3-2*u)}
 export const FPS=30
 /** 从第几秒算到第几秒。上床的两趟从头碰到枕头以前起，起床算到枕头鼓回来为止。 */
-export const spans={enter:[9.4,46/3],view:[7.6,13.6],leave:[2.2,9.6],...Object.fromEntries(turns.map(name=>[name,[0,passes[name].long+SETTLE]]))}
+export const spans={enter:[9.4,46/3],view:[7.6,13.6],leave:[1.6,9.8],...Object.fromEntries(turns.map(name=>[name,[0,passes[name].long+SETTLE]]))}
 // 高低图量哪一片，只看 HIGH 米以下的，枕头够不着更高的地方。
 const plot={x:1.40,z:-.74,step:.01,columns:96,rows:86},HIGH=.62
 // 头枕着时还会轻轻地动，窝比头大一圈。

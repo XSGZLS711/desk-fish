@@ -6,6 +6,9 @@ import {outline,touch} from '@desk/hands/touch.mjs'
 const SPAN=5,PAST=[9,10,11,12,13]
 // 指尖有这么多成在被面上，才算整只手搭着。再少就是被边正从手指底下抽走，按几成收着调，不然最后那一下手会一沉。
 const FULL=.4
+// 陷进去了就抬到贴着，一遍最多抬 LIFT；悬着的只在离得很近时往下贴一贴，过了 NEAR 就由它去，不然手一抬走，会先被拽在被面上再弹起来。
+const LIFT=.012,NEAR=.005
+const settle=up=>up>0?Math.min(LIFT,up):up*Math.exp(-((up/NEAR)**2))
 /** near 是手搭在竖着第几成。 */
 export function restOnFold(rig,s,amount,near,adjust){
  if(!amount)return
@@ -41,7 +44,7 @@ export function restOnFold(rig,s,amount,near,adjust){
      under(a[i],a[i+1],b[i]);under(b[i+1],a[i+1],b[i])
    }
    if(!Number.isFinite(gap))return
-   const share=Math.min(1,over.reduce((sum,x)=>sum+x,0)/(FULL*n)),correction=amount*share*Math.max(-.012,Math.min(.012,.0022-gap))
+   const share=Math.min(1,over.reduce((sum,x)=>sum+x,0)/(FULL*n)),correction=amount*share*settle(.0022-gap)
    if(Math.abs(correction)<.00015)break
    adjust(correction)
  }

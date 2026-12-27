@@ -6,7 +6,7 @@ import {layout} from '../../layout.mjs'
 import {phase} from '@desk/room3d/actor/steps.mjs'
 import {swingOf} from '../gait.mjs'
 import {grips} from '@desk/hands/grips.mjs'
-import {place} from '@desk/hands/rig.mjs'
+import {aim,place} from '@desk/hands/rig.mjs'
 const V=(...a)=>new Vector3(...a)
 const Q=()=>new Quaternion()
 const joint=(rig,name)=>rig.bones[name]
@@ -114,6 +114,20 @@ export function pointElbow(rig,side,toward,weight=1){
  upper.quaternion.copy(upper.parent.getWorldQuaternion(Q()).invert().multiply(world))
  hand.quaternion.copy(fore.getWorldQuaternion(Q()).invert().multiply(keep))
  alignPalm(rig,side,1,.36,.93)
+}
+/**
+ * 手腕、手掌、肘尖就地往一个地方挪 k 这么多。at 是手腕去哪，fingers、face、to 是指尖、掌心、肘尖朝屋里的哪边。
+ * elbow 是 {to 肘尖朝哪, k 听几成}，留给后面的 pointElbow。
+ */
+export function putHand(rig,side,k,{at,fingers,face,to},wrist,palm,elbow){
+ const n=side==='L'?1:-1
+ fingers.normalize();to.normalize()
+ face.addScaledVector(fingers,-face.dot(fingers)).normalize()
+ wrist.lerp(at,k)
+ // aim 按左手的写法收，右手左右对调。
+ palm.slerp(aim(side,[n*fingers.x,fingers.y,fingers.z],[n*face.x,face.y,face.z]).premultiply(rig.root.quaternion.clone().invert()),k)
+ // 原来没有指着哪边的，直接照新的方向指，只慢慢加劲。要是从用不着的旧方向转过来，正好反着时胳膊会猛地翻一下。
+ elbow.to=elbow.to.clone().normalize().lerp(to,k/(k+elbow.k*(1-k)));elbow.k=Math.max(elbow.k,k)
 }
 export function easeBend(rig,side,limit,weight){
  if(!weight)return

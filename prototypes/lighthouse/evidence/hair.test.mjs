@@ -217,7 +217,8 @@ for(const [name,{start,seconds,clock=frames(0,seconds),input,furniture,settled,l
     abed?`一帧里翻面的 ‰ 最多 ${(flashed*1000).toFixed(1)}，头顶离开头 ${(lifted*1000).toFixed(1)} mm，露在上面的 ${(least*100).toFixed(0)}%，伸出床沿 ${(fallen*1000).toFixed(0)} mm`:'')
   assert.ok(peak<3&&quick<.01,'头发弹了一下')
   assert.ok(flashed<.012,'头发闪了一下')
-  assert.ok(pierced<.01,'头发从手臂里穿过')
+  // 以前躺下时有几绺一直从小臂中间穿着，量出来是千分之九点六。
+  assert.ok(pierced<.007,'头发从手臂里穿过')
   assert.ok(worn<.005,'坐稳以后头发切进了衣服、手臂或者脖子')
   assert.ok(lifted<.005,'头顶的头发离开了头')
   assert.ok(least>.9,'躺稳以后头发陷进了枕头和床单')

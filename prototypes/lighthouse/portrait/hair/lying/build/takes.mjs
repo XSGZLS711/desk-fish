@@ -81,19 +81,19 @@ async function sit(which,scene,last){
 
 // —— 起床 ——
 // 从醒神算起。STOOD 是站起来了，头发离了床。
-export const STOOD=9.4
+export const STOOD=9.9
 async function leave(){
-  const scene=await record('leave',0,STOOD+.1,[3.2,STOOD],fit),s=dress(scene,0)
+  const scene=await record('leave',0,STOOD+.1,[2.8,STOOD],fit),s=dress(scene,0)
   s.rest(0)
   const frames=[s.record()]
   for(let k=1;k<=STOOD*RATE+1e-6;k++){
-    const t=k/RATE,near=smooth(t,2.9,3.4),up=smooth(t,3.5,4.4)
-    s.g=1-smooth(t,2.7,3.9);s.bed=scene.bed(t);s.fold=t>TIDY?scene.fold:null
-    s.limbs=[...(near>.01&&up<.99?[{a:[1.893,.345,.134],b:scene.nape(t),r:.12,k:.5*near*(1-up)}]:[]),...limbs(scene,t,up,up,up*(1-smooth(t,8.4,9.05)))]
+    const t=k/RATE,near=smooth(t,2.3,2.9),up=smooth(t,3.1,4.0)
+    s.g=1-smooth(t,2.1,3.5);s.bed=scene.bed(t);s.fold=t>TIDY?scene.fold:null
+    s.limbs=[...(near>.01&&up<.99?[{a:[1.893,.345,.134],b:scene.nape(t),r:.12,k:.5*near*(1-up)}]:[]),...limbs(scene,t,up,up,up*(1-smooth(t,8.9,9.55)))]
     const pull=60+(HOLD.pull-60)*up
     s.advance(scene.head(t),{target:up?loosely(scene,t):null,toward:up*HOLD.toward,pull,drag:5+(HOLD.drag-5)*up,most:1.5+(HOLD.most-1.5)*up})
     // 头一离开枕头，里层就松开，还多松一点，把后脑勺靠下盖住，不然露出头皮。
-    if(k%2===0)frames.push(s.record({snug:1-1.2*smooth(t,2.8,3.1)}))
+    if(k%2===0)frames.push(s.record({snug:1-1.2*smooth(t,2.2,2.5)}))
   }
   return {from:0,frames:calm(frames)}
 }

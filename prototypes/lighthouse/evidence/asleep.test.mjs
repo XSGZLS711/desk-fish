@@ -198,7 +198,8 @@ test('仰着时手平平地搭在被面上，侧着时两手塞在被窝里，�
   const say=(name,x)=>name+(x.length?' '+x.map(mm).join('/'):' 盖着 '+(100*x.hidden).toFixed(0)+'% 离布 '+mm(x.low))
   // 身子贴着床单：最近的地方不陷进去、也不悬着，两成的地方离床单不到三厘米。
   const lying=(label,parts)=>{for(const [name,[low,fifth]] of Object.entries(parts))assert.ok(low>-.012&&low<.012&&fifth<.03,label+name+'没有贴着床单 '+mm(low)+'/'+mm(fifth))}
-  see(asleep+3)
+  // 被子拉好以后，右手到第 3.6 秒才从被头上挪过来放下。
+  see(asleep+4.5)
   const resting=hand('R',quilt),fingers=['Index','Middle','Ring','Little','Thumb'].map(f=>limb(/^30__/,new RegExp('^'+f+'0[23]R$'),quilt).low)
   console.log('仰着',say('右手',resting),'每根手指离被面 mm',fingers.map(mm).join(' '),'侧过去',her.spin().toFixed(2))
   assert.ok(resting.hidden<.02,'右手不在被子外面')

@@ -26,20 +26,21 @@ function moment(name,t){
   return b.map((y,k)=>y+.5*f*(c[k]-a[k]+f*(2*a[k]-5*y+4*c[k]-d[k]+f*(3*(y-c[k])+d[k]-a[k]))))
 }
 const blend=(a,b,w)=>w?a.map((x,k)=>x+w*(b[k]-x)):a
-// 松手后被头自己落下去很快，倒着放就成了被子蹦进手里。起身时改成手捏着它慢慢提起来，提到 lifted 这一刻的样子再往下推。
-const lifted=7.68
-const raised=t=>t>lifted?blend(moment('leave',lifted),settled,smooth(t,lifted,8.30)):moment('leave',t)
+// 起身从盖稳的样子接过来，身子刚抬起来的那一会儿慢慢换过去。
+const risen=7.70
+const raised=t=>t>risen?blend(moment('leave',t),settled,smooth(t,risen,8.30)):moment('leave',t)
 /**
- * cover 里 clock 是躺下动作的第几秒，from 是起身以前停在第几秒，after 是动作停下以后又过了几秒，out 是起身占几成，view 是躺着看平板。
+ * cover 里 clock 是躺下动作的第几秒，from 是起身以前停在第几秒，after 是动作停下以后又过了几秒，out 是起身占几成，view 是躺着看平板，
+ * back 是看平板起身时，身子和往后靠的第几秒靠得一样多。
  * pass 是睡着以后翻的哪一趟，t 是翻了几秒，没翻过时是 0。只给 weight 时按盖上几成估。
  */
-function amounts({weight=0,clock=takes.enter[2]+weight*(end-takes.enter[2]),from=clock,after=0,out=0,view=0,pass=0,t:rolled=0}){
+function amounts({weight=0,clock=takes.enter[2]+weight*(end-takes.enter[2]),from=clock,after=0,out=0,view=0,back=0,pass=0,t:rolled=0}){
   if(pass)return moment(rolls[pass-1],rolled)
-  // 看平板时只拉到腰，有自己的一趟。起身时先从那儿接到推开被子的样子。
-  const watch=view*(1-out*(1-smooth(clock,6.92,7.70)))
-  if(watch===1)return moment('view',from+after)
-  const now=blend(moment('enter',from+after),out?raised(clock):[],out)
-  return blend(now,watch?moment('view',from+after):[],watch)
+  // 看平板时只拉到腰，有自己的一趟。起身时身子坐起来多少，被子就倒回那一趟的哪一刻，被头滑到腿上再换成推被子的那一趟。
+  const watch=view*(1-out*(1-smooth(clock,7.10,7.70)))
+  const lain=watch?blend(moment('view',from+after),back?moment('view',back):[],back?out*(1-smooth(clock,7.90,8.32)):0):[]
+  if(watch===1)return lain
+  return blend(blend(moment('enter',from+after),out?raised(clock):[],out),lain,watch)
 }
 const shape=now=>{
   const n=3*count,x=drawn.slice(0,n)
@@ -55,7 +56,7 @@ const heave=[[swell(settled,1.89)],...rolls.map(name=>[shot(name,0),shot(name,In
 /** 中面上每个点的位置，屋里的坐标。i 从被头数起，j 从靠墙那边数起，挨着排。 */
 let kept=[]
 export function quiltSheet(cover={}){
-  const {weight=0,clock=-1,from=clock,after=0,out=0,view=0,pass=0,t=0,breath=0}=cover,key=[weight,clock,from,after,out,view,pass,t,breath]
+  const {weight=0,clock=-1,from=clock,after=0,out=0,view=0,back=0,pass=0,t=0,breath=0}=cover,key=[weight,clock,from,after,out,view,back,pass,t,breath]
   const found=kept.find(k=>k.key.every((v,i)=>v===key[i]))
   if(found)return found.x
   const x=shape(amounts(cover))

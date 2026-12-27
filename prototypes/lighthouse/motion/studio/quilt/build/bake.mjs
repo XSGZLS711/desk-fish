@@ -29,8 +29,8 @@ if(!isMainThread){
   }
   const {enter,leave,view,...turns}=Object.fromEntries(await Promise.all(Object.entries(done).map(async([k,p])=>[k,await p])))
   enter.shots[0]=leave.shots[0]=view.shots[0]=tidy
-  // 起身从提到胸口上面那一刻推起，再往后用不着。
-  const takes={enter:enter.shots,leave:leave.shots.slice(0,Math.round((pulls.leave[0].release-begins.leave)/EVERY)+1),view:view.shots,...Object.fromEntries(Object.entries(turns).map(([k,r])=>[k,r.shots]))}
+  // 起身从被头还在胸口那一刻滑起，再往后用不着。
+  const takes={enter:enter.shots,leave:leave.shots.slice(0,Math.round((pulls.leave.at(-1).release-begins.leave)/EVERY)+1),view:view.shots,...Object.fromEntries(Object.entries(turns).map(([k,r])=>[k,r.shots]))}
   // 叠好的、盖稳的、每一趟头尾停着的，要看很久。
   const report=squeeze({cols,rows,size,begins,end:END,every:EVERY,takes,still:(name,i,n)=>i===0||name!=='leave'&&i===n-1})
   writeFileSync(process.argv[2]??new URL('../shape.mjs',import.meta.url),report.text)
