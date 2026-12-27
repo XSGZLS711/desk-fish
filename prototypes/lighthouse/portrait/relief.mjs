@@ -54,16 +54,14 @@ export function carve(geometry){
     if(round===CLEAN)clean=flat
   }
   // 抹平以后挪开多少：高低沿着法线量，法线照挪开的反方向多拧一点。前三个数是新的法线，第四个是缝。
-  // 边上少一半邻居，量不准，不算鼓也不算缝，朝向用抹平了的。
+  // 边上少一半邻居，朝向量不准，用抹平了的。鼓和缝照量：原来的眉毛压平以后是几条窄片，整条都算边，不量就比旁边深一块。
   const up=new T.Vector3(),off=new T.Vector3(),gone=k=>off.set(flat[k]-clean[k],flat[k+1]-clean[k+1],flat[k+2]-clean[k+2])
   let shape=new Float32Array(4*seen.size)
   for(let at=0;at<seen.size;at++){
     const edge=onRim.has(at)
     up.fromArray(edge?flat:clean,6*at+3).normalize()
-    if(!edge){
-      shape[4*at+3]=T.MathUtils.clamp(gone(6*at).dot(up)/DEEP,-1,1)
-      up.addScaledVector(gone(6*at+3),-TWIST).normalize()
-    }
+    shape[4*at+3]=T.MathUtils.clamp(gone(6*at).dot(up)/DEEP,-1,1)
+    if(!edge)up.addScaledVector(gone(6*at+3),-TWIST).normalize()
     up.toArray(shape,4*at)
   }
   for(let round=0;round<RIM;round++)shape=blur(shape,4,rim)
