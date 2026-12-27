@@ -53,25 +53,28 @@ const compile = mesh => {
 const reserved = /^(active|asm|cast|class|common|double|enum|extern|external|filter|fixed|flat|goto|half|inline|input|interface|long|namespace|output|packed|partition|patch|public|resource|sample|shared|short|sizeof|static|template|this|typedef|union|unsigned|using|volatile)$/
 
 test('眉眼和嘴接在原来那张脸的着色程序后面：用到的量都给了，每个只声明一次，括号配得上。原来那份改了就报错提醒', () => {
-  const { root, skin, iris } = head()
-  paintPortrait(root)
-  const keys = [skin, iris].map(({ material }) => material.customProgramCacheKey())
-  liven(root)
-  const extra = [compile(skin), compile(iris)].map(({ uniforms, vertexShader, fragmentShader }, i) => {
-    const declared = [vertexShader, fragmentShader].flatMap(text => {
-      const names = [...text.matchAll(/^\s*uniform (?:float|vec[234]|sampler2D) (\w+);/gm)].map(([, name]) => name).filter(name => !(name in ShaderLib.basic.uniforms))
-      assert.equal(new Set(names).size, names.length)
-      for (const pair of ['()', '{}']) assert.equal(text.split(pair[0]).length, text.split(pair[1]).length, pair)
-      for (const [, name] of text.matchAll(/\b(?:float|int|bool|vec[234]|mat[34]) (\w+)/g)) assert.ok(!reserved.test(name), `${name} 不能拿来起名`)
-      return names
+  // 桌面上不给灯，脸的颜色在这里上好。画室给了灯，脸上多出跟着灯走的影子。
+  for (const lamp of [undefined, new Vector3(0, 1, 1)]) {
+    const { root, skin, iris } = head()
+    paintPortrait(root)
+    const keys = [skin, iris].map(({ material }) => material.customProgramCacheKey())
+    liven(root, undefined, lamp)
+    const extra = [compile(skin), compile(iris)].map(({ uniforms, vertexShader, fragmentShader }, i) => {
+      const declared = [vertexShader, fragmentShader].flatMap(text => {
+        const names = [...text.matchAll(/^\s*uniform (?:float|vec[234]|sampler2D) (\w+);/gm)].map(([, name]) => name).filter(name => !(name in ShaderLib.basic.uniforms))
+        assert.equal(new Set(names).size, names.length)
+        for (const pair of ['()', '{}']) assert.equal(text.split(pair[0]).length, text.split(pair[1]).length, pair)
+        for (const [, name] of text.matchAll(/\b(?:float|int|bool|vec[234]|mat[34]) (\w+)/g)) assert.ok(!reserved.test(name), `${name} 不能拿来起名`)
+        return names
+      })
+      for (const name of declared) assert.ok(uniforms[name]?.value !== undefined, name)
+      // 程序是按这个名字缓存的，和原来那份重名就会用错。
+      assert.ok(!keys.includes([skin, iris][i].material.customProgramCacheKey()))
+      return declared
     })
-    for (const name of declared) assert.ok(uniforms[name]?.value !== undefined, name)
-    // 程序是按这个名字缓存的，和原来那份重名就会用错。
-    assert.ok(!keys.includes([skin, iris][i].material.customProgramCacheKey()))
-    return declared
-  })
-  for (const name of ['lipSize', 'fringe', 'lamp']) assert.ok(extra[0].includes(name), name)
-  assert.ok(extra[1].includes('look'))
+    assert.ok(extra[0].includes('lipSize') && extra[1].includes('look'))
+    for (const name of ['fringe', 'lamp']) assert.equal(extra[0].includes(name), Boolean(lamp), name)
+  }
   const other = head()
   liven(other.root)
   for (const mesh of [other.skin, other.iris]) assert.throws(() => compile(mesh), /接不上/)

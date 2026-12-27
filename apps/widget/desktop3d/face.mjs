@@ -3,7 +3,7 @@
 // 单位和 portrait.mjs 一样：x 从鼻梁起，y 从头顶往下，200 个单位是模型里的 1。挂件上 5 个单位约合 1 个像素。
 import {
   BufferGeometry, CustomBlending, DoubleSide, Float32BufferAttribute, Mesh, OneFactor, OneMinusSrcAlphaFactor,
-  ShaderMaterial, SrcAlphaFactor, Vector2, Vector3, Vector4, ZeroFactor,
+  ShaderMaterial, SrcAlphaFactor, Vector2, Vector4, ZeroFactor,
 } from '../spike3d/vendor/three.module.js'
 import { fringeMap, sculpt, underLid } from './facelight.mjs'
 import { browLine, mouth, plain, swap, withMouth } from './features.mjs'
@@ -14,11 +14,15 @@ const { max, min, hypot } = Math
 const mix = (a, b, k) => a + (b - a) * k
 const clamp = (x, a, b) => min(b, max(a, x))
 
-// 桌面上的窗光从左上方来，和 lighting.mjs 的主光同一个方向，到处一样亮。
-const daylight = new Vector3(-3.15, 6.95, 6.54)
+// 刘海底下、两鬓和下巴收一点珊瑚色，脸颊添一点红，脸中间照旧干净。画室里的明暗跟着屋里的光走，由那边另算。
 const shaded = /* glsl */ `
-  vec3 dye = pow((pigment + .055) / 1.055, vec3(2.4));
-  outgoingLight = faceInk(dye, faceLight(portrait, 1.)) * mix(vec3(1.), ${toSkin(255, 228, 216)}, smoothstep(.10, .55, luminance(dye)));
+  outgoingLight = pow((pigment + .055) / 1.055, vec3(2.4));
+  outgoingLight *= mix(vec3(1.), ${toSkin(255, 228, 216)}, smoothstep(.10, .55, luminance(outgoingLight)));
+  vec2 at = vec2(abs(portrait.x), portrait.y);
+  float bangs = (1. - smoothstep(486.,560.,at.y)) * (.80 + .20 * smoothstep(20.,140.,at.x));
+  float hollow = min(1., .62 * bangs + .50 * smoothstep(622.,684.,at.y) + .42 * smoothstep(96.,176.,at.x));
+  outgoingLight *= mix(vec3(1.), vec3(.88,.74,.735), .85 * hollow);
+  outgoingLight *= mix(vec3(1.), vec3(1.,.83,.81), .42 * spot(at - vec2(98.,590.), vec2(60.,30.)));
 `
 
 // 眉毛是贴着额头的两小片，照原画透过刘海看得见。往镜头这边挪一点再比远近，挡得住头发，挡不住举到脸前的手。
@@ -89,11 +93,11 @@ function browPatch(material) {
 }
 
 // 在 paintPortrait 之后、第一次绘制之前调用。返回的函数排在 pose 之后，每画一张调一次。
-// lamp 是照到她脸上的灯在哪个方向，画室每帧自己改。给了它，脸上的颜色也由画室照屋里的光来定，这里不上。
+// lamp 是照到她脸上的灯在哪个方向，只有画室给，每帧自己改。给了它，脸上的影子照 facelight.mjs 来，颜色由画室照屋里的光来定。
 export function liven(root, bones, lamp) {
   const value = {
     lipSize: { value: new Vector4(24, 8, 0, 0) }, lipShape: { value: new Vector4() }, lipMore: { value: new Vector2() },
-    flush: { value: 0 }, look: { value: new Vector2() }, pupil: { value: 1 }, shine: { value: 1 }, lamp: { value: lamp ?? daylight },
+    flush: { value: 0 }, look: { value: new Vector2() }, pupil: { value: 1 }, shine: { value: 1 },
   }
   const brows = { value: new Vector4() }, shown = { value: 1 }
   let skin, iris, head
@@ -105,9 +109,11 @@ export function liven(root, bones, lamp) {
     if (/^36__/.test(mesh.name)) iris = mesh.material
     if (mesh.morphTargetDictionary && '闭眼' in mesh.morphTargetDictionary) lids.push([mesh, mesh.name.includes('左')])
   })
-  // 挂在材质上，收起窗口时一起回收。
-  skin.fringe = fringeMap(bangs)
-  value.fringe = { value: skin.fringe }
+  if (lamp) {
+    // 挂在材质上，收起窗口时一起回收。
+    skin.fringe = fringeMap(bangs)
+    Object.assign(value, { lamp: { value: lamp }, fringe: { value: skin.fringe } })
+  }
   const extend = (material, edit, more) => {
     const before = material.onBeforeCompile
     const key = material.customProgramCacheKey()
@@ -120,9 +126,10 @@ export function liven(root, bones, lamp) {
       more?.(shader)
     }
   }
-  extend(skin, text => lamp ? withMouth(text) : swap(withMouth(text), 'outgoingLight = pow((pigment + .055) / 1.055, vec3(2.4));', shaded), sculpt)
+  if (lamp) extend(skin, withMouth, sculpt)
+  else extend(skin, text => swap(withMouth(text), 'outgoingLight = pow((pigment + .055) / 1.055, vec3(2.4));', shaded))
   extend(iris, text => {
-    text = swap(underLid(text), '  vec3 eye() {', '  uniform vec2 look;\n  uniform float pupil;\n  uniform float shine;\n  vec3 eye() {')
+    text = swap(lamp ? underLid(text) : text, '  vec3 eye() {', '  uniform vec2 look;\n  uniform float pupil;\n  uniform float shine;\n  vec3 eye() {')
     text = swap(text, '+ gaze, 543.6 + 6.9 * reading - 2.5 * notice);', '+ gaze + look.x, 543.6 + 6.9 * reading - 2.5 * notice + look.y);')
     text = swap(text, 'oval(p-vec2(0.,-.6),vec2(16.,16.7))', 'oval(p-vec2(0.,-.6),vec2(16.,16.7) * pupil)')
     // 眼里的反光是窗户照进来的，眼珠转过去时它留在后面一点。

@@ -75,7 +75,7 @@ const paints={
     vec3 ink=vec3(1.,.70,.59)*skinRamp(smoothstep(.06,1.45,lit)*mix(.05,.64,smoothstep(.32,.82,collarHeight)));
     outgoingLight=ink*${onSkin}+glow;
     outgoingLight*=${settled('outgoingLight','.62')};`],
-  // 影子落在哪、暗到几成和桌面挂件同一套，见 desktop3d/facelight.mjs。屋里的光一起算进去，灯在哪边由 portrait/lamp.mjs 找。
+  // 影子落在哪、暗到几成见 desktop3d/facelight.mjs。屋里的光一起算进去，灯在哪边由 portrait/lamp.mjs 找。
   // 脸的网格到太阳穴那里边是碎的，画一条顺的发际，往后都算头发底下。
   // 右脸颊补过皮肤（portrait/cheek.mjs），发际从耳朵前面斜着往上到太阳穴，鬓角甩开时看到的还是脸。
   face:[marks.line,`${room}

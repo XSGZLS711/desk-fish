@@ -1,4 +1,4 @@
-// 脸上的明暗，桌面挂件和灯塔画室用同一份。
+// 灯塔画室里她脸上的明暗。桌面挂件也试过这一份，用户嫌肤色太重，退回了 face.mjs 里平涂的那一版。
 // 脸的网格是一粒一粒的碎面，照着它打光，眼角和鼻翼会脏，所以脸原来是平涂的，看着像一张纸。
 // 这里照动画的画法来：把脸当成一颗圆球，眼窝、鼻子、脸颊、嘴唇底下各垫一点起伏，朝着灯的亮，背着灯的暗。
 // 刘海的影子照刘海自己的轮廓，往灯的对面落，做法见 https://github.com/NoiRC256/URPSimpleGenshinShaders 。
@@ -76,7 +76,7 @@ const shading = /* glsl */ `
     return normalize(ball / ball.z + vec3(-k.x, k.y, 0.));
   }
   float hairOver(vec2 at) { return texture2D(fringe, (at - vec2(${LEFT}., ${TOP}.)) / vec2(${CELL * COLS}., ${CELL * ROWS}.)).x; }
-  // 这一点受光几成。lit 是照到这里的光有几成亮，桌面上的光到处一样，是 1。
+  // 这一点受光几成。lit 是照到这里的光有几成亮。
   float faceLight(vec3 spotAt, float lit) {
     vec2 at = spotAt.xy;
     float u = abs(at.x);

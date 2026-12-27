@@ -98,7 +98,7 @@
 
 没人理她时，歇着的几秒里也会看看你、想点事情，脸上有小表情。手上有事时只有鳍耳、呆毛和发梢跟着晃，摸她的头和点一下一样，抬眼看看你再接着做。陪着你的时候不来待机小动作。
 
-`attention.mjs` 决定看哪儿、现在是哪一种反应，`gaze.mjs` 管眼睛和头怎么转过去，`body.mjs` 管身子怎么跟，`express.mjs` 把现成的表情翻到她脸上，`face.mjs` 画眉毛、嘴、眼珠和左右分开的眼皮，其中嘴和眉毛的画法在 `features.mjs`，脸上的影子在 `facelight.mjs`。`express.mjs`、`face.mjs`、`features.mjs` 和 `facelight.mjs` 灯塔画室也在用（[房间里的表情](../../../docs/jiujiu-room3d.md#表情)），改了两边都变。表情的配方和节奏取自 TalkingHead，眼珠隔多久跳一下取自 AIRI，头怎么起步、怎么收住取自 pixi-live2d-display。模型上原来凸起的眉毛和画的眉毛叠在一起，载入时由 `unbrow.mjs` 抹平。[鼠标怎么读](../../../docs/widget.md#她看得见鼠标)写在挂件说明里。
+`attention.mjs` 决定看哪儿、现在是哪一种反应，`gaze.mjs` 管眼睛和头怎么转过去，`body.mjs` 管身子怎么跟，`express.mjs` 把现成的表情翻到她脸上，`face.mjs` 画眉毛、嘴、眼珠和左右分开的眼皮，其中嘴和眉毛的画法在 `features.mjs`。`express.mjs`、`face.mjs` 和 `features.mjs` 灯塔画室也在用（[房间里的表情](../../../docs/jiujiu-room3d.md#表情)），改了两边都变。表情的配方和节奏取自 TalkingHead，眼珠隔多久跳一下取自 AIRI，头怎么起步、怎么收住取自 pixi-live2d-display。模型上原来凸起的眉毛和画的眉毛叠在一起，载入时由 `unbrow.mjs` 抹平。[鼠标怎么读](../../../docs/widget.md#她看得见鼠标)写在挂件说明里。
 
 ## 待机小动作
 
@@ -178,7 +178,7 @@
 
 她低头时点一下，会先抬眉看过来，再歪头弯眼笑，睁眼后回到平板。抬头期间重复点击不会打断动作。自行抬头时也有一次只睁眼浅笑的变化。`motion.mjs` 安排动作先后，`pose.mjs` 控制头部，`portrait.mjs` 绘制眼睛和脸颊，`face.mjs` 接着画眉毛和嘴。
 
-**长相和灯塔画室是同一份，改了两边都变**。头发、鳍耳和鞋的颜色，皮肤和布从亮到暗的几档颜色，都在 `paint.mjs`。脸上哪里有影子、暗到几成在 `facelight.mjs`：额头上是刘海的影子，眼窝、两颊和下巴往里收，脖子藏在下巴底下，桌面上的光固定从左上方来。桌面上的光从哪儿照来、头发上的笔触和反光、描边多粗在 `lighting.mjs`，只管这边。画室里的反光由屋里的灯照出来，[另有一份](../../../docs/jiujiu-room3d.md#改动作和陈设)。头抬高多少、脖子怎么接长在 `neck.mjs`，改了要看一遍低头、趴着和把手举到脸边的动作。发型在 `hair.mjs`，改了还要替画室[重做一遍头发](../../../prototypes/lighthouse/portrait/hair/build/README.md)。
+**长相和灯塔画室是同一份，改了两边都变**。头发、鳍耳和鞋的颜色，皮肤和布从亮到暗的几档颜色，都在 `paint.mjs`。脸上的明暗两边各上各的：桌面上在 `face.mjs` 的 `shaded`，刘海底下、两鬓和下巴淡淡收一点珊瑚色，别处都干净；画室里的影子跟着屋里的灯走，在 `facelight.mjs`。桌面上试过画室那一份，用户嫌肤色太重，退了回来。桌面上的光从哪儿照来、头发上的笔触和反光、描边多粗在 `lighting.mjs`，只管这边。画室里的反光由屋里的灯照出来，[另有一份](../../../docs/jiujiu-room3d.md#改动作和陈设)。头抬高多少、脖子怎么接长在 `neck.mjs`，改了要看一遍低头、趴着和把手举到脸边的动作。发型在 `hair.mjs`，改了还要替画室[重做一遍头发](../../../prototypes/lighthouse/portrait/hair/build/README.md)。
 
 ## 道具从哪里来
 
