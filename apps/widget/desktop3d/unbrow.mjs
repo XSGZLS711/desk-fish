@@ -40,6 +40,8 @@ export function smoothBrows(mesh) {
   // 一个三角从正前方看有多大，翻到背面时是负的。
   const facing = (a, b, c) => (x[c] - x[a]) * (y[b] - y[a]) - (x[b] - x[a]) * (y[c] - y[a])
   let index = [...g.index.array]
+  // 抹平的每一点，是照旁边哪几个顶点、各占几成补出来的。
+  const filled = new Map()
   for (const line of lines) {
     const reach = 3 * wide, xs = line.map(at => at[0]), ys = line.map(at => at[1])
     const box = [min(...xs) - reach, max(...xs) + reach, min(...ys) - reach, max(...ys) + reach]
@@ -60,19 +62,22 @@ export function smoothBrows(mesh) {
         if (!hit || deep > hit.deep) hit = { deep, a, b, c, u, v }
       }
       if (!hit) return
-      const { deep, a, b, c, u, v } = hit
-      return [deep, ...['getX', 'getY', 'getZ'].map(get => N[get](a) * (1 - u - v) + N[get](b) * u + N[get](c) * v)]
+      const { deep, a, b, c, u, v } = hit, from = [[a, 1 - u - v], [b, u], [c, v]]
+      return { from, at: [deep, ...['getX', 'getY', 'getZ'].map(get => from.reduce((sum, [i, w]) => sum + N[get](i) * w, 0))] }
     }
     const flat = new Map(), bare = new Set()
     for (const i of new Set(faces.flatMap(({ a, b, c }) => [a, b, c]))) {
       const { d, cx, cy, nx, ny, side } = nearest(line, x[i], y[i]), step = wide + .6
       if (d > wide) continue
       // 退开的那一点落在发绺的缝里时，看到的是脑后的头发，不能算。
-      const [above, below] = [-step, step].map(k => probe(cx + nx * k, cy + ny * k)).map(at => at?.[0] > z[i] - 45 ? at : undefined)
+      const [above, below] = [-step, step].map(k => probe(cx + nx * k, cy + ny * k)).map(hit => hit?.at[0] > z[i] - 45 ? hit : undefined)
       if (!above && !below) { bare.add(i); continue }
-      const k = min(1, max(0, .5 + side / step / 2)), at = (above ?? below).map((v, j) => v + ((below ?? above)[j] - v) * k)
+      const k = min(1, max(0, .5 + side / step / 2)), up = above ?? below, down = below ?? above, at = up.at.map((v, j) => v + (down.at[j] - v) * k)
       // 一绺头发有前有后，只动前面这一层。
-      if (z[i] > at[0] - 14) flat.set(i, at)
+      if (z[i] > at[0] - 14) {
+        flat.set(i, at)
+        filled.set(i, [...up.from.map(([i, w]) => [i, w * (1 - k)]), ...down.from.map(([i, w]) => [i, w * k])])
+      }
     }
     for (const [i, [deep, ...n]] of flat) {
       const l = hypot(...n)
@@ -91,5 +96,6 @@ export function smoothBrows(mesh) {
     index = index.filter((_, i) => !index.slice(i - i % 3, i - i % 3 + 3).every(crumb))
   }
   g.setIndex(new BufferAttribute(new g.index.array.constructor(index), 1))
+  g.userData.filled = filled
   P.needsUpdate = N.needsUpdate = true
 }
