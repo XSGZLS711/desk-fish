@@ -80,10 +80,11 @@ export function fillCheek(face,head) {
   patch.setAttribute('skinIndex',new T.BufferAttribute(new Uint16Array(4*cells).fill(head),4))
   patch.setAttribute('skinWeight',new T.BufferAttribute(new Float32Array(4*cells).map((_,i)=>i%4?0:1),4))
   patch.computeVertexNormals()
-  // 和脸同一种材质，腮红和明暗都接得上。
+  // 和脸同一种材质，腮红和明暗都接得上。头发的影子也要落在上面，不然补的这一块比旁边的脸亮。
   const skin=new T.SkinnedMesh(patch,face.material)
   skin.name='右脸颊'
   skin.bind(face.skeleton,face.bindMatrix)
   skin.frustumCulled=false
+  skin.castShadow=skin.receiveShadow=true
   face.parent.add(skin)
 }

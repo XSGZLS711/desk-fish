@@ -2,7 +2,6 @@
 // 解法移植自 Ten Minute Physics 第 10 课（Matthias Müller，MIT 许可，见 ../../quilt/build/LICENSE）：边长管形状，四面体的体积管鼓不鼓，每一帧拆成很多小步，每小步只解一遍。
 // 头和床怎么挡、摩擦是这里加的。
 import {centre,cols,rows,size} from '../nodes.mjs'
-import {across} from './stage.mjs'
 const {max,min,sqrt,hypot,exp,abs}=Math
 // 上下分几层。缝在离底下几成高的地方。
 const LAYERS=4,SEAM=.34
