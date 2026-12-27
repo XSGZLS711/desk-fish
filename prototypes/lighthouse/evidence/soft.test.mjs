@@ -7,6 +7,9 @@ const {dressBed}=await import('../motion/studio/linens.mjs')
 const {AFTER,lasts,quiltAt,rolls}=await import('../motion/studio/quilt.mjs')
 const {loadSeat,deformSupport,dent,pads,presser}=await import('../motion/support.mjs')
 const {upholstery}=await import('../motion/upholstery.mjs')
+const {surface:meshed}=await import('../motion/life/readproof/mesh.mjs')
+const {apart}=await import('./probe.mjs')
+const {pillowFree,pillowIn,pillowNow}=await import('../motion/studio/pillow.mjs')
 const {bedView,bedVisit}=await import('../motion/life/bed.mjs')
 // 躺着时胯在哪。拢好头发躺稳是动作的第几秒，不拢头发的是第几秒。
 const berth=layout.contact.bed.pillow[2]+.5,lain=bedVisit.enter,down=bedView.enter
@@ -36,14 +39,17 @@ function settled(site,x,z,{load=1,recline=0}={}){
   if(recline)s.support.press.push(limb(x,lerp(.47,rest,recline),z-.12,x,lerp(.52,rest,recline),z-.22,.14),limb(x,lerp(.60,.314,recline),z-.51,x,lerp(.60,.314,recline),z-.51,.23))
   return s
 }
+// 她在床上第几秒时枕头的样子，和动作里给出来的一样。
+const pillowAt=(moment,extra={},now=pillowNow())=>now(moment,{cover:{},support:{site:'bed'},moment,...extra})
 test('实物床单与枕心分别在落座、躺倒时受压，离开后可精确还原',()=>{
  const sheet=pick('FittedSheet'),face=pick('PillowFace')
+ update({})
  const a=xyz(sheet),b=xyz(face)
  const seat=settled('bed',1.893,berth)
  update({pose:seat})
  assert.ok(min(sheet,a)<-.045,'坐下去床垫只陷了 '+min(sheet,a))
  assert.equal(min(face,b),0)
- const lying=settled('bed',1.893,berth,{recline:1})
+ const lying={...settled('bed',1.893,berth,{recline:1}),pillow:pillowAt(Infinity)}
  update({pose:lying})
  assert.ok(min(face,b)<-.12,'枕头只陷了 '+min(face,b))
  const fixed=xyz(sheet).array
@@ -93,7 +99,7 @@ test('垫子只重算她压着的一圈，形状和法线同整块重算逐位�
  for(const [site,cx,cz,groups] of [
    ['window',-.64,-1.65,[['window',seat('Pad05')],['window',seat('Pad06')],['window',seat('StripedThrow')],['indigo',seat('IndigoRest')],['sailor',seat('SailorRest')]]],
    ['desk',x,z,[['desk',desk.getObjectByName('desk_Cushion')]]],
-   ['bed',1.893,berth,[['bed',bed.getObjectByName('bed_FeatherBed')],['pillow',bed.getObjectByName('bed_HeadRest')]]],
+   ['bed',1.893,berth,[['bed',bed.getObjectByName('bed_FeatherBed')]]],
  ]){
    for(const [,group] of groups)group.updateWorldMatrix(true,true)
    const cloth=groups.flatMap(([kind,group])=>group.getObjectsByProperty('isMesh',true).map(m=>({kind,m,world:xyz(m)})))
@@ -128,6 +134,25 @@ test('垫子只重算她压着的一圈，形状和法线同整块重算逐位�
      }
    }
  }
+})
+test('枕头连着滚边、荷叶边只看此刻是哪一刻：一路放过来和直接放到那一刻逐位相同，枕面正好铺在算好的点上，人走了还原',async()=>{
+ const {sewn}=await import('../motion/studio/pillow.mjs'),{cols,rows}=await import('../motion/studio/pillow/nodes.mjs')
+ const pair=await Promise.all([get('bed'),get('bed')]),[a,b]=pair.map(bed=>bed.getObjectByName('bed_HeadRest')),[one,two]=[a,b].map(sewn),{support:{press}}=settled('bed',1.893,berth,{recline:1})
+ const meshes=group=>group.getObjectsByProperty('isMesh',true),same=(x,y,why)=>meshes(x).forEach((m,k)=>{for(const name of ['position','normal','color'])assert.deepEqual(m.geometry.attributes[name].array,meshes(y)[k].geometry.attributes[name].array,why+m.name+name)})
+ assert.ok(meshes(a).length>=5,'枕头上的滚边、荷叶边不见了')
+ one(pillowFree);two(pillowFree)
+ const fresh=meshes(a).map(m=>m.geometry.attributes.position.array.slice()),now=pillowNow()
+ for(let k=0;k<=50;k++)one(pillowAt(9+k/8,{},now),press)
+ two(pillowAt(9+50/8),press)
+ same(a,b,'一路放过来的不一样 ')
+ // 枕面从算好的点上穿过去。靠边的几格另有缝上抽线的一起一伏，不算。
+ const x=pillowIn('enter',9+50/8),face=meshed(a.getObjectByName('bed_PillowFace'),'枕面')
+ let far=0
+ for(let i=6;i<cols-6;i++)for(let j=6;j<rows-6;j++)far=Math.max(far,Math.abs(apart(face,new T.Vector3().fromArray(x,3*(i*rows+j)),.1)))
+ console.log('枕面离算好的点最远 mm',(1000*far).toFixed(1))
+ assert.ok(far<.008,'枕面没有铺在算好的样子上')
+ one(pillowFree)
+ meshes(a).forEach((m,k)=>assert.deepEqual(m.geometry.attributes.position.array,fresh[k],'人走了枕头没有还原'))
 })
 test('针织毯在粗一点的网上算，和一个点一个点老实算的看不出差别；悬着的手脚怎么动都不重算',()=>{
  const knit=pick('KnittedThrow').getObjectsByProperty('isMesh',true).map(m=>({m,world:xyz(m)})),a=new T.Vector3(),b=new T.Vector3()

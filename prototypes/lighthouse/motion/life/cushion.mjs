@@ -2,7 +2,8 @@
 // 长发在这里只让开软墩上的鲸背。躺在床上、靠在飘窗上时怎么摆，由 portrait/hair/lying.mjs 和 nook.mjs 管。
 import * as T from 'three'
 import {tailor} from '../../portrait/skirt.mjs'
-import {brimGLSL,brimmed,dent,dentGLSL,pads,propped} from '../support.mjs'
+import {brimGLSL,brimmed,dent,dentGLSL,pads} from '../support.mjs'
+import {pillowFree,plot,topAt,topGLSL} from '../studio/pillow.mjs'
 import {bearings} from '../bearing.mjs'
 const {sin,cos,hypot,max,min,exp}=Math
 const smooth=T.MathUtils.smoothstep
@@ -24,7 +25,7 @@ uniform vec3 haunch;
 uniform vec2 sag;
 uniform vec2 facing;
 uniform mat4 backToActor;
-${dentGLSL(bearings)}${brimGLSL}// 床单的起伏，她坐着、躺着的地方压下去。
+${dentGLSL(bearings)}${brimGLSL}${topGLSL}// 床单的起伏，她坐着、躺着的地方压下去。
 float bedding(vec2 pt){
  float a=pt.y+.055,t=2.03-pt.x;
  float y=.325+.006*sin(12.*a+6.*t)+.006*cos(8.*a-2.*t)+.004*sin(22.*a+4.*t);
@@ -229,14 +230,8 @@ if(seatShape.x>.00001&&supportKind>.1){
  // 上面这些只管腰带往下。腰带、裙腰和肩带照旧跟着身子，不然膝盖拱起来时腰带会掀到胸口，往后靠时肩带会陷进衣身里，断成一截一截的。
  if(hemPart>6.5)pt=mix(vec3(x,y,z),pt,smoothstep(.126,.156,-position.y*.2));
  if(!windowSeat && supportKind==5.){
-   // 床枕的径向轮廓取自原生 tuft 曲面，照头和肩压出来的坑凹下去。
-   vec2 q=pt.xz-vec2(1.897,-.366);
-   vec2 d=q/vec2(.33,.254);
-   float radius=max(0.,1.-d.x*d.x)*max(0.,1.-d.y*d.y);
-   float face=.361+.1335*pow(radius,.46)-.0057*smoothstep(.33,.58,radius);
-   face-=smoothstep(0.,.15,seatShape.w)*dent(vec3(pt.x,face,pt.z),${pads.pillow.far.toFixed(3)});
-   float strength=(1.-smoothstep(.324,.368,abs(q.x)))*(1.-smoothstep(.248,.292,abs(q.y)));
-   height=mix(height,face,strength);
+   // 鬓角、鳍耳搭在枕头上，垫高一点，不和枕面叠在一起。
+   height=max(height,pillowAt(pt.xz)+.004);
  }
  // 躺着时摊在床单上的裙边按床单的起伏托住，不然会一块一块陷下去，只露出几片。荷叶边缝在蓝裙里面，仰着时在上面。
  if(!windowSeat && supportKind<2.5)height+=(hemPart==5.?.0025:.001)*seatShape.w;
@@ -249,7 +244,8 @@ if(seatShape.x>.00001&&supportKind>.1){
  // 坐着时裙摆后沿的荷叶边比蓝裙更贴着垫子，不从蓝裙上面冒出来。
  float bound=height+.001-(hemPart==5.?.004*seated*(1.-seatShape.w):0.);
  float gap=pt.y-bound;
- if(gap<soft)pt.y+=edge*(soft*exp((gap-soft)/soft)-gap);
+ // 发梢一层叠一层，压得慢一点，还分得出上下。
+ if(gap<soft)pt.y+=edge*((supportKind==5.?soft/(2.-gap/soft):soft*exp((gap-soft)/soft))-gap);
  if(windowSeat&&hemPart==7.)pt.y+=.0047*seated*(1.-smoothstep(.213,.248,pt.y));
  transformed=mix(transformed,(backToActor*vec4(pt,1.)).xyz,seatShape.x);
 }
@@ -302,7 +298,9 @@ export function settle(rig,layout){
  const brim={value:0},seatShape={value:new T.Vector4(0,0,0,0)},kneeL={value:V()},kneeR={value:V()},pelvis={value:V()},haunch={value:V()},backToActor={value:new T.Matrix4()}
  const pleat={value:0},seated={value:0},sag={value:new T.Vector2(0,0)},ankleL={value:V()},ankleR={value:V()}
  const pressA={value:Array.from({length:bearings},()=>new T.Vector4())},pressB={value:Array.from({length:bearings},V)}
- let press=[]
+ let press=[],pillow=pillowFree
+ const pillowTop={value:new T.DataTexture(pillowFree.top.slice(),plot.columns,plot.rows,T.RedFormat,T.FloatType)}
+ pillowTop.value.needsUpdate=true
  const world=o=>o.getWorldPosition(V())
  const touched=new Set(),skirts=[]
  const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.BackSide})
@@ -313,7 +311,7 @@ export function settle(rig,layout){
    m.customProgramCacheKey=()=>key
    m.onBeforeCompile=(shader,r)=>{
      hook.call(m,shader,r)
-     Object.assign(shader.uniforms,{whaleCore,whaleAxes,facing,pleat,seated,ankleL,ankleR,pressA,pressB,brim,seatShape,kneeL,kneeR,pelvis,haunch,sag,backToActor})
+     Object.assign(shader.uniforms,{pillowTop,whaleCore,whaleAxes,facing,pleat,seated,ankleL,ankleR,pressA,pressB,brim,seatShape,kneeL,kneeR,pelvis,haunch,sag,backToActor})
      shader.vertexShader=support+shader.vertexShader.replace('#include <skinning_vertex>','#include <skinning_vertex>\n'+bend)
    }
  }
@@ -486,21 +484,14 @@ export function settle(rig,layout){
        const k=smooth(-p.getY(i)*.2,.126,.156)
        v.x=x+(v.x-x)*k;v.y=y+(v.y-y)*k;v.z=z+(v.z-z)*k
      }
-     if(!window&&type===5){
-       const dx=v.x-1.897,dz=v.z+.366
-       const radius=max(0,1-(dx/.33)**2)*max(0,1-(dz/.254)**2)
-       let top=.361+.1335*radius**.46-.0057*smooth(radius,.33,.58)
-       top-=propped(seatShape.value.w)*dent(press,v.x,top,v.z,pads.pillow.far)
-       const strength=(1-smooth(Math.abs(dx),.324,.368))*(1-smooth(Math.abs(dz),.248,.292))
-       h+=strength*(top-h)
-     }
+     if(!window&&type===5)h=max(h,topAt(pillow.top,v.x,v.z)+.004)
      if(!window&&type===2)h+=(part===5?.0025:.001)*seatShape.value.w
      if(!window&&type>5){
        const tuck=type===7?1-smooth(p.getY(i)*.2,-.100,-.065):0,down=.010*seated.value
        v.z+=.012*tuck*seatShape.value.w;v.y-=tuck*(down+(.004-down)*seatShape.value.w)
      }
      const soft=type===5?.021:type===2?.015:.0055,gap=v.y-h-.001+(part===5?.004*seated.value*(1-seatShape.value.w):0)
-     if(gap<soft)v.y+=edge*(soft*exp((gap-soft)/soft)-gap)
+     if(gap<soft)v.y+=edge*((type===5?soft/(2-gap/soft):soft*exp((gap-soft)/soft))-gap)
      if(window&&part===7)v.y+=.0047*seated.value*(1-smooth(v.y,.213,.248))
      return target.lerp(v.applyMatrix4(backToActor.value),mix)
    }
@@ -522,6 +513,7 @@ export function settle(rig,layout){
    seated.value=smooth(s.at,2.34,3.025)
    pleat.value=s.site==='window'?smooth(s.at,2.82,3.3)*(1-smooth(s.at,5.65,6.31)):0
    press=s.support.press
+   if(walk.pillow!==pillow){pillow=walk.pillow;pillowTop.value.image.data.set(pillow.top);pillowTop.value.needsUpdate=true}
    brim.value=s.site==='window'?s.support.load:0
    press.forEach((c,i)=>{pressA.value[i].set(c.ax,c.ay,c.az,c.round);pressB.value[i].set(c.bx,c.by,c.bz)})
    seatShape.value.set(w,s.site==='window'?.20:.322,smooth(s.at,3.21,4.34)*(1-(s.recline??0)),s.recline??0)

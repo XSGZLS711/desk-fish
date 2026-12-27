@@ -11,7 +11,7 @@
 | 改了什么 | 怎么办 |
 | --- | --- |
 | 发型（重做了 `hair.glb`）、[脖子高低](../../../../../../apps/widget/desktop3d/neck.mjs) | 重算这里 |
-| 床、枕头、站的地方，走到床边、脱鞋、拢头发、躺下、翻身、起床的动作 | 先[重算被子](../../../../motion/studio/quilt/build/bake.mjs)，她的手跟着被子走，再重算这里 |
+| 床、枕头、站的地方，走到床边、脱鞋、拢头发、躺下、翻身、起床的动作 | 先[重算被子](../../../../motion/studio/quilt/build/bake.mjs)，她的手跟着被子走；再[重算枕头](../../../../motion/studio/pillow/build/README.md)，头发搭在枕头上；最后重算这里 |
 | 颜色、描边、表情 | 不用 |
 
 忘了也查得出来：[evidence/hair.test.mjs](../../../../evidence/hair.test.mjs) 拿存着的头和现在的头比，差到 4 毫米就报「要重算」。
@@ -52,7 +52,7 @@ node prototypes/lighthouse/portrait/hair/lying/build/bake.mjs
 | 文件 | 做什么 |
 | --- | --- |
 | [bake.mjs](bake.mjs) | 入口：上床、看平板、起床和四趟翻身各用一个线程，算完接起来，压好写文件 |
-| [scene.mjs](scene.mjs) | 用真模型把动作走一遍，记下头、手、身子、床面在哪，弹簧骨把头发摆成什么样 |
+| [scene.mjs](scene.mjs) | 用真模型把动作走一遍（和算枕头共用 [stage.mjs](../../../../motion/studio/pillow/build/stage.mjs)），记下头、手、身子、床面在哪，弹簧骨把头发摆成什么样 |
 | [takes.mjs](takes.mjs) | 每一趟怎么算，哪一秒做什么 |
 | [dress.mjs](dress.mjs) | 头发被什么挡住、往哪拉 |
 | [cloak.mjs](cloak.mjs) | 每一列是一根会弯会拧的细杆，横着松松地牵着 |

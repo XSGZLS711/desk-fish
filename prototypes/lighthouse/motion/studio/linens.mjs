@@ -1,9 +1,10 @@
-// 床单、枕头和被子的材质来自床舱母工程。床单和枕头照她的身子凹下去，被子照布料模拟的结果铺。
+// 床单、枕头和被子的材质来自床舱母工程。床单照她的身子凹下去，枕头和被子照离线算好的样子铺，见 pillow.mjs、quilt.mjs。
 import * as T from 'three'
 import {upholstery} from '../upholstery.mjs'
 import {nudge} from '../nudge.mjs'
 import {band,loft,quiltSheet,rim,rimHigh} from './quilt.mjs'
 import {cols,rows,size} from './quilt/shape.mjs'
+import {sewn} from './pillow.mjs'
 import {batch,shade,sprite} from '../../art/kit.mjs'
 import {point} from '../../art/details.mjs'
 import {hangCord} from './cord.mjs'
@@ -45,15 +46,21 @@ const FINE=2
 function folded(quilt,{bed}){
   const across=(cols-1)*FINE+1,down=(rows-1)*FINE+1,step=size.gap/FINE,at=(i,j)=>i*down+j
   const half=new Float32Array(3*cols*down),mid=new Float32Array(3*across*down),up=new Float32Array(3*across*down)
+  // 中面顺着一条格线变多快：看前后哪几个点，各算几成。和 quilt.mjs 里查手放哪用的是同一条曲线，褶子里两边也对得上。
+  const slopes=(n,next)=>Int32Array.from({length:4*n},(_,q)=>{const i=q>>2,k=i+(i%FINE?[1,-1,3,-3]:[2,-2,0,0])[q%4];return next*(Math.min(n-1,Math.max(0,k))-i)})
+  const ahead=slopes(across,3*down),beside=slopes(down,3),NEAR=[.5,1.375],FAR=.125
   function spread(x){
     finely(x,half,rows,cols,3,3*rows,3,3*down)
     finely(half,mid,cols,down,3*down,3,3*down,3)
-    // 中面每个点朝外的方向，照前后左右四个点算。
-    for(let i=0,k=0;i<across;i++)for(let j=0;j<down;j++,k+=3){
-      const a=i<across-1?k+3*down:k,b=i?k-3*down:k,c=j<down-1?k+3:k,d=j?k-3:k
-      const ux=mid[a]-mid[b],uy=mid[a+1]-mid[b+1],uz=mid[a+2]-mid[b+2],vx=mid[c]-mid[d],vy=mid[c+1]-mid[d+1],vz=mid[c+2]-mid[d+2]
-      const x=vy*uz-vz*uy,y=vz*ux-vx*uz,z=vx*uy-vy*ux,n=1/(sqrt(x*x+y*y+z*z)||1)
-      up[k]=x*n;up[k+1]=y*n;up[k+2]=z*n
+    // 中面每个点朝外的方向。
+    for(let i=0,k=0;i<across;i++){
+      const m=NEAR[i%FINE],p=ahead[4*i],q=ahead[4*i+1],r=ahead[4*i+2],s=ahead[4*i+3]
+      for(let j=0;j<down;j++,k+=3){
+        const a=k+p,b=k+q,c=k+r,d=k+s,ux=m*(mid[a]-mid[b])-FAR*(mid[c]-mid[d]),uy=m*(mid[a+1]-mid[b+1])-FAR*(mid[c+1]-mid[d+1]),uz=m*(mid[a+2]-mid[b+2])-FAR*(mid[c+2]-mid[d+2])
+        const n=NEAR[j%FINE],e=k+beside[4*j],f=k+beside[4*j+1],g=k+beside[4*j+2],h=k+beside[4*j+3],vx=n*(mid[e]-mid[f])-FAR*(mid[g]-mid[h]),vy=n*(mid[e+1]-mid[f+1])-FAR*(mid[g+1]-mid[h+1]),vz=n*(mid[e+2]-mid[f+2])-FAR*(mid[g+2]-mid[h+2])
+        const x=vy*uz-vz*uy,y=vz*ux-vx*uz,z=vx*uy-vy*ux,l=1/(sqrt(x*x+y*y+z*z)||1)
+        up[k]=x*l;up[k+1]=y*l;up[k+2]=z*l
+      }
     }
   }
   // 每块裁片是一串点：贴着中面的哪一点、沿朝外的方向挪多少、往边外挪多少。
@@ -162,21 +169,6 @@ function finer(sheet,reach={x:2.22,z:.54}){
   geometry.setIndex(faces)
   geometry.normalizeNormals()
 }
-// 枕头原来最高才九厘米，头一枕就到底。接缝以上的那一半加厚四成，枕着才陷得下去。cushion.mjs 里照同一个高度托头发。
-const PLUMP=1.42,SEAM=.361
-function plump(pillow){
-  pillow.updateWorldMatrix(true,true)
-  const v=new T.Vector3()
-  pillow.traverse(o=>{
-    if(!o.isMesh)return
-    const p=o.geometry.attributes.position,back=o.matrixWorld.clone().invert()
-    for(let i=0;i<p.count;i++){
-      v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld)
-      if(v.y>SEAM)p.setXYZ(i,...v.setY(SEAM+PLUMP*(v.y-SEAM)).applyMatrix4(back))
-    }
-    o.geometry.computeVertexNormals()
-  })
-}
 // 从上往下看一块网格，屋里 x、z 处多高。先记在一厘米一格的图上，格子中间照四角取。
 const CELL=.01
 function heights(mesh){
@@ -221,7 +213,7 @@ export function dressBed({parts,layout,register,m}){
   for(const [k,by] of Object.entries(ROOM))node(k).position.x+=by
   relaid(node('KnittedThrow'),node('FittedSheet'),ROOM.KnittedThrow)
   const suite=node('Suite'),light=node('Light'),rug=node('Carpet')
-  finer(node('FittedSheet'));plump(node('HeadRest'))
+  finer(node('FittedSheet'))
   const port=node('SeaWindow'),glass=node('Bulb').material
   // 多层塔墙一同开孔时直接看见外景，不在孔内铺面。封闭展示件才带独立的玻璃面。
   if(port){
@@ -257,7 +249,8 @@ export function dressBed({parts,layout,register,m}){
   sheet.material.vertexColors=true
   // 搭毯跟着床垫一起凹，两只玩偶跟着颠，先各自合成一块。
   for(const k of ['KnittedThrow','Polaris','Dreamer'])batch(node(k))
-  const press=upholstery('bed',[['bed',node('FeatherBed')],['throw',node('KnittedThrow')],['pillow',node('HeadRest')]])
+  const press=upholstery('bed',[['bed',node('FeatherBed')],['throw',node('KnittedThrow')]])
+  const pillow=sewn(node('HeadRest'))
   const toys=['Polaris','Dreamer'].map(k=>nudge(node(k),[1,0,0]))
   const cover=folded(node('Quilt'),layout)
   glass.name='bedGlass';glass.emissive.setHex(0xffe1ad);glass.emissiveIntensity=1.68
@@ -291,6 +284,7 @@ export function dressBed({parts,layout,register,m}){
       port.material=m.porthole
     }
     press(pose);cover(pose?.cover)
+    pillow(pose?.pillow,pose?.support?.site==='bed'?pose.support.press:null)
     const s=pose?.support
     for(const rock of toys)rock(s?.site==='bed'?s:null)
   }

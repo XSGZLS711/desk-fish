@@ -1,14 +1,14 @@
 // 躺下、睡着、翻身、起身时整头头发怎么弯。还是平时那一副，不剪开，照一张格子一起弯，见 lying/cage.mjs。
 // 格子每一刻什么样，是离线照她真实的动作算好存下来的（lying/build/），这里只管放：从弹簧骨手里接过来，放完再还回去。
 import * as T from 'three'
-import {turns} from '../../motion/life/asleep.mjs'
+import {between,playing,splice} from '../../motion/life/reel.mjs'
 import {GRID,bearing,count,glsl,level,read,spot} from './lying/cage.mjs'
 import {data,fine,fps,middle,most,reels,scale} from './lying/reels.mjs'
 const {max,min,floor,sin,cos}=Math
 const smooth=T.MathUtils.smoothstep
 const {across,down}=GRID
-// 从弹簧骨手里接过来、还回去各用几秒，那时头发都离着床。换一趟时从刚才的样子接，用 SWAP 秒。
-const EASE=.35,SWAP=.5
+// 从弹簧骨手里接过来、还回去各用几秒，那时头发都离着床。
+const EASE=.35
 // 离头越远越不跟着头的小动作走：高过下巴的全跟，梢头不动。
 const LOOSE=[-.6,1]
 
@@ -24,14 +24,7 @@ const [use,drawn]=(()=>{
 })()
 /** 某一趟到第几秒放完。 */
 export const lasts=name=>reels[name][2]+(reels[name][1]-1)/fps
-/** 某一趟第 t 秒的格子，写进 to。相邻几格之间走圆滑的线。 */
-function moment(name,t,to){
-  const [first,n,from]=reels[name],x=max(0,min(n-1,(t-from)*fps)),i=min(n-2,floor(x)),f=x-i,[a,b,c,d]=[-1,0,1,2].map(k=>wide*(first+max(0,min(n-1,i+k))))
-  for(let k=0;k<wide;k++){
-    const p=use[a+k],q=use[b+k],r=use[c+k],s=use[d+k]
-    to[k]=q+.5*f*(r-p+f*(2*p-5*q+4*r-s+f*(3*(q-r)+s-p)))
-  }
-}
+const moment=(name,t,to)=>between(use,wide,reels[name],fps,t,to)
 /** 算某一趟的时候，第 t 秒头在哪。动作改了，头发没有重算，这里就和她的头对不上。 */
 export function headAt(name,t){
   const all=new Float32Array(wide),to=new T.Matrix4()
@@ -91,7 +84,7 @@ export function lying(rig,long,bow){
   }
   // 每个结点站着时在哪，朝外是哪边，跟头的小动作走几成。
   const nodes=Array.from({length:count},(_,k)=>{const i=k%across,j=(k-i)/across;return {at:spot(i,j,middle[k]),x:sin(bearing(i)),z:-cos(bearing(i)),follow:smooth(level(j),...LOOSE)}})
-  const was=new T.Matrix4(),[now,shown,pace,kept,drift]=Array.from({length:5},()=>new Float32Array(wide))
+  const was=new T.Matrix4(),now=new Float32Array(wide),join=splice(wide)
   // 把 now 这一格还原出来，交给着色器。存的是比照当时的头多挪多少，头此刻不在那里，差的那一点按 follow 分。
   function lay(){
     moves.fill(0)
@@ -110,35 +103,21 @@ export function lying(rig,long,bow){
     })
     cage.needsUpdate=true
   }
-  // 此刻该放哪一趟的第几秒。还没坐下、已经站起来的不用放。
-  function playing({cover,support,rising,moment}){
-    if(!cover||support?.site!=='bed')return
-    const at=rising>=0?['leave',rising]:cover.pass?[turns[cover.pass-1],cover.t]:[cover.view?'view':'enter',moment]
-    if(at[1]>=reels[at[0]][2]&&at[1]<(at[0]==='leave'?lasts('leave')-EASE:Infinity))return at
-  }
-  // 上一帧是什么时候，放的是哪一趟的第几秒，那一趟从什么时候放起。held 是从弹簧骨手里接过来几成。
-  // shown、pace 是上一帧的样子和它变得多快，kept、drift 是换到这一趟时的。
-  let last={},since,held=0
+  // 还没坐下、已经站起来的不用放。
+  const wanted=seat=>{const at=playing(seat);if(at&&at[1]>=reels[at[0]][2]&&at[1]<(at[0]==='leave'?lasts('leave')-EASE:Infinity))return at}
+  // 上一帧是什么时候，放的是哪一趟的第几秒。held 是从弹簧骨手里接过来几成。
+  let last={},held=0
   return (time,seat)=>{
-    const due=playing(seat??{})
+    const due=wanted(seat)
     // 头一回，或者时间倒着走，当场就接。
     const passed=time>=last.time?time-last.time:Infinity
     held=max(0,min(1,held+(due?1:-1)*passed/EASE))
     caged.value=smooth(held,0,1)
-    if(!held){last={time};return false}
+    if(!held){last={time};join(time);return false}
     // 还回去的这一小会儿接着往下放。
     const [name,t]=due??[last.at[0],last.at[1]+passed]
     moment(name,t,now)
-    if(passed===Infinity||!last.at)since=-Infinity
-    else if(name!==last.at[0]){
-      since=last.time
-      kept.set(shown);drift.set(pace)
-    }
-    // 刚才的样子顺着原来的劲再走一点，慢慢停住，同时换成新的一趟。
-    const u=min(1,(time-since)/SWAP),swap=smooth(u,0,1),glide=SWAP*u*(1-u+u*u/3)
-    if(u<1)for(let k=0;k<wide;k++){const x=kept[k]+drift[k]*glide;now[k]=x+(now[k]-x)*swap}
-    if(passed)for(let k=0;k<wide;k++)pace[k]=(now[k]-shown[k])/passed
-    shown.set(now)
+    join(time,name,now)
     last={time,at:[name,t]}
     home.multiplyMatrices(rig.bones.Head.matrixWorld,long.skeleton.boneInverses[0])
     lay()

@@ -1,7 +1,7 @@
 // 对 Blender 原件的经纬、包边、绣线用同一位移场。以出厂坐标重算，长时间暂停或重新进入不积累形变。
 // 窗边的垫子有十一万个点，压得到的只有她身子周围一圈，所以只挪这一圈，法线也只重算挨着它的面。
 import * as T from 'three'
-import {area,cushions,deformSupport,follows,hollow,leaning,pads,presser,reaches,settled,spread} from './support.mjs'
+import {area,cushions,deformSupport,dimmed,follows,hollow,leaning,pads,presser,reaches,settled,spread} from './support.mjs'
 import {all,smoothNormals} from './normals.mjs'
 // 圈子多留的余地。落点挪动不超过这么远，就不用重新圈。
 const SLACK=.05
@@ -31,7 +31,7 @@ function around(kind,{source,index},box){
   }
   // 每个点正上方的面多高，跟着矮几成。
   ring.lid=Float64Array.from(each((x,y)=>Math.max(y,pad.high)))
-  if(kind!=='pillow')ring.fall=Float64Array.from(each((x,y)=>follows(kind,y)))
+  ring.fall=Float64Array.from(each((x,y)=>follows(kind,y)))
   if(kind==='throw')ring.net=netted(kind,each((x,y,z)=>[x,Math.max(y,pad.high),z]))
   return ring
 }
@@ -102,10 +102,6 @@ export function upholstery(site,groups){
       const {near,edge,outer,faces,lid,fall,net,give}=ring,points=p.array,colors=c.array
       if(!near.length&&!whole)return
       const pressing=presser(on,pads[kind]?.far??.05,top),much=now.much[0]
-      const shaded=(j,shadow)=>{
-        const light=1-shadow,dim=.62*(1-light*light*Math.sqrt(Math.sqrt(light)))
-        colors[j]=base[j]*(1-dim);colors[j+1]=base[j+1]*(1-dim*1.03);colors[j+2]=base[j+2]*(1-dim*.96)
-      }
       net?.spots.forEach(({x,y,z},i)=>{
         if(cushion)({x,y,z}=deformSupport(kind,v.set(x,y,z),s))
         const w=pressing.at(x,y,z),shadow=pressing.shadow,b=w&&!cushion?(w-pressing.at(x,y-.004,z))/.004:0
@@ -122,10 +118,9 @@ export function upholstery(site,groups){
           v.y-=much*give[2*k+1]
         }else if(net)v.y-=fall[k]*Math.max(0,a+b*lid[k])
         else{
-          const part=fall?fall[k]:follows(kind,v.y,s)
-          if(part){v.y-=part*settled(kind,v.x,v.z,pressing.at(v.x,lid[k],v.z),s);({shadow}=pressing)}
+          if(fall[k]){v.y-=fall[k]*settled(kind,v.x,v.z,pressing.at(v.x,lid[k],v.z),s);({shadow}=pressing)}
         }
-        shaded(j,shadow)
+        dimmed(shadow,base,colors,j)
         v.applyMatrix4(inverse)
         points[j]=v.x;points[j+1]=v.y;points[j+2]=v.z
       }

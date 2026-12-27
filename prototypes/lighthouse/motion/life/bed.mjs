@@ -65,7 +65,7 @@ function body(clock,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,nap={}){
  if(night){night.joy*=hush;night.woe*=hush}
  s.p.x+=.11*brace+.174*pivot+.11*settle
  s.p.z+=.037*pivot-.021*settle
- s.p.y+=.025*sin(brace*PI)+.018*sin(pivot*PI)+.011*sin(settle*PI)+.020*recline+.0028*breath*recline
+ s.p.y+=.025*sin(brace*PI)+.018*sin(pivot*PI)+.011*sin(settle*PI)+.020*recline+.0014*breath*recline
  s.yaw+=PI/2*(.21*brace+.73*pivot+.06*settle)-.059*roll
  for(const [side,sign] of [['L',1],['R',-1]]){
    const rise=sign>0?phase(t,3.67,4.99):phase(t,3.98,5.29)
@@ -93,8 +93,6 @@ function body(clock,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,nap={}){
  if(idle>0&&night)lieDown(s,night)
  // 一坐上去床垫颠两下才停，脱鞋那一段动作里的时间不走，要另外算上。躺下去再轻轻沉一下。
  loadSeat(s,'bed',{recline,bob:(bounce(t-3.02+SLIP*bare,.036)+bounce(t-(view?7.28:8.05),.015))*(1-out)})
- // 枕稳以后枕头上的窝在哪。头发铺在窝边上，窝不跟着头的每一点小动作变。
- s.support.nest={at:s.nest??V(1.902,.314,-.378),k:phase(recline,.90,1)}
  s.look=-.17*pulse(t,.18,.74,1.6,2.4)+.22*pulse(t,3.55,4.39,5.62,6.09)
  // 平板收好以前两手放在被头上，起身前先回到被头，把被子推开。
  const rest=view*mix(phase(t,7.18,7.66),phase(t,6.65,7.55),out)*phase(fade,.02,.46)
@@ -122,12 +120,15 @@ function expression(a,s){
  const waking=sin(awake*PI)
  a.hipTilt=-1.47*r;a.lay=r
  a.chestRoll=.086*lean+.075*s.pull-.146*(s.exitLean??0)
- a.tilt=mix(a.tilt+.84*s.pull+.28*s.reachDown+.56*s.push*phase(t,5.95,6.3)+.12*s.leadElbow+.279*bow+.157*(s.exitLean??0)+.098*lean-.172*settle,of('chest',q=>q.tilt)+.030*breath,r)
+ a.tilt=mix(a.tilt+.84*s.pull+.28*s.reachDown+.56*s.push*phase(t,5.95,6.3)+.12*s.leadElbow+.279*bow+.157*(s.exitLean??0)+.098*lean-.172*settle,of('chest',q=>q.tilt)+.014*breath,r)
  a.side=r*(of('chest',q=>q.chest)-spin)-.21*s.leadElbow
  a.shoulders+=.26*s.leadElbow-.17*s.stretch+.194*lean-.094*r-.28*(s.exitTwist??0)
- a.pitch=mix(a.pitch+.27*s.pull+.16*s.push+.183*bow+.121*sit-.174*sigh,of('head',q=>q.pitch)+.042*slow+.163*waking,lie)
- a.yaw=mix(a.yaw-.19*s.pull+.206*lean-.41*(s.exitTwist??0),of('head',q=>q.yaw)+.043*slow,lie)
- a.nod=lie*(of('head',q=>q.head)-spin+.473*roll-.145*waking)*(.14+.86*sleep)
+ // 头枕着就不晃了，只跟着呼吸轻轻动一点，不然会在枕头的窝里来回蹭。
+ a.pitch=mix(a.pitch+.27*s.pull+.16*s.push+.183*bow+.121*sit-.174*sigh,of('head',q=>q.pitch)+.010*slow+.163*waking,lie)
+ a.yaw=mix(a.yaw-.19*s.pull+.206*lean-.41*(s.exitTwist??0),of('head',q=>q.yaw)+.010*slow,lie)
+ a.nod=lie*(of('head',q=>q.head)-spin+.10*roll-.145*waking)*(.14+.86*sleep)
+ a.roll*=1-.85*lie
+ a.prop={chest:lie*of('chest',q=>q.prop[0]),neck:lie*of('head',q=>q.prop[1])}
  a.roll-=.168*s.stretch
  a.roll+=.062*sigh-.04*lean
  // 翻身时被头从嘴边过，下巴往上让一让。
@@ -228,10 +229,11 @@ function arms(rig,s){
    const parked=near?rest:view*phase(t,7.18,7.66)*(1-out*(1-phase(t,6.75,8.2)))
    wrist.lerp(local(s.p,s.yaw,belly.x,belly.y,belly.z),parked)
    palm.slerp(rotate(-1.05,0,n*.62).multiply(flatHand(side,.2)),parked)
-   const elbow={to:near?onBelly.elbow:under,k:near?letGo:0},away=idle>0&&night?placeHand(night,side,wrist,palm,elbow,rig.root.quaternion):0
+   // 被头快拉到胸口时肘尖就往外让，不顶着枕头角。
+   const elbow={to:near?onBelly.elbow:under,k:near?Math.max(letGo,.5*grip*phase(w,.80,.95)):0},away=idle>0&&night?placeHand(night,side,wrist,palm,elbow,rig.root.quaternion):0
    if(near&&away)rig.hands.R.toward('lap',away)
-   const cradled=view||!kept?0:cradle(rig,gather,side,wrist,palm,elbow,kept)
-   if(cradled)rig.hands[side].toward('comb',cradled)
+   const {k:cradled,hair}=view||!kept?{k:0}:cradle(rig,gather,side,s.p,wrist,palm,elbow,kept)
+   if(cradled)rig.hands[side].toward('lap',cradled).toward('comb',hair)
    const solve=()=>{
      guideArm(rig,side,wrist,palm,hand,near?.4+.22*grip:.27+.42*lead,-.031-.036*r)
      pointElbow(rig,side,elbow.to,elbow.k)

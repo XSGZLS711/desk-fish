@@ -1,6 +1,8 @@
 // 挡住头发的东西：她自己的身子，还有地板、飘窗、床和画桌。单位米，家具按世界坐标算。
 import * as T from 'three'
 import {VRMSpringBoneCollider as Collider,VRMSpringBoneColliderShapeCapsule as Capsule,VRMSpringBoneColliderShapeSphere as Sphere} from '@desk/spike3d/vendor/three-vrm-springbone.module.js'
+import {centre,size} from '../../motion/studio/pillow/nodes.mjs'
+import {pillowFree,topAt} from '../../motion/studio/pillow.mjs'
 const {hypot,max,abs}=Math
 const smooth=T.MathUtils.smoothstep
 // 身子用几个球和胶囊代替。位置是模型站直时的坐标，和半径一样按模型单位，一个单位合 20 厘米。
@@ -96,7 +98,6 @@ export function furniture({window:win}){
 }
 // 床面，连枕头一起，有多高。枕头四周垫一道斜坡：头发从枕头上搭下来本来就悬着一段，发尾滑上去时也不会一下子跳高。
 function bedTop(x,z){
-  const u=(x-1.897)/.33,v=(z+.366)/.254,pillow=max(0,1-u*u)*max(0,1-v*v)
-  if(pillow>0)return max(.39,.361+.094*pillow**.46)
-  return .334+.056*smooth(-hypot(max(0,abs(u)-1)*.33,max(0,abs(v)-1)*.254),-.06,0)
+  const u=abs(x-centre[0])-size.wide/2,v=abs(z-centre[1])-size.deep/2
+  return max(.334+.056*smooth(-hypot(max(0,u),max(0,v)),-.06,0),topAt(pillowFree.top,x,z))
 }

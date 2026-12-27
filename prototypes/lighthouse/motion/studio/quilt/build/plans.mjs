@@ -37,8 +37,8 @@ export const hold={slick:1,drag:20}
  * kick 是脚蹬出来的时候，把靠墙那条边拨到离墙多远（x），z 是脚在的那一段。home 是从第几秒到第几秒慢慢收回盖稳的样子。
  */
 export const rolls={
-  curl:{grab:.06,sleeve:[[1.5,0],[2.1,1]],holds:[{hand:'L',from:1.0,shift:[0,.045,-.128],soon:1.1,wide:[1,6]}]},
+  curl:{grab:.06,sleeve:[[1.2,0],[1.7,1]],holds:[{hand:'L',from:1.0,shift:[0,.045,-.128],soon:1.1,wide:[1,6]}]},
   flop:{grab:.06,slick:.10,rough:.28,cling:[2.4,3.8],kick:{x:1.94,from:1.3,to:3.0,z:[.22,.52]},sleeve:[[0,1]],holds:[{hand:'L',from:0,to:2.4,shift:[-.05,0,.03]}]},
-  tuck:{grab:0,sleeve:[[.2,1],[.7,0]],holds:[{hand:'L',from:.7,to:1.9,shift:[.04,0,-.03],wide:[3,1]}],home:[.8,2.4]},
-  unroll:{grab:.06,sleeve:[[.8,1],[1.4,0]],holds:[{hand:'L',from:0,to:2.7,shift:[0,0,0]}],home:[1.2,3.2]},
+  tuck:{grab:0,sleeve:[[.1,1],[.6,0]],holds:[{hand:'L',from:.7,to:1.9,shift:[.04,0,-.03],wide:[3,1]}],home:[.8,2.4]},
+  unroll:{grab:.06,sleeve:[[1.3,1],[1.9,0]],holds:[{hand:'L',from:0,to:2.7,shift:[0,0,0]}],home:[1.2,3.2]},
 }

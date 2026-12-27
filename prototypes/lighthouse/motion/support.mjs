@@ -1,9 +1,9 @@
-// 坐垫、床垫、枕头照着她的身子凹下去。她身上哪几截压着，见 bearing.mjs。
+// 坐垫、床垫照着她的身子凹下去。她身上哪几截压着，见 bearing.mjs。枕头另外算，见 studio/pillow.mjs。
 // 脚本照这里的公式挪网格，衣服的着色器照同一套公式托住裙边，所以两处看到的是同一张床单。
 const {max,min,sin,cos,exp,sqrt,cbrt,hypot}=Math
 const smooth=(x,a,b)=>{const u=min(1,max(0,(x-a)/(b-a)));return u*u*(3-2*u)}
 // far 是坑往外缓多远。座面和床垫里高过 low 的点才动，到 high 动足，侧面跟着上沿一起矮下去。
-export const pads={window:{far:.095,low:.133,high:.191},desk:{far:.022,low:.174,high:.196},bed:{far:.100,low:.200,high:.316},pillow:{far:.050,low:.316,high:.316,top:.49}}
+export const pads={window:{far:.095,low:.133,high:.191},desk:{far:.022,low:.174,high:.196},bed:{far:.100,low:.200,high:.316}}
 // 搭在床上的针织毯跟着床垫一起凹。
 pads.throw=pads.bed
 // 坐下去、躺下去陷多深。软的东西要陷得看得出来。
@@ -103,6 +103,12 @@ export function presser(press,far,top){
   }})
 }
 
+/** 照 presser 给的暗影把第 k 个点的颜色压暗，暗处偏冷一点。base 是原来的颜色。 */
+export function dimmed(shadow,base,to,k){
+  const light=1-shadow,dim=.62*(1-light*light*sqrt(sqrt(light)))
+  to[k]=base[k]*(1-dim);to[k+1]=base[k+1]*(1-dim*1.03);to[k+2]=base[k+2]*(1-dim*.96)
+}
+
 // 两只靠垫斜立在窗边，她往后靠时背把朝着她的那一面压进去。at 是她坐在哪正好靠着它，wide 是偏开多少还挨得到。
 const lean=(x,z,yaw,at,wide)=>({x,z,sin:sin(yaw),cos:cos(yaw),at,wide})
 export const cushions={indigo:lean(1.068,2.061,.947,2.057,.256),sailor:lean(1.014,1.711,1.162,1.71,.211)}
@@ -136,7 +142,6 @@ export function area(press){
   }
   return box
 }
-export const propped=recline=>smooth(recline??0,0,.15)
 // 把垫子上的一点挪到压过以后的地方。pressing 是 presser 给的，没有就现算。
 export function deformSupport(kind,q,s,pressing){
   if(!s?.press?.length)return q
@@ -147,15 +152,15 @@ export function deformSupport(kind,q,s,pressing){
     q.y-=much*down
     return q
   }
-  const fall=follows(kind,y,s)
+  const fall=follows(kind,y)
   if(!fall)return q
   // 侧面的点跟着正上方的上沿矮下去。
   const {far,high}=pads[kind],w=pressing?pressing.at(x,max(y,high),z):dent(s.press,x,max(y,high),z,far)
   q.y-=fall*settled(kind,x,z,w,s)
   return q
 }
-// 高 y 的一点跟着面矮下去几成。枕头等她往下躺才跟着动，人还坐着时不动。
-export const follows=(kind,y,s)=>kind==='pillow'?propped(s.recline):smooth(y,pads[kind].low,pads[kind].high)
+// 高 y 的一点跟着面矮下去几成。
+export const follows=(kind,y)=>smooth(y,pads[kind].low,pads[kind].high)
 // 身子把这里压下去 w，布面实际矮多少：坐垫四周鼓起一圈，坐着时坑边扯出几道褶。
 export const settled=(kind,x,z,w,s)=>w&&(kind==='window'?brimmed(w,s.load):w)+pulled(kind,x,z,w,s)
 // 坐着时坑边的布被扯出一道道放射的浅褶。只往下陷，垫在上面的裙子不会被顶到。

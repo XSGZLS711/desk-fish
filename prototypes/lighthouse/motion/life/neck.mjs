@@ -136,10 +136,12 @@ export function fitNeck(rig,source){
   rig.bones.Nape=joint
   const seat=start.clone().sub(joint.position)
   const delta=Q(),inv=base.clone().invert()
-  return (chest,head,breath=0)=>{
+  return (chest,head,breath=0,lift)=>{
     delta.copy(chest).invert().multiply(head)
-    // 颈椎分担转动，注视点仍由原头骨的绝对姿势确定。
-    joint.quaternion.copy(inv).multiply(Q().slerp(delta,.39)).multiply(base)
+    // 颈椎分担转动，注视点仍由原头骨的绝对姿势确定。lift 是枕着枕头时脖子另外弯多少，头朝哪不变。
+    const bend=Q().slerp(delta,.39)
+    if(lift)bend.premultiply(chest.clone().invert().multiply(lift).multiply(chest))
+    joint.quaternion.copy(inv).multiply(bend).multiply(base)
     // 下颌前伸造成的投影落差由颈椎补偿一部分。仰望时让枕骨后收，躺下不改变支撑高度。
     const forward=V(0,0,1).applyQuaternion(delta)
     const rise=Math.tanh(-forward.y*2.43)

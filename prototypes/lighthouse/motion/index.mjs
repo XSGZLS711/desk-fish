@@ -15,6 +15,7 @@ import { watchFeet } from './life/shoes.mjs'
 import { limbAngles } from './life/fit.mjs'
 import { settle } from './life/cushion.mjs'
 import { bearing } from './bearing.mjs'
+import { pillowNow } from './studio/pillow.mjs'
 import { fitNeck } from './life/neck.mjs'
 import { yielding } from './life/ribbon.mjs'
 import {canStand,planExit,exits} from '../navigation.mjs'
@@ -145,12 +146,18 @@ function poseBody(rig,hair,pose,time,a) {
   rig.orient('Hips',pose.hips.clone())
   const chest=rotate(tilt,shoulders,ribs)
   if(a.side)chest.premultiply(rotate(0,0,a.side))
+  // 枕着枕头时胸口往上抬一点，脖子再往上弯一点，把头垫起来。不管朝哪边侧着，都是朝上抬。
+  const lift=(q,k)=>{
+    const axis=vec(0,1,0).applyQuaternion(q).cross(vec(0,1,0).applyQuaternion(rig.root.quaternion.clone().invert()))
+    return new T.Quaternion().setFromAxisAngle(axis.normalize(),k)
+  }
+  if(a.prop)chest.premultiply(lift(chest,a.prop.chest))
   pose.chest=chest.clone()
   rig.orient('Spine',chest.clone())
   rig.orient('ClavicleR',rotate(tilt,shoulders+.606*a.bow,ribs))
   const head=rotate(pitch,yaw,roll)
   if(a.nod)head.premultiply(rotate(0,0,a.nod))
-  rig.neck(chest,head,breath)
+  rig.neck(chest,head,breath,a.prop&&lift(chest,a.prop.neck))
   rig.orient('Head',head.clone())
   const flick=Math.sin(8.4*time-.39)*(.025+.047*active)+.12*pose.look+a.twitch
   hair(1+5.4*pose.sit+1.2*pose.sit**2,{head,headYaw:yaw,breath,flick,seconds:time,strands:pose.strands})
@@ -241,7 +248,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   pouch.stitch()
   const part=(zone,name)=>parts?.[zone]?.getObjectByName(name)
   const device=social?carry({rig,social:social(rig,pack),scene,pouch,hosts:{desk:part('desk','desk_Bench'),bed:part('bed','bed_Suite')}}):null
-  const cushion=settle(rig,layout),weigh=bearing(rig)
+  const cushion=settle(rig,layout),weigh=bearing(rig),pillow=pillowNow()
   const cloth=yielding(rig),attend=attentive(),mien=expressive()
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
   outline(rig.root)
@@ -344,6 +351,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     rig.hands.apply()
     rig.root.updateMatrixWorld(true)
     walk.support=weigh(activity?.support??seat?.support,time)
+    walk.pillow=pillow(time,activity)
     cloth(pose)
     mane?.follow(time,activity)
     cushion(activity,pose,walk)

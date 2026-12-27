@@ -10,7 +10,7 @@ const size=9*count,weight=Float64Array.from({length:size},(_,i)=>i%9<3?1:THIN)
 const dot=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s}
 const top=x=>{let m=0;for(const y of x)m=max(m,abs(y));return m||1}
 /** 只要前 want 个主方向：均匀挑几列起头，反复乘上去、理成互相垂直的，最后在这个小空间里用 jacobi 算准。整张一起转要慢二十倍。 */
-function leading(gram,want){
+export function leading(gram,want){
   const n=gram.length,m=min(n,want+32)
   let q=Array.from({length:m},(_,k)=>gram[floor(k*n/m)])
   const times=x=>gram.map(row=>dot(row,x))

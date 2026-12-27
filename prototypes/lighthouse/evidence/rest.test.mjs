@@ -76,6 +76,7 @@ test('床垫、枕头是软的：坐下去陷进去再颠一下，头慢慢枕�
   const {scene:bed}=await glb(new URL('../studio/models/bed.glb',import.meta.url)),asleep=whole(bedVisit),leave=asleep+1.7,[x,,z]=layout.contact.bed.pillow
   bed.updateMatrixWorld(true)
   const dress=dressBed({parts:{bed},layout,register(){}}),her=await enter('bed',leave),part=name=>bed.getObjectByName('bed_'+name)
+  dress({pose:null})
   // 布面上离 (x,z) 最近的那个点此刻多高。
   const probe=(name,x,z)=>{
     const m=part(name),p=m.geometry.attributes.position,v=V()

@@ -19,8 +19,8 @@ const parts=[
   // 脚跟比小腿往后凸一截，见 portrait/shoes.mjs 的袜脚。
   {a:'FootL',b:'FootL',middle:[.367,-3.245,.262],under:.037,round:.045},
   {a:'FootR',b:'FootR',middle:[-.367,-3.245,.262],under:.037,round:.045},
-  // 后脑勺是一整球头发，枕着会压扁一些，枕头不用让出整个球。middle 是球心，模型站直时的坐标。
-  {a:'Head',b:'Head',middle:[0,1.25,.2],under:.185,round:.23},
+  // 头隔着枕头压在床垫上，半径连压扁的枕头一起算。middle 是头心，模型站直时的坐标。
+  {a:'Head',b:'Head',middle:[0,1.25,.2],under:.232,round:.30},
 ]
 export const bearings=parts.length
 // 胯和肩各侧过来几成：两边一高一低，差得越多越是侧着。
@@ -32,8 +32,8 @@ const onto={bed:x=>x-1.437,window:(x,z)=>hypot(x,z)-1.62,desk:(x,z)=>.172-hypot(
 const AWAY=9
 // 画凳的垫子薄，大腿实打实压在上面，多让出这么多才不会陷进垫子里。
 const THIN=.008
-// 高过这里就没有压着：头枕的是枕头，别的压的是垫子。
-const level=(i,site)=>(parts[i].a==='Head'?pads.pillow.top:pads[site].high)+.03
+// 高过这里就没有压着。
+const level=site=>pads[site].high+.03
 export function bearing(rig){
   let bind
   rig.root.traverse(o=>{if(o.isSkinnedMesh&&!bind)bind=o.skeleton})
@@ -42,7 +42,7 @@ export function bearing(rig){
     return {a:rig.bones[a],b:rig.bones[b],middle:middle&&V(...middle).applyMatrix4(inverse),u:V(),v:V()}
   })
   // 每截贴着垫子的那条线此刻在哪：两头各是 x、最低处的 y、z。
-  const now=({site,nest})=>{const over=site==='bed'?[turned(rig,'ThighL','ThighR'),turned(rig,'UpperArmL','UpperArmR')]:[0,0];return ends.map(({a,b,middle,u,v},i)=>{
+  const now=({site})=>{const over=site==='bed'?[turned(rig,'ThighL','ThighR'),turned(rig,'UpperArmL','UpperArmR')]:[0,0];return ends.map(({a,b,middle,u,v},i)=>{
     const part=parts[i],{under,round,flank}=part,side=flank?over[part.a==='ThighL'?0:1]:0
     const [p,q]=[under,under].flat().map(r=>lerp(r,flank??r,side)+(site==='desk'?THIN:0))
     if(middle){a.localToWorld(u.copy(middle));v.copy(u)}
@@ -50,11 +50,6 @@ export function bearing(rig){
     // 侧着时一边叠在另一边上面，只有底下那一头挨着垫子。
     if(side&&part.a!=='Spine')u.y>v.y?u.lerp(v,side):v.lerp(u,side)
     const c={ax:u.x,ay:u.y-p,az:u.z,bx:v.x,by:v.y-q,bz:v.z,under:p,over:q,round}
-    // 头枕稳以后枕头留着枕出来的窝。头往下压得比窝还深，窝才跟着走。
-    if(nest&&parts[i].a==='Head'){
-      const k=nest.k*(1-smoothstep(nest.at.y-c.ay,.012,.040))
-      for(const r of ['x','y','z'])c['a'+r]=c['b'+r]=lerp(c['a'+r],nest.at[r],k)
-    }
     // 伸到垫子外面的那一头截到边沿上。
     const s=onto[site](u.x,u.z),t=onto[site](v.x,v.z)
     if(s<0&&t<0)c.ay=c.by=AWAY
@@ -74,17 +69,16 @@ export function bearing(rig){
       if(marks&&!jumped&&where?.site===support.site)press.forEach((c,i)=>{
         const old=marks[i]
         // 离开垫子的那一截，坑留在原来的地方。
-        const free=level(i,support.site)
+        const free=level(support.site)
         if(min(c.ay,c.by)>free)for(const key of ['ax','az','bx','bz'])c[key]=old[key]
         for(const key of ['ay','by'])if(c[key]>old[key])c[key]=old[key]+(min(c[key],free+.05)-old[key])*k
       })
       support.press=marks=press
-      if(support.nest)support.nest.cup=press.find((_,i)=>parts[i].a==='Head')
       where=support
     }else if(where){
-      const full=marks.map((_,i)=>level(i,where.site)+.02)
-      if(!jumped)marks=marks.map((c,i)=>({...c,ay:c.ay+max(0,full[i]-c.ay)*k,by:c.by+max(0,full[i]-c.by)*k}))
-      where=!jumped&&marks.some((c,i)=>min(c.ay,c.by)<full[i]-.021)?{...where,load:0,press:marks}:null
+      const full=level(where.site)+.02
+      if(!jumped)marks=marks.map(c=>({...c,ay:c.ay+max(0,full-c.ay)*k,by:c.by+max(0,full-c.by)*k}))
+      where=!jumped&&marks.some(c=>min(c.ay,c.by)<full-.021)?{...where,load:0,press:marks}:null
     }
     return where
   }
