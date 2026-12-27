@@ -82,3 +82,15 @@ test('一绺一绺的鼓和缝从网格上量得出来，法线往两边多拧�
   carve(flat)
   assert.ok(flat.attributes.cleft.array.every(v=>Math.abs(v)<1e-6)&&flat.attributes.normal.array.every((v,i)=>Math.abs(v-(i%3===2))<1e-6))
 })
+
+test('一片头发的边上朝向突然换了，反光也是慢慢过渡，不断成一块方的',()=>{
+  // 一张平的，左边那条边的下半截朝旁边歪着，挨着的两个顶点差六十多度。
+  const sheet=new T.PlaneGeometry(2,1,40,20),{normal}=sheet.attributes
+  for(let row=11;row<=20;row++)normal.setXYZ(row*41,.9,0,.436)
+  carve(sheet)
+  const edge=Array.from({length:21},(_,row)=>new T.Vector3().fromBufferAttribute(sheet.attributes.normal,row*41))
+  const jumps=edge.slice(1).map((now,row)=>now.angleTo(edge[row])*180/Math.PI)
+  assert.ok(Math.max(...jumps)<8,jumps.map(Math.round).join(' '))
+  // 歪着的那一头还是歪的，只是过渡放缓了。
+  assert.ok(edge[20].angleTo(edge[0])>.25)
+})

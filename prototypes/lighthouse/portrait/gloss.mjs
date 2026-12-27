@@ -37,8 +37,9 @@ const lamps=/* glsl */`
     float lit=smoothstep(0.,.40,dot(geometryNormal,from));
     // 地板返上来的光是散的，也不算。夕阳直照太亮，压一压，不然像铁皮。
     float faces=lit*smoothstep(.10,.90,dot(sleek,from))*smoothstep(-.80,-.45,dot(from,viewMatrix[1].xyz));
-    vec3 beam=color*faces/(1.+.9*max(color.r,max(color.g,color.b)));
-    glossOver+=beam*smoothstep(.30,.95,strandShine(overWay,middle,180.));
+    vec3 beam=color*faces/(1.+1.3*max(color.r,max(color.g,color.b)));
+    // 从弱到强要慢慢来。窄了、边一硬，看着就是塑料。
+    glossOver+=beam*smoothstep(.08,1.,strandShine(overWay,middle,85.));
     glossUnder+=beam*strandShine(underWay,middle,20.);
     glossEdge+=color*lit*pow(saturate(dot(-from,geometryViewDir)),6.);
   }
@@ -55,6 +56,8 @@ const lay=/* glsl */`
     way-=sleek*dot(sleek,way);
     way*=inversesqrt(max(1e-20,dot(way,way)));
     strand=strandAt(seamLocal);
+    // 垂下来的卷发是弯的，这些竖着的细丝会横穿过去，看着像一道道箍，淡掉一半。
+    strand.zw*=mix(.5,1.,top);
     overWay=normalize(way+sleek*(mix(-.06,.16,top)+strand.x));
     underWay=normalize(way+sleek*(mix(.05,0.,top)+strand.y));
   }
