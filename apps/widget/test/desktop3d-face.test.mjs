@@ -1,16 +1,19 @@
 /**
- * 桌面上的脸：接在 portrait.mjs 后面画的眉毛、嘴、眼珠和左右分开的眼皮，以及把模型上原来凸起的眉毛抹平。
- * 着色程序只核对文字接得上、用到的量都给了，真正编译要开窗口。前几条用几个三角代替整套模型，后两条用本地站姿模型。
+ * 桌面上的脸：接在 portrait.mjs 后面画的眉毛、嘴、眼珠和左右分开的眼皮，脸上的明暗，以及把模型上原来凸起的眉毛抹平。
+ * 着色程序只核对文字接得上、用到的量都给了，真正编译要开窗口。前几条用几个三角代替整套模型，后三条用本地站姿模型。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  Bone, BufferGeometry, Float32BufferAttribute, Group, MeshBasicMaterial, ShaderLib, Skeleton, SkinnedMesh, Uint16BufferAttribute,
+  Bone, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, MathUtils, Mesh, MeshBasicMaterial, Raycaster, ShaderLib, Skeleton, SkinnedMesh,
+  Uint16BufferAttribute, Vector3,
 } from '../spike3d/vendor/three.module.js'
 import { liven } from '../desktop3d/face.mjs'
+import { fringeMap, fringeOver } from '../desktop3d/facelight.mjs'
 import { plain } from '../desktop3d/features.mjs'
 import { idleMotion, seconds } from '../desktop3d/idle.mjs'
 import { motion } from '../desktop3d/motion.mjs'
+import { fromSkin, toSkin } from '../desktop3d/paint.mjs'
 import { paintPortrait } from '../desktop3d/portrait.mjs'
 import { previews, smallActions } from '../desktop3d/routine.mjs'
 import { smoothBrows } from '../desktop3d/unbrow.mjs'
@@ -46,21 +49,32 @@ const compile = mesh => {
   return shader
 }
 
+// GLSL 留着不让用的字里，起名时容易碰上的。
+const reserved = /^(active|asm|cast|class|common|double|enum|extern|external|filter|fixed|flat|goto|half|inline|input|interface|long|namespace|output|packed|partition|patch|public|resource|sample|shared|short|sizeof|static|template|this|typedef|union|unsigned|using|volatile)$/
+
 test('眉眼和嘴接在原来那张脸的着色程序后面：用到的量都给了，每个只声明一次，括号配得上。原来那份改了就报错提醒', () => {
-  const { root, skin, iris } = head()
-  paintPortrait(root)
-  const keys = [skin, iris].map(({ material }) => material.customProgramCacheKey())
-  liven(root)
-  const extra = [compile(skin), compile(iris)].map(({ uniforms, fragmentShader }, i) => {
-    const declared = [...fragmentShader.matchAll(/^\s*uniform (?:float|vec2|vec4) (\w+);/gm)].map(([, name]) => name).filter(name => !(name in ShaderLib.basic.uniforms))
-    assert.equal(new Set(declared).size, declared.length)
-    for (const name of declared) assert.ok(uniforms[name]?.value !== undefined, name)
-    for (const pair of ['()', '{}']) assert.equal(fragmentShader.split(pair[0]).length, fragmentShader.split(pair[1]).length, pair)
-    // 程序是按这个名字缓存的，和原来那份重名就会用错。
-    assert.ok(!keys.includes([skin, iris][i].material.customProgramCacheKey()))
-    return declared
-  })
-  assert.ok(extra[0].includes('lipSize') && extra[1].includes('look'))
+  // 桌面上不给灯，脸的颜色在这里上好。画室给了灯，脸上多出跟着灯走的影子。
+  for (const lamp of [undefined, new Vector3(0, 1, 1)]) {
+    const { root, skin, iris } = head()
+    paintPortrait(root)
+    const keys = [skin, iris].map(({ material }) => material.customProgramCacheKey())
+    liven(root, undefined, lamp)
+    const extra = [compile(skin), compile(iris)].map(({ uniforms, vertexShader, fragmentShader }, i) => {
+      const declared = [vertexShader, fragmentShader].flatMap(text => {
+        const names = [...text.matchAll(/^\s*uniform (?:float|vec[234]|sampler2D) (\w+);/gm)].map(([, name]) => name).filter(name => !(name in ShaderLib.basic.uniforms))
+        assert.equal(new Set(names).size, names.length)
+        for (const pair of ['()', '{}']) assert.equal(text.split(pair[0]).length, text.split(pair[1]).length, pair)
+        for (const [, name] of text.matchAll(/\b(?:float|int|bool|vec[234]|mat[34]) (\w+)/g)) assert.ok(!reserved.test(name), `${name} 不能拿来起名`)
+        return names
+      })
+      for (const name of declared) assert.ok(uniforms[name]?.value !== undefined, name)
+      // 程序是按这个名字缓存的，和原来那份重名就会用错。
+      assert.ok(!keys.includes([skin, iris][i].material.customProgramCacheKey()))
+      return declared
+    })
+    assert.ok(extra[0].includes('lipSize') && extra[1].includes('look'))
+    for (const name of ['fringe', 'lamp']) assert.equal(extra[0].includes(name), Boolean(lamp), name)
+  }
   const other = head()
   liven(other.root)
   for (const mesh of [other.skin, other.iris]) assert.throws(() => compile(mesh), /接不上/)
@@ -109,6 +123,41 @@ test('每段活动、每个小动作里，嘴和眉毛都画得下，瞳仁大�
   assert.ok(Object.values(plain).every(v => v === 0))
 })
 
+// 模型里的一片三角，位置照脸上的单位写：x 往她的左手边，y 从头顶往下，z 往前。
+function flat(...corners) {
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(corners.flatMap(([x, y, z]) => [x / 200, (701 - y) / 200, z / 200]), 3))
+  geometry.setIndex([0, 1, 2])
+  return { geometry }
+}
+// 小图上 (x, y) 那一格。图的左上角在 (-190, 360)，一格 2 个单位，一行 190 格。
+const cell = (values, x, y) => values[Math.floor((y - 360) / 2) * 190 + Math.floor((x + 190) / 2)]
+
+test('刘海盖住额头的地方才有影子，脑后的头发不算；影子的边是慢慢淡下去的', () => {
+  // 尖朝下的一片刘海，两个角在额头上沿，尖在两眼之间。
+  const shape = z => flat([-80, 400, z], [80, 400, z], [0, 520, z]), over = fringeOver([shape(290)])
+  for (const [x, y] of [[0, 410], [-60, 410], [60, 410], [0, 500]]) assert.equal(cell(over, x, y), 1, `${x}, ${y}`)
+  for (const [x, y] of [[0, 530], [-60, 500], [60, 500], [120, 410], [0, 390]]) assert.equal(cell(over, x, y), 0, `${x}, ${y}`)
+  assert.ok(fringeOver([shape(120)]).every(v => v === 0), '脑后的头发也算进去了')
+  assert.ok(fringeOver([flat([0, 400, 290], [0, 450, 290], [0, 500, 290])]).every(v => v === 0), '侧着的一片看不见')
+
+  const { image: { data, width, height } } = fringeMap([shape(290)])
+  assert.deepEqual([width, height, data.length], [190, 150, 190 * 150])
+  assert.ok(cell(data, 0, 420) > 200 && cell(data, 0, 600) === 0 && cell(data, 170, 420) === 0)
+  // 一格两个单位，一格最多差多少。边清楚了会在眼皮上落成一道一道的。
+  let steepest = 0
+  for (let y = 0; y < height - 1; y++) for (let x = 0; x < width - 1; x++) for (const next of [1, width]) steepest = max(steepest, abs(data[y * width + x + next] - data[y * width + x]))
+  assert.ok(steepest < 22, `一格差了 ${steepest}`)
+})
+
+test('颜色照着肤色换算：暗下去再乘回来还是原来的亮', () => {
+  const read = text => text.match(/[\d.]+(?=[,)])/g).map(Number)
+  for (const tone of [[196, 114, 102], [241, 188, 171]]) {
+    const down = read(fromSkin(...tone)), back = read(toSkin(...tone))
+    down.forEach((v, i) => assert.ok(v < 1 && abs(v * back[i] - 1) < .01, `${tone} ${v}`))
+  }
+})
+
 const part = ({ scene }, key) => {
   let found
   scene.traverse(o => { if (o.isSkinnedMesh && o.name.startsWith(key)) found = o })
@@ -143,6 +192,9 @@ test('模型上原来凸起的眉毛抹平了，不留洞，眉毛以外的头�
       const y = 701 - was.getY(i) * 200, far = Math.hypot(...['getX', 'getY', 'getZ'].map(get => (is[get](i) - was[get](i)) * 200))
       // 架在两绺刘海中间的那一截，离下面的头发有 30 远。再远就是压到脑后去了。
       assert.ok(far === 0 || y > 415 && y < 525 && far < 35, `${now.name} 第 ${i} 点挪了 ${far}，在 ${y}`)
+      // 挪过的都记着是照哪几个顶点补的，灯塔画室给头发另算明暗时要用。
+      const from = now.geometry.userData.filled.get(i)
+      assert.ok(from ? abs(from.reduce((sum, [, w]) => sum + w, 0) - 1) < 1e-9 : far === 0, `${now.name} 第 ${i} 点`)
     }
   }
   // 额头上从上往下划一道，最鼓的那一处比它上下两边高出多少。
@@ -193,4 +245,52 @@ test('画上去的眉毛贴着额头，不陷进去，也不飘在前面。眼�
     }
     assert.ok(Math.hypot(gaze + look.value.x, look.value.y) > 12, '还得看得出在往那边看')
   }
+})
+
+test('头转到一边时，远处那道眉毛要么整道透出来，要么整道隐去，不会只剩一两小块粘在头发上', async () => {
+  const model = await open(), hair = []
+  for (const key of ['03__', '07__', '09__', '27__']) smoothBrows(part(model, key))
+  paintPortrait(model.scene)
+  liven(model.scene)
+  model.scene.traverse(o => { if (/^(00|01|03|04|07|11|14|15|22|27)__/.test(o.name)) hair.push(o.geometry) })
+  // 着色程序里那两条式子直接拿来算：眉毛底下的额头朝着镜头几分时，看得见几成，往前挪多少。
+  const text = model.scene.getObjectByName('眉毛').material.vertexShader, rule = name => {
+    const [, formula] = text.match(new RegExp(`float ${name} = (.*);`))
+    return facing => new Function('facing', 'clamp', 'smoothstep', `return ${formula}`)(facing, MathUtils.clamp, (a, b, x) => MathUtils.smoothstep(x, a, b))
+  }
+  const ahead = rule('ahead'), whole = rule('whole')
+  const mesh = new Mesh(), caster = new Raycaster(), from = new Vector3(), look = new Vector3(), forehead = new Vector3()
+  mesh.material.side = DoubleSide
+  const faded = { 1: 0, [-1]: 0 }
+  for (const side of [1, -1]) for (let yaw = 0; yaw <= 70; yaw += 5) for (const rise of [-15, 0, 15, 30]) {
+    // 往另一边转过去看，这一道就是远处那道。
+    const [a, e] = [-side * yaw, rise].map(MathUtils.degToRad)
+    look.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e))
+    const facing = forehead.set(.44 * side, -.10, .89).dot(look), seen = whole(facing)
+    if (yaw <= 20) assert.ok(seen > .99, `只转过 ${yaw} 度，仰角 ${rise}，眉毛就淡了 ${seen}`)
+    if (yaw >= 50) { assert.ok(seen < .01, `转过 ${yaw} 度，仰角 ${rise}，眉毛还在 ${seen}`); continue }
+    if (seen < .05) { faded[side]++; continue }
+    let thick = 0
+    for (let u = 0; u <= 1; u += .1) {
+      const x = side * (46 + 78 * u), y = 466 - 13 * (1 - (u - .56) ** 2 * 3.2) + 7 * u
+      from.set(x / 200, (701 - y) / 200, (280 - .0022 * (y - 430) ** 2 - .0029 * x * x) / 200)
+      caster.set(from, look)
+      for (const geometry of hair) {
+        mesh.geometry = geometry
+        for (const { distance } of caster.intersectObject(mesh)) if (distance < 3) thick = max(thick, distance)
+      }
+    }
+    assert.ok(thick < ahead(facing) + .02, `${side > 0 ? '左' : '右'}边那道，转过 ${yaw} 度，仰角 ${rise}，看得见 ${seen.toFixed(2)}，刘海厚 ${thick.toFixed(2)}，只挪了 ${ahead(facing).toFixed(2)}`)
+  }
+  assert.ok(faded[1] > 3 && faded[-1] > 3)
+})
+
+test('她自己的刘海：额头和太阳穴落在影子里，眼睛往下的脸颊、鼻子和嘴都是干净的', async () => {
+  const model = await open()
+  smoothBrows(part(model, '09__'))
+  const bangs = ['03__', '07__', '27__'].map(key => part(model, key)), over = fringeOver(bangs), { image: { data } } = fringeMap(bangs)
+  let covered = 0, all = 0
+  for (let x = -110; x <= 110; x += 4) for (let y = 412; y <= 452; y += 4) { all++; covered += cell(over, x, y) }
+  assert.ok(covered > .8 * all, `额头只盖住 ${covered} / ${all}`)
+  for (let x = -70; x <= 70; x += 5) for (let y = 566; y <= 630; y += 4) assert.ok(cell(data, x, y) < 40, `${x}, ${y} 有影子 ${cell(data, x, y)}`)
 })

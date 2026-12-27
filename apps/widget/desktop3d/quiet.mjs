@@ -4,6 +4,7 @@ import { Euler, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { grips } from '../hands/grips.mjs'
 import { aim } from '../hands/rig.mjs'
 import { smooth } from './motion.mjs'
+import { RISE } from './neck.mjs'
 import { rubbing } from './sleep.mjs'
 import { footing, nip } from './stand.mjs'
 import { neutral } from './takes.mjs'
@@ -260,7 +261,10 @@ export function quietArms(p, { head, chin, torso, chest, joint, hips, skirt }, h
     wrist.add(point(sign * x, y, z).applyQuaternion(about))
     if (raise > 0) {
       const from = part => { const [x, y, z] = swayed(part).map((far, i) => neutral[side][part][i] + far); return point(sign * x, y, z) }
-      const to = from('wrist'), line = to.clone().normalize(), elbow = from('elbow')
+      const to = from('wrist'), elbow = from('elbow')
+      // 演的时候头还没有抬高。手举到脸和头发边上时跟着抬上去，不然够不着原来碰着的地方。
+      to.y += RISE * smooth((to.y + .3) / .45)
+      const line = to.clone().normalize()
       pole.lerp(elbow.addScaledVector(line, -elbow.dot(line)).normalize().applyQuaternion(about).applyQuaternion(torso.clone().invert()), raise)
       wrist.lerp(to.applyQuaternion(about).add(joint[side]), raise)
       // 手搭稳以后跟着胯边的裙子走。喘气时只有胸口和胳膊肘起伏，手不在裙子上滑。

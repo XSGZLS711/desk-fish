@@ -3,31 +3,33 @@ import {
   BackSide, DepthTexture, DirectionalLight, DoubleSide, HemisphereLight,
   MeshBasicMaterial, PCFShadowMap, Vector3, WebGLRenderTarget,
 } from '../spike3d/vendor/three.module.js'
+import { fin, palette, shoe, toSkin, tress } from './paint.mjs'
 
+// 头发上的笔触和反光。桌面上的灯不动，照立绘画上去。画室里的由屋里的灯照出来，见 prototypes/lighthouse/portrait/gloss.mjs。
+// 桌面上总是从正面看她，朝着镜头就是朝她前面。
 const hair = /* glsl */ `
-  // 覆盖底色里的环状反光，保留发梢从夜蓝到浅蓝的渐变。
+  shadow = max(shadow, insideOf(cloth, normal.z));
   float x = cloth.x, y = cloth.y;
   // 前发和后发共用材质，在额前保留柔和的夜蓝色与短笔触，脸颊下方再过渡到侧发。
   float fringe = smoothstep(.48,.87,cloth.z) * smoothstep(.75,.89,y) * (1. - smoothstep(2.4,2.53,y));
   float crown = smoothstep(.33,1.05,y);
-  vec3 ends = diffuseColor.rgb * vec3(.874,1.005,.916);
-  vec3 top = mix(vec3(.047,.054,.145), vec3(.046,.050,.135), fringe);
-  vec3 color = mix(ends, top, .98 * crown);
+  vec3 color = tressDye(cloth, diffuseColor.rgb);
   float light = .53*tone + .30*smoothstep(-.17,.16,key) + .17*smoothstep(.56,.79,key);
-  vec3 ink = color * mix(vec3(.44,.48,.66), vec3(1.31,1.36,1.27), light);
+  vec3 ink = color * mix(vec3(.32,.34,.53), vec3(1.80,1.75,1.70), light);
   ink += vec3(.002,.003,.010);
-  ink += mix(vec3(.009,.008,.013),vec3(.007,.006,.007),fringe) * smoothstep(1.83,2.73,y) * (1. - smoothstep(2.77,3.,y));
+  // 越往发带底下越深。
+  ink *= 1. - vec3(.30,.30,.21) * smoothstep(1.86,2.70,y) * (1. - smoothstep(2.77,3.,y));
   // 上层发束向发根收拢，发尾用更长的弧线。笔触贴在发束上，随头转动。
   float u = x*(1. + .41*(y - 1.71)) + .024*y - .083*sin(2.6*y + .7*x);
   float swept = x*(1. + .54*(y - 1.71)) + .071*y - .073*sin(2.86*y + .73*x) - .047;
   float flow = mix(x + clamp(x*2.,-1.,1.)*.28*sin(y*2.94 - .045) + .18*cloth.z, swept, crown);
   flow = mix(flow, mix(x + .19*sin(y*3.06 + .53*x) + .13*cloth.z, u, crown), fringe);
   float split = .51*sin(19.*flow+.42*y) + .28*sin(34.*flow+1.18*y) + .21*sin(63.*flow+1.41*y);
-  ink *= 1. + split * mix(mix(.127,.072,crown),mix(.107,.061,crown),fringe);
+  ink *= 1. + split * mix(mix(.127,.115,crown),mix(.107,.098,crown),fringe);
   float narrow = sin(34.*flow + 2.33*y + .78*sin(13.*flow));
   ink *= 1. - .073 * smoothstep(.79,1.,narrow) * smoothstep(-.64,.78,sin(7.*flow-4.*y));
   ink *= mix(.80,1.,smoothstep(.06,.58,abs(normal.z)));
-  ink *= 1. - shadow * vec3(.195,.19,.145);
+  ink *= 1. - shadow * vec3(.42,.40,.24);
   // 脸庞的发梢被肤色映暖，耳下和肩边带少量天光。
   float temple = smoothstep(.43,1.25,cloth.z) * (1. - smoothstep(.77,1.02,abs(x)));
   float rim = (1. - smoothstep(.84,1.53,y)) * smoothstep(.39,.78,y) * temple * (1. - fringe);
@@ -41,20 +43,27 @@ const hair = /* glsl */ `
   ink += vec3(.041,.035,.091) * lift * smoothstep(-.06,.76,2.*normal.x*sign(x) + normal.y);
   float curl = smoothstep(2.76,3.29,y) * (1. - smoothstep(-.44,.18,x));
   ink += vec3(.017,.017,.038) * curl * smoothstep(.31,.85,key);
-  // 疏密不同的短簇，沿刘海的弧度留出断口。
+  // 刘海上那道淡紫色的反光。疏密不同的短簇，沿刘海的弧度留出断口。
   float v = y - (1.71 + .199*x*x + .032*sin(4.*x) + .08*(cloth.z - 1.16));
   vec4 sections = (vec4(u) - vec4(-.76,-.14,.42,1.03)) / vec4(.19,.34,.176,.235);
   float tuft = dot(vec4(.78,.87,.55,.79), 1. - smoothstep(vec4(.32),vec4(1.),abs(sections)));
   tuft *= .85 + .15*sin(32.*u + 1.12*cos(12.*u));
   float tip = .5 + .5*cos(79.*u + .9*sin(32.*u));
   float brush = .013 + tuft * (.059 + .055*tip);
-  float edge = abs(v + .015*sin(27.*u) + .009*sin(64.*u) - .012*tip) - brush;
+  float edge = abs(v + .015*sin(27.*u) + .009*sin(64.*u) - .012*tip) - brush*1.35;
   float aa = max(.009,.5*fwidth(edge));
   float stroke = (1. - smoothstep(-aa,aa,edge)) * smoothstep(.0,.93,tuft);
   float bleed = (1. - smoothstep(.04,.195,abs(v))) * (.22 + .72*tuft);
   float front = smoothstep(.49,.99,cloth.z) * (1. - smoothstep(1.11,1.31,abs(x)));
-  ink += vec3(.069,.074,.127) * front * (stroke * (.55+.45*tip) + .23*bleed) * (.73 + .27*tone);
-  outgoingLight = ink;
+  outgoingLight = ink + vec3(.30,.245,.41) * front * (stroke * (.60+.40*tip) + .18*bleed) * (.62 + .38*tone);
+`
+const fins = /* glsl */ `
+  // 小光点来自立绘，也是画上去的。
+  outgoingLight = paintFin(cloth, tone, shadow);
+  vec2 p = vec2(abs(cloth.x)*200.,701. - cloth.y*200.);
+  float dot1 = 1. - smoothstep(3.1,5.6,length(p-vec2(296.,333.)));
+  float dot2 = 1. - smoothstep(1.6,3.4,length(p-vec2(313.,345.)));
+  outgoingLight = mix(outgoingLight, vec3(.76,.86,1.), (.706*dot1 + .55*dot2) * smoothstep(.015,.095,cloth.z));
 `
 
 // 纹路按模型上的位置绘制，缩小后逐渐淡去，避免织纹在运动中闪烁。
@@ -64,13 +73,23 @@ const weave = /* glsl */ `
   float yarn = .60 * thread.x + .40 * thread.y;
 `
 
+// 明暗 t 由主光的朝向、落下来的影子和相接处的遮挡一起定。离左上方的主光越远越暗，大片平布上才有深浅。
+// 裙摆投在腿和袜子上的影子放轻，不然两条腿整个发乌。
+const shade = ({ cast, under, touch, far }) => /* glsl */ `
+  float under = 1. - smoothstep(-1.95, -1.45, cloth.y);
+  float away = smoothstep(-.75, 1.55, dot(cloth.xy - vec2(-.35,.15), vec2(.50,-.866))) * (1. - .75 * under);
+  float t = clamp(smoothstep(-.38, 1.12, key) - mix(${cast}, ${under}, under) * shadow - ${touch} * occlusion - ${far} * away, 0., 1.);
+`
+
 const fabric = /* glsl */ `
   ${weave}
-  vec3 shadeColor = diffuseColor.rgb * vec3(.57,.533,.693);
-  vec3 softColor = diffuseColor.rgb * vec3(1.20,1.16,1.075);
-  float wash = .64 * tone + .36 * smoothstep(.055,.35,key);
-  outgoingLight = mix(mix(shadeColor, softColor, wash), outgoingLight, .14);
-  outgoingLight *= (1. + .020*yarn) * (1. - shadow * vec3(.224,.245,.15));
+  ${shade({ cast: '.50', under: '.24', touch: '.58', far: '.30' })}
+  // 袜子在裙摆的影子里，别发灰。
+  t = mix(t, max(t, .50 + .40 * t), under);
+  // 发带顶着天光，低头时也别发灰。
+  t = max(t, step(1.5, cloth.y) * (.36 + .40 * t));
+  outgoingLight = diffuseColor.rgb * linenRamp(t) * (1. + .020*yarn);
+  outgoingLight = underWhite(mix(outgoingLight, diffuseColor.rgb * (.92 + .08 * t), whaleOf(diffuseColor.rgb)));
 `
 
 // 短绒在掠射角处散射，阴影保留少量蓝紫色。深浅不一的绒簇比衣裙织纹更宽。
@@ -88,67 +107,21 @@ const plush = /* glsl */ `
 
 const navy = /* glsl */ `
   ${weave}
-  float wash = .52 * tone + .36*smoothstep(.06,.31,key) + .12*smoothstep(.62,.84,key);
-  vec3 clothColor = diffuseColor.rgb * mix(vec3(.37,.41,.59), vec3(1.43,1.55,1.23),wash);
-  outgoingLight = clothColor + vec3(.003,.005,.009);
-  outgoingLight *= (1. + .042*yarn) * (1. - shadow * vec3(.27,.28,.18));
+  ${shade({ cast: '.50', under: '.24', touch: '.58', far: '.18' })}
+  vec3 dye = diffuseColor.rgb * rampOf(t, vec3(.30,.33,.44), vec3(.56,.60,.66), vec3(1.04,1.12,1.02), vec3(1.66,1.80,1.42));
+  outgoingLight = underWhite((dye + vec3(.003,.005,.009)) * (1. + .042*yarn));
 `
 
+// 腿和手臂的暗面别压成棕色，和脸接得上。膝头、指尖略红。
 const skin = /* glsl */ `
-  // 用暖色过渡衔接脸和四肢，膝头、指尖略红，不再逐面加白光。
-  float wash = .372 * tone + .628 * smoothstep(-.145,.292,key);
-  vec3 warm = diffuseColor.rgb * vec3(1.08,1.15,1.145);
-  vec3 rose = vec3(.91,.482,.414);
-  vec3 color = mix(rose, warm, wash);
+  ${shade({ cast: '.34', under: '.14', touch: '.30', far: '.10' })}
+  vec3 color = diffuseColor.rgb * skinRamp(max(t, mix(.30, .62 + .25 * t, under)));
   float flush = smoothstep(1.89,2.33,abs(cloth.x)) + .81 * smoothstep(1.90,2.21,-cloth.y);
-  color = mix(color, vec3(1.,.44,.385), .177*flush);
-  color *= mix(vec3(.985,.844,.868),vec3(1.),smoothstep(.025,.45,abs(normal.z)));
-  color *= 1. - shadow * vec3(.105,.23,.218);
+  color *= mix(vec3(1.), vec3(1.,.80,.76), .30*flush);
+  color *= mix(vec3(.985,.86,.875),vec3(1.),smoothstep(.025,.45,abs(normal.z)));
   float bounce = exp(-3.9 * dot(padOffset, padOffset));
-  outgoingLight = mix(color, vec3(.73,.824,1.), bounce * .105);
-`
-
-// 手心手背本来就红，暗面跟着自己的底色再深一层，亮面里也留一点浓淡，掌肉和指节才有厚薄。
-const limb = /* glsl */ `
-  float wash = .34 * tone + .66 * smoothstep(-.19,.40,key);
-  vec3 warm = diffuseColor.rgb * vec3(1.08,1.15,1.145);
-  vec3 rose = min(vec3(.91,.482,.414), diffuseColor.rgb * vec3(.925,.76,.80));
-  vec3 color = mix(rose, warm, wash);
-  color *= mix(vec3(1.,.955,.95), vec3(1.,1.045,1.055), smoothstep(.26,.97,key));
-  color *= mix(vec3(.975,.81,.825),vec3(1.),smoothstep(.03,.52,abs(normal.z)));
-  color *= 1. - shadow * vec3(.105,.23,.218);
-  float bounce = exp(-3.9 * dot(padOffset, padOffset));
-  outgoingLight = mix(color, vec3(.73,.824,1.), bounce * .105);
-`
-
-// 鳍耳和鞋口沿用模型的绘图标尺，纵坐标从头顶向下，每个模型单位对应 200 个绘图单位。
-const fins = /* glsl */ `
-  // 两侧鳍耳的渐变和小光点来自立绘，覆盖模型上被拉长的旧白斑。
-  vec2 p = vec2(abs(cloth.x)*200.,701. - cloth.y*200.);
-  float h = p.y - .16 * (p.x - 309.);
-  vec3 dye = mix(vec3(.031,.044,.119),vec3(.096,.135,.279),smoothstep(300.,386.,h));
-  dye = mix(dye,vec3(.18,.388,.692),smoothstep(350.,412.,h));
-  dye = mix(dye,vec3(.43,.699,.91),smoothstep(387.,423.,h));
-  float dot1 = 1. - smoothstep(3.1,5.6,length(p-vec2(296.,333.)));
-  float dot2 = 1. - smoothstep(1.6,3.4,length(p-vec2(313.,345.)));
-  outgoingLight = dye * (.72 + .36*tone) * (1. - .16*shadow);
-  outgoingLight = mix(outgoingLight, vec3(.76,.86,1.), (.706*dot1 + .55*dot2) * smoothstep(.015,.095,cloth.z));
-`
-
-const shoes = /* glsl */ `
-  // 区分鞋口、搭带和鞋底，鞋里的白袜不再糊成一道反光。
-  vec2 p = vec2(abs(cloth.x)*200.,701. - cloth.y*200.);
-  float atToe = smoothstep(109.,132.,cloth.z * 200.);
-  float dx = abs(p.x - 74.);
-  float opening = (1. - smoothstep(34.,39.,dx)) * smoothstep(1302.,1308.,p.y) *
-    (1. - smoothstep(1336.,1341.,p.y + .0045*dx*dx));
-  float strap = 1. - smoothstep(4.7,6.3,abs(p.y - 1320. + .0018*dx*dx));
-  float sole = smoothstep(1382.,1388.,p.y);
-  vec3 leather = mix(vec3(.026,.033,.10),vec3(.011,.014,.041),sole);
-  vec3 sock = vec3(.672,.641,.763);
-  vec3 color = mix(leather, sock, atToe * opening * (1. - strap));
-  outgoingLight = color * mix(vec3(.54,.55,.68),vec3(1.23,1.21,1.25),tone);
-  outgoingLight *= 1. - shadow * vec3(.26,.27,.22);
+  color = mix(color, vec3(.73,.824,1.), bounce * .105);
+  outgoingLight = underWhite(color * mix(vec3(1.), ${toSkin(255, 228, 216)}, smoothstep(.10, .62, luminance(color))));
 `
 
 const base = /* glsl */ `
@@ -177,7 +150,12 @@ const metal = /* glsl */ `
   outgoingLight += vec3(.016,.016,.022) * sky * sky;
   outgoingLight *= 1. - shadow * vec3(.385,.385,.33);
 `
-const pigments = { hair, fabric, plush, navy, limb, skin, metal, fins, shoes, base, desktop }
+const shoes = 'outgoingLight = paintShoe(cloth, tone, shadow);'
+const pigments = { hair, fabric, plush, navy, skin, fins, shoes, metal, base, desktop }
+// 跟灯塔画室里同一份的颜料，见 paint.mjs。
+const brushes = { hair: tress, fins: fin, shoes: shoe, fabric: palette, navy: palette, skin: palette }
+// 这几样算明暗时已经算进了相接处的遮挡，亮处也自己收过。
+const settled = new Set(['fabric', 'navy', 'skin'])
 function category(material) {
   const name = material.name
   if (name === '桌边小物') return 'desktop'
@@ -185,7 +163,6 @@ function category(material) {
   if (name.startsWith('夜蓝')) return 'hair'
   if (name.startsWith('蕾丝')) return 'fabric'
   if (name.startsWith('缎面')) return 'navy'
-  if (name === '暖瓷 · 手臂') return 'limb'
   if (name.startsWith('暖瓷')) return 'skin'
   if (name.startsWith('鳍耳')) return 'fins'
   if (name.startsWith('漆皮')) return 'shoes'
@@ -237,7 +214,7 @@ function shadeMaterial(material, pad, key, depth) {
       'cloth = position;\n#include <begin_vertex>')
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\nlocalUV = .5 * gl_Position.xy / gl_Position.w + .5;')
-    shader.fragmentShader = contact + 'varying vec3 cloth;\nuniform vec3 tabletCenter;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
+    shader.fragmentShader = contact + (brushes[key] ?? '') + 'varying vec3 cloth;\nuniform vec3 tabletCenter;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec3 padOffset = -vViewPosition - tabletCenter;
       float key = dot(normal, directionalLights[0].direction);
       float blocked = 0.;
@@ -251,9 +228,11 @@ function shadeMaterial(material, pad, key, depth) {
       float shadow = blocked * smoothstep(-.48,.47,key);
       float occlusion = overlap(normal);
       ${pigments[key]}
-      outgoingLight *= 1. - occlusion * ${key === 'skin' || key === 'limb' ? 'vec3(.39,.77,.69)' : 'vec3(.61,.66,.51)'};
-      float peak = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);
-      if (peak > .80) outgoingLight *= (1.0 - .04 / (peak - .60)) / peak;
+      ${settled.has(key) ? '' : `
+        outgoingLight *= 1. - occlusion * vec3(.61,.66,.51);
+        float peak = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);
+        if (peak > .80) outgoingLight *= (1.0 - .04 / (peak - .60)) / peak;
+      `}
       #include <opaque_fragment>
     `)
   }

@@ -1,6 +1,5 @@
 // 灯塔画室的啾啾。原站姿母版、手、步伐与发梢全部在同一套骨架上演出。
 // 单位为米。局部 +Z 是身体正前方，+X 是啾啾本人的左边。
-import {trial as floatingLocks} from '../portrait/fringe/inertia/inertia.mjs'
 import * as T from 'three'
 import { createRig, rotate } from '@desk/room3d/actor/rig.mjs'
 import { createHair } from '@desk/room3d/actor/hair.mjs'
@@ -9,11 +8,14 @@ import { phase } from '@desk/room3d/actor/steps.mjs'
 import {greet,handover,restHands,supportArms,swingArms} from './life/arms.mjs'
 import { hello,notice,presence } from './life/performance.mjs'
 import { fond,petArms } from './life/fish.mjs'
-import { bedVisit } from './life/bed.mjs'
+import { bedView,bedVisit } from './life/bed.mjs'
 import { windowVisit,windowView } from './life/window.mjs'
-import { restCycle,blendRest } from './life/rest.mjs'
+import { restCycle,blendRest,whole } from './life/rest.mjs'
+import { watchFeet } from './life/shoes.mjs'
 import { limbAngles } from './life/fit.mjs'
 import { settle } from './life/cushion.mjs'
+import { bearing } from './bearing.mjs'
+import { pillowNow } from './studio/pillow.mjs'
 import { fitNeck } from './life/neck.mjs'
 import { yielding } from './life/ribbon.mjs'
 import {canStand,planExit,exits} from '../navigation.mjs'
@@ -24,11 +26,16 @@ import { carry } from './device.mjs'
 import { flinch } from './life/poke.mjs'
 import { acted,lasting,leaving,release } from './life/spans.mjs'
 import { expressive } from './life/mien.mjs'
-import { fitPortrait, attend } from '../portrait/eyes/index.mjs'
-import { attachFringe } from '../portrait/fringe/index.mjs'
+import { attentive,foldFin } from './life/attend.mjs'
+import { fitFace } from '../portrait/face.mjs'
+import { followLamp } from '../portrait/lamp.mjs'
+import { swingTemples } from '../portrait/temples.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
+import { closeArmholes } from '../portrait/armholes.mjs'
+import { loosenShoes } from '../portrait/shoes.mjs'
 import { attachHair } from '../portrait/hair/index.mjs'
+import { addScalp } from '../portrait/scalp.mjs'
 import { shadeActor } from './finish.mjs'
 import { deskVisit,applyDesk,study,drawingDuration } from './seat/visit.mjs'
 import { stationery } from './seat/paint.mjs'
@@ -37,8 +44,8 @@ import { lapHands } from './seat/move.mjs'
 
 export const gestureDurations = { plush: 5.75, wave: 3.25, notice:4.4, gaze: 7, window: 7, bed: 4, desk: drawingDuration, device: Infinity }
 // view 是在那里看平板的一套动作。
-const routines={window:{...windowVisit,view:windowView},bed:{...bedVisit,view:bedVisit}}
-for(const [k,r] of Object.entries(routines))gestureDurations[k]=2*r.enter+r.stay+(r.leave??.83)
+const routines={window:{...windowVisit,view:windowView},bed:{...bedVisit,view:bedView}}
+for(const [k,r] of Object.entries(routines))gestureDurations[k]=2*whole(r)+r.stay+(r.leave??.83)
 const vec = (x,y,z) => new T.Vector3(x,y,z)
 const pulse = (t,a,b,c,d) => phase(t,a,b) * (1 - phase(t,c,d))
 const clamp = T.MathUtils.clamp
@@ -121,22 +128,36 @@ function expression(pose,time,gesture,lookAt,cameraPosition,floorY) {
   return a
 }
 
+// 躺着翻身：整个身子绕着胯、顺着身长转过去，胸和头再各自多转、少转一点。
+function rollOver({root,hip},p,yaw,angle){
+  root.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(vec(Math.sin(yaw),0,Math.cos(yaw)),angle))
+  root.position.copy(p).sub(hip.clone().applyQuaternion(root.quaternion).multiplyScalar(root.scale.x))
+  root.updateWorldMatrix(true,false)
+}
 function poseBody(rig,hair,pose,time,a) {
   const {active,sway,beat,twist} = pose, run = pose.run??0, cycle = pose.cycle??0
   const {pitch,yaw,roll,breath,tilt,shoulders} = a
   // 走路时胯往抬腿那侧沉，上身往反方向找平。小跑已经前倾，左右晃得少。
   const hips=(.062-.033*run)*sway+(a.hipRoll??0),ribs=-(.045-.019*run)*sway+(a.chestRoll??0)
+  rig.root.rotation.set(0,0,0)
   rig.frame(pose.p,pose.yaw)
+  if(pose.spin)rollOver(rig,pose.p,pose.yaw,pose.spin)
   pose.hips=rotate(a.hipTilt??0,twist,hips)
   rig.orient('Hips',pose.hips.clone())
   const chest=rotate(tilt,shoulders,ribs)
   if(a.side)chest.premultiply(rotate(0,0,a.side))
+  // 枕着枕头时胸口往上抬一点，脖子再往上弯一点，把头垫起来。不管朝哪边侧着，都是朝上抬。
+  const lift=(q,k)=>{
+    const axis=vec(0,1,0).applyQuaternion(q).cross(vec(0,1,0).applyQuaternion(rig.root.quaternion.clone().invert()))
+    return new T.Quaternion().setFromAxisAngle(axis.normalize(),k)
+  }
+  if(a.prop)chest.premultiply(lift(chest,a.prop.chest))
   pose.chest=chest.clone()
   rig.orient('Spine',chest.clone())
   rig.orient('ClavicleR',rotate(tilt,shoulders+.606*a.bow,ribs))
   const head=rotate(pitch,yaw,roll)
   if(a.nod)head.premultiply(rotate(0,0,a.nod))
-  rig.neck(chest,head,breath)
+  rig.neck(chest,head,breath,a.prop&&lift(chest,a.prop.neck))
   rig.orient('Head',head.clone())
   const flick=Math.sin(8.4*time-.39)*(.025+.047*active)+.12*pose.look+a.twitch
   hair(1+5.4*pose.sit+1.2*pose.sit**2,{head,headYaw:yaw,breath,flick,seconds:time,strands:pose.strands})
@@ -146,16 +167,21 @@ function poseBody(rig,hair,pose,time,a) {
   let hem=0
   for (const side of ['L','R']) {
     const sign=side==='L'?1:-1
-    rig.orient('Fin'+side,rotate(0,0,sign*flick).multiply(head))
+    const fin=rotate(0,0,sign*flick).multiply(head)
+    // 朝屋里侧着睡时，右边那只压在枕头上，往后折平。
+    if(side==='R'&&pose.tuckFin)fin.multiply(rotate(0,-1.25*pose.tuckFin,0))
+    rig.orient('Fin'+side,fin)
     rig.poseLeg(side,pose[side])
     const thigh=place('Shin'+side).sub(place('Thigh'+side)),raise=Math.atan2(thigh.z,-thigh.y)-.33
     const push=-.36*(raise*stroll+Math.max(0,raise)*(a.pointing??0))
-    rig.orient('Skirt'+side,rotate(push-.105*sign*beat*run,swish,lean-.042*sway*run))
+    // 躺下时裙子跟着胯一起放平，像站着时一样顺着腿铺，不再是坐着的样子。
+    rig.orient('Skirt'+side,rotate(push-.105*sign*beat*run+(a.lay?a.hipTilt:0),swish,lean-.042*sway*run))
     hem+=push/2
   }
   // 平时围裙跟着髋。弯腰时下半截不跟着往后贴，和蓝裙一样垂着、一样被大腿往前顶。
   rig.orient('Apron',pose.hips.clone().multiply(rotate(a.apron?hem-a.apron:0,0,0)))
-  rig.expression({...a,bed:a,gaze:clamp(7*yaw+a.eyes,-11,11),sit:pose.sit})
+  rig.expression({...a,bed:a,gaze:clamp(7*yaw+a.eyes,-11,11),sit:pose.sit*(1-(a.lay??0))})
+  if(a.foldFin)foldFin(rig,a.foldFin)
 }
 
 function poseArms(rig,pose,a) {
@@ -199,29 +225,31 @@ const pack=(o,keep)=>{
   staticSet(o)
 }
 // social 给出手机和平板拿着看的姿势，没有就没有这两样东西。keep 由外面保管，画面收回再打开，桌上的稿纸还是她走时那样。
-export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=true,painting=true,response,parts,fringeInertia=false,social,keep={}}) {
+export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=true,painting=true,response,parts,social,keep={}}) {
   const papers=keep.papers??=onDesk()
   const pen=seating&&painting?stationery(scene,layout,parts?.desk,papers):null
   const chair=seating?deskVisit(layout,painting,papers):null
   const life=restCycle(layout,routines)
   const pouch=sewPouch(model.scene)
   hangApron(model.scene)
+  closeArmholes(model.scene)
+  const shoes=loosenShoes(model.scene)
   const rig=createRig(model,.2)
   rig.neck=fitNeck(rig,parts?.neck)
   const loungeLegs=limbAngles(rig)
   const gait={start:layout.start}
   const route=reachWalk((from,to)=>gait.depart?planExit(gait.depart,from,to,planWalk):to.trail?[from,...to.trail(from)]:planWalk(from,to))
   const hair=createHair(rig,()=>({p:vec(0,.475,0),yaw:0,active:0,sway:0,beat:0}))
+  fitFace(rig)
+  swingTemples(rig)
   const mane=attachHair(rig,parts?.hair,layout)
-  const light=shadeActor(rig,layout)
+  addScalp(rig)
+  const light=shadeActor(rig),faceLamp=followLamp(rig,scene)
   pouch.stitch()
-  fitPortrait(rig,parts?.eyes)
-  const fringe=attachFringe(model,rig,parts?.fringe)
-  const flow=fringeInertia&&fringe?floatingLocks(fringe,parts.fringe):null
   const part=(zone,name)=>parts?.[zone]?.getObjectByName(name)
   const device=social?carry({rig,social:social(rig,pack),scene,pouch,hosts:{desk:part('desk','desk_Bench'),bed:part('bed','bed_Suite')}}):null
-  const cushion=settle(rig,layout)
-  const cloth=yielding(rig),mien=expressive()
+  const cushion=settle(rig,layout),weigh=bearing(rig),pillow=pillowNow()
+  const cloth=yielding(rig),attend=attentive(),mien=expressive()
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
   scene.add(rig.root)
   let previous,freeSince=0,lastStill=0
@@ -272,7 +300,6 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(!seat&&!activity)activity=life.update(time,gesture,gait,walk)
     if(activity){blendRest(pose,walk,activity);previous=null}
     if(seat){applyDesk(pose,walk,seat);previous=null}
-    walk.support=activity?.support??seat?.support
     if(previous && previous.cameraYaw==null && !walk.moving && cameraPosition) previous.cameraYaw=lookYaw(cameraPosition,pose)
     pose.lifeTime=time
     // 刚从座位交还导航时先站稳。小动作只在真正闲置后出现，不能从全局时钟中途跳入。
@@ -283,7 +310,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     pose.idleWeight=engaged?1-phase(time-lastStill,0,.37):1
     if(engaged&&time-lastStill>.37)freeSince=time
     const a=expression(pose,time,walk.moving?null:previous,lookAt,cameraPosition,floorY)
-    if(activity)activity.routine.expression(a,activity)
+    if(activity){activity.routine.expression(a,activity);watchFeet(a,activity)}
     if(seat) study(a,pose,lookYaw(cameraPosition,pose))
     presence(a,pose,time,previous,poke)
     flinch(a,poke,time)
@@ -293,7 +320,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     const reacting=previous?.name==='notice'&&!walk.moving
     if(reacting)response?.body?.(a,pose,previous,time,lookAt)
     if(activity?.site==='bed')response?.rest?.(a,pose,time)
-    if(parts?.eyes)attend(a,activity,pose,time,walk.moving?null:previous)
+    attend(a,activity,pose,time,walk.moving?null:previous)
     a.face=mien(a,{pose,time,gesture:walk.moving?null:previous,held,poke,camera:cameraPosition,rain:sky==='rain'})
     poseBody(rig,hair,pose,time,a)
     poseArms(rig,pose,a)
@@ -318,19 +345,22 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
       // 扶裙与拿笔时，保留一段袖口包住上臂，避免屈肘后蕾丝越过上臂网格起点。
       m.morphTargetInfluences[0]*=1-.72*seat.lift
     }
+    shoes(activity?.shoes)
     // 手臂和手势都定了，再把手指写进骨架，翻掌的扭转也在这时分给小臂。
     rig.hands.apply()
     rig.root.updateMatrixWorld(true)
+    walk.support=weigh(activity?.support??seat?.support,time)
+    walk.pillow=pillow(time,activity)
     cloth(pose)
     mane?.follow(time,activity)
     cushion(activity,pose,walk)
     // 手指按本帧床面与身体坐标测量，早一帧的逆矩阵会把上一帧的速度再叠给指尖。
     if(activity?.finishHands){
-      activity.finishHands()
+      activity.finishHands(held?held.loose:1)
       rig.bones.UpperArmR.updateWorldMatrix(true,true)
     }
-    flow?.follow(time)
     light()
+    faceLamp(time)
     if(seat){
       if(seat.told)walk.told=seat.told
       walk.busy=true;walk.site='desk';walk.age=seat.time
@@ -340,5 +370,5 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(activity?.reenter||seat?.reenter)Object.assign(walk,{reenter:activity?.reenter??seat.reenter,returning:false})
     return walk
   }
-  return {root:rig.root,update,dispose(){flow?.dispose();pen?.dispose();rig.root.removeFromParent()}}
+  return {root:rig.root,update,dispose(){pen?.dispose();rig.root.removeFromParent()}}
 }

@@ -13,5 +13,4 @@ check_dir="${STUDIO_CHECK_TMP:-$(mktemp -d "${TMPDIR:-/tmp}/lighthouse-check.XXX
 mkdir -p "$check_dir"
 node evidence/contact.mjs > "$check_dir/window-seat.txt"
 node evidence/pouf.mjs > "$check_dir/pouf.txt"
-node evidence/eyes-check.mjs > "$check_dir/eyes.json"
 printf '几何报告 %s\n' "$check_dir"

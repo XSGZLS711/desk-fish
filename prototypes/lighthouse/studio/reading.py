@@ -282,13 +282,6 @@ def build(room,path):
     scene.sync_mode='NONE'
     info['support']=softseat.build(group('座垫与靠枕'),linen,seq,reduce_shapes,curve)
     info['head']=replay_face(room,face,seq)
-    if (path/'fringe.json').is_file():
-        import importlib.util
-        modpath=Path(__file__).resolve().parents[1]/'portrait/fringe/inertia/animate.py'
-        spec=importlib.util.spec_from_file_location('studio_breeze',modpath)
-        breeze=importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(breeze)
-        info['inertia']=breeze.animate(path,{o.name:o for o in face.objects if o.name.startswith('reader_Fringe_')},curve)
     hinge=node(pages,'reader_Book');moves(hinge,seq,'book')
     mat=opaque()
     for ob in data['objects']:
@@ -462,13 +455,6 @@ def inspect(room,path,views=(),width=880,samples=8,output=None):
             errors[name]=dict(uv=uvLimits,maxError=error)
         checks.append(dict(frame=k+1,soft=track['soft'],creaseError=creaseErr,eyes=errors))
     (dest/'眼神回读.json').write_text(json.dumps(checks,indent=2,ensure_ascii=False))
-    if (path/'fringe.json').exists():
-        import importlib.util
-        script=Path(__file__).resolve().parents[1]/'portrait/fringe/inertia/readback.py'
-        spec=importlib.util.spec_from_file_location('studio_readback',script)
-        branch=importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(branch)
-        branch.inspect(path,scene,dest/'发梢回读.json')
     for i,key in enumerate(views):
         frame=abs(int(key))+1
         scene.frame_set(frame)

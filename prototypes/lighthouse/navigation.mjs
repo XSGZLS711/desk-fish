@@ -81,7 +81,7 @@ export function planWalk(from,to) {
 // 只准从对应家具朝开阔侧离开，不把这条短连接段开放给点地或日常抄近路。
 export const exits={
   window:{x:-.50,z:-.83},
-  bed:{x:.64,z:-.062},
+  bed:{x:.64,z:.118},
   desk:{x:-1.24,z:-.44}
 }
 

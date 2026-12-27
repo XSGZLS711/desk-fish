@@ -1,5 +1,6 @@
 // 原母版下颌、鬓角和五官不改形。颈根独立连接胸椎与头骨，领内一圈和后颈随椎体，颈上端跟头。
 import * as T from 'three'
+import {RISE} from '@desk/desktop3d/neck.mjs'
 const Q=()=>new T.Quaternion()
 const V=(...v)=>new T.Vector3(...v)
 function surface(face,material,rings,n,name,source){
@@ -135,14 +136,16 @@ export function fitNeck(rig,source){
   rig.bones.Nape=joint
   const seat=start.clone().sub(joint.position)
   const delta=Q(),inv=base.clone().invert()
-  return (chest,head,breath=0)=>{
+  return (chest,head,breath=0,lift)=>{
     delta.copy(chest).invert().multiply(head)
-    // 颈椎分担转动，注视点仍由原头骨的绝对姿势确定。
-    joint.quaternion.copy(inv).multiply(Q().slerp(delta,.39)).multiply(base)
+    // 颈椎分担转动，注视点仍由原头骨的绝对姿势确定。lift 是枕着枕头时脖子另外弯多少，头朝哪不变。
+    const bend=Q().slerp(delta,.39)
+    if(lift)bend.premultiply(chest.clone().invert().multiply(lift).multiply(chest))
+    joint.quaternion.copy(inv).multiply(bend).multiply(base)
     // 下颌前伸造成的投影落差由颈椎补偿一部分。仰望时让枕骨后收，躺下不改变支撑高度。
     const forward=V(0,0,1).applyQuaternion(delta)
     const rise=Math.tanh(-forward.y*2.43)
     const swivel=forward.x*forward.x
-    H.position.copy(seat).add(V(-.024*forward.x,.147+.086*rise+.011*swivel+.003*breath,-.012+.023*rise).applyQuaternion(inv))
+    H.position.copy(seat).add(V(-.024*forward.x,RISE+.086*rise+.011*swivel+.003*breath,-.012+.023*rise).applyQuaternion(inv))
   }
 }

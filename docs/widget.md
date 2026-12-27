@@ -258,7 +258,7 @@ npm run dist -- --arch=x64      # 或 --arch=arm64
 open "dist/啾啾-darwin-arm64/啾啾.app"   # 试跑：菜单栏出现小鲸鱼托盘图标、桌面出现啾啾，Dock 里没有图标
 ```
 
-打包要用到私有仓里的三维素材，还原办法见 [ASSETS.md](ASSETS.md)。运行时用 16 件（清单在 `lib/models.mjs`：`docs/blender/tripo/` 三个模型，`prototypes/lighthouse/` 十个模型、两张贴图和一份倒影数据），缺一件就报错退出并列出缺的文件，打完再逐个核对包里都在。
+打包要用到私有仓里的三维素材，还原办法见 [ASSETS.md](ASSETS.md)。运行时用 14 件（清单在 `lib/models.mjs`：`docs/blender/tripo/` 三个模型，`prototypes/lighthouse/` 八个模型、两张贴图和一份倒影数据），缺一件就报错退出并列出缺的文件，打完再逐个核对包里都在。
 
 `scripts/dist.mjs` 做三件事：
 

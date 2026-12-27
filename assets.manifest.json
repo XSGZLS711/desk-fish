@@ -710,34 +710,14 @@
     "sha256": "130eadd92bbbe6431520009c30005916a1cbad930989599bbac9b3295104ceb1"
   },
   {
-    "path": "prototypes/lighthouse/studio/models/eyes.glb",
-    "bytes": 5869540,
-    "sha256": "71ee3f4c380901075ec07c748eeae1a18a68bd1c10519cfcc6e8b3bf01eeaddb"
-  },
-  {
-    "path": "prototypes/lighthouse/studio/models/eyes.json",
-    "bytes": 1128,
-    "sha256": "47a58d989e22237679873c60b03209df72b688e59a8b9e18fac572fe9af0d784"
-  },
-  {
-    "path": "prototypes/lighthouse/studio/models/fringe.glb",
-    "bytes": 1490168,
-    "sha256": "9cddedc63b714f19d78c2ec0409013ea80a49d8c1e82fb05f37874a2d55b1af8"
-  },
-  {
-    "path": "prototypes/lighthouse/studio/models/fringe.json",
-    "bytes": 3508,
-    "sha256": "b229fb473e3b241d6a054b92ebf1b54cec196c90b4066e6b13a6d5c2b2be17a1"
-  },
-  {
     "path": "prototypes/lighthouse/studio/models/hair.glb",
-    "bytes": 14287412,
-    "sha256": "ecf360ffe1782fa9eef229282c0322267a0f327c3357831a609cd0fe247410f5"
+    "bytes": 2752724,
+    "sha256": "7c69d196277a5dc4581aee9988c590749e7be40eca7f968fcb46007f99066b7c"
   },
   {
     "path": "prototypes/lighthouse/studio/models/hair.json",
-    "bytes": 1362,
-    "sha256": "c1590c01d3448b984dc570489f60262f52588915f8e7d442cce4eb846a2f6e4b"
+    "bytes": 687,
+    "sha256": "3caaf516cc68a6a3e5209010ec8f997a1c097f601cb8a10f6b2532914c6cb9cd"
   },
   {
     "path": "prototypes/lighthouse/studio/models/neck.glb",

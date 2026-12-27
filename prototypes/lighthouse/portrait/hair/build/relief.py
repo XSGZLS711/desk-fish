@@ -1,7 +1,14 @@
-"""从三角形量高低，和量好以后垫坡。"""
+"""头发要让开的面：从 scenes.mjs 存的三角形量出高低，陡的边垫成坡。"""
+import base64
+
 import numpy as np
 
 EMPTY = -9.                     # 没有东西的地方
+
+
+def triangles(things):
+    """每个三角形三个角。"""
+    return np.concatenate([np.frombuffer(base64.b64decode(text), '<f4').reshape(-1, 3, 3).astype(float) for text in things.values()])
 
 
 def heights(triangles, u0, v0, step, columns, rows):
@@ -46,6 +53,7 @@ def window(seat, rests):
 
     坐垫按 (x, z) 排，靠垫按 (z, y) 排，放在同一张大小的格子里，空着的地方是 EMPTY。
     """
+    seat, rests = triangles(seat), triangles(rests)
     columns, rows, pad, back = 86, 86, dict(x=-1.28, z=-2.70, step=.016), dict(z=-2.42, y=.16, step=.012)
 
     def faced(triangles, u0, v0, step, wide, long, fine, clean=lambda top, u, v: top):

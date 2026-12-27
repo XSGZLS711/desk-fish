@@ -1,8 +1,7 @@
-// 取场景里的实际位置，近墙、灯池、窗台得到不同颜色的二次漫反射。
-// 角色沿用原骨骼、发束曲面和脸部笔触，额外的暖边只在朝向窗光的一侧出现。
+// 取场景里的实际位置，近墙、灯池、窗台得到不同颜色的二次漫反射。她身上的颜色另算，见 living-light.mjs。
 import * as T from 'three'
 import {fabricContact} from './activity/occlusion.mjs'
-import {actorLight} from './living-light.mjs'
+import {paint} from './living-light.mjs'
 const colors={value:new T.Vector3(1,0,0)}
 const light=`
   vec3 wallNormal=inverseTransformDirection(normal,viewMatrix);
@@ -51,29 +50,25 @@ const light=`
   }
 `
 export function linkSurfaces(scene) {
-  const seen=new Set(),actor=actorLight(scene),contact=fabricContact(scene)
+  const seen=new Set(),contact=fabricContact(scene)
   scene.traverse(node=>{
     const m=node.material
-    if(!m?.isMeshStandardMaterial || seen.has(m))return
+    if(!m?.isMaterial||seen.has(m))return
     seen.add(m)
-    const old=m.onBeforeCompile,key=m.customProgramCacheKey()
-    const kind=node.isSkinnedMesh?(m.name==='暖瓷颈部'?'studio-neck':key):'room'
-    if(kind!=='room' && !kind.startsWith('studio-'))return
-    m.customProgramCacheKey=()=>key+'-bay-'+kind
+    const old=m.onBeforeCompile,key=m.customProgramCacheKey(),her=node.isSkinnedMesh
+    if(her?!key.startsWith('studio-'):!m.isMeshStandardMaterial)return
+    m.customProgramCacheKey=()=>key+'-bay'
     m.onBeforeCompile=(shader,renderer)=>{
       old.call(m,shader,renderer)
       shader.uniforms.dayMix=colors
-      shader.fragmentShader='uniform vec3 dayMix;\n'+shader.fragmentShader
-      if(kind!=='room')return actor.apply(shader,kind)
-      if(kind==='room'){
-        shader.vertexShader='varying vec3 sampleWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',`
-          sampleWorld=(modelMatrix*vec4(transformed,1.)).xyz;
-          #include <project_vertex>`)
-        shader.fragmentShader='varying vec3 sampleWorld;\n'+shader.fragmentShader
-      }
-      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',light+'\n#include <opaque_fragment>')
+      if(her)return paint(shader,key.split('-')[1])
+      shader.vertexShader='varying vec3 sampleWorld;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+        sampleWorld=(modelMatrix*vec4(transformed,1.)).xyz;
+        #include <project_vertex>`)
+      shader.fragmentShader='varying vec3 sampleWorld;\nuniform vec3 dayMix;\n'+shader.fragmentShader
+        .replace('#include <opaque_fragment>',light+'\n#include <opaque_fragment>')
       contact.connect(shader)
     }
   })
-  return ({sunset,night,rain})=>{colors.value.set(sunset,night,rain);actor.update();contact.update()}
+  return ({sunset,night,rain})=>{colors.value.set(sunset,night,rain);contact.update()}
 }

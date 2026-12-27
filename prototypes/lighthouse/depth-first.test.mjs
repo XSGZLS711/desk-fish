@@ -86,6 +86,22 @@ test('骨骼带着走的借用原来的顶点着色器，只去掉上色；材�
   assert.notEqual(borrowed(),twin)
 })
 
+test('一进屋就把先画远近的着色器都备好，藏着的也备，露面时用的就是那一份',()=>{
+  const sock=mesh(stuff(),T.SkinnedMesh),glass=mesh(stuff({transparent:true})),{draw,passes,renderer,scene,camera}=stage({袜脚:sock,玻璃:glass}),was=[sock.material,glass.material]
+  let ready
+  renderer.compile=(...args)=>{assert.deepEqual(args,[scene,camera]);ready=[sock.material,glass.material]}
+  sock.visible=false
+  draw.compile()
+  assert.deepEqual([sock.material,glass.material],was)
+  assert.notEqual(ready[0],was[0]);assert.equal(ready[1],was[1])
+  sock.visible=true
+  draw()
+  assert.equal(passes[0].drawn.get('袜脚'),ready[0])
+  renderer.compile=()=>{throw Error('显卡没了')}
+  assert.throws(()=>draw.compile(),/显卡没了/)
+  assert.deepEqual([sock.material,glass.material],was)
+})
+
 test('只画相机看得到的图层；画到一半出错，或者显卡收回了画面，材质也还回去',()=>{
   const near=mesh(stuff()),far=mesh(stuff()),{passes,draw,renderer,camera,scene}=stage({近:near,远:far}),was=[near.material,far.material]
   const {render}=renderer.shadowMap,intact=()=>{

@@ -9,7 +9,7 @@ STUDIO=Path(__file__).resolve().parent
 BASE=STUDIO.parent
 sys.path.insert(0,str(STUDIO))
 import salon,dusk,scenes
-sources={'desk':STUDIO,'bay':BASE/'art/studio','plush':BASE/'motion/studio','bed':BASE/'motion/studio','tower':BASE/'art/studio','coast':BASE/'art/studio','actor':BASE/'motion/studio','neck':BASE/'motion/studio','fringe':BASE/'portrait/fringe','eyes':BASE/'portrait/eyes'}
+sources={'desk':STUDIO,'bay':BASE/'art/studio','plush':BASE/'motion/studio','bed':BASE/'motion/studio','tower':BASE/'art/studio','coast':BASE/'art/studio','actor':BASE/'motion/studio','neck':BASE/'motion/studio'}
 xyz=lambda x,y,z:(x,-z,y)
 def options():
     parser=argparse.ArgumentParser()
@@ -39,6 +39,7 @@ def options():
     parser.add_argument('--width',type=int,default=1120)
     parser.add_argument('--samples',type=int,default=24)
     parser.add_argument('--no-export',action='store_true')
+    # 母工程里的预览人物另做了眼睛和刘海。房间里的她用模型自带的，不导出这两样。
     parser.add_argument('--portrait-only',nargs='+',choices=('eyes','fringe','prior'),default=['eyes','fringe'])
     parser.add_argument('--porthole',action='store_true')
     return parser.parse_args(sys.argv[sys.argv.index('--')+1:])
@@ -80,7 +81,7 @@ def export(zone,args):
     bpy.context.view_layer.objects.active=bpy.data.objects[zone+'_root']
     if zone=='bed':dusk.transfer(True)
     result=bpy.ops.export_scene.gltf(filepath=str(temp),export_format='GLB',use_selection=True,
-        export_yup=True,use_active_scene=True,export_apply=zone!='eyes',export_extras=True,export_texcoords=True,export_normals=True,
+        export_yup=True,use_active_scene=True,export_apply=True,export_extras=True,export_texcoords=True,export_normals=True,
         export_animations=False,export_cameras=False,export_lights=False,export_image_format='AUTO')
     if zone=='bed':dusk.transfer(False)
     assert 'FINISHED' in result,result
@@ -198,10 +199,10 @@ def main():
         bpy.context.view_layer.update()
     # 角色先入组，让 48 处骨架复核不必重复计算桌椅和海岛。
     for zone in sorted(args.zones,key=lambda zone:zone!='actor'):
-        if args.open and zone in ('neck','eyes','fringe'):continue
+        if args.open and zone=='neck':continue
         if not args.open:make(zone,args)
         if zone!='actor' and not args.no_export:export(zone,args)
-        if zone in ('neck','eyes','fringe') and 'actor' in args.zones:
+        if zone=='neck' and 'actor' in args.zones:
             coll=bpy.data.collections[zone+'_Studio']
             for obj in list(coll.all_objects):bpy.data.objects.remove(obj,do_unlink=True)
             for part in list(coll.children_recursive)[::-1]:bpy.data.collections.remove(part)

@@ -20,7 +20,7 @@ const link=.3
 const flat=.55,press=.25
 // skeleton 的第一根骨头是头，后面按列排，每列从发根到发梢。tips 是最末一节骨头到发尾的位移。
 export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},{columns,rows,tips},layout){
-  const n=bones.length,solid=solids(rig,layout,columns)
+  const n=bones.length,solid=solids(rig,layout)
   // 惯性只算身子以内的晃动。整个人往前走、转身时的风另外加，走得稳就飘得稳，不会一步一甩。
   const pace=new T.Object3D(),down=new T.Vector3(0,-1,0)
   const rests=bones.map(bone=>bone.quaternion.clone())
@@ -40,7 +40,7 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
     const pull=gravity*along+sqrt(max(0,gravity**2*(along**2-1)+spring**2))
     const aim=axes[i].clone().multiplyScalar(pull).addScaledVector(down,-gravity).normalize()
     bone.quaternion.setFromUnitVectors(axes[i],aim).premultiply(rests[i])
-    const joint=new Joint(bone,ends[i],{hitRadius:thickness[k]},solid.groups[c])
+    const joint=new Joint(bone,ends[i],{hitRadius:thickness[k]},solid.group)
     joint.center=pace
     joint.limit=new Cone({angle:widest})
     joint.spring=spring
@@ -51,7 +51,7 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
   rig.root.updateWorldMatrix(true,true)
   manager.setInitState()
   const lay=drape(joints,{columns,rows,center:pace,head,colliders:solid.body,faces:furniture(layout)})
-  // away 是看得见的换成了 strands/ 里的那一副，lying 是躺下了几成。
+  // away 是整头头发由 lying.mjs 或 nook.mjs 摆着，这里不用躲家具，lying 是躺下了几成。
   let clock,last=step,spin=0,facing=0,away=false,lying=0
   const at=new T.Vector3(),was=new T.Vector3(),air=new T.Vector3()
   // 每一节指着哪边，和左右两列的平均差多少。捏好的样子里本来就有的差别按头的朝向记下来，不算在内。
@@ -124,8 +124,8 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
     for(let i=0;i<150;i++)advance(step)
     flatten(1)
   }
-  function follow(time,seat,replaced=false){
-    away=replaced;lying=seat?.recline||0
+  function follow(time,seat,taken=false){
+    away=taken;lying=seat?.recline||0
     const dt=time-clock
     clock=time
     if(!(dt>=0&&dt<=.6)){settle();return}

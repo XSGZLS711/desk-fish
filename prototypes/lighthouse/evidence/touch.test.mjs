@@ -73,7 +73,7 @@ actor.root.traverse(o=>{if(o.isSkinnedMesh&&!o.parent.isSkinnedMesh)skins.push(o
 const shown=o=>{for(let a=o;a;a=a.parent)if(!a.visible)return false;return o.material.visible!==false}
 const arms=skins.filter(o=>/^(30|31)/.test(o.name)).map(o=>surface(o,o.name)),hand=side=>arms.find(o=>o.label.startsWith(side==='R'?'30':'31'))
 // 头顶、刘海、腿脚离手还远，不量，省一半时间。
-const dress=skins.filter(o=>!/^(30|31)|眼|睫|虹|瞳|高光|腮|^散开|额发|游丝|头顶|鳍耳|发带|蝴蝶结|腿|袜|皮鞋/.test(o.name)&&shown(o)).map(o=>surface(o,o.name))
+const dress=skins.filter(o=>!/^(30|31)|眼|睫|虹|瞳|高光|腮|额发|游丝|头顶|鳍耳|发带|蝴蝶结|腿|袜|皮鞋/.test(o.name)&&shown(o)).map(o=>surface(o,o.name))
 const pieces=name=>{const all=[];find(name).traverse(o=>o.isMesh&&all.push(surface(o,o.name||name)));return all}
 // 会动的几样单独量。家具按材质并成了大块，只留她够得着的那一片三角形。
 const letter=pieces('tower_Letter'),cap=pieces('tower_PressCap'),pull=[...pieces('bed_CordKnob'),...pieces('bed_CordLine')],loose=[...letter,...cap,...pull]

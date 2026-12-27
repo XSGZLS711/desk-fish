@@ -20,6 +20,6 @@ export const layout = {
     window:{x:.03,z:-1.16,yaw:-2.79,face:true},
     gaze:{x:.31,z:.34,yaw:-2.39,face:true},
     desk:{x:-1.32,z:-.44,yaw:-1.42,face:true},
-    bed:{x:.79,z:-.51,yaw:1.44,face:true},
+    bed:{x:.79,z:-.33,yaw:1.44,face:true},
   }
 }

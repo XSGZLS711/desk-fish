@@ -11,9 +11,7 @@ const brush = new Proxy({}, { get: () => () => {}, set: () => true })
 globalThis.document = { createElement: () => ({ getContext: () => brush }) }
 export async function glb(path) {
   const input = new URL(path, project)
-  const override = path === actor ? process.env.DESK_ACTOR :
-    input.pathname.endsWith('/studio/models/eyes.glb') ? process.env.STUDIO_EYES : undefined
-  const bytes = readFileSync(override || input)
+  const bytes = readFileSync(path === actor && process.env.DESK_ACTOR || input)
   const gltf = JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)))
   if ([...gltf.buffers, ...gltf.images ?? []].some(x=>x.uri)) throw Error('只读内嵌模型')
   return new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'')
