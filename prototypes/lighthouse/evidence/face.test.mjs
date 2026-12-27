@@ -10,6 +10,7 @@ const {createMotion}=await import('../motion/index.mjs')
 const {createSocial}=await import('@desk/room3d/social.mjs')
 const {aside}=await import('@desk/desktop3d/gaze.mjs')
 const {fitFace}=await import('../portrait/face.mjs')
+const {paint}=await import('../living-light.mjs')
 const {hairline}=await import('../portrait/cheek.mjs')
 const {abs,cos,hypot,max,min,sin}=Math,hz=60
 const pick=(root,pattern)=>{let found;root.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))found=o});return found}
@@ -92,7 +93,7 @@ async function enter({start=layout.start,camera={x:.9,y:.75,z:2.6}}={}) {
   const skin=compile(/^09__/,T.ShaderLib.physical),iris=compile(/^36__/,T.ShaderLib.basic),order={target:null,gesture:null,poke:null,things:{tablet:'desk',phone:'pocket'}}
   const {brows}=actor.root.getObjectByName('眉毛').material.uniforms,lids=['左','右'].map(side=>pick(actor.root,new RegExp('^上眼睑.*'+side)))
   let frame=0
-  const her={actor,skin,iris,order,time:0,state:null,
+  const her={scene,actor,skin,iris,order,time:0,state:null,
     step(){
       her.time=++frame/hz
       her.state=actor.update({time:her.time,cameraPosition:camera,...order})
@@ -128,13 +129,49 @@ function smooth(frames,said) {
 
 test('挂件的眉眼和屋里的光接在同一份着色程序上：用到的量都给了，每个只声明一次，括号配得上',async()=>{
   const {skin,iris}=await enter()
-  for(const [{uniforms,fragmentShader,vertexShader},uses,known] of [[skin,['lipSize','flush','delight'],T.ShaderLib.physical],[iris,['look','pupil','shine'],T.ShaderLib.basic]]) {
-    const declared=[...fragmentShader.matchAll(/^\s*uniform (?:float|vec2|vec4) (\w+);/gm)].map(([,name])=>name).filter(name=>!(name in known.uniforms))
+  for(const [{uniforms,fragmentShader,vertexShader},uses,known] of [[skin,['lipSize','flush','delight','fringe'],T.ShaderLib.physical],[iris,['look','pupil','shine'],T.ShaderLib.basic]]) {
+    const declared=[...fragmentShader.matchAll(/^\s*uniform (?:float|vec[234]|sampler2D) (\w+);/gm)].map(([,name])=>name).filter(name=>!(name in known.uniforms))
     assert.equal(new Set(declared).size,declared.length)
     for(const name of declared)assert.ok(uniforms[name]?.value!==undefined,name)
     for(const name of uses)assert.ok(declared.includes(name)&&fragmentShader.split(name).length>2,name+' 没有用上')
     for(const text of [fragmentShader,vertexShader])for(const [a,b] of ['()','{}'])assert.equal(text.split(a).length,text.split(b).length)
   }
+  // 进了屋，影子照屋里的光算，挂件自己那份固定的窗光没有混进来，不会算两遍。
+  const times=(text,name)=>text.split(name).length-1,lit={...skin}
+  paint(lit,'face')
+  for(const name of ['faceLight(','faceInk('])assert.deepEqual([skin,lit].map(({fragmentShader})=>times(fragmentShader,name)),[1,2],name+' 该是写一次、用一次')
+})
+
+test('脸上的影子跟着灯走：左边的灯亮就从左边来，换成右边的就慢慢挪过去；在窗前来回走、转身，也不会一下跳到另一边',async()=>{
+  const her=await enter(),{lamp}=her.skin.uniforms,head=her.actor.root.getObjectByName('Head'),turn=new T.Quaternion(),was=new T.Vector3()
+  // 灯在她的哪一边：x 往她的左手边，z 往她正前方。
+  const side=()=>lamp.value.clone().applyQuaternion(head.getWorldQuaternion(turn).invert())
+  const beside=x=>{
+    const light=new T.PointLight(0xffffff,2,4,1.8)
+    light.position.copy(head.localToWorld(new T.Vector3(x,.8,4)))
+    her.scene.add(light)
+    light.updateMatrixWorld()
+    return light
+  }
+  let fastest=0
+  const run=seconds=>{for(let n=0;n<seconds*hz;n++){was.copy(lamp.value);her.step();fastest=max(fastest,lamp.value.angleTo(was))}}
+  her.run(1)
+  const left=beside(4),right=beside(-4)
+  right.visible=false
+  run(1)
+  assert.ok(side().x>.5&&side().z>.3,'左边的灯没有照过来')
+  left.visible=false;right.visible=true
+  run(1)
+  assert.ok(side().x<-.5,'没有换到右边')
+  right.visible=false
+  // 窗外的太阳，和屋里顶上的一点光。
+  const sun=new T.DirectionalLight(0xffffff,4.2),sky=new T.HemisphereLight(0xffffff,0xffffff,.66)
+  sun.position.set(-3,3,-4)
+  her.scene.add(sun,sky,sun.target)
+  her.scene.updateMatrixWorld(true)
+  for(const [x,z] of [[-.95,-.35],[.75,.55],[-.85,1.35],[.5,.45]]){her.order.target={x,z};run(4)}
+  assert.ok(fastest<T.MathUtils.degToRad(15),`一帧转了 ${T.MathUtils.radToDeg(fastest).toFixed(1)} 度`)
+  console.log('换灯、走动时光的方向一帧最多转',T.MathUtils.radToDeg(fastest).toFixed(1),'度')
 })
 
 test('招手时看着你笑，笑得眼睛弯起来；掏出手机收到回复先一愣再笑；整段没有一样忽然跳一下',async()=>{

@@ -28,6 +28,7 @@ import { acted,lasting,leaving,release } from './life/spans.mjs'
 import { expressive } from './life/mien.mjs'
 import { attentive,foldFin } from './life/attend.mjs'
 import { fitFace } from '../portrait/face.mjs'
+import { followLamp } from '../portrait/lamp.mjs'
 import { swingTemples } from '../portrait/temples.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
@@ -243,7 +244,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   swingTemples(rig)
   const mane=attachHair(rig,parts?.hair,layout)
   addScalp(rig)
-  const light=shadeActor(rig)
+  const light=shadeActor(rig),faceLamp=followLamp(rig,scene)
   pouch.stitch()
   const part=(zone,name)=>parts?.[zone]?.getObjectByName(name)
   const device=social?carry({rig,social:social(rig,pack),scene,pouch,hosts:{desk:part('desk','desk_Bench'),bed:part('bed','bed_Suite')}}):null
@@ -359,6 +360,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
       rig.bones.UpperArmR.updateWorldMatrix(true,true)
     }
     light()
+    faceLamp(time)
     if(seat){
       if(seat.told)walk.told=seat.told
       walk.busy=true;walk.site='desk';walk.age=seat.time

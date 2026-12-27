@@ -8,6 +8,8 @@ export const toSkin = (...from) => {
   const base = linear(from)
   return `vec3(${complexion.map((v, i) => (v / base[i]).toFixed(3)).join()})`
 }
+// 反过来，从受光的肤色暗到这个颜色，要乘多少。
+export const fromSkin = (...to) => `vec3(${linear(to).map((v, i) => (v / complexion[i]).toFixed(3)).join()})`
 
 export const palette = /* glsl */ `
   // 照原画的四档颜色走，t 从暗到亮。

@@ -1,5 +1,6 @@
 // 她在房间里的脸。和桌面挂件是同一张：眉毛、嘴、眼珠、眼皮都由 desktop3d/face.mjs 画，这里只把屋里各个动作的表情交过去。
 // 颜色归屋里的光管，见 living-light.mjs。
+import * as T from 'three'
 import {liven} from '@desk/desktop3d/face.mjs'
 import {smoothBrows} from '@desk/desktop3d/unbrow.mjs'
 import {fillCheek} from './cheek.mjs'
@@ -25,7 +26,9 @@ export function fitFace(rig) {
   })
   mend(skin.geometry)
   fillCheek(skin,skin.skeleton.bones.indexOf(rig.bones.Head))
-  const draw=liven(rig.root,rig.bones),shape=rig.expression
+  // 灯在哪一边，每帧由 lamp.mjs 填进来。
+  rig.lamp=new T.Vector3(-.57,.78,.48)
+  const draw=liven(rig.root,rig.bones,rig.lamp),shape=rig.expression
   rig.expression=data=>{
     // 笑弯了的眼也是闭着的，眼皮往上拱。
     const p={...data,delight:Math.max(data.delight,data.face?.arc??0)}

@@ -83,6 +83,7 @@ export function shadeActor(rig) {
       if(kind==='face'){
         own=new T.MeshStandardMaterial({side:m.side,roughness:1})
         own.onBeforeCompile=m.onBeforeCompile
+        own.fringe=m.fringe
       }
       if(kind==='skin')own.emissive.setHex(0)
       if(kind==='woven')own.roughness=.84

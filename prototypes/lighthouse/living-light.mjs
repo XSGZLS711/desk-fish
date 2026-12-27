@@ -9,7 +9,7 @@ const room=`
   float lit=luminance(got)/dot(dayMix,vec3(.37,.235,.42));
   vec3 hue=clamp(got/max(.004,luminance(got)),.35,1.9);
   // 夜里、雨天整个人跟着屋子暗下来。
-  float bright=dot(dayMix,vec3(.80,.60,.67))*mix(.50,1.10,smoothstep(0.,2.1,lit));
+  float day=dot(dayMix,vec3(.80,.60,.67)),bright=day*mix(.50,1.10,smoothstep(0.,2.1,lit));
   // 海窗的光从背后擦过她的边。
   vec3 actorView=inverseTransformDirection(geometryViewDir,viewMatrix);
   float across=1.-smoothstep(.16,.96,abs(dot(roomNormal,actorView)));
@@ -70,25 +70,25 @@ const paints={
     vec3 ink=diffuseColor.rgb*skinRamp(smoothstep(deep,1.45,lit))*(1.-arm*vec3(0.,.085,.075)*(.77*elbow+.42*smoothstep(381.,466.,reach)));
     outgoingLight=ink*${onSkin}+glow;
     outgoingLight*=${settled('outgoingLight','.62')};`],
-  // 越往上越藏在下巴的影子里。
+  // 越往上越藏在下巴的影子里，collarHeight 从下巴数到锁骨。
   neck:[marks.skin,`${room}
-    vec3 ink=vec3(1.,.70,.59)*skinRamp(smoothstep(.06,1.45,lit)*(1.-.62*smoothstep(.27,.67,collarHeight)));
+    vec3 ink=vec3(1.,.70,.59)*skinRamp(smoothstep(.06,1.45,lit)*mix(.05,.64,smoothstep(.32,.82,collarHeight)));
     outgoingLight=ink*${onSkin}+glow;
     outgoingLight*=${settled('outgoingLight','.62')};`],
-  // 刘海底下、下巴和两鬓收深一点，鼻尖总是亮的。脸的网格到太阳穴那里边是碎的，画一条顺的发际，往后都算头发底下。
+  // 影子落在哪、暗到几成和桌面挂件同一套，见 desktop3d/facelight.mjs。屋里的光一起算进去，灯在哪边由 portrait/lamp.mjs 找。
+  // 脸的网格到太阳穴那里边是碎的，画一条顺的发际，往后都算头发底下。
   // 右脸颊补过皮肤（portrait/cheek.mjs），发际从耳朵前面斜着往上到太阳穴，鬓角甩开时看到的还是脸。
   face:[marks.line,`${room}
-    float side=abs(portrait.x),bangs=(1.-smoothstep(470.,558.,portrait.y))*(.76+.24*side/153.);
-    float hollow=.50*bangs+.40*smoothstep(595.,676.,portrait.y)+.10*smoothstep(34.,165.,side);
-    float t=smoothstep(.05,1.30,lit);
-    t=mix(t,max(t,.90),spot(portrait.xy-vec2(0.,588.),vec2(34.)));
-    t=clamp(t*(1.-.28*hollow)-.08*hollow,0.,1.);
-    vec3 paint=pow((pigment+.055)/1.055,vec3(2.4));
-    vec3 ink=paint*rampOf(t,vec3(.66,.47,.47),vec3(.89,.755,.74),vec3(.98,.94,.93),vec3(1.));
-    outgoingLight=(ink*${onSkin}+glow)*${settled('paint','.55')};
+    vec3 dye=pow((pigment+.055)/1.055,vec3(2.4));
+    float t=faceLight(portrait,smoothstep(.05,1.10,lit));
+    // 台灯凑得再近，刘海和下巴底下也照不进去，那里不跟着变亮，不然坐到桌前脸又平了。
+    bright=min(bright,day*mix(.62,1.,smoothstep(.10,.75,t)));
+    outgoingLight=(faceInk(dye,t)*${onSkin}+glow)*${settled('dye','.55')};
     float temple=max(.66+.12*max(0.,.80-seamLocal.z),step(seamLocal.x,0.)*(${hairline.base}+${hairline.slope}*seamLocal.z));
     float hairline=seamLocal.y-temple,crisp=max(.002,fwidth(hairline));
-    outgoingLight=mix(outgoingLight,${under},smoothstep(-crisp,crisp,hairline)*step(seamLocal.z,.86)*step(.5,abs(seamLocal.x)));`],
+    // 左边鬓角底下的皮肤也豁着一道缝，从侧面看进去是脸壳子的里面，画成暗的，不然脸颊上多一道亮条。
+    float hidden=abs(seamLocal.x)>.5?smoothstep(-crisp,crisp,hairline):gl_FrontFacing?0.:1.;
+    outgoingLight=mix(outgoingLight,${under},hidden*step(seamLocal.z,.86));`],
   // 光点是屋里的灯照出来的，不是画的。
   fin:[marks.cloth,`${room}
     float t=smoothstep(.05,1.5,lit);
@@ -99,8 +99,8 @@ const paints={
   // 扣子、珠子。
   trinket:[marks.cloth,`${room}
     outgoingLight=diffuseColor.rgb*(.69+.34*smoothstep(.15,1.1,lit))*${air('.22','.42','.74')}+.34*totalSpecular;`],
-  // 两眼背后的那一片是皮肤，比脸上深一点，露出来只像一道浅浅的褶。
-  lining:[marks.line,`outgoingLight=mix(${under},vec3(.83,.48,.39)*${sky('.825,.735,.770','.955,.945,.945')},diffuseColor.r);`],
+  // 两眼背后的那一片是皮肤，比脸上深一点，露出来只像一道浅浅的褶。皮肤和头发的交界要分明，混在一起，从太阳穴边上看像蹭了一块灰。
+  lining:[marks.line,`outgoingLight=mix(${under},vec3(.83,.48,.39)*${sky('.825,.735,.770','.955,.945,.945')},smoothstep(.45,.60,diffuseColor.r));`],
   // 眼睛和脸上的线条都是平涂的，不受光。眼睛跟着天色暗一点，最浅的高光不变。
   iris:[marks.line,`outgoingLight*=mix(${sky('.73,.75,.79','.83,.84,.85')},vec3(1.),smoothstep(.80,.99,min(pigment.g,pigment.b)));`],
 }
