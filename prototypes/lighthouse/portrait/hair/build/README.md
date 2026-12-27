@@ -16,7 +16,8 @@
 | 软硬、轻重、走动时的风 | [springs.mjs](../springs.mjs)，不用重做模型 |
 | 坐飘窗时怎么让开靠垫、窗子和坐垫 | [nook.mjs](../nook.mjs)，不用重做模型 |
 | 躺下、睡着、翻身、起床时头发怎么铺、怎么走 | [lying/build/](../lying/build/README.md)，不用重做模型 |
-| 颜色、反光和描边 | 挂件的 [paint.mjs](../../../../../apps/widget/desktop3d/paint.mjs)，两边一起变，不用重做模型 |
+| 颜色 | 挂件的 [paint.mjs](../../../../../apps/widget/desktop3d/paint.mjs)，两边一起变，不用重做模型 |
+| 反光、一绺一绺的立体感 | [gloss.mjs](../../gloss.mjs)、[relief.mjs](../../relief.mjs)，只管画室，不用重做模型 |
 
 改完在仓库根目录重做，不到半分钟。用 Python 3.13，不用 Blender，还要有能跑测试的 Node.js，见[画室说明](../../../README.md#源码和本地验证)。
 

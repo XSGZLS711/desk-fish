@@ -32,7 +32,7 @@ const buf=a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength)
 const a3=v=>v.toArray()
 const ff=new T.Matrix4().makeRotationX(Math.PI/2),inv=ff.clone().invert()
 const world=m=>new T.Matrix4().copy(ff).multiply(m).multiply(inv).transpose().toArray()
-const shared=o=>o.userData.outline||/^((09|27|36|37)__|[上下]?眼|外眼角|睫|眉毛|面颊|鼻尖|嘴角|下唇|头皮)/.test(o.name)
+const shared=o=>/^((09|27|36|37)__|[上下]?眼|外眼角|睫|眉毛|面颊|鼻尖|嘴角|下唇|头皮)/.test(o.name)
 const head=actor.root.getObjectByName('09__脸和颈部'),shade={uniforms:{},...T.ShaderLib.physical}
 head.material.onBeforeCompile(shade,{})
 let lid

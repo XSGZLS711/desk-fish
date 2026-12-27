@@ -34,7 +34,6 @@ import { closeArmholes } from '../portrait/armholes.mjs'
 import { loosenShoes } from '../portrait/shoes.mjs'
 import { attachHair } from '../portrait/hair/index.mjs'
 import { addScalp } from '../portrait/scalp.mjs'
-import { outline } from '../portrait/outline.mjs'
 import { shadeActor } from './finish.mjs'
 import { deskVisit,applyDesk,study,drawingDuration } from './seat/visit.mjs'
 import { stationery } from './seat/paint.mjs'
@@ -244,7 +243,6 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const cushion=settle(rig,layout),weigh=bearing(rig)
   const cloth=yielding(rig),attend=attentive(),mien=expressive()
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
-  outline(rig.root)
   scene.add(rig.root)
   let previous,freeSince=0,lastStill=0
   function update({time,target=null,reenter=null,style='daily',gesture=null,poke=null,lookAt=null,cameraPosition=null,things=null,errand=null,sky=null}) {

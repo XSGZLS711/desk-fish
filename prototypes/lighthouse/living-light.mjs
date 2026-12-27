@@ -1,19 +1,14 @@
-// 她在屋里的颜色。颜料和桌面挂件是同一套（desktop3d/paint.mjs），屋里的光只定明暗：照到多少，就在原画那几档颜色里走到哪一档。
-// 所以黄昏、夜里、雨天都还是她自己的颜色，只薄薄染一点天光。要用的量由 motion/finish.mjs 备好。
-import {fin,hair,palette,shoe,toSkin} from '@desk/desktop3d/paint.mjs'
+// 她在屋里的颜色。颜料和桌面挂件是同一套（desktop3d/paint.mjs），明暗、反光和冷暖全由屋里的灯和天色来，照不到的地方就暗下去，和家具在同一个屋子里。要用的量由 motion/finish.mjs 备好。
+import {fin,palette,shoe,toSkin,tress} from '@desk/desktop3d/paint.mjs'
 import {marks} from './optics.mjs'
-
-// 天光染上来的颜色，夜里、雨天各乘多少。
-const sky=(night,rain)=>`(dayMix.x*vec3(1.,.985,.965)+dayMix.y*vec3(${night})+dayMix.z*vec3(${rain}))`
-// 夜里和雨天的光偏蓝，皮肤跟着走会发灰发紫。屋里亮着灯，皮肤上少染一点。
-const cool=sky('.68,.73,.89','.92,.95,.99'),warm=sky('.825,.735,.770','.955,.945,.945')
-// 头发底下最暗的那一档，头皮和鬓角后面露出来的那一片都是它。
-const under=`vec3(.022,.021,.091)*${cool}`
 
 const room=`
   // 照到这里的光有多亮、什么颜色，不算她自己的颜色。三种天气亮得不一样，各按平常的亮度算，1 是平常的受光面。
   vec3 got=totalDiffuse/max(vec3(.004),diffuseColor.rgb);
   float lit=luminance(got)/dot(dayMix,vec3(.37,.235,.42));
+  vec3 hue=clamp(got/max(.004,luminance(got)),.35,1.9);
+  // 夜里、雨天整个人跟着屋子暗下来。
+  float bright=dot(dayMix,vec3(.80,.60,.67))*mix(.50,1.10,smoothstep(0.,2.1,lit));
   // 海窗的光从背后擦过她的边。
   vec3 actorView=inverseTransformDirection(geometryViewDir,viewMatrix);
   float across=1.-smoothstep(.16,.96,abs(dot(roomNormal,actorView)));
@@ -21,68 +16,89 @@ const room=`
   float inBay=smoothstep(-1.69,2.04,-roomPoint.z)*(1.-.79*smoothstep(.75,2.08,abs(roomPoint.x)));
   vec3 fromBay=dayMix.x*vec3(1.12,.57,.25)+dayMix.y*vec3(.12,.22,.66)+dayMix.z*vec3(.32,.53,.68);
   vec3 glow=across*toBay*fromBay*(.10+.26*inBay);
-  // 直直照到的地方再亮一点、暖一点。
-  vec3 air=mix(vec3(1.),got/max(.004,luminance(got)),.15)*(1.+smoothstep(1.25,3.6,lit)*vec3(.16,.10,.02));
 `
-// 鳍耳、鞋这些小件上的明暗。
-const small='float tone=smoothstep(.15,1.1,lit),shadow=1.-smoothstep(.12,.60,lit);'
+// 屋里的光落在颜料上：往灯的颜色上偏几成，照不到时还剩多少，照到了再添多少。
+const air=(tint,least,more)=>`mix(vec3(1.),hue,${tint})*(${least}+${more}*bright)`
+// 皮肤偏得少，不然傍晚发黄、夜里发灰。
+const onSkin=air('.16','.44','.64')
 // 越亮的地方越往她的肤色上靠。
 const settled=(ink,to)=>`mix(vec3(1.),${toSkin(250,216,202)},smoothstep(.10,${to},luminance(${ink})))`
+// 朝向拧得太急的窄边上收掉反光，不然远远看去是一串一粒一粒的白点。
+const calm='(1.-smoothstep(.06,.50,length(fwidth(roomNormal))))'
+// 不算灯光的那几样，只跟着天色暗一点。
+const sky=(night,rain)=>`(dayMix.x*vec3(1.,.985,.965)+dayMix.y*vec3(${night})+dayMix.z*vec3(${rain}))`
+// 头发底下最暗的那一档，头皮和鬓角后面露出来的那一片都是它。
+const under=`vec3(.022,.021,.091)*${sky('.68,.73,.89','.92,.95,.99')}`
 
 const paints={
-  // 六成多跟着镜头走，从哪边看都看得清一绺一绺，像桌面上那样；其余听屋里真实的光。
   hair:[marks.cloth,`${room}
-    vec3 ahead=normalize(vec3(cameraPosition.x-headCenter.x,.0001,cameraPosition.z-headCenter.z)),aside=vec3(ahead.z,0.,-ahead.x);
-    float key=mix(dot(roomNormal,normalize(.650*ahead-.313*aside+vec3(0.,.691,0.))),1.35*smoothstep(.25,1.1,lit)-.35,.35);
-    float tone=.76*smoothstep(-.42,1.07,key)+.24*smoothstep(.1,.9,lit),shadow=max(.8*(1.-smoothstep(.12,.60,lit)),insideOf(seamLocal,dot(roomNormal,cross(herLeft,vec3(0.,1.,0.)))));
-    vec3 ink=paintHair(seamLocal,diffuseColor.rgb,vec3(dot(roomNormal,herLeft),roomNormal.y,dot(roomNormal,actorView)),key,tone,shadow);
-    // 朝外鼓着的一面亮，贴着邻居的侧面收深，正反都有。
-    ink*=mix(vec3(.42,.42,.512),vec3(1.10,1.083,1.061),smoothstep(.18,.93,dot(roomNormal,outward)));
-    ink*=mix(vec3(.74,.75,.86),vec3(1.03,1.03,1.02),smoothstep(.18,1.25,lit));
-    // 夕阳直照的地方会发灰，把颜色补浓一点。
-    ink=max(vec3(0.),mix(vec3(luminance(ink)),ink,1.+.12*smoothstep(.55,1.5,lit)));
-    outgoingLight=ink*${cool}+glow*vec3(.35,.42,.8);`],
+    // 六成多听屋里的光，余下的从镜头这边补，背着光时一绺一绺也看得清。鼓起来的地方亮，缝里深，垂在身后的里层最深。
+    float rise=1.-smoothstep(-.9,.9,inCleft),inside=insideOf(seamLocal,dot(roomNormal,cross(herLeft,vec3(0.,1.,0.))));
+    float fill=smoothstep(-.35,1.,dot(roomNormal,normalize(normalize(cameraPosition-headCenter)+vec3(0.,.75,0.))));
+    float t=(.66*smoothstep(.05,1.7,lit)+.40*fill)*mix(.45,1.2,rise)*(1.-.55*inside);
+    vec3 dye=tressDye(seamLocal,diffuseColor.rgb)*(1.+.42*strand.w+.20*strand.z);
+    vec3 ink=dye*mix(vec3(.17,.17,.30),vec3(1.62,1.47,1.52),t)*mix(vec3(.69,.62,.84),vec3(1.),rise);
+    // 反光见 portrait/gloss.mjs，缝里和里层收掉大半。头顶亮，垂下来的收一收，不然一绺绺像缎带。
+    float still=${calm},clean=mix(.2,1.,rise)*(1.-.85*inside)*mix(.25,1.,still);
+    float over=mix(2.,3.2,smoothstep(.9,1.7,seamLocal.y))*luminance(glossOver)*clean*(1.+strand.w+.5*strand.z),below=luminance(glossUnder)*clean*(1.+.5*strand.w);
+    over/=1.+.8*over;below/=1.+.8*below;
+    // 弱的时候是头发自己的蓝紫，越强越往淡紫白上走，灯的颜色也只染在强的地方，夕阳照着不会发黄发灰。
+    vec3 lamp=mix(vec3(1.),clamp(glossOver/max(1e-4,luminance(glossOver)),.4,1.7),.28*min(1.,over));
+    ink+=below*(2.6*dye+vec3(.010,.008,.040))*mix(vec3(1.),lamp,.4)+over*(vec3(.16,.115,.40)+over*vec3(.31,.26,.36))*lamp;
+    // 从背后擦过来的光，弱的地方是紫的，强的地方才是天色。照原样的橙黄会和蓝头发混成灰褐。
+    float graze=1.-saturate(abs(dot(roomNormal,actorView)));
+    float edge=(2.2*pow(graze,2.2)*smoothstep(.40,.95,toBay)*(.25+inBay)+.22*luminance(glossEdge)*pow(graze,1.6))*mix(.25,1.,rise)*mix(.3,1.,still)*(1.+strand.w);
+    vec3 sun=fromBay/max(fromBay.r,max(fromBay.g,fromBay.b));
+    ink=ink*mix(vec3(1.),hue,.12)*dot(dayMix,vec3(1.,.80,.88));
+    outgoingLight=ink+edge*mix(vec3(.20,.09,.60),mix(vec3(.95,.66,1.),sun,.35),smoothstep(0.,.35,edge));`],
   // 褶子和针脚也算明暗：凹下去的往暗里走一档，不是盖一层灰。
   woven:[marks.cloth,`${room}
-    float t=clamp(smoothstep(.42,1.04,lit)+.95*(fold-.147*welt+tailoring)-.80*canvasShadow,0.,1.);
+    float t=clamp(smoothstep(.10,1.55,lit)+.95*(fold-.147*welt+tailoring)-.80*canvasShadow,0.,1.);
     vec3 dye=diffuseColor.rgb*(1.+linen+rib);
-    vec3 navy=rampOf(t,vec3(.32,.36,.36),vec3(.57,.62,.58),vec3(.96,1.,.98),vec3(1.48,1.54,1.44));
-    vec3 ink=dye*mix(linenRamp(t),navy,indigo)+vec3(.10,.085,.09)*stitching*(1.-.4*indigo)+vec3(.05,.055,.085)*seam*basting;
-    outgoingLight=ink*air*${cool}+glow*mix(vec3(.8),vec3(.13,.17,.55),indigo);
-    outgoingLight*=mix(vec3(1.),vec3(.70,.69,.80),whaleOf(diffuseColor.rgb));`],
+    vec3 navy=rampOf(t,vec3(.31,.33,.40),vec3(.61,.66,.71),vec3(1.13,1.18,1.20),vec3(1.89,1.91,1.91));
+    vec3 white=rampOf(t,vec3(.36,.30,.40),vec3(.62,.56,.64),vec3(.88,.84,.86),vec3(1.03,1.02,.99));
+    vec3 ink=dye*mix(white,navy,indigo)+vec3(.10,.085,.09)*stitching*(1.-.4*indigo)+vec3(.05,.055,.085)*seam*basting;
+    outgoingLight=ink*${air('.42','.10','.95')}+glow*mix(vec3(.8),vec3(.13,.17,.55),indigo);
+    outgoingLight*=mix(vec3(1.),vec3(.82,.81,.88),whaleOf(diffuseColor.rgb));`],
   // 肘弯和指尖略红。胳膊弯起来时肘尖凹着一小块，照实画像块淤青，那里的暗面放浅一点。
   skin:[marks.skin,`${room}
     vec3 tip=vec3(abs(seamLocal.x),seamLocal.yz)-vec3(1.336,-.367,.421);
-    float deep=mix(.42,.12,exp(-40.*dot(tip,tip)));
+    float deep=.06-.36*exp(-40.*dot(tip,tip));
     float reach=abs(seamLocal.x)*200.,arm=smoothstep(176.,227.,reach),elbow=exp(-.00087*(reach-312.)*(reach-312.));
-    vec3 ink=diffuseColor.rgb*skinRamp(smoothstep(deep,1.04,lit))*(1.-arm*vec3(0.,.085,.075)*(.77*elbow+.42*smoothstep(381.,466.,reach)));
-    outgoingLight=ink*air*${warm}+glow;
+    vec3 ink=diffuseColor.rgb*skinRamp(smoothstep(deep,1.45,lit))*(1.-arm*vec3(0.,.085,.075)*(.77*elbow+.42*smoothstep(381.,466.,reach)));
+    outgoingLight=ink*${onSkin}+glow;
     outgoingLight*=${settled('outgoingLight','.62')};`],
   // 越往上越藏在下巴的影子里。
   neck:[marks.skin,`${room}
-    vec3 ink=vec3(1.,.70,.59)*skinRamp(smoothstep(.42,1.04,lit)*(1.-.62*smoothstep(.27,.67,collarHeight)));
-    outgoingLight=ink*air*${warm}+glow;
+    vec3 ink=vec3(1.,.70,.59)*skinRamp(smoothstep(.06,1.45,lit)*(1.-.62*smoothstep(.27,.67,collarHeight)));
+    outgoingLight=ink*${onSkin}+glow;
     outgoingLight*=${settled('outgoingLight','.62')};`],
   // 刘海底下、下巴和两鬓收深一点，鼻尖总是亮的。脸的网格到太阳穴那里边是碎的，画一条顺的发际，往后都算头发底下。
   face:[marks.line,`${room}
     float side=abs(portrait.x),bangs=(1.-smoothstep(470.,558.,portrait.y))*(.76+.24*side/153.);
     float hollow=.50*bangs+.40*smoothstep(595.,676.,portrait.y)+.10*smoothstep(34.,165.,side);
-    float t=smoothstep(.34,.95,lit);
+    float t=smoothstep(.05,1.30,lit);
     t=mix(t,max(t,.90),spot(portrait.xy-vec2(0.,588.),vec2(34.)));
     t=clamp(t*(1.-.28*hollow)-.08*hollow,0.,1.);
     vec3 paint=pow((pigment+.055)/1.055,vec3(2.4));
     vec3 ink=paint*rampOf(t,vec3(.66,.47,.47),vec3(.89,.755,.74),vec3(.98,.94,.93),vec3(1.));
-    outgoingLight=(ink*air*${warm}+glow)*${settled('paint','.55')};
+    outgoingLight=(ink*${onSkin}+glow)*${settled('paint','.55')};
     float hairline=seamLocal.y-.66-.12*max(0.,.80-seamLocal.z),crisp=max(.002,fwidth(hairline));
     outgoingLight=mix(outgoingLight,${under},smoothstep(-crisp,crisp,hairline)*step(seamLocal.z,.86)*step(.5,abs(seamLocal.x)));`],
-  fin:[marks.cloth,`${room}${small}outgoingLight=paintFin(seamLocal,tone,shadow)*${cool};`],
-  shoe:[marks.cloth,`${room}${small}outgoingLight=paintShoe(seamLocal,tone,shadow)*${cool};`],
-  // 扣子、珠子留一点自己的反光。
-  trinket:[marks.cloth,`${room}outgoingLight=diffuseColor.rgb*(.69+.34*smoothstep(.15,1.1,lit))*${cool}+.34*totalSpecular;`],
+  // 光点是屋里的灯照出来的，不是画的。
+  fin:[marks.cloth,`${room}
+    float t=smoothstep(.05,1.5,lit);
+    outgoingLight=paintFin(seamLocal,.15+.85*t,1.-t)*${air('.22','.42','.74')}+totalSpecular*${calm}+glow*vec3(.35,.5,.8);`],
+  shoe:[marks.cloth,`${room}
+    float t=smoothstep(.05,1.5,lit);
+    outgoingLight=paintShoe(seamLocal,.15+.85*t,1.-t)*${air('.22','.42','.74')}+totalSpecular*${calm}+glow*vec3(.35,.5,.8);`],
+  // 扣子、珠子。
+  trinket:[marks.cloth,`${room}
+    outgoingLight=diffuseColor.rgb*(.69+.34*smoothstep(.15,1.1,lit))*${air('.22','.42','.74')}+.34*totalSpecular;`],
   // 两眼背后的那一片是皮肤，比脸上深一点，露出来只像一道浅浅的褶。
-  lining:[marks.line,`outgoingLight=mix(${under},vec3(.83,.48,.39)*${warm},diffuseColor.r);`],
-  // 眼睛和脸上的线条都是平涂的，不受光。眼睛跟着天色变一点，最浅的高光不变。
-  iris:[marks.line,`outgoingLight*=mix(${sky('.78,.83,.95','.94,.96,.99')},vec3(1.),smoothstep(.80,.99,min(pigment.g,pigment.b)));`],
+  lining:[marks.line,`outgoingLight=mix(${under},vec3(.83,.48,.39)*${sky('.825,.735,.770','.955,.945,.945')},diffuseColor.r);`],
+  // 眼睛和脸上的线条都是平涂的，不受光。眼睛跟着天色暗一点，最浅的高光不变。
+  iris:[marks.line,`outgoingLight*=mix(${sky('.73,.75,.79','.83,.84,.85')},vec3(1.),smoothstep(.80,.99,min(pigment.g,pigment.b)));`],
 }
 const line=[marks.line,'']
 
@@ -90,6 +106,6 @@ const line=[marks.line,'']
 export function paint(shader,kind) {
   const [mark,ink]=paints[kind]??line
   shader.fragmentShader=shader.fragmentShader
-    .replace('#include <common>','#include <common>\nuniform vec3 dayMix;\n'+palette+({hair,fin,shoe}[kind]??''))
+    .replace('#include <common>','#include <common>\nuniform vec3 dayMix;\n'+palette+({hair:tress,fin,shoe}[kind]??''))
     .replace('#include <opaque_fragment>','{'+ink+'}\n#include <opaque_fragment>\ngl_FragColor.a='+mark+';')
 }
