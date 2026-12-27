@@ -19,8 +19,8 @@ const spread={
     phone:{...table,at:[-2.052,.4876,-.640],lean:.35,far:.300,aside:.045,rise:1},
   },
   bed:{
-    tablet:{...edge,askew:-.09,at:[1.590,.3402,.085],lean:PI/2-.014,tilt:.024,far:.375,aside:0,bow:{drop:.13,lean:.045,hip:.37,back:.65}},
-    phone:{...edge,askew:.15,at:[1.560,.3367,-.135],lean:PI/2-.009,tilt:-.068,far:.345,aside:.045},
+    tablet:{...edge,askew:-.09,at:[1.585,.3368,.185],lean:PI/2+.028,tilt:-.014,far:.366,aside:0,bow:{drop:.13,lean:.045,hip:.37,back:.65}},
+    phone:{...edge,askew:.15,at:[1.560,.3405,-.062],lean:PI/2-.054,tilt:-.011,far:.345,aside:.045},
   },
   corner:{
     tablet:{...corner,askew:.07,at:[-2.043,.4145,.905],far:.322,aside:-.008},
@@ -74,8 +74,8 @@ export function reachWalk(plan){
     if(length>.3||Math.abs(turn)>.3)return null
     const lead=dx*cos(here.yaw)>dz*sin(here.yaw)?1:-1,count=Math.ceil(length/.13)
     return [from,...Array.from({length:count},(_,i)=>{
-      const u=(i+1)/count
-      return {x:here.x+u*dx,z:here.z+u*dz,yaw:here.yaw+u*turn,tread:true,lead}
+      const rest=1-(i+1)/count // 从终点往回数，最后一步正好踩在那儿。
+      return {x:to.x-rest*dx,z:to.z-rest*dz,yaw:to.yaw-rest*turn,tread:true,lead}
     })]
   }
   function out(from,to) {

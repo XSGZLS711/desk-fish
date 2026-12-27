@@ -1,34 +1,35 @@
 """新头发的骨骼：十一列，每列七节，从后颈一直垂到发梢。跑起来怎么摆，由 springs.mjs 推。"""
 import numpy as np
+from scipy.ndimage import gaussian_filter1d
 
 from head import HIGH, LOW, bearing, hang, smooth, wide
 
 # 每列的方位角，和背后几列各节的高度。最外两列跟着耳下那两绺走。
 ANGLES = np.array([-108, -90, -72, -48, -24, 0, 24, 48, 72, 90, 108.])
-HEIGHTS = np.array([1.0, .56, .12, -.32, -.78, -1.24, -1.72, -2.24])
+HEIGHTS = np.array([1.0, .58, .18, -.22, -.62, -1.04, -1.48, -1.96])
 JOINTS = len(HEIGHTS) - 1
 BACK = list(ANGLES).index(0)
 
 
-def middle(p):
-    """耳下一绺的中线，从上到下八个点，都按她左手那边算。"""
-    line = []
-    for y in np.linspace(1.30, -.72, len(HEIGHTS)):
-        q = p[np.abs(p[:, 1] - y) < .10]
-        x = np.abs(q[:, 0])
-        if y < .75:
-            q = q[x > np.quantile(x, .35)]
-        line.append([np.abs(q[:, 0]).mean(), y, q[:, 2].mean()])
-    line = np.array(line)
-    line[1:-1] = .25 * line[:-2] + .5 * line[1:-1] + .25 * line[2:]
-    return line
+def across(p):
+    """每点归到第几度的列。发面和里层隔着二十来厘米，里层照左右的位置归，和它背后的发面跟着同一列走。两侧照方位角，一直到耳下。"""
+    q, side = bearing(p)[0], np.clip(p[:, 0] / wide(np.clip(p[:, 1], LOW, HIGH)), -1, 1)
+    level = np.degrees(np.arcsin(side))
+    q = np.where(np.abs(q) > 150, level, q)
+    return np.clip(level + (q - level) * smooth(np.abs(side), .75, .95), ANGLES[0], ANGLES[-1])
 
 
 class Bones:
-    def __init__(self, ears):
-        beside = sum(middle(g['p']) for g in ears) / len(ears)
-        self.chain = np.array([beside * [np.sign(q), 1, 1] if abs(q) > 100
-                               else hang(np.full(len(HEIGHTS), q), HEIGHTS, -.10, limit=False)[0] for q in ANGLES])
+    def __init__(self, p):
+        """p 是整头长发的点。每列骨头走在这个方位的发面里头，左右取一样。贴着后背的里层不算。"""
+        angle, out = bearing(p)
+        angle, y, out = np.abs(angle)[out > -.4], p[out > -.4, 1], out[out > -.4]
+        depth = {}
+        for c in ANGLES[BACK:]:
+            w = np.exp(-((angle - c) / 9)**2 / 2 - ((y - HEIGHTS[:-1, None]) / .10)**2 / 2)
+            d = gaussian_filter1d((w @ out - .1) / (w.sum(1) + 1), .8, mode='nearest')
+            depth[c] = np.r_[d, d[-1]]
+        self.chain = np.array([hang(np.full(len(HEIGHTS), c), HEIGHTS, depth[abs(c)]) for c in ANGLES])
 
     def nodes(self, inverse):
         """骨头的节点、静止矩阵的逆，和每列末端再往下多长。inverse 是人物模型里头那一节的，照抄过来，挂上去位置就对得上。"""
@@ -78,43 +79,12 @@ class Bones:
         """只跟着头走。"""
         return np.zeros((len(p), 4), int), np.tile([1., 0, 0, 0], (len(p), 1))
 
-    def half(self, p, sign, inner=0.):
-        """按方位角在挨着的两列之间混合，只用这一边的几列。inner 是有几成算里衬。
-
-        躺下时头发从正中偏右分开，往两边铺，跨着两边的面会被扯长。
-        """
-        q, y = np.clip(bearing(p)[0], -90, 90), p[:, 1]
-        # 里衬按左右位置归到正后面的几列，再往下也只跟着上面三节。
-        across = np.degrees(np.arcsin(np.clip(p[:, 0] / wide(np.clip(y, LOW, HIGH)), -1, 1)))
-        q, y = q + (across - q) * inner, y + (np.maximum(y, -.12) - y) * inner
-        q = np.clip(q, *((ANGLES[BACK], 90) if sign > 0 else (-90, ANGLES[BACK - 1])))
+    def sheet(self, p):
+        """按方位在挨着的两列之间混合。"""
+        q = across(p)
         c = np.clip(np.searchsorted(ANGLES, q, side='right') - 1, 0, len(ANGLES) - 2)
         u = smooth((q - ANGLES[c]) / (ANGLES[c + 1] - ANGLES[c]), 0, 1)
-        return self.weigh(y, [(c, 1 - u), (c + 1, u)])
-
-    def lock(self, p):
-        """整束归一边。"""
-        low = p[:, 1] < .4
-        return self.half(p, 1 if np.median(bearing(p[low] if low.any() else p)[0]) > ANGLES[BACK - 1] / 2 else -1)
-
-    def sheet(self, p):
-        """左右连着的一片，从正后方分成两半。
-
-        里头横着的一层是里衬，贴着后背，离最外侧的发骨有三十厘米。跟着那一列走的话，发尾一弯，它就像一块布甩到身前。
-        """
-        q, out = bearing(p)
-        left, joint, weight = q < 0, np.zeros((len(p), 4), int), np.zeros((len(p), 4))
-        inner = smooth(-out, .45, .95) * smooth(p[:, 1], -1.15, -.85)
-        for sign, m in ((-1, left), (1, ~left)):
-            joint[m], weight[m] = self.half(p[m], sign, inner[m])
-        return joint, weight
-
-    def ear(self, p):
-        """耳下那绺往下多跟着旁边厚的那束走，跑起来不会单独飘开一根。"""
-        sign, n = np.sign(p[:, 0].mean()), len(p)
-        share = .8 * (1 - smooth(p[:, 1], -.15, .65))
-        column = lambda angle: np.full(n, list(ANGLES).index(angle * sign))
-        return self.weigh(p[:, 1], [(column(108), 1 - share), (column(90), share)])
+        return self.weigh(p[:, 1], [(c, 1 - u), (c + 1, u)])
 
     def bow(self, p):
         """蝴蝶结跟着正后方那一列的上两节。"""

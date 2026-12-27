@@ -178,6 +178,8 @@
 
 她低头时点一下，会先抬眉看过来，再歪头弯眼笑，睁眼后回到平板。抬头期间重复点击不会打断动作。自行抬头时也有一次只睁眼浅笑的变化。`motion.mjs` 安排动作先后，`pose.mjs` 控制头部，`portrait.mjs` 绘制眼睛和脸颊，`face.mjs` 接着画眉毛和嘴。
 
+**长相和灯塔画室是同一份，改了两边都变**。头发、鳍耳和鞋怎么画，皮肤和布从亮到暗的几档颜色，描边多粗，都在 `paint.mjs`。桌面上的光从哪儿照来在 `lighting.mjs`，只管这边。头抬高多少、脖子怎么接长在 `neck.mjs`，改了要看一遍低头、趴着和把手举到脸边的动作。发型在 `hair.mjs`，改了还要替画室[重做一遍头发](../../../prototypes/lighthouse/portrait/hair/build/README.md)。
+
 ## 道具从哪里来
 
 12 到 14 的手机和小电脑由 Tripo AI 生成，Blender 精修，详见[文件来源及启动排查](../../../docs/blender/tripo/props/README.md)。手怎么握、怎么张开都在 `apps/widget/hands/` 的两张表里，用[调手势的页面](../../../docs/blender/tripo/hands/README.md)改，灯塔画室跟着一起变。消息到来前水面连起两圈涟漪，手机从右侧打旋浮起。收手机后两膝放平，电脑合着盖到位，开盖再落指。回到书桌时先让开屏盖，合好再送走。

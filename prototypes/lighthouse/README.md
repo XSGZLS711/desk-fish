@@ -11,7 +11,7 @@ node tools/assets.mjs verify
 node prototypes/lighthouse/build.mjs
 ```
 
-打开输出的 `prototypes/lighthouse/灯塔画室.html`。生成页约 94.1 MiB，内嵌 139 个本地模块和全部模型，仅供获准的本地使用，不要提交或外传。使用 `--out=/path/to/preview.html` 可输出到其他目录。
+打开输出的 `prototypes/lighthouse/灯塔画室.html`。生成页约 81.7 MiB，内嵌 147 个本地模块和全部模型，仅供获准的本地使用，不要提交或外传。使用 `--out=/path/to/preview.html` 可输出到其他目录。
 
 - `2` 窗边读书，`3` 摸布偶，`4` 画画，`5` 上床睡觉。再按一次结束对应活动，也可以直接点选别处。
 - 点地板走动，点啾啾打招呼。拖动绕看，滚轮缩放。`I` 切换室内与岛外，`1` 俯看，`0` 复位，空格暂停。
@@ -21,7 +21,7 @@ node prototypes/lighthouse/build.mjs
 
 `main.mjs` 是入口，单页和挂件都从它的 `start(assets, host)` 打开，挂件多传的 `host` 在文件开头有说明。`activity/`、`motion/`、`art/` 和 `portrait/` 分别负责活动、动作、美术和角色局部造型。手臂摆动的节奏取自 Quaternius 的 Universal Animation Library（CC0），见 `motion/gait.mjs`。看明信片、拉灯绳和按灯照微软 [Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) 的真人动作演（MIT），见 `motion/life/takes.mjs`。模块里的 `three` 和 `@desk/` 由构建脚本内嵌，在挂件里由房间页的 import map 指到挂件自带的文件，在命令行测试里由 `motion/alias.mjs` 解析。
 
-还原后的 `studio/models/` 保留页面所用的十组导出模型与 SHA-256 摘要，角色使用还原后的 `docs/blender/tripo/standing/jiujiu-h35.glb`。需要使用其他检出目录时可设置 `DESK_SOURCE`，可用 `DESK_ACTOR` 和 `STUDIO_EYES` 指定同哈希的角色和眼部 GLB（三维模型包）。
+还原后的 `studio/models/` 保留页面所用的八组导出模型与 SHA-256 摘要，角色使用还原后的 `docs/blender/tripo/standing/jiujiu-h35.glb`。需要使用其他检出目录时可设置 `DESK_SOURCE`，可用 `DESK_ACTOR` 指定同哈希的角色 GLB（三维模型包）。
 
 从仓库根目录核对外部输入，再运行原型自己的离线测试。测试需要支持 `node:module` 中 `registerHooks` 的 Node.js，已用 Node.js 25 验证。相机测试的历史对照只携带相机和布局的代码。Three.js 几何测试使用本地模型，纹理解码及画布由测试替身提供。几何报告写到临时目录。仓库根目录的 `npm test` 也会跑这里所有的 `*.test.mjs`。
 

@@ -1,5 +1,6 @@
 // 原母版下颌、鬓角和五官不改形。颈根独立连接胸椎与头骨，领内一圈和后颈随椎体，颈上端跟头。
 import * as T from 'three'
+import {RISE} from '@desk/desktop3d/neck.mjs'
 const Q=()=>new T.Quaternion()
 const V=(...v)=>new T.Vector3(...v)
 function surface(face,material,rings,n,name,source){
@@ -143,6 +144,6 @@ export function fitNeck(rig,source){
     const forward=V(0,0,1).applyQuaternion(delta)
     const rise=Math.tanh(-forward.y*2.43)
     const swivel=forward.x*forward.x
-    H.position.copy(seat).add(V(-.024*forward.x,.147+.086*rise+.011*swivel+.003*breath,-.012+.023*rise).applyQuaternion(inv))
+    H.position.copy(seat).add(V(-.024*forward.x,RISE+.086*rise+.011*swivel+.003*breath,-.012+.023*rise).applyQuaternion(inv))
   }
 }

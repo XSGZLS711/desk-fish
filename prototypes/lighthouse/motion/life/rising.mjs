@@ -34,7 +34,8 @@ export function turnOut(s,t,bed,w){
  if(!w)return
  const start=bed?3.48:3.51,end=bed?5.93:5.91
  const time=end-t
- const blend=w*phase(time,0,.52)
+ // 坐在床沿、窗沿的那一头也慢慢接上，两边算的髋差着几毫米。
+ const blend=w*phase(time,0,.52)*phase(t,start,start+.25)
  if(t<=start||time<=0)return
  const drift=bed?time:time*.97
  const swivel=phase(drift,.09,1.72)
@@ -44,7 +45,7 @@ export function turnOut(s,t,bed,w){
    :.46*phase(drift,.08,.84)+.54*phase(drift,.77,1.67)
  const lift=pulse(drift,.09,.47,.57,.96)+.79*pulse(drift,1.05,1.39,1.47,1.91)
  const x=bed?1.893-.394*advance:-.645+.043*lean
- const z=bed?-.046-.016*advance+.036*lean:-2.075+.442*advance
+ const z=bed?.134-.016*advance+.036*lean:-2.075+.442*advance
  const yaw=bed?-PI/2*swivel:1.08*(1-swivel)
  const level=bed?.394:.272
  s.p.lerp(V(x,level+.016*lift,z),blend)
@@ -64,17 +65,17 @@ export function turnOut(s,t,bed,w){
    const lat=n*(.069+.039*take),forward=stride-(front?.038:.021)*take
    const v=V(x+lat*cos(yaw)+forward*sin(yaw),0,z-lat*sin(yaw)+forward*cos(yaw))
    v.lerp(fend,bed?phase(drift,front?1.22:1.57,front?1.73:2.10):phase(drift,front?1.33:1.55,front?1.97:2.23))
-   v.y=mix(bed?.424:.292-(front?.0055:.0114),fend.y,drop)+(bed?.035:.069)*take
+   v.y=mix(bed?.424:.274-(front?.0055:.0114),fend.y,drop)+(bed?.035:.069)*take
    {
      // 大腿连小腿一起绕出床沿。脚跟越过软垫后才屈膝，避免拖脚时膝盖折向胸口。
      const arc=phase(drift,0,.35)*(1-phase(drop,.22,.87))
      const reach=(bed?.388:.384)-(bed?.043:.024)*phase(drop,0,.61)
-     const extension=V(x+lat*cos(yaw)+reach*sin(yaw),(bed?.416:.303)+.007*take,z-lat*sin(yaw)+reach*cos(yaw))
+     const extension=V(x+lat*cos(yaw)+reach*sin(yaw),(bed?.416:.285)+.007*take,z-lat*sin(yaw)+reach*cos(yaw))
      extension.y=mix(extension.y,fend.y,drop)
      v.lerp(extension,arc)
    }
    const angle=mix(bed?.086*n:1.08+.094*n,grounded.yaw,swivel)
-   const point=mix(bed?-.71+.105*n:front?-.397:-.18,0,fall)-.12*take
+   const point=mix(bed?-.71+.105*n:front?-.397:-.18,grounded.pitch,fall)-.12*take
    shoe.position.lerp(v,blend)
    shoe.yaw=mix(shoe.yaw,angle,blend)
    shoe.pitch=mix(shoe.pitch,point,blend)

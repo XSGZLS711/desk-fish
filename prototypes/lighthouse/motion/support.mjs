@@ -1,74 +1,166 @@
-// 骨盆与垫面共用世界坐标和受力进度。位移写在解算膝、臂、书脊前，脚印仍是地板与坐具原有锚点。
-const smooth=(x,a,b)=>{const u=Math.min(1,Math.max(0,(x-a)/(b-a)));return u*u*(3-2*u)}
-const depth={window:.015,desk:.006,bed:.020}
-export function loadSeat(s,site,recline=0){
+// 坐垫、床垫、枕头照着她的身子凹下去。她身上哪几截压着，见 bearing.mjs。
+// 脚本照这里的公式挪网格，衣服的着色器照同一套公式托住裙边，所以两处看到的是同一张床单。
+const {max,min,sin,cos,exp,sqrt,cbrt,hypot}=Math
+const smooth=(x,a,b)=>{const u=min(1,max(0,(x-a)/(b-a)));return u*u*(3-2*u)}
+// far 是坑往外缓多远。座面和床垫里高过 low 的点才动，到 high 动足，侧面跟着上沿一起矮下去。
+export const pads={window:{far:.095,low:.133,high:.191},desk:{far:.022,low:.174,high:.196},bed:{far:.100,low:.200,high:.316},pillow:{far:.050,low:.316,high:.316,top:.49}}
+// 搭在床上的针织毯跟着床垫一起凹。
+pads.throw=pads.bed
+// 坐下去、躺下去陷多深。软的东西要陷得看得出来。
+const depth={window:.056,desk:.006,bed:.055}
+/** 刚坐下去、躺下去会颠两下再停住。at 是碰着垫子以后过了几秒，much 大概是头一下的一倍半。往下是正的。 */
+export const bounce=(at,much)=>at>0?much*exp(-at/.30)*sin(11.5*at)*min(1,at/.12):0
+export function loadSeat(s,site,{recline=0,bob=0}={}){
   const {x,z}=s.p
   const load=smooth(s.sit,.72,1)
-  const sink=depth[site]*load
+  const sink=depth[site]*load+bob
   s.sink=sink
   s.p.y-=sink
-  s.support={site,x,z,sink,recline,yaw:s.yaw,load}
+  s.support={site,x,z,sink,recline,yaw:s.yaw,load,bob}
   return s
 }
-
-// 从实际世界位置算压深。床的肩窝、枕心、窗边靠垫与座面分开承重，外圈保留回鼓与压褶。
-const {sin,cos,exp}=Math
-const bell=(d,s)=>exp(-d*d/(s*s))
-// 座面和床垫只压得动落点周围 far 米以内、高过 low 的点，到 high 才压足。
-const pads={window:{far:.34,low:.133,high:.191},desk:{far:.175,low:.174,high:.196},bed:{far:.68,low:.224,high:.313}}
-// 两只靠垫斜立在窗边，只有朝着她的那一面会动。
-const lean=(x,z,yaw)=>({x,z,sin:sin(yaw),cos:cos(yaw)})
-const cushions={indigo:lean(1.068,2.061,.947),sailor:lean(1.014,1.711,1.162)}
-const front=(c,x,z)=>(x+c.x)*c.sin+(z+c.z)*c.cos
-// 她落在 (cx,cz) 周围 slack 米以内时，这一点会不会动。垫面只重算会动的点，范围要和下面的公式一致。
-export function reaches(kind,x,y,z,cx,cz,slack){
-  if(kind==='pillow')return y>.344
-  if(cushions[kind])return front(cushions[kind],x,z)>-.079
-  const {far,low}=pads[kind]
-  return y>low&&(x-cx)**2+(z-cz)**2<=(far+slack)**2
+// 没压时高 y 的一点，被 press 里的几截身子压下去多少。每截挨着身子的地方照身子的弧度走，离开以后按 far 慢慢收回来。
+// 几截挨在一起时取深的那个，接得圆。
+export function dent(press,x,y,z,far){
+  let all=0
+  for(const c of press){
+    const dx=c.bx-c.ax,dz=c.bz-c.az,k=min(1,max(0,((x-c.ax)*dx+(z-c.az)*dz)/max(1e-6,dx*dx+dz*dz)))
+    const deep=y-c.ay-k*(c.by-c.ay)
+    if(deep<=0)continue
+    const u=x-c.ax-k*dx,v=z-c.az-k*dz,q=sqrt(u*u+v*v),edge=sqrt(far*far+2*c.round*deep)-far
+    const w=q<edge?deep-q*q/(2*c.round):edge*far/c.round*exp((edge-q)/far),w2=w*w
+    all+=w2*w2*w2
+  }
+  return all**(1/6)
 }
-// 座面和床垫上动的地方跟着她走，靠垫和枕头总是同一片。
-export const follows=kind=>kind in pads
-export function deformSupport(kind,q,s){
-  if(!s?.load)return q
-  const {x,y,z}=q
-  if(kind==='pillow'){
-    const a=x-(1.897+(s.x-1.893)*1.6),b=z+.546
-    const roll=smooth(s.recline,.35,.95)
-    const t=roll*s.load*smooth(y,.344,.432)
-    const d=bell(a,.215)*bell(b,.152)
-    q.y+=t*(-.053*d+.006*bell(d-.29,.19)+.0014*sin(103*a+5*b)*d)
-    q.x+=.008*a*t*d
-    return q
+// 坐垫的芯子被挤到四周，坑外面鼓起矮矮的一圈。w 是往下压了多少，load 是坐稳了几成。
+const BRIM={at:.005,up:.0085}
+export const brimmed=(w,load)=>{const r=w/BRIM.at*exp(1-w/BRIM.at);return w-load*BRIM.up*r*r}
+export const brimGLSL=/* glsl */`
+float brimmed(float w,float load){
+ float r=w/${BRIM.at.toFixed(4)}*exp(1.-w/${BRIM.at.toFixed(4)});
+ return w-load*${BRIM.up.toFixed(4)}*r*r;
+}
+`
+// 着色器里的同一条公式。pressA、pressB 是每截的两头，第四个数是 round 和要不要算。
+export const dentGLSL=count=>/* glsl */`
+uniform vec4 pressA[${count}];
+uniform vec3 pressB[${count}];
+float dent(vec3 p,float far){
+ float all=0.;
+ for(int i=0;i<${count};i++){
+  vec4 c=pressA[i];
+  if(c.w<=0.)continue;
+  vec2 d=pressB[i].xz-c.xz;
+  float k=clamp(dot(p.xz-c.xz,d)/max(.000001,dot(d,d)),0.,1.);
+  float deep=p.y-c.y-k*(pressB[i].y-c.y);
+  if(deep<=0.)continue;
+  float q=distance(p.xz,c.xz+k*d),edge=sqrt(far*far+2.*c.w*deep)-far;
+  float w=q<edge?deep-q*q/(2.*c.w):edge*far/c.w*exp((edge-q)/far);
+  all+=pow(w,6.);
+ }
+ return pow(all,1./6.);
+}
+`
+// 一整片垫子一帧要问上万个点。先把每截算好，离得太远、压不到一根头发丝的不再细算，别的和 dent 一样。
+// 返回压下去多少，shadow 里另给出这一点该暗多少：离身子近的地方会暗下去，像真的挨着。
+const DIM=.36
+export function presser(press,far,top){
+  const parts=[]
+  for(const c of press){
+    const deepest=top-min(c.ay,c.by)
+    if(deepest<=0)continue
+    const dx=c.bx-c.ax,dz=c.bz-c.az,edge=sqrt(far*far+2*c.round*deepest)-far
+    const reach=max(edge,edge+far*Math.log(edge*far/c.round/.0002))
+    parts.push({ax:c.ax,ay:c.ay,az:c.az,dx,dy:c.by-c.ay,dz,inv:1/max(1e-6,dx*dx+dz*dz),round:c.round,reach2:reach*reach,under:c.under,over:c.over-c.under})
   }
+  const n=parts.length,far2=far*far,sum={shadow:0},gap=new Float64Array(n),along=new Float64Array(n)
+  return Object.assign(sum,{at(x,y,z){
+    let all=0
+    for(let i=0;i<n;i++){
+      const c=parts[i],p=x-c.ax,r=z-c.az,t=(p*c.dx+r*c.dz)*c.inv,k=t<0?0:t>1?1:t
+      const u=p-k*c.dx,v=r-k*c.dz,q2=u*u+v*v
+      gap[i]=q2;along[i]=k
+      if(q2>c.reach2)continue
+      const deep=y-c.ay-k*c.dy
+      if(deep<=0)continue
+      const q=sqrt(q2),edge=sqrt(far2+2*c.round*deep)-far
+      const w=q<edge?deep-q2/(2*c.round):edge*far/c.round*exp((edge-q)/far),w2=w*w
+      all+=w2*w2*w2
+    }
+    const w=all?cbrt(sqrt(all)):0
+    let open=1
+    for(let i=0;i<n;i++){
+      const q2=gap[i]
+      if(q2>DIM*DIM)continue
+      const c=parts[i],k=along[i],R=c.under+k*c.over,h=max(.6*R,c.ay+k*c.dy+R-y+w),low=1-h/(6*R)
+      if(low<=0)continue
+      const fade=1-q2/(DIM*DIM)
+      open*=1-min(.92,R*h/(q2+h*h))*low*fade*fade
+    }
+    sum.shadow=1-open
+    return w
+  }})
+}
+
+// 两只靠垫斜立在窗边，她往后靠时背把朝着她的那一面压进去。at 是她坐在哪正好靠着它，wide 是偏开多少还挨得到。
+const lean=(x,z,yaw,at,wide)=>({x,z,sin:sin(yaw),cos:cos(yaw),at,wide})
+export const cushions={indigo:lean(1.068,2.061,.947,2.057,.256),sailor:lean(1.014,1.711,1.162,1.71,.211)}
+const front=(c,x,z)=>(x+c.x)*c.sin+(z+c.z)*c.cos
+const bell=(d,s)=>exp(-d*d/(s*s))
+// 她挨着这只靠垫几成。
+export const leaning=(kind,s)=>s.load*(bell(s.x+.65,.237)*bell(s.z+cushions[kind].at,cushions[kind].wide))
+// 靠垫每一点挨满的时候往后、往下陷多少。哪一处陷得深是固定的，变的只有几成。
+export function hollow(kind,x,y,z){
+  const c=cushions[kind],a=(x+c.x)*c.cos-(z+c.z)*c.sin,d=bell(a-.08,.168)*bell(y-.43,.203),part=smooth(front(c,x,z),-.079,.093)
+  return [part*(-.034*d+.004*bell(d-.22,.137)),.008*part*d]
+}
+// 毛线、绣线密得很，坑和暗影却是缓的，可以先在一张摊平的网上算。flat 把屋里的一点换成网上的两个坐标和离网多高，back 换回去。
+export function spread(kind){
   const c=cushions[kind]
+  return c?{flat:(x,y,z)=>[(x+c.x)*c.cos-(z+c.z)*c.sin,y,front(c,x,z)],back:(a,y,b)=>[a*c.cos+b*c.sin-c.x,y,b*c.cos-a*c.sin-c.z]}
+    :{flat:(x,y,z)=>[x,z,y],back:(x,z,y)=>[x,y,z]}
+}
+// 这一点会不会被 box 里的身子压到。box 是她压着的那一片，slack 是另外多留的余地。
+export function reaches(kind,x,y,z,box,slack){
+  const c=cushions[kind]
+  if(c)return front(c,x,z)>-.079
+  const {far,low}=pads[kind],wide=.10+5.5*far+slack
+  return y>low&&x>box.x0-wide&&x<box.x1+wide&&z>box.z0-wide&&z<box.z1+wide
+}
+export function area(press){
+  const box={x0:Infinity,x1:-Infinity,z0:Infinity,z1:-Infinity}
+  for(const c of press){
+    box.x0=min(box.x0,c.ax,c.bx);box.x1=max(box.x1,c.ax,c.bx)
+    box.z0=min(box.z0,c.az,c.bz);box.z1=max(box.z1,c.az,c.bz)
+  }
+  return box
+}
+export const propped=recline=>smooth(recline??0,0,.15)
+// 把垫子上的一点挪到压过以后的地方。pressing 是 presser 给的，没有就现算。
+export function deformSupport(kind,q,s,pressing){
+  if(!s?.press?.length)return q
+  const {x,y,z}=q,c=cushions[kind]
   if(c){
-    const main=kind==='indigo'
-    const a=(x+c.x)*c.cos-(z+c.z)*c.sin,b=front(c,x,z)
-    const reach=bell(s.x+.65,.237)*bell(s.z+(main?2.057:1.71),main?.256:.211)
-    const pressure=s.load*reach*smooth(b,-.079,.093)
-    const d=bell(a-.08,.168)*bell(y-.43,.203)
-    const shift=pressure*(-.034*d+.004*bell(d-.22,.137))
-    q.x+=c.sin*shift;q.z+=c.cos*shift
-    q.y-=.008*pressure*d
+    const [back,down]=hollow(kind,x,y,z),much=leaning(kind,s),push=much*back
+    q.x+=c.sin*push;q.z+=c.cos*push
+    q.y-=much*down
     return q
   }
-  const dx=x-s.x,dz=z-s.z
-  const desk=kind==='desk',bed=kind==='bed'
-  const d2=dx*dx+dz*dz,pad=pads[kind]
-  if(d2>pad.far**2)return q
-  const top=smooth(y,pad.low,pad.high)
-  if(!top)return q
-  const d=Math.sqrt(d2),r=desk?.153:.242
-  const press=1-smooth(d,desk?.047:.09,r)
-  const rim=bell(d-(desk?.125:.214),desk?.021:.043)
-  // 垫芯沿边缘轻微鼓起。两道放射褶只落在实际承压环带，包边和明线跟着面料走。
-  const fold=sin(69*dx+19*dz)*sin(38*dz-12*dx)
-  let bend=s.sink*(-press+(.202+.081*fold)*rim)
-  if(bed){
-    const shoulder=bell(dx,.224)*bell(dz+.217,.158)
-    bend-=.017*s.recline*shoulder
-  }
-  q.y+=top*bend
+  const fall=follows(kind,y,s)
+  if(!fall)return q
+  // 侧面的点跟着正上方的上沿矮下去。
+  const {far,high}=pads[kind],w=pressing?pressing.at(x,max(y,high),z):dent(s.press,x,max(y,high),z,far)
+  q.y-=fall*settled(kind,x,z,w,s)
   return q
+}
+// 高 y 的一点跟着面矮下去几成。枕头等她往下躺才跟着动，人还坐着时不动。
+export const follows=(kind,y,s)=>kind==='pillow'?propped(s.recline):smooth(y,pads[kind].low,pads[kind].high)
+// 身子把这里压下去 w，布面实际矮多少：坐垫四周鼓起一圈，坐着时坑边扯出几道褶。
+export const settled=(kind,x,z,w,s)=>w&&(kind==='window'?brimmed(w,s.load):w)+pulled(kind,x,z,w,s)
+// 坐着时坑边的布被扯出一道道放射的浅褶。只往下陷，垫在上面的裙子不会被顶到。
+function pulled(kind,x,z,w,s){
+  if(w<.002||w>.05||s.recline>=1||!(kind==='window'||kind==='bed'))return 0
+  const a=Math.atan2(z-s.z,x-s.x),fold=.5+.5*cos(13*a+2.1*sin(3*a+1))
+  return .0045*s.load*(1-s.recline)*fold*fold*fold*smooth(w,.002,.011)*(1-smooth(w,.026,.05))
 }

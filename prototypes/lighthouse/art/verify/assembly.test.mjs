@@ -1,4 +1,4 @@
-// 生产装配路径读取十个实际 GLB，见 house.mjs。不启动应用，不改动源文件。
+// 生产装配路径读取八个实际 GLB，见 house.mjs。不启动应用，不改动源文件。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {T,layout,scene,art,objects as obj,by,find as q,update} from './house.mjs'
@@ -105,22 +105,8 @@ test('完整装配的顶点和法线有限，透明物件不投影',()=>{
   })
   console.log('装配网格（不计角色，含动态及隐藏层）',count,tri)
 })
-test('眼眶六件、额发二十五束和独立游丝原生输入齐备，各自保留演员绑定与形态目标',()=>{
- const {eyes,fringe}=art.parts
- const count=o=>{let n=0;o.traverse(m=>{if(m.isMesh)n++});return n}
- assert.equal(count(eyes),6)
- const wisps=fringe.getObjectByName('fringe_Whispers')
- assert.ok(wisps?.isMesh&&wisps.geometry.attributes.position.count>2700)
- assert.equal(count(fringe)-count(wisps),25)
- assert.equal(count(fringe),26)
- for(const label of ['Cheek','Left','Right','Ink','Violet','Line']){
-   const obj=eyes.getObjectByName('eyes_'+label)
-   assert.deepEqual(Object.keys(obj.morphTargetDictionary),['Blink','Smile','Wide','Read','Joy'])
- }
- assert.ok(!scene.getObjectByName('eyes_Left')&&!scene.getObjectByName('fringe_Forelock'))
-})
 test('头发的几块网格共用一副骨架，随人物挂上去，不单独摆进房间',()=>{
- const {hair}=art.parts,names=['半扎长发','半扎两侧','脑后蝴蝶结']
+ const {hair}=art.parts,names=['长发','发辫','脑后蝴蝶结']
  const skins=names.map(name=>hair.getObjectByName(name))
  for(const mesh of skins)assert.ok(mesh?.isSkinnedMesh)
  const {bones}=skins[0].skeleton,{columns,rows,tips}=skins[0].userData
@@ -128,10 +114,6 @@ test('头发的几块网格共用一副骨架，随人物挂上去，不单独�
  assert.equal(bones[0].name,'Head')
  assert.equal(bones.length,1+columns.length*rows)
  assert.equal(tips.length,columns.length)
- for(const name of ['_hair','_comb','_flow'])assert.ok(skins[0].geometry.attributes[name],'画头发要用的数缺了 '+name)
- // 坐下、躺下时换上的那一副，和它要照着铺的床面、窗面。每一缕存着三种躺姿。
- const spare=['长发','侧发','里层','头顶','骨节','床面','窗面'].map(name=>'散开·'+name)
- for(const name of [...names,...spare])assert.ok(hair.getObjectByName(name)&&!scene.getObjectByName(name),name)
- const {geometry,userData:{rows:joints,ways,heads,covers}}=hair.getObjectByName('散开·骨节')
- assert.deepEqual([heads.length,covers.length,geometry.attributes.position.count],[3,3,ways.length*joints])
+ // 坐在飘窗上时头发要让开的坐垫和靠垫，也存在这个文件里。
+ for(const name of [...names,'让开·窗面'])assert.ok(hair.getObjectByName(name)&&!scene.getObjectByName(name),name)
 })

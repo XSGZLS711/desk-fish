@@ -12,7 +12,7 @@
 | 新留言和回复 | 先[把手机拿到手里](#平板和手机放在哪)，站在屋子中间读信、打字、等待，再抬眼回应 | 只有对应的非空回复写进记录才显示「已写下回复」。读信后去查视频时先收起手机 |
 | 视频、字幕和评论 | 先去把平板拿来，再挑视频、看视频、读字幕、翻评论、写草稿或评论。看久了会[换地方](#看视频时换着地方看) | 按已有工具状态区分。写评论的动作不能证明已发送 |
 | 新分享 | 把平板转向你 | 只认明确标记、时间有效、视频编号和原话齐全的新分享。普通聊天里的链接不会触发 |
-| 睡觉 | 上床盖好被子，屋里熄灯，窗外是月夜 | 有作息时以作息为准，桥说的休眠也可能只是白天发呆 |
+| 睡觉 | 坐到床边脱了鞋，上床把被子拉到腿上，拢起头发靠到枕头上，再把被子盖好，屋里熄灯，窗外是月夜。[睡着以后](#睡着以后)会翻身、做小梦，头上飘着 z。鞋留在床边，起身再穿上 | 有作息时以作息为准，桥说的休眠也可能只是白天发呆 |
 
 左上角写着她在忙什么，闲着和睡着时不写。断线、等待确认或调试锁定时写「等候同步」，相关动作收起来。她闲着时照画室原来的样子自己过日子，去窗边看书、摸小鲸或画画。
 
@@ -70,10 +70,19 @@
 
 ## 表情
 
+- **和桌面挂件是同一张脸**。眼睛、眉毛、嘴、描边和肤色都是同一套画法，凑近了看也一样。
 - **做每件事都有自己的一张脸**。招手时先挑一下眉认出你，再笑弯了眼，有时朝你眨一只眼。摸小鲸时舒服得眯起来，嘴抿成小猫那样。灯一亮先晃了眼，睁开才高兴。写译稿时压着眉头，卡住了就歪着嘴想词，递稿时看着你笑。手机上收到回复，先一愣，马上笑开。被叫醒时先睁一只眼看看，另一只舍不得睁开。
 - **戳她**，她先一惊，瞪你一眼，又笑起来。
 - **没事做的时候**，眉毛和嘴角隔几秒自己动一下，眼珠隔一两秒轻轻跳一下。站久了会听听动静、想点什么，每一轮不一样。
 - **看你的时候**，眼珠对着镜头。镜头绕到她背后，她不会硬扭过去看。
+
+## 睡着以后
+
+- **三种睡姿轮着来**：仰着，右手搭在肚子的被面上；朝屋里侧着，两只手都塞在被窝里；摊开手脚，右手甩到枕头边，左脚从被边伸到外面。过一阵脚有点凉，她把被子拽回来，再缩回被窝。
+- **头一回翻身**在睡着后约 7 到 11 秒，头两分钟翻五次左右，越睡越沉，十分钟以后两分钟翻一次。每一觉的时间都不一样。
+- **头上飘的 z** 就是桌面上她睡觉时的那一套，盖好被子、合上眼以后一个接一个冒出来，一翻身就散，翻好了再从头冒。
+- **小梦**一次六七秒。梦到开心的，闭着的眼睛弯起来，脸红红地笑；梦到不开心的，皱着眉瘪着嘴，嘴唇一抖一抖。头两个一个开心、一个不开心，往后平均一分钟一个多，开心的多些。
+- **侧着、摊着时被叫醒**，她先翻回仰面再坐起来，最多慢七秒。抱着平板睡着的不翻身，只飘 z。
 
 ## 戳她、成长和陈设
 
@@ -101,7 +110,7 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 ## 载入、停住和重试
 
 - **窗口可见时才加载**，加载时显示「正在布置小屋…」。藏起来或盖着分享面板时停止绘制，藏满 30 秒释放三维资源。重新打开时读取最新活动，她从正在忙的那一刻开始。你选的走姿、「自主生活」开关、灯和天色，还有平板和手机放在哪、桌上的稿纸写到哪，都照旧，退出挂件后恢复默认。
-- **帧率**：走动和做动作时每秒最多 60 帧。闲站着、暂停，以及睡觉或捧平板超过 14 秒后，每秒最多约 30 帧。绘制面积限制在约 210 万像素，放大窗口不会一直变慢。
+- **帧率**：走动和做动作时每秒最多 60 帧。闲站着、暂停，以及睡觉或捧平板超过 14 秒后，每秒最多约 30 帧，睡着翻身的那几秒照旧 60 帧。绘制面积限制在约 210 万像素，放大窗口不会一直变慢。
 - **减少动态效果**：系统启用后默认暂停，停在她正在做的事上，可主动继续。
 - **打不开时**：模型读取失败，或显卡中途收回画面，都会显示「小屋暂时打不开。」，点「重试」重新载入。气泡、成长条和分享列表不受影响。没有[私有素材](ASSETS.md)的版本会写明「这个版本没有带小屋的三维素材。」，不提供重试。
 
@@ -114,7 +123,7 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 | [room3d/controller.mjs](../apps/widget/room3d/controller.mjs) | 什么时候载入、停住、释放和重试，把活动、作息、灯和天色递进去 |
 | [room3d/activity.mjs](../apps/widget/room3d/activity.mjs)、[social.mjs](../apps/widget/room3d/social.mjs)、[walk-style.mjs](../apps/widget/room3d/walk-style.mjs) | 当下该做哪件事，手机和平板的姿势，闲逛时用哪种走姿 |
 | [room/](../apps/widget/room/room.js) | 房间页。气泡、成长条、笔记本、音效和分享列表 |
-| [lib/models.mjs](../apps/widget/lib/models.mjs) | 运行时要用的私有素材清单，共 16 件。主进程和[打包脚本](../apps/widget/scripts/dist.mjs)共用 |
+| [lib/models.mjs](../apps/widget/lib/models.mjs) | 运行时要用的私有素材清单，共 14 件。主进程和[打包脚本](../apps/widget/scripts/dist.mjs)共用 |
 
 画室的代码留在 `prototypes/lighthouse/`，打包时复制到应用的 `lighthouse/`。打包脚本从入口顺着 `import` 找要带的文件，新增模块不用登记。模块里的 `three` 和 `@desk/` 由 [room/index.html](../apps/widget/room/index.html) 的 import map（模块对照表）指到挂件自带的 Three.js 和挂件目录。改了这张表，要同时更新同一页内容安全策略里的 SHA-256，[测试](../apps/widget/test/room.test.mjs)会核对。
 
@@ -126,10 +135,13 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 - **手机和平板**拿到手以后怎么举、怎么收在 [device.mjs](../prototypes/lighthouse/motion/device.mjs)，戳她的反应在 [poke.mjs](../prototypes/lighthouse/motion/life/poke.mjs)。
 - **坐着、躺着看平板**的身子和被子在 [window.mjs](../prototypes/lighthouse/motion/life/window.mjs) 的 `windowView` 和 [bed.mjs](../prototypes/lighthouse/motion/life/bed.mjs) 的 `view`。平板放哪由里面的 `desk` 定，`tilt` 是放平多少，`lift` 是抬高，`out` 是离身子多远。手从撑着的地方送到平板边上走 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs) 的 `handover`。改完跑 [roam.test.mjs](../prototypes/lighthouse/evidence/gait/roam.test.mjs)，它查平板拿没拿稳、手臂绷没绷直、有没有穿衣服和被子、半路叫走时关节跳不跳。
 - **走路和小跑**分四处。落脚点、步长和身子起伏在 [walk.mjs](../prototypes/lighthouse/motion/walk.mjs)，脚跟先着地再滚到前掌在 [stride.mjs](../prototypes/lighthouse/motion/stride.mjs)，手臂在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)，胯、肩和裙摆在 [index.mjs](../prototypes/lighthouse/motion/index.mjs)。捧着平板走用 `amble`，步子小，身子放稳。手臂摆动的节奏在 [gait.mjs](../prototypes/lighthouse/motion/gait.mjs)，取自 Quaternius 的 [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)（CC0），她的短臂和大裙摆另定了平均位置。
-- **头发**分两部分。刘海、鬓角和呆毛是人物模型自带的，随头晃在 [fringe/sway.mjs](../prototypes/lighthouse/portrait/fringe/sway.mjs)。背后的半扎、两侧的大卷、耳下两绺和蝴蝶结单独放在 `hair.glb`，代码在 [portrait/hair/](../prototypes/lighthouse/portrait/hair/index.mjs)，只有画室用，桌面挂件的头发不经过这里。软硬、轻重和走动时的风是 [springs.mjs](../prototypes/lighthouse/portrait/hair/springs.mjs) 开头的几行数，由开源的 [three-vrm](https://github.com/pixiv/three-vrm) 弹簧骨（MIT）推动。颜色和反光在 [paint.mjs](../prototypes/lighthouse/portrait/hair/paint.mjs)。想换发型、长短或粗细，改[做头发的脚本](../prototypes/lighthouse/portrait/hair/build/README.md)里的数，重做一遍模型。
-- **站着、走着时头发碰到身子和家具**：她的身子、画桌、床、坐垫、靠垫和墙在 [obstacles.mjs](../prototypes/lighthouse/portrait/hair/obstacles.mjs)，家具的位置多半是写在里面的数，挪了要一起改。新加的东西要挂在她身上，有一样没处挂，弹簧骨就不再刷新，整组都留在原地。碰到床、坐垫这些能搁住头发的，整列怎么一起让开在 [drape.mjs](../prototypes/lighthouse/portrait/hair/drape.mjs)。
-- **躺在床上、坐在飘窗上时的头发**是另一副，拆成一缕一条线，在 [strands/](../prototypes/lighthouse/portrait/hair/strands/index.mjs)。`bed.mjs` 管拖在床上的那一截怎么滑，`quilt.mjs` 管搭在被子上的几缕，`window.mjs` 管让开靠垫和窗子，`surfaces.mjs` 是这些布面有多高，`skin.mjs` 让发面跟着线弯，一进房间还先拿它画一个看不见的点，头一回坐下时画面才不会顿一下。躺稳时每一缕停在哪，连同布面的高低，都存在 `hair.glb` 里，由[做头发的脚本](../prototypes/lighthouse/portrait/hair/build/README.md)照画室的动作量好。所以挪了床、飘窗、枕头或靠垫，改了被子的样子或她躺下的姿势，要重做一遍模型。墙角那只抱枕的位置写在 `surfaces.mjs` 的 `CUSHION` 里。改完按画面的真实大小看：刚坐稳、过了十几秒、转头、看平板时各看一眼，再连着看躺下和起身的那两秒。
-- 改完头发跑三组测试。[motion/hair.test.mjs](../prototypes/lighthouse/motion/hair.test.mjs) 不用模型，查静止、转身、走路和落地，身子有没有跟着她走。[motion/strands.test.mjs](../prototypes/lighthouse/motion/strands.test.mjs) 也不用模型，查躺下、坐飘窗时会不会陷进去、跳一下，换上、换回时看不看得出来。[evidence/hair.test.mjs](../prototypes/lighthouse/evidence/hair.test.mjs) 用真模型查站着是不是捏好的样子，走跑坐躺有没有陷进身子，看得见的发面有没有切进枕头、床单、被子、靠垫的实物，会不会突然弹开。好不好看要看画面。
+- **头发**分两部分。刘海、鬓角和呆毛是人物模型自带的，和桌面挂件一样，两侧贴腮的鬓角随头晃在 [temples.mjs](../prototypes/lighthouse/portrait/temples.mjs)。披在背后和身侧的长发也是挂件那一头，接上了会摆的骨头，脑后多两条细辫和一只蝴蝶结，单独放在 `hair.glb`，代码在 [portrait/hair/](../prototypes/lighthouse/portrait/hair/index.mjs)。软硬、轻重和走动时的风是 [springs.mjs](../prototypes/lighthouse/portrait/hair/springs.mjs) 开头的几行数，由开源的 [three-vrm](https://github.com/pixiv/three-vrm) 弹簧骨（MIT）推动。发型在挂件的 [hair.mjs](../apps/widget/desktop3d/hair.mjs) 里改，改完用[做头发的脚本](../prototypes/lighthouse/portrait/hair/build/README.md)重做一遍模型，两边才还是同一头。
+- **头皮**在 [scalp.mjs](../prototypes/lighthouse/portrait/scalp.mjs)。她的脑袋是空壳，躺下时鬓角拨到耳后，从太阳穴的缝里会看穿到窗外，所以贴着里面垫了一层最暗的发色。两眼背后的那一片画成皮肤，不然眯眼时眼角的细缝里会露出一个黑点。耳朵往下的后半边到 `FLOOR` 就收平，因为头发拢起来、往后靠时会一直贴到脖子上，再往下垫就会从后脑勺顶出来。改了头发或脸的网格，从右后方看一眼那条缝，从背后看一眼拢头发，再凑近看一眼眯眼。
+- **颜色和描边**跟桌面挂件用同一套颜料，在 [paint.mjs](../apps/widget/desktop3d/paint.mjs)，改了两边都变。头发容易发灰：头顶的红和绿要压得低，反光周围的那层雾要薄，垂在身后的里层要比前面的发束深。改发色时和原画并排看，别只看数。屋里的光只定明暗，照到多少就在那几档颜色里走到哪一档，黄昏、夜里、雨天再薄薄染一点天光，在 [living-light.mjs](../prototypes/lighthouse/living-light.mjs)。她身上的颜色画好就不再改：[optics.mjs](../prototypes/lighthouse/optics.mjs) 给家具调明暗的那条曲线会把她的皮肤压黄、裙子压紫，所以画她的材质在透明度里写一个记号，后期认出来就绕开。往她身上加新东西，要在 [finish.mjs](../prototypes/lighthouse/motion/finish.mjs) 里给它归一类，不归类的按扣子、珠子画。描边在 [outline.mjs](../prototypes/lighthouse/portrait/outline.mjs)，借她自己的材质画背面，坐下、靠着时衣服和头发怎么让，线就怎么让。
+- **站着、走着时头发碰到身子和家具**：她的身子、画桌、床、坐垫和墙在 [obstacles.mjs](../prototypes/lighthouse/portrait/hair/obstacles.mjs)，家具的位置多半是写在里面的数，挪了要一起改。画桌的桌沿是弯的，按每一列头发正对着的那一段算。新加的东西要挂在她身上，有一样没处挂，弹簧骨就不再刷新，整组都留在原地。碰到床、坐垫这些能搁住头发的，整列怎么一起让开在 [drape.mjs](../prototypes/lighthouse/portrait/hair/drape.mjs)。
+- **坐在飘窗上时**头发还是那一副，靠垫、窗子和坐垫怎么让在 [nook.mjs](../prototypes/lighthouse/portrait/hair/nook.mjs)。整头连同发辫、蝴蝶结当一块来挪，挪多少只看在哪里，不能一绺一绺各让各的，发梢会互相穿过去。同一套算法在着色器和脚本里各有一份，要一起改。靠垫、坐垫的高低存在 `hair.glb` 里，挪了它们要重做一遍模型。
+- **上床、睡着、起床时的头发**还是平时那一副，从她走到床边转过身起就不再由弹簧骨推，照事先算好的样子放，在 [lying.mjs](../prototypes/lighthouse/portrait/hair/lying.mjs)。她先坐着把头发拢到脖子后面，托着往后靠，搭在枕头上沿外面，手的动作在 [cradle.mjs](../prototypes/lighthouse/motion/life/cradle.mjs)。改了发型、脖子高低、床和枕头，或者从走到床边到起床站起来的任何动作，都要[重算一遍](../prototypes/lighthouse/portrait/hair/lying/build/README.md)，云端大约一分钟，忘了测试会报。
+- 改完头发跑四组测试。[motion/hair.test.mjs](../prototypes/lighthouse/motion/hair.test.mjs)、[motion/nook.test.mjs](../prototypes/lighthouse/motion/nook.test.mjs) 和 [motion/lying.test.mjs](../prototypes/lighthouse/motion/lying.test.mjs) 不用模型，查静止、转身、走路和落地时身子有没有跟着她走，靠着飘窗会不会陷进去、跳一下，一整夜和半路叫醒时接得顺不顺。[evidence/hair.test.mjs](../prototypes/lighthouse/evidence/hair.test.mjs) 用真模型查站着是不是和挂件一样，走跑坐躺有没有陷进身子，看得见的发面有没有切进桌子、靠垫、枕头和床单，头顶有没有离开头，后脑勺有没有露出头皮，会不会突然弹开、翻面，存着的头发和现在的动作对不对得上。好不好看要看画面，和挂件并排看。
 - **手指怎么弯、怎么握东西**在 [apps/widget/hands/](../apps/widget/hands/shapes.mjs) 的手势表里，和桌面版共用，用[调手势的页面](blender/tripo/hands/README.md)改。
 - **垂在两侧的手**也在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)，`restHands` 管站着时两手放在哪和那几个小动作，`swingArms` 管走路和小跑。站着时手挨着裙边，跟着胯一起转。胳膊垂下或往后摆时，腰后的飘带和裙侧会让开，在 [ribbon.mjs](../prototypes/lighthouse/motion/life/ribbon.mjs)。
 - 改完姿势跑四组测试。[stride.test.mjs](../prototypes/lighthouse/evidence/gait/stride.test.mjs) 查步子迈多大、脚跟先着地、身子不顿、改道时手不猛甩，[skirt.test.mjs](../prototypes/lighthouse/evidence/gait/skirt.test.mjs) 查走路和弯腰时腿有没有从裙子里钻出来，[arms.test.mjs](../prototypes/lighthouse/evidence/arms.test.mjs) 查两手离身子多远、有没有穿裙子，[wrist.test.mjs](../prototypes/lighthouse/evidence/wrist.test.mjs) 查摸小鲸、举稿子、翻绘本时手腕有没有折过头。数字只能防倒退，自然不自然要连着看画面。
@@ -139,9 +151,15 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 - **围裙上的小兜**在 [pouch.mjs](../prototypes/lighthouse/portrait/pouch.mjs)：兜口在哪、多宽多深、鼓多高都是开头几个数，针脚和影子照同样的数画。她坐下、躺下时裙子会按层重新叠过，小兜的 `loft` 记着每一点要比围裙高多少，缝边不动，往里才松开。改了裙子、坐姿或步态，跑 [pouch.test.mjs](../prototypes/lighthouse/evidence/pouch.test.mjs)，它查小鲸鱼有没有被围裙盖住、兜边有没有翘起来。
 - **弯腰时的裙腰**在 [neck.mjs](../prototypes/lighthouse/motion/life/neck.mjs) 的 `fitNeck`。原模型的腿一直伸进裙腰里，整条跟着大腿转，她一弯腰就从侧后方顶出来，所以大腿根慢慢交给胯，再收细一半，腰带侧面补的两小片也跟着胯走。
 - **弯腰时的围裙**在 [apron.mjs](../prototypes/lighthouse/portrait/apron.mjs)。原模型的围裙整片跟着胯走，弯腰时会贴到腿上，底下的蓝裙从花边里顶出来，所以多接了一根骨头，让它照样往下垂。从家具跟前退开的那半步，[walk.mjs](../prototypes/lighthouse/motion/walk.mjs) 让身子先往后让，围裙才不会荡到平板上。抱着平板走时，[device.mjs](../prototypes/lighthouse/motion/device.mjs) 的 `against` 照小兜过来的快慢让平板提前斜开。改了这几处或步态，也跑 [handling.test.mjs](../prototypes/lighthouse/evidence/handling.test.mjs)，它查蓝裙有没有露到围裙外面、布有没有从平板里穿过去。
-- **坐下、起身时的裙子**在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。大腿还斜着往下时，前片贴着大腿的斜度垂，放平了才摊到膝上。同一套算法在着色器和脚本里各有一份，要一起改。改完跑 [hem.test.mjs](../prototypes/lighthouse/evidence/hem.test.mjs)，它查裙边有没有自己往上掀、大腿有没有露出来。
-- **盖着被子时的衣服**也在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。睡着时压低，免得从被子里顶出来。掀开时照被头推到哪算每一处留多高（`headroom`），露出来的恢复原样，边下的斜着压下去。摊在床单上的裙边由 `bedding` 照床单的起伏托着。被子自己的形状在 [quilt.mjs](../prototypes/lighthouse/motion/studio/quilt.mjs)，掀的时候搭着腿和鞋滑过去。改了被子、躺姿或裙子，跑 [quilt.test.mjs](../prototypes/lighthouse/evidence/quilt.test.mjs)，它查躺下和起身时腿有没有从围裙里冒出来、领结有没有陷进衬衫、被子有没有从腿和鞋里穿过去、裙边有没有陷进床单。
-- **表情**分三处，做法和桌面挂件是同一套。做到哪一下是什么表情在 [mien.mjs](../prototypes/lighthouse/motion/life/mien.mjs)，一段写成「哪个表情、从第几秒起、停几秒、做几成、多快做出来、多久收回去」，后三样可以不写。每个表情长什么样在 [express.mjs](../apps/widget/desktop3d/express.mjs)，嘴和眉毛怎么画在 [features.mjs](../apps/widget/desktop3d/features.mjs)，这两个文件桌面挂件也在用，改了两边都变。只管屋里这张脸的在 [portrait/face/](../prototypes/lighthouse/portrait/face/index.mjs)：线条多细、眉毛最多抬多高、嘴最多张多大。模型上原来雕着的眉毛由那里的 [forehead.mjs](../prototypes/lighthouse/portrait/face/forehead.mjs) 在载入时抹平，模型文件不动。改完跑两组测试：[mien.test.mjs](../prototypes/lighthouse/motion/life/mien.test.mjs) 不用模型，查每件事的表情有没有做出来、会不会忽然跳一下；[face.test.mjs](../prototypes/lighthouse/evidence/face.test.mjs) 用真模型查旧眉毛抹没抹平、有没有破洞、眼珠会不会钻到眼皮底下。
+- **坐下、起身时的裙子**在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。大腿还斜着往下时，前片贴着大腿的斜度垂，放平了才摊到膝上。同一套算法在着色器和脚本里各有一份，要一起改。改完跑 [hem.test.mjs](../prototypes/lighthouse/evidence/hem.test.mjs)，它查裙边有没有自己往上掀、大腿有没有露出来，弯腰脱鞋时腿根和缝在里面的白花边有没有从外面冒出来。
+- **盖着被子时的衣服**也在 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs)。躺下以后裙子和围裙软下来，顺着腿铺开，两边垂到床单上，腿面有多高由 `overLeg` 算。摊在床单上的裙边由 `bedding` 照床单的起伏托着。改了被子、躺姿或裙子，跑 [quilt.test.mjs](../prototypes/lighthouse/evidence/quilt.test.mjs)，它查躺下、翻身和起身时腿有没有从围裙里冒出来、领结有没有陷进衬衫、被子有没有从腿和鞋里穿过去、裙边有没有陷进床单。
+- **腰带、肩带和袖窿**。围裙连着腰带和肩带是一整块，裙摆怎么垂、怎么托在膝盖上，只管腰带往下，腰带往上照旧跟着身子（`cushion.mjs` 里那一行 `mix`，着色器和脚本各一份）。以前没分开，坐在床上膝盖一拱，腰带就往上掀 15 厘米，在身侧断开，往后靠时肩带又陷进衣身 20 厘米。衣身两边的袖窿原来是敞着的，胳膊一抬，袖子和衣身之间就露出里面的白衬衣，[armholes.mjs](../prototypes/lighthouse/portrait/armholes.mjs) 照着边补上了一片。[rest.test.mjs](../prototypes/lighthouse/evidence/rest.test.mjs) 最后一条查这几样。
+- **被子**先坐着从床尾拉到腿上，躺稳了再拉到胸口，跟着她翻身，起身时推回去，每一刻的样子都是照她真实的身子用布料模拟事先算好的，存在 [shape.mjs](../prototypes/lighthouse/motion/studio/quilt/shape.mjs)，[quilt.mjs](../prototypes/lighthouse/motion/studio/quilt.mjs) 按动作的进度取出来。布料的解法移植自 [Ten Minute Physics](https://github.com/matthias-research/pages/tree/master/tenMinutePhysics) 第 14、15 课（[MIT 许可](../prototypes/lighthouse/motion/studio/quilt/build/LICENSE)）。手捏着被子的哪里、什么时候松，写在 [plans.mjs](../prototypes/lighthouse/motion/studio/quilt/build/plans.mjs)。改了床、裙子，躺下、翻身或起身的动作，要还原私有素材后重算：`node prototypes/lighthouse/motion/studio/quilt/build/bake.mjs`，云端约两分钟。手要捏着被头，所以动作也会问被子在哪，重算一遍动作跟着变一点，再算又会不一样，算不到头。差一点布就会叠成另外的样子，所以每次重算都先存到别处，测试都过、褶子顺眼才换上，换上就停。然后头发要照新被子[重算一遍](../prototypes/lighthouse/portrait/hair/lying/build/README.md)。被子一米长，叠起来搁在床尾立柱和她的脚中间，拉开、翻身时都不能碰到立柱。
+- **睡着以后**隔多久翻身、每种睡姿手脚放在哪、什么时候做梦，都在 [asleep.mjs](../prototypes/lighthouse/motion/life/asleep.mjs) 里，开头是三种睡姿，接着是四趟翻身和每种睡姿待多久。翻身时胯、胸、头各自先后转到几成，量自真人睡着翻身的动捕：[卡内基梅隆大学动作捕捉库](http://mocap.cs.cmu.edu/)第 111 号第 21 段，用的是 Bruce Hahne 转成 BVH 的[那一份](https://github.com/una-dinosauria/cmu-mocap)。右手搭在肚子上的样子是 [bed.mjs](../prototypes/lighthouse/motion/life/bed.mjs) 的 `onBelly`，做梦时笑几成、愁几成也在 `bed.mjs`，画成什么样归下一条的脸管。z 从哪里冒、飘多高在 [snooze.mjs](../prototypes/lighthouse/activity/snooze.mjs)，图案取自桌面版的 [marks.mjs](../apps/widget/desktop3d/marks.mjs)。改完跑 [asleep.test.mjs](../prototypes/lighthouse/evidence/asleep.test.mjs)，它查翻身和半路叫醒时有没有哪里突然一抽、手脚该在被子里还是外面、手和被头有没有蹭到脸、表情和 z 来得去得自不自然。改了睡姿或翻身的快慢，先重算被子，再重算头发。
+- **表情**分两处。做到哪一下是什么表情在 [mien.mjs](../prototypes/lighthouse/motion/life/mien.mjs)，一段写成「哪个表情、从第几秒起、停几秒、做几成、多快做出来、多久收回去」，后三样可以不写。脸本身和桌面挂件是同一张：每个表情长什么样在 [express.mjs](../apps/widget/desktop3d/express.mjs)，嘴和眉毛怎么画在 [features.mjs](../apps/widget/desktop3d/features.mjs)，眼珠、眼皮和刘海底下的影子在 [face.mjs](../apps/widget/desktop3d/face.mjs)，改了两边都变。只管屋里的在 [portrait/face.mjs](../prototypes/lighthouse/portrait/face.mjs)，载入时抹平模型上原来雕着的眉毛，补上脸上几个针眼大的破洞，再把动作里的表情交给那张脸。没事时眼睛看哪儿、嘴角怎么动在 [attend.mjs](../prototypes/lighthouse/motion/life/attend.mjs)。改完跑两组测试：[mien.test.mjs](../prototypes/lighthouse/motion/life/mien.test.mjs) 不用模型，查每件事的表情有没有做出来、会不会忽然跳一下；[face.test.mjs](../prototypes/lighthouse/evidence/face.test.mjs) 用真模型查脸上的破洞补没补上，挂件那张脸和屋里的光接没接好，招手、看书、睡觉时表情会不会跳。
+- **脖子**在 [neck.mjs](../apps/widget/desktop3d/neck.mjs)，头抬高多少是开头的 `RISE`，挂件和画室一样多。模型里的脖子只到领口，所以往下接了一圈，插进衣服里。改了以后看看低头、仰头和躺下时露不露缝，手还够不够得着脸和鬓角。
+- **脱鞋和穿鞋**的快慢和脚怎么抽出来在 [life/shoes.mjs](../prototypes/lighthouse/motion/life/shoes.mjs)，起身时倒着放一遍。原模型的鞋和脚长在一起，[portrait/shoes.mjs](../prototypes/lighthouse/portrait/shoes.mjs) 给每只鞋另接一根骨头，鞋里补一只穿袜子的脚。脱下的鞋留在她坐下时的两个脚印上。改完跑 [rest.test.mjs](../prototypes/lighthouse/evidence/rest.test.mjs)，它查鞋在地上有没有自己挪、穿回去时跳不跳，还有躺稳了身子离床单多远。
+- **床垫、坐垫和枕头有多软**分三处。她身上哪几截压着垫子在 [bearing.mjs](../prototypes/lighthouse/motion/bearing.mjs)，照真实骨架取，翻身、呼吸时坑会跟着变，不用另外写压多深。一截身子压出多大的坑、坑边鼓多高在 [support.mjs](../prototypes/lighthouse/motion/support.mjs)，着色器里也有同一份，要一起改。[upholstery.mjs](../prototypes/lighthouse/motion/upholstery.mjs) 照它改布面、画坑里的暗影。坐下时的那一颠是 `window.mjs` 和 `bed.mjs` 里的 `bounce`，床上的玩偶和窗边的靠垫跟着晃在 [nudge.mjs](../prototypes/lighthouse/motion/nudge.mjs)。改完跑 [soft.test.mjs](../prototypes/lighthouse/evidence/soft.test.mjs)。
 - **镜头**在 [camera.mjs](../prototypes/lighthouse/camera.mjs) 的 `presets`，`device` 是看手机和平板时的近景，`closeUps` 是看明信片、碰灯时的近景，跟着她手上的事走。
 - **陈设和鲸鱼**用 Blender 分区重建，见[样屋说明](../prototypes/lighthouse/README.md#blender-建模)。软墩上的鲸鱼是[蓝鲸版](../prototypes/lighthouse/blue-whale/README.md)。
 
@@ -175,4 +193,19 @@ node --test "prototypes/lighthouse/**/*.test.mjs"
 
 真的打开画室，让她走一圈、小跑一圈，屏幕每次刷新都画上了，稳 60 帧。歇着时按设计是 30 帧（[pace.mjs](../prototypes/lighthouse/pace.mjs)）。量的时候锁着屏，没有人在用电脑。
 
-耗电和长时间运行还没有量过。睡着时有约 10 毫秒花在脚本里，大半在算被子和手的形状，再省要从 [quilt.mjs](../prototypes/lighthouse/motion/studio/quilt.mjs) 和 [fold.mjs](../prototypes/lighthouse/motion/life/fold.mjs) 下手。
+耗电和长时间运行还没有量过。上表是 2026-12-23 量的，睡着时那一项有约 10 毫秒花在脚本里。
+
+2026-12-26 床垫变软、被子和头发换成事先算好的、睡着会翻身以后，在同一台云端机器上接连量了新旧两版每一帧的脚本耗时，取中间那一帧。画面不算在内，机器忙闲不同，数会差出一半，所以只看新旧之比，单位是毫秒：
+
+| 她在做什么 | 原来 | 现在 |
+| --- | --- | --- |
+| 坐到床沿 | 4 | 4 |
+| 把腿挪上床 | 4 | 9 |
+| 拉被子 | 16 | 拉到腿上 10，拉到胸口 5 |
+| 拢头发、往后靠 | 没有 | 7 |
+| 睡着 | 12 | 5 |
+| 睡着翻身 | 没有 | 11 |
+| 坐上飘窗、挪腿 | 7 | 11 到 15 |
+| 在飘窗上坐稳以后 | 1.0 | 1.2 |
+
+最贵的是坐上飘窗、挪腿的那五秒，有一两帧会到 20 到 30。垫子软了以后，她一挪身子就要重算几万个点，所以[改布面的地方](../prototypes/lighthouse/motion/upholstery.mjs)有几处省法：碰不到垫子的手脚怎么动都不重算；针织毯和两只靠垫的线很密，先在两厘米一格的网上算，再照着插值；床单只在她坐得到、躺得到的地方细分。头发每一帧只算一张四百格的小图，两万八千多个点怎么弯由显卡算。再改这里，先在云端量一遍，中间那一帧别超过 16.6。Mac 上还没有量过。

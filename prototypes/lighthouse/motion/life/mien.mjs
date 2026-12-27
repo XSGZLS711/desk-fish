@@ -95,7 +95,8 @@ const errands={
 // —— 演多久看身子的 ——
 // 配方里没有的几张脸，还是用苹果 ARKit 的名字搭。
 const more={
- wince:{seconds:[.25,1],shapes:{...both('browDown',.9),...both('eyeSquint',1),eyesClosed:.42,...both('mouthStretch',1),...both('mouthFrown',.35)}},
+ // 眼皮落到只剩一条缝，才像被灯晃着。
+ wince:{seconds:[.25,1],shapes:{...both('browDown',.9),...both('eyeSquint',1),eyesClosed:.6,...both('mouthStretch',1),...both('mouthFrown',.35)}},
  pout:{seconds:[.5,1],shapes:{...both('browDown',.8),...both('mouthFrown',.7),mouthPucker:.9}},
  listen:{seconds:[.4,2],shapes:{browOuterUpLeft:.6,browOuterUpRight:1,...both('eyeWide',.35),mouthPucker:.4}},
  sigh:{seconds:[.9,1.4],shapes:{browInnerUp:.8,mouthSmile:.2,mouthPucker:.3}},
@@ -219,15 +220,22 @@ export function expressive() {
   let peek=0
   if(site==='bed'){
    const {at,awake=0,out,sleep=1}=visit
+   // 做了不开心的梦，眉头揪起来，扁着嘴，嘴唇一抖一抖的。
+   const woe=w*(a.knit??0)
+   add({browInnerUp:.8,...both('mouthFrown',.3),mouthPucker:.3},woe)
+   f.wave+=woe*(.35+.25*sin(7*time))
+   // 梦里笑弯的眼睛，叫醒时慢一点放平。
+   f.arc=max(f.arc??0,phase((a.delight??0)+.79*(a.laugh??0),.18,.7))
    if(!out)play([['sweet',5.9,.5,.8]],at,w*sleep)
-   f.cat+=5*w*sleep*pulse(visit.restAge,0,.8,2.2,4)
+   // 被子拉到胸口，闭上眼，抿嘴一笑。
+   f.cat+=5*w*sleep*pulse(visit.restAge,2.7,3.5,4.9,6.7)
    // 醒来先睁开朝着屋里的那只眼看看，另一只舍不得睁开。
    peek=w*pulse(awake,.06,.3,.62,.95)
    add({browOuterUpRight:1,eyeBlinkLeft:1,mouthPucker:.4},peek)
    if(out)play([['smile',.3,1.6,.9]],3.9-at,w*(at<3.9?1:0))
   }
   // 打哈欠时眼睛挤到一块儿，眉头提起来。正往外看的那只留条缝。
-  const gape=w*phase(a.yawn??0,.12,.55)
+  const gape=w*phase(a.yawn??0,.10,.50)
   add({browInnerUp:1,eyesClosed:1-.5*peek},gape)
 
   // —— 手机和平板 ——
@@ -282,13 +290,8 @@ export function expressive() {
    add(set,1.7*k*free)
   }
   const drawn=faceOf(shapes)
-  for(const [side,name] of [['L','Left'],['R','Right']]){
-   // 眯眼在这张脸上是下眼皮托起来，不是上眼皮落下去。眼睛本来就快闭上了，就让它闭紧。
-   const squint=min(1,shapes['eyeSquint'+name]??0)*(1-drawn.arc)
-   const lid=drawn['lid'+side]-.26*squint*(1-phase(drawn['lid'+side],.6,.85))
-   drawn['squint'+side]=.9*squint
-   drawn['lid'+side]=lid+(1-lid)*phase(lid,.78,.94)
-  }
+  // 眼睛快闭上了，就让它闭紧。
+  for(const key of ['lidL','lidR'])drawn[key]+=(1-drawn[key])*phase(drawn[key],.78,.94)
   // 笑弯了闭着的眼，是这里另外给的和配方里的取大的一边。
   const arc=max(drawn.arc,f.arc??0)
   Object.assign(drawn,f,{arc,lidL:max(drawn.lidL,arc),lidR:max(drawn.lidR,arc)})

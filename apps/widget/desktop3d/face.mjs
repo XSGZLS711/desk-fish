@@ -2,39 +2,57 @@
 // 这里接着它往下画：眉毛，能张大的嘴，能往四面看的眼珠，左右能分开合的眼皮。
 // 单位和 portrait.mjs 一样：x 从鼻梁起，y 从头顶往下，200 个单位是模型里的 1。挂件上 5 个单位约合 1 个像素。
 import {
-  BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, ShaderMaterial, Vector2, Vector3, Vector4,
+  BufferGeometry, CustomBlending, DoubleSide, Float32BufferAttribute, Mesh, OneFactor, OneMinusSrcAlphaFactor,
+  ShaderMaterial, SrcAlphaFactor, Vector2, Vector3, Vector4, ZeroFactor,
 } from '../spike3d/vendor/three.module.js'
 import { browLine, mouth, plain, swap, withMouth } from './features.mjs'
 import { eyelidClosure } from './motion.mjs'
+import { toSkin } from './paint.mjs'
 
 const { max, min, hypot } = Math
 const mix = (a, b, k) => a + (b - a) * k
 const clamp = (x, a, b) => min(b, max(a, x))
 
+// 刘海底下、两鬓和下巴收一点珊瑚色，脸颊添一点红，脸中间照旧干净。画室里的明暗跟着屋里的光走，由那边另算。
+const shaded = /* glsl */ `
+  outgoingLight = pow((pigment + .055) / 1.055, vec3(2.4));
+  outgoingLight *= mix(vec3(1.), ${toSkin(255, 228, 216)}, smoothstep(.10, .55, luminance(outgoingLight)));
+  vec2 at = vec2(abs(portrait.x), portrait.y);
+  float bangs = (1. - smoothstep(486.,560.,at.y)) * (.80 + .20 * smoothstep(20.,140.,at.x));
+  float hollow = min(1., .62 * bangs + .50 * smoothstep(622.,684.,at.y) + .42 * smoothstep(96.,176.,at.x));
+  outgoingLight *= mix(vec3(1.), vec3(.88,.74,.735), .85 * hollow);
+  outgoingLight *= mix(vec3(1.), vec3(1.,.83,.81), .42 * spot(at - vec2(98.,590.), vec2(60.,30.)));
+`
+
 // 眉毛是贴着额头的两小片，照原画透过刘海看得见。往镜头这边挪一点再比远近，挡得住头发，挡不住举到脸前的手。
+// 从头顶往下看时额头整个藏在刘海后面，眉毛再透出来就像浮在头发上，慢慢隐去。
 const browVertex = /* glsl */ `
   varying vec2 at;
+  varying float level;
   void main() {
     at = vec2(position.x * 200., 701. - position.y * 200.);
-    vec4 seen = modelViewMatrix * vec4(position, 1.), near = projectionMatrix * (seen + vec4(0., 0., .34, 0.));
+    vec4 seen = modelViewMatrix * vec4(position, 1.), near = projectionMatrix * (seen + vec4(0., 0., .34 * length(modelViewMatrix[2].xyz), 0.));
     gl_Position = projectionMatrix * seen;
     gl_Position.z = near.z / near.w * gl_Position.w;
+    vec3 eye = projectionMatrix[2][3] == 0. ? vec3(0., 0., 1.) : -normalize(seen.xyz);
+    level = 1. - smoothstep(.5, .8, dot(normalize(modelViewMatrix[1].xyz), eye));
   }
 `
 const browFragment = /* glsl */ `
   uniform float shown;
   varying vec2 at;
+  varying float level;
   ${browLine}
   void main() {
     vec2 brow = browAt(at, 466., 5.);
     float far = brow.x, thick = brow.y, aa = max(.7, .62 * fwidth(at.y));
     float ink = 1. - smoothstep(thick - aa, thick + aa, far);
-    // 头发上先垫一圈淡淡的肤色，像透过刘海看见额头，眉毛才跳得出来。
-    float veil = .3 * (1. - smoothstep(thick, thick + 5., far));
-    vec3 color = mix(vec3(.93, .72, .72), vec3(.125, .094, .24), ink);
-    float alpha = max(ink * .94, veil) * shown;
-    if (alpha < .004) discard;
-    gl_FragColor = vec4(pow((color + .055) / 1.055, vec3(2.4)), alpha);
+    // 头发上先垫一圈淡淡的肤色，像透过刘海看见额头，眉毛才跳得出来。画室的镜头凑得很近时看得清，不用垫。
+    float veil = .3 * (1. - smoothstep(thick, thick + 5., far)) * smoothstep(.45, 2.2, fwidth(at.y));
+    float solid = .99 * ink, under = (1. - solid) * veil, alpha = solid + under, seen = shown * level;
+    if (alpha * seen < .004) discard;
+    vec3 color = (vec3(.125, .094, .24) * solid + vec3(.93, .72, .72) * under) / alpha;
+    gl_FragColor = vec4(pow((color + .055) / 1.055, vec3(2.4)), alpha * seen);
     #include <colorspace_fragment>
   }
 `
@@ -80,17 +98,19 @@ export function liven(root, bones) {
     if (/^36__/.test(mesh.name)) iris = mesh.material
     if (mesh.morphTargetDictionary && '闭眼' in mesh.morphTargetDictionary) lids.push([mesh, mesh.name.includes('左')])
   })
-  const extend = (material, key, edit) => {
+  const extend = (material, edit) => {
     const before = material.onBeforeCompile
-    material.customProgramCacheKey = () => 'face-' + key
+    const key = material.customProgramCacheKey()
+    // 画室认得原来的名字，接在后面。
+    material.customProgramCacheKey = () => key + '-live'
     material.onBeforeCompile = shader => {
       before(shader)
       Object.assign(shader.uniforms, value)
       shader.fragmentShader = edit(shader.fragmentShader)
     }
   }
-  extend(skin, 'skin', withMouth)
-  extend(iris, 'iris', text => {
+  extend(skin, text => swap(withMouth(text), 'outgoingLight = pow((pigment + .055) / 1.055, vec3(2.4));', shaded))
+  extend(iris, text => {
     text = swap(text, '  vec3 eye() {', '  uniform vec2 look;\n  uniform float pupil;\n  uniform float shine;\n  vec3 eye() {')
     text = swap(text, '+ gaze, 543.6 + 6.9 * reading - 2.5 * notice);', '+ gaze + look.x, 543.6 + 6.9 * reading - 2.5 * notice + look.y);')
     text = swap(text, 'oval(p-vec2(0.,-.6),vec2(16.,16.7))', 'oval(p-vec2(0.,-.6),vec2(16.,16.7) * pupil)')
@@ -102,6 +122,8 @@ export function liven(root, bones) {
   const patch = browPatch(new ShaderMaterial({
     uniforms: { brows, shown }, vertexShader: browVertex, fragmentShader: browFragment,
     transparent: true, depthWrite: false, side: DoubleSide,
+    // 透明度里记着底下是她身上哪一样，画室后期要用，眉毛盖上去不改它。
+    blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
   }))
   const bone = head.skeleton.bones.indexOf(bones?.Head ?? root.getObjectByName('Head'))
   patch.matrixAutoUpdate = false

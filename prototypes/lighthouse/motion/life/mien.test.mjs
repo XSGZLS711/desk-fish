@@ -3,10 +3,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import '../alias.mjs'
-const {expressive}=await import('./mien.mjs')
+const {expressive}=await import('./mien.mjs'),{bedView,bedVisit}=await import('./bed.mjs')
 const {abs,hypot,max,min,round}=Math
 
-const body={yaw:0,eyes:0,pitch:0,yawn:0,close:0,inspect:0,curl:0}
+const body={yaw:0,eyes:0,pitch:0,yawn:0,close:0,inspect:0,curl:0,knit:0}
 const pose=(more={})=>({p:{x:0,y:0,z:0},yaw:0,mood:{},active:0,run:0,idleWeight:0,idleClock:0,...more})
 // 从 from 秒放到 to 秒，一格一格记下来。scene 给出每一刻的姿势，a 是身子那边已经定下的表情。
 function film(scene,to,{from=0,hz=60,mien=expressive()}={}) {
@@ -35,7 +35,7 @@ const things={
   明信片:gesture('notice','artwork'),床头灯:gesture('notice','bedLight'),看别的:gesture('notice'),
   被戳:time=>({poke:time<begin?null:{at:begin}}),睡着被戳:time=>({poke:time<begin?null:{at:begin,asleep:true},a:{close:1}}),
   看书:seat('window',()=>({book:true})),看海:seat('window'),听雨:time=>({...seat('window')(time),rain:true}),
-  上床:seat('bed',t=>({restAge:max(0,t-8.33),recline:t>7.9?1:0})),醒来:seat('bed',t=>({recline:1,awake:min(1,t/1.4)})),
+  上床:seat('bed',t=>({restAge:max(0,t-bedVisit.enter),recline:t>bedVisit.enter-.43?1:0})),醒来:seat('bed',t=>({recline:1,awake:min(1,t/1.4)})),
   画星星:seat('desk',t=>({draw:{},turn:t})),写译稿:seat('desk',()=>({draw:{work:{busy:true,page:page('write'),offer:0,turn:0,hold:{up:0}}}})),
   交稿:seat('desk',t=>({draw:{work:{busy:true,page:page('back'),offer:t,turn:0,hold:{up:1}}}})),
   ...Object.fromEntries(['view','browse','subtitles','comments','draft','comment','message','write','waitReply','reply','share'].map(k=>[k,screen(k)])),
@@ -61,7 +61,7 @@ test('每件事都有自己的表情，和站着没事不一样，两件事之�
 
 test('换表情时一格一格过去，没有哪一样忽然跳一下',()=>{
   // 每样东西一格最多动多少。眼皮六十分之一秒合上三成多，已经是眨眼的快慢。
-  const steps={browL:4,browR:4,knitL:.4,knitR:.4,lidL:.42,lidR:.42,arc:.3,squintL:.3,squintR:.3,lift:6,wide:4,open:12,round:.32,cat:2,wave:.6,side:2,skew:2,lookX:15,lookY:9,pupil:.05,shine:.06,flush:.03}
+  const steps={browL:4,browR:4,knitL:.4,knitR:.4,lidL:.42,lidR:.42,arc:.3,lift:6,wide:4,open:12,round:.32,cat:2,wave:.6,side:2,skew:2,lookX:15,lookY:9,pupil:.05,shine:.06,flush:.03}
   for(const [name,frames] of Object.entries(films))for(let i=1;i<frames.length;i++)for(const key in steps){
     const jump=abs(frames[i][key]-frames[i-1][key])
     assert.ok(jump<=steps[key],`${name} 第 ${(frames[i].time-begin).toFixed(2)} 秒 ${key} 一格动了 ${jump.toFixed(2)}`)
@@ -96,17 +96,21 @@ test('看你的时候眼珠转向镜头，镜头绕到背后就不勉强，睡�
   assert.ok(look(left)>look(left,{pose:pose({yaw:.3})})+2,'身子转过去了，眼珠就不用转那么多')
   // 躺着看平板，看累了抬眼，也不勉强扭过来找你。
   const tablet=more=>at(film(time=>({...screen('view')(time+begin),camera:left,pose:pose(more)}),7),6.3).lookX
-  assert.ok(tablet()>5&&abs(tablet({visit:{site:'bed',at:8.33,restAge:9,recline:1}}))<3)
+  assert.ok(tablet()>5&&abs(tablet({visit:{site:'bed',at:bedView.enter,restAge:9,recline:1}}))<3)
   const asleep=film(time=>({...seat('bed',()=>({recline:1}))(time+begin+20),a:{close:1}}),30)
   assert.ok(asleep.every(f=>!f.lookX&&!f.lookY))
   assert.ok(new Set(nothing.map(f=>f.lookX.toFixed(2))).size>5,'醒着的时候眼珠隔一会儿要动一下')
 })
 
-test('醒来先睁一只眼看看，过一会儿两只才都睁开',()=>{
+test('醒来先睁一只眼。做了不开心的梦扁着嘴',()=>{
   const {醒来:frames}=films
   const peek=during(frames,begin,begin+1.4).filter(f=>f.lidL>.7&&f.lidR<.3)
   assert.ok(peek.length>10,`只有 ${peek.length} 格`)
   assert.ok(at(frames,begin+2.5).lidL<.4)
+  const dream=film(time=>({...seat('bed')(time+begin+20),a:{close:1,knit:1}}),2)
+  // 嘴唇一抖一抖的，可抖得不能把嘴扯歪。
+  const quiver=during(dream,1,2)
+  assert.ok(most(quiver,'wave')-least(quiver,'wave')>.3&&most(quiver,'wave')<.8&&at(dream,2).lift<-4)
 })
 
 test('被戳了先一惊再瞪你一眼又笑，手上的事那一会儿让到一边',()=>{

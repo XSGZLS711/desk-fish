@@ -1,7 +1,11 @@
 // 全部画面来自同一场景。先存线性光和真实深度，再由附近表面的距离、朝向估算间接光遮蔽。
 // 半分辨率计算遮蔽与亮源，显示时按深度重新采样，避免把桌沿的影子拖到窗外。
 import * as T from 'three'
+import {palette} from '@desk/desktop3d/paint.mjs'
 import {depthFirst} from './depth-first.mjs'
+// 她身上的颜色照挂件那套画好就不再改，不过房间的色调曲线，只在贴近的地方收一点影子。画她的材质把透明度写成这几个数，
+// 这里就认得出来，也分得清是哪一样，见 living-light.mjs。
+export const marks={cloth:'.3',skin:'.15',line:'.05'}
 const vertex=`
 varying vec2 coord;
 void main(){
@@ -60,7 +64,7 @@ void main(){
   gl_FragColor=vec4(glow,clamp(ao,.36,1.));
 }
 `
-const output=`
+const output=palette+`
 uniform sampler2D nearby;
 uniform sampler2D halo;
 void main(){
@@ -72,14 +76,20 @@ void main(){
     gain+=weight*texture2D(nearby,st).a;
     total+=weight;
   }
-  vec3 color=texture2D(image,coord).rgb;
+  vec4 seen=texture2D(image,coord);
+  vec3 color=seen.rgb,light=texture2D(halo,coord).rgb;
   float ao=gain/max(.001,total);
-  vec3 light=texture2D(halo,coord).rgb;
+  // 飘在她前面的半透明的东西会把记号冲淡，冲淡几成就按房间的算几成。
+  float hers=clamp((1.-seen.a)/.7,0.,1.);
+  // 布上的影子偏紫，手脚上的偏暖。脸、眼睛和线条不收，不然合上眼时眼皮的褶子会像皱纹。
+  vec3 tuck=seen.a<.1?vec3(0.):seen.a<.22?vec3(.55,.92,.90):vec3(.90,.98,.68);
+  vec3 her=min(vec3(1.),underWhite(color*pow(vec3(ao),tuck)+light*.13));
   float spec=smoothstep(.45,1.7,luminance(color));
   color*=mix(vec3(.97,1.,1.03)*ao+vec3(.03,0.,-.03),vec3(1.),.14+.47*spec);
   color+=light*.13;
   gl_FragColor=vec4(color,1.);
   #include <tonemapping_fragment>
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,her,hers);
   #include <colorspace_fragment>
 }`
 const blur=`
@@ -95,7 +105,14 @@ void main(){
   gl_FragColor=vec4(c,1.);
 }`
 export function optics(renderer,scene,camera) {
-  if(!renderer.capabilities.isWebGL2||!renderer.extensions.has('EXT_color_buffer_float'))return ()=>renderer.render(scene,camera)
+  if(!renderer.capabilities.isWebGL2||!renderer.extensions.has('EXT_color_buffer_float'))return ()=>{
+    renderer.render(scene,camera)
+    // 直接画到画布上，她身上的记号会当真透出网页的底色，补成不透明的。
+    const gl=renderer.getContext()
+    gl.colorMask(false,false,false,true)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.colorMask(true,true,true,true)
+  }
   const make=(depthBuffer=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer,generateMipmaps:false})
   const main=make(true),near=make(),h=make(),v=make()
   main.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
@@ -131,7 +148,7 @@ export function optics(renderer,scene,camera) {
     renderer.info.reset()
     renderer.setRenderTarget(main)
     // 同一渲染目标下预编译一次，包括开场由近墙遮住的材质。
-    if(!ready){renderer.compile(scene,camera);ready=true}
+    if(!ready){renderer.compile(scene,camera);draw.compile();ready=true}
     draw()
     ambient(near);horizontal(h);vertical(v);canvas(null)
   }

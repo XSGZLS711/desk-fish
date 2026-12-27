@@ -1,5 +1,5 @@
 // 头发的弹簧骨。搭一副只有头、身子和三列发骨的架子来算，不读模型，没有私有素材也能跑。
-// 坐下、躺下以后换上的那一副在 strands.test.mjs 里查，真实的头发、身子和家具在 evidence/hair.test.mjs 里查。
+// 坐在飘窗上怎么让开靠垫在 nook.test.mjs 里查，躺在床上怎么摆在 lying.test.mjs 里查，真实的头发、身子和家具在 evidence/hair.test.mjs 里查。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import './alias.mjs'
