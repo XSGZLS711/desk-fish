@@ -8,7 +8,7 @@ const CLOSE=.024
 // 一共抹几遍，头几遍只为去掉毛刺。高低差多少算满，法线多拧几倍，拧多了一绺一绺像捏出来的塑料。
 const ROUNDS=7,CLEAN=2,DEEP=.016,TWIST=1.1
 // 量出来的鼓和缝自己再抹几遍。每一片的边上另外顺着边抹，那里的朝向常常隔一个顶点就换，不抹会从边上拉出一块方的亮斑。
-const SOFT=2,RIM=12
+const SOFT=2,RIM=24
 
 /** 量一块头发的网格。每个顶点多记一个 cleft：最鼓的地方是 -1，缝里是 1。 */
 export function carve(geometry){
@@ -28,15 +28,17 @@ export function carve(geometry){
     many[own[i]]++
   }
   flat=flat.map((x,k)=>x/many[k/6|0])
-  for(let i=0;i<corners.length;i++){
-    const a=own[corners[i]],b=own[corners[i%3<2?i+1:i-2]]
-    if(a===b)continue
-    const edge=Math.min(a,b)*seen.size+Math.max(a,b)
-    pairs.push(a,b)
-    used.set(edge,(used.get(edge)??0)+1)
+  for(let i=0;i<corners.length;i+=3){
+    const a=own[corners[i]],b=own[corners[i+1]],c=own[corners[i+2]],whole=a!==b&&b!==c&&c!==a
+    for(const [from,to] of [[a,b],[b,c],[c,a]]){
+      if(from===to)continue
+      const edge=Math.min(from,to)*seen.size+Math.max(from,to)
+      pairs.push(from,to)
+      if(whole)used.set(edge,(used.get(edge)??0)+1)
+    }
   }
-  // 只挨着一个三角面的棱，就是这一片的边。
-  const rim=[...used].flatMap(([edge,times])=>times===1?[edge/seen.size|0,edge%seen.size]:[])
+  // 只挨着一个三角面的棱，就是这一片的边。顶点并起来以后压成一条线的三角面不算数。
+  const rim=[...used].flatMap(([edge,times])=>times===1?[edge/seen.size|0,edge%seen.size]:[]),onRim=new Set(rim)
   // 每一处和连着的几处取平均。一处占 wide 个数。
   const blur=(now,wide,links=pairs)=>{
     const sum=now.slice(),count=new Uint16Array(seen.size).fill(1)
@@ -52,12 +54,17 @@ export function carve(geometry){
     if(round===CLEAN)clean=flat
   }
   // 抹平以后挪开多少：高低沿着法线量，法线照挪开的反方向多拧一点。前三个数是新的法线，第四个是缝。
+  // 边上少一半邻居，量不准，不算鼓也不算缝，朝向用抹平了的。
   const up=new T.Vector3(),off=new T.Vector3(),gone=k=>off.set(flat[k]-clean[k],flat[k+1]-clean[k+1],flat[k+2]-clean[k+2])
   let shape=new Float32Array(4*seen.size)
   for(let at=0;at<seen.size;at++){
-    up.fromArray(clean,6*at+3).normalize()
-    shape[4*at+3]=T.MathUtils.clamp(gone(6*at).dot(up)/DEEP,-1,1)
-    up.addScaledVector(gone(6*at+3),-TWIST).normalize().toArray(shape,4*at)
+    const edge=onRim.has(at)
+    up.fromArray(edge?flat:clean,6*at+3).normalize()
+    if(!edge){
+      shape[4*at+3]=T.MathUtils.clamp(gone(6*at).dot(up)/DEEP,-1,1)
+      up.addScaledVector(gone(6*at+3),-TWIST).normalize()
+    }
+    up.toArray(shape,4*at)
   }
   for(let round=0;round<RIM;round++)shape=blur(shape,4,rim)
   let deep=shape.filter((_,k)=>k%4===3)
