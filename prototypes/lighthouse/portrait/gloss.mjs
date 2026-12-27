@@ -36,7 +36,7 @@ const lamps=/* glsl */`
     // 背着灯的一面没有反光。引擎走到那里就不算这盏灯了，所以要在那以前淡完，不然断成一道带棱角的硬边。
     float lit=smoothstep(0.,.40,dot(geometryNormal,from));
     // 地板返上来的光是散的，也不算。夕阳直照太亮，压一压，不然像铁皮。
-    float faces=lit*smoothstep(.10,.90,dot(sleek,from))*smoothstep(-.30,.05,dot(from,viewMatrix[1].xyz));
+    float faces=lit*smoothstep(.10,.90,dot(sleek,from))*smoothstep(-.80,-.45,dot(from,viewMatrix[1].xyz));
     vec3 beam=color*faces/(1.+.9*max(color.r,max(color.g,color.b)));
     glossOver+=beam*smoothstep(.30,.95,strandShine(overWay,middle,180.));
     glossUnder+=beam*strandShine(underWay,middle,20.);
