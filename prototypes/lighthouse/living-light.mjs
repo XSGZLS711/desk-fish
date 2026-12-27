@@ -43,7 +43,7 @@ const paints={
     float over=mix(2.,3.2,smoothstep(.9,1.7,seamLocal.y))*luminance(glossOver)*clean*(1.+strand.w+.5*strand.z),below=luminance(glossUnder)*clean*(1.+.5*strand.w);
     over/=1.+.8*over;below/=1.+.8*below;
     // 弱的时候是头发自己的蓝紫，越强越往淡紫白上走，灯的颜色也只染在强的地方，夕阳照着不会发黄发灰。
-    vec3 lamp=mix(vec3(1.),clamp(glossOver/max(1e-4,luminance(glossOver)),.4,1.7),.28*min(1.,over));
+    vec3 lamp=mix(vec3(1.),clamp(glossOver/max(1e-4,luminance(glossOver)),.4,1.7),.55*min(1.,1.5*over));
     ink+=below*(2.6*dye+vec3(.010,.008,.040))*mix(vec3(1.),lamp,.4)+over*(vec3(.16,.115,.40)+over*vec3(.31,.26,.36))*lamp;
     // 从背后擦过来的光，弱的地方是紫的，强的地方才是天色。照原样的橙黄会和蓝头发混成灰褐。
     float graze=1.-saturate(abs(dot(roomNormal,actorView)));
