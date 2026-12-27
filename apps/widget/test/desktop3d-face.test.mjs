@@ -5,7 +5,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  Bone, BufferGeometry, Float32BufferAttribute, Group, MeshBasicMaterial, ShaderLib, Skeleton, SkinnedMesh, Uint16BufferAttribute,
+  Bone, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, MathUtils, Mesh, MeshBasicMaterial, Raycaster, ShaderLib, Skeleton, SkinnedMesh,
+  Uint16BufferAttribute, Vector3,
 } from '../spike3d/vendor/three.module.js'
 import { liven } from '../desktop3d/face.mjs'
 import { fringeMap, fringeOver } from '../desktop3d/facelight.mjs'
@@ -241,6 +242,44 @@ test('画上去的眉毛贴着额头，不陷进去，也不飘在前面。眼�
     }
     assert.ok(Math.hypot(gaze + look.value.x, look.value.y) > 12, '还得看得出在往那边看')
   }
+})
+
+test('头转到一边时，远处那道眉毛要么整道透出来，要么整道隐去，不会只剩一两小块粘在头发上', async () => {
+  const model = await open(), hair = []
+  for (const key of ['03__', '07__', '09__', '27__']) smoothBrows(part(model, key))
+  paintPortrait(model.scene)
+  liven(model.scene)
+  model.scene.traverse(o => { if (/^(00|01|03|04|07|11|14|15|22|27)__/.test(o.name)) hair.push(o.geometry) })
+  // 着色程序里那两条式子直接拿来算：眉毛底下的额头朝着镜头几分时，看得见几成，往前挪多少。
+  const text = model.scene.getObjectByName('眉毛').material.vertexShader, rule = name => {
+    const [, formula] = text.match(new RegExp(`float ${name} = (.*);`))
+    return facing => new Function('facing', 'clamp', 'smoothstep', `return ${formula}`)(facing, MathUtils.clamp, (a, b, x) => MathUtils.smoothstep(x, a, b))
+  }
+  const ahead = rule('ahead'), whole = rule('whole')
+  const mesh = new Mesh(), caster = new Raycaster(), from = new Vector3(), look = new Vector3(), forehead = new Vector3()
+  mesh.material.side = DoubleSide
+  const faded = { 1: 0, [-1]: 0 }
+  for (const side of [1, -1]) for (let yaw = 0; yaw <= 70; yaw += 5) for (const rise of [-15, 0, 15, 30]) {
+    // 往另一边转过去看，这一道就是远处那道。
+    const [a, e] = [-side * yaw, rise].map(MathUtils.degToRad)
+    look.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e))
+    const facing = forehead.set(.44 * side, -.10, .89).dot(look), seen = whole(facing)
+    if (yaw <= 20) assert.ok(seen > .99, `只转过 ${yaw} 度，仰角 ${rise}，眉毛就淡了 ${seen}`)
+    if (yaw >= 50) { assert.ok(seen < .01, `转过 ${yaw} 度，仰角 ${rise}，眉毛还在 ${seen}`); continue }
+    if (seen < .05) { faded[side]++; continue }
+    let thick = 0
+    for (let u = 0; u <= 1; u += .1) {
+      const x = side * (46 + 78 * u), y = 466 - 13 * (1 - (u - .56) ** 2 * 3.2) + 7 * u
+      from.set(x / 200, (701 - y) / 200, (280 - .0022 * (y - 430) ** 2 - .0029 * x * x) / 200)
+      caster.set(from, look)
+      for (const geometry of hair) {
+        mesh.geometry = geometry
+        for (const { distance } of caster.intersectObject(mesh)) if (distance < 3) thick = max(thick, distance)
+      }
+    }
+    assert.ok(thick < ahead(facing) + .02, `${side > 0 ? '左' : '右'}边那道，转过 ${yaw} 度，仰角 ${rise}，看得见 ${seen.toFixed(2)}，刘海厚 ${thick.toFixed(2)}，只挪了 ${ahead(facing).toFixed(2)}`)
+  }
+  assert.ok(faded[1] > 3 && faded[-1] > 3)
 })
 
 test('她自己的刘海：额头和太阳穴落在影子里，眼睛往下的脸颊、鼻子和嘴都是干净的', async () => {

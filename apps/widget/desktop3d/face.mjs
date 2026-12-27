@@ -23,16 +23,24 @@ const shaded = /* glsl */ `
 
 // 眉毛是贴着额头的两小片，照原画透过刘海看得见。往镜头这边挪一点再比远近，挡得住头发，挡不住举到脸前的手。
 // 从头顶往下看时额头整个藏在刘海后面，眉毛再透出来就像浮在头发上，慢慢隐去。
+// 头转到一边时，远处那道眉毛前面的刘海越来越厚，只剩一两处透得出来，像头发上粘了黑点。所以整道一起隐去，还没隐去时跟着刘海的厚薄多挪一点，不会先碎掉。
 const browVertex = /* glsl */ `
   varying vec2 at;
   varying float level;
   void main() {
     at = vec2(position.x * 200., 701. - position.y * 200.);
-    vec4 seen = modelViewMatrix * vec4(position, 1.), near = projectionMatrix * (seen + vec4(0., 0., .34 * length(modelViewMatrix[2].xyz), 0.));
+    vec4 seen = modelViewMatrix * vec4(position, 1.);
+    mat3 turn = mat3(modelViewMatrix);
+    // 两道眉毛各看各的：这道眉毛底下的额头正对着镜头是 1，侧着是 0。
+    float unit = length(turn[2]), side = sign(position.x);
+    vec3 eye = projectionMatrix[2][3] == 0. ? vec3(0., 0., 1.) : -normalize((modelViewMatrix * vec4(.425 * side, 1.23, 1.29, 1.)).xyz);
+    float facing = dot(turn * vec3(.44 * side, -.10, .89), eye) / unit;
+    float ahead = .34 + 1.3 * clamp(.46 - facing, 0., .12);
+    float whole = smoothstep(.34, .44, facing);
+    vec4 near = projectionMatrix * (seen + vec4(0., 0., ahead * unit, 0.));
     gl_Position = projectionMatrix * seen;
     gl_Position.z = near.z / near.w * gl_Position.w;
-    vec3 eye = projectionMatrix[2][3] == 0. ? vec3(0., 0., 1.) : -normalize(seen.xyz);
-    level = 1. - smoothstep(.5, .8, dot(normalize(modelViewMatrix[1].xyz), eye));
+    level = whole * (1. - smoothstep(.5, .8, dot(turn[1], eye) / unit));
   }
 `
 const browFragment = /* glsl */ `
