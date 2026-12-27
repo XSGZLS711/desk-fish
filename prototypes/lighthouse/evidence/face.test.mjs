@@ -51,6 +51,27 @@ test('脸上眼角后面和眉心的六个针眼补上了，眼睛和发际线�
   assert.deepEqual(big(now),big(was))
 })
 
+// 鬓角贴着右脸颊的那一条，模型底下没有皮肤，站着时头发挡住，躺下时鬓角搭到枕头上才露出来，见 portrait/cheek.mjs。
+test('右脸颊上鬓角底下的豁口补上了，从外面哪个方向看都不会看穿；站着时补的这块全藏在头发里',async()=>{
+  const {scene}=await glb('docs/blender/tripo/standing/jiujiu-h35.glb'),ray=new T.Raycaster(),middle=new T.Vector3(0,1,.4),towards=new T.Vector3()
+  const solid=pattern=>{const all=[];scene.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))all.push(new T.Mesh(o.geometry,new T.MeshBasicMaterial({side:T.DoubleSide})))});return all}
+  // 从腮边到耳朵底下，每隔两度往头里面看，第一眼碰到的东西离头中间多远。看穿过去的，碰到的是另外半边脸，在中间的那一头，是负数。眼眶本来就是空的，不看。
+  const views=[]
+  for(let turn=24;turn<=44;turn+=2)for(let lift=-26;lift<=-14;lift+=2)if(turn+lift<30)views.push([turn,lift].map(T.MathUtils.degToRad))
+  const outside=(meshes,[turn,lift])=>{
+    towards.set(-cos(lift)*cos(turn),sin(lift),cos(lift)*sin(turn))
+    ray.set(towards.clone().multiplyScalar(4).add(middle),towards.clone().negate())
+    return 4-(ray.intersectObjects(meshes)[0]?.distance??9)
+  }
+  const holes=()=>views.filter(view=>outside(solid(/^09__|^右脸颊/),view)<.5).length,was=holes()
+  fitFace({root:scene,bones:{Head:scene.getObjectByName('Head')},expression(){}})
+  console.log('往右脸颊看了',views.length,'个方向，原来看得穿的',was,'补上以后',holes())
+  assert.ok(was>20)
+  assert.equal(holes(),0)
+  const hair=solid(/^(03|07|15|27)__/),patch=solid(/^右脸颊/),bare=solid(/^09__/)
+  for(const view of views)if(outside(patch,view)>outside(bare,view)+.01)assert.ok(outside(hair,view)>outside(patch,view),'站着时补的皮肤露在头发外面')
+})
+
 // 站在屋里的她。每走一帧，返回这一帧脸上画的各样，shutL、shutR 是左右眼皮合了几成。
 async function enter({start=layout.start,camera={x:.9,y:.75,z:2.6}}={}) {
   const scene=new T.Scene(),handset=(await glb('docs/blender/tripo/props/phone.glb')).scene.getObjectByName('Phone')

@@ -28,7 +28,7 @@ const FULL=.0040,PUFF=.055,BEAT=1.9,WANE=.20
 const REACH=.05,SKIN=.004
 // 压枕头的先是硬的：脸、头皮、手臂，哪怕只有一点挨着也压得下去；再是前面的头发、发带、盘在脑后的发辫、衣服，要够宽才算。发辫先压扁 PLAIT 米才压得动。
 // 鬓发、长发是软的，不压枕头，搭在枕头上面，由 life/cushion.mjs 和 portrait/hair/lying.mjs 管。
-const skull=/^09__|^头皮/,cap=/^(15|27|13|18)__/,plait=/^发辫/,torso=/^(33|34|25|19|21|23|05)__|^颈部/,arms=/^(30|31)__/,PLAIT=.02
+const skull=/^09__|^右脸颊|^头皮/,cap=/^(15|27|13|18)__/,plait=/^发辫/,torso=/^(33|34|25|19|21|23|05)__|^颈部/,arms=/^(30|31)__/,PLAIT=.02
 const M=new T.Matrix4(),v=new T.Vector3()
 async function watch(which){
   // 先量没人时的床单，再从头看起。

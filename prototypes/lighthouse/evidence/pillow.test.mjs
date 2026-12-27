@@ -25,7 +25,7 @@ const points=(mesh,each,every=1)=>{
 for(const which of Object.keys(spans))test(names[which]+'时脸和手不穿过枕头，枕头一帧一帧接得上',async()=>{
   const scene=await stage(which),[from,to]=spans[which],face=surface(scene.bed.getObjectByName('bed_PillowFace'),'枕面')
   // 脸，和两只手、小臂。
-  const parts={脸:scene.skins(/^09__/),右手:scene.skins(/^30__/),左手:scene.skins(/^31__/)}
+  const parts={脸:scene.skins(/^09__|^右脸颊/),右手:scene.skins(/^30__/),左手:scene.skins(/^31__/)}
   const deepest=Object.fromEntries(Object.keys(parts).map(name=>[name,{k:0,time:0}]))
   let before=null,jump={k:0},seen=0
   scene.to(from)
@@ -87,7 +87,7 @@ test('头落枕以后，右鬓角搭在枕头上往屋里铺开，不像被枕�
   let low=9,cheek=9,side=9
   for(const mesh of scene.skins(/^07__/))points(mesh,p=>{const h=high(p);low=min(low,h);if(h<.02)lock.push(p.x)})
   // 脸挨着枕头的地方，最靠屋里的一点；枕头最靠屋里的一点。
-  for(const mesh of scene.skins(/^09__/))points(mesh,p=>{if(abs(high(p))<.01)cheek=min(cheek,p.x)})
+  for(const mesh of scene.skins(/^09__|^右脸颊/))points(mesh,p=>{if(abs(high(p))<.01)cheek=min(cheek,p.x)})
   for(let i=0;i<x.length;i+=3)side=min(side,x[i])
   lock.sort((a,b)=>a-b)
   const half=cheek-lock[lock.length>>1],far=cheek-lock[0]

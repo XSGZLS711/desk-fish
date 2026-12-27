@@ -2,6 +2,7 @@
 // 颜色归屋里的光管，见 living-light.mjs。
 import {liven} from '@desk/desktop3d/face.mjs'
 import {smoothBrows} from '@desk/desktop3d/unbrow.mjs'
+import {fillCheek} from './cheek.mjs'
 
 // 脸的网格上有几个针眼大的破洞，在外眼角后面和眉心，走近了会露出底下的头发。洞口一圈的点捏到一处，洞就合上了。
 // 每个洞的中心和大小，按模型的单位。
@@ -16,11 +17,14 @@ function mend({attributes:{position:p}}) {
 }
 
 export function fitFace(rig) {
+  let skin
   rig.root.traverse(o=>{
     if(!o.isSkinnedMesh)return
     smoothBrows(o)
-    if(o.name.startsWith('09__'))mend(o.geometry)
+    if(o.name.startsWith('09__'))skin=o
   })
+  mend(skin.geometry)
+  fillCheek(skin,skin.skeleton.bones.indexOf(rig.bones.Head))
   const draw=liven(rig.root,rig.bones),shape=rig.expression
   rig.expression=data=>{
     // 笑弯了的眼也是闭着的，眼皮往上拱。
