@@ -86,8 +86,9 @@ export function shadeActor(rig) {
       }
       if(kind==='skin')own.emissive.setHex(0)
       if(kind==='woven')own.roughness=.84
-      // 鳍耳和皮鞋是滑的，灯在上面照得出光点。
-      if(kind==='fin'||kind==='shoe')Object.assign(own,{roughness:.26,specularIntensity:1})
+      // 鳍耳和皮鞋是滑的，灯在上面照得出光点。鳍耳是软的，光要散一点，太利就像塑料壳。
+      if(kind==='fin')Object.assign(own,{roughness:.46,specularIntensity:.7})
+      if(kind==='shoe')Object.assign(own,{roughness:.36,specularIntensity:.8})
       finish(own,kind,uniforms)
       seen.set(m,own)
     }

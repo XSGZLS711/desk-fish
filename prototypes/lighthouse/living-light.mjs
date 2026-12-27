@@ -35,19 +35,19 @@ const paints={
     // 六成多听屋里的光，余下的从镜头这边补，背着光时一绺一绺也看得清。鼓起来的地方亮，缝里深，垂在身后的里层最深。
     float rise=1.-smoothstep(-.9,.9,inCleft),inside=insideOf(seamLocal,dot(roomNormal,cross(herLeft,vec3(0.,1.,0.))));
     float fill=smoothstep(-.35,1.,dot(roomNormal,normalize(normalize(cameraPosition-headCenter)+vec3(0.,.75,0.))));
-    float t=(.66*smoothstep(.05,1.7,lit)+.40*fill)*mix(.45,1.2,rise)*(1.-.55*inside);
-    vec3 dye=tressDye(seamLocal,diffuseColor.rgb)*(1.+.42*strand.w+.20*strand.z);
+    float t=(.66*smoothstep(.05,1.7,lit)+.40*fill)*mix(.56,1.14,rise)*(1.-.55*inside);
+    vec3 dye=tressDye(seamLocal,diffuseColor.rgb)*(1.+.32*strand.w+.15*strand.z);
     vec3 ink=dye*mix(vec3(.17,.17,.30),vec3(1.62,1.47,1.52),t)*mix(vec3(.69,.62,.84),vec3(1.),rise);
-    // 反光见 portrait/gloss.mjs，缝里和里层收掉大半。头顶亮，垂下来的收一收，不然一绺绺像缎带。
-    float still=${calm},clean=mix(.2,1.,rise)*(1.-.85*inside)*mix(.25,1.,still);
-    float over=mix(2.,3.2,smoothstep(.9,1.7,seamLocal.y))*luminance(glossOver)*clean*(1.+strand.w+.5*strand.z),below=luminance(glossUnder)*clean*(1.+.5*strand.w);
+    // 反光见 portrait/gloss.mjs，缝里和里层收一收。亮的一圈只在头顶，垂下来的只留一层柔光，不然一绺绺像塑料、像缎带。
+    float still=${calm},crown=smoothstep(.9,1.7,seamLocal.y),clean=mix(.45,1.,smoothstep(0.,.85,rise))*(1.-.85*inside)*mix(.25,1.,still);
+    float over=mix(.9,2.1,crown)*luminance(glossOver)*clean*(1.+.9*strand.w+.45*strand.z),below=1.1*luminance(glossUnder)*clean*(1.+.45*strand.w);
     over/=1.+.8*over;below/=1.+.8*below;
-    // 弱的时候是头发自己的蓝紫，越强越往淡紫白上走，灯的颜色也只染在强的地方，夕阳照着不会发黄发灰。
-    vec3 lamp=mix(vec3(1.),clamp(glossOver/max(1e-4,luminance(glossOver)),.4,1.7),.55*min(1.,1.5*over));
-    ink+=below*(2.6*dye+vec3(.010,.008,.040))*mix(vec3(1.),lamp,.4)+over*(vec3(.16,.115,.40)+over*vec3(.31,.26,.36))*lamp;
-    // 从背后擦过来的光，弱的地方是紫的，强的地方才是天色。照原样的橙黄会和蓝头发混成灰褐。
+    // 再亮也是头发自己的蓝紫，不往白里走，一发白就像塑料。灯的颜色只染在强的地方，夕阳照着不会发黄发灰。
+    vec3 lamp=mix(vec3(1.),clamp(glossOver/max(1e-4,luminance(glossOver)),.4,1.7),.45*min(1.,1.5*over));
+    ink+=below*(2.6*dye+vec3(.010,.008,.040))*mix(vec3(1.),lamp,.4)+over*(.8*dye+vec3(.205,.158,.40))*lamp;
+    // 从背后擦过来的光，弱的地方是紫的，强的地方才是天色。照原样的橙黄会和蓝头发混成灰褐。每一绺的边上都有，要淡，不然像勾了一道亮线。
     float graze=1.-saturate(abs(dot(roomNormal,actorView)));
-    float edge=(2.2*pow(graze,2.2)*smoothstep(.40,.95,toBay)*(.25+inBay)+.22*luminance(glossEdge)*pow(graze,1.6))*mix(.25,1.,rise)*mix(.3,1.,still)*(1.+strand.w);
+    float edge=(.66*pow(graze,2.2)*smoothstep(.40,.95,toBay)*(.25+inBay)+.066*luminance(glossEdge)*pow(graze,1.6))*mix(.25,1.,rise)*mix(.3,1.,still)*(1.+strand.w);
     vec3 sun=fromBay/max(fromBay.r,max(fromBay.g,fromBay.b));
     ink=ink*mix(vec3(1.),hue,.12)*dot(dayMix,vec3(1.,.80,.88));
     outgoingLight=ink+edge*mix(vec3(.20,.09,.60),mix(vec3(.95,.66,1.),sun,.35),smoothstep(0.,.35,edge));`],
