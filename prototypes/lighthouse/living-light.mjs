@@ -86,9 +86,7 @@ const paints={
     outgoingLight=(faceInk(dye,t)*${onSkin}+glow)*${settled('dye','.55')};
     float temple=max(.66+.12*max(0.,.80-seamLocal.z),step(seamLocal.x,0.)*(${hairline.base}+${hairline.slope}*seamLocal.z));
     float hairline=seamLocal.y-temple,crisp=max(.002,fwidth(hairline));
-    // 左边鬓角底下的皮肤也豁着一道缝，从侧面看进去是脸壳子的里面，画成暗的，不然脸颊上多一道亮条。
-    float hidden=abs(seamLocal.x)>.5?smoothstep(-crisp,crisp,hairline):gl_FrontFacing?0.:1.;
-    outgoingLight=mix(outgoingLight,${under},hidden*step(seamLocal.z,.86));`],
+    outgoingLight=mix(outgoingLight,${under},smoothstep(-crisp,crisp,hairline)*step(seamLocal.z,.86)*step(.5,abs(seamLocal.x)));`],
   // 光点是屋里的灯照出来的，不是画的。
   fin:[marks.cloth,`${room}
     float t=smoothstep(.05,1.5,lit);

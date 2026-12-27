@@ -25,7 +25,7 @@ export function fitFace(rig) {
     if(o.name.startsWith('09__'))skin=o
   })
   mend(skin.geometry)
-  fillCheek(skin,skin.skeleton.bones.indexOf(rig.bones.Head))
+  for(const side of ['右','左'])fillCheek(skin,skin.skeleton.bones.indexOf(rig.bones.Head),side)
   // 灯在哪一边，每帧由 lamp.mjs 填进来。
   rig.lamp=new T.Vector3(-.57,.78,.48)
   const draw=liven(rig.root,rig.bones,rig.lamp),shape=rig.expression

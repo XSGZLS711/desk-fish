@@ -1,28 +1,34 @@
-// 右脸颊靠下的一块皮肤。鬓角贴着脸的那一条，模型底下没有做皮肤，从腮边往耳朵豁开一道，站着时头发正好挡住。
-// 躺下、起身时鬓角甩开，豁口露出来，就看穿到墙上去了。这里照着豁口两边的脸，顺着补上中间这一块。
+// 两边脸颊靠下，鬓角贴着脸的那一条，模型底下没有做皮肤，从腮边往耳朵豁开一道，站着时头发正好挡住。
+// 躺下、起身时右边的鬓角甩开，豁口露出来，就看穿到墙上去了。这里照着豁口两边的脸，顺着补上中间这一块。
 import * as T from 'three'
 const {PI,asin,atan2,ceil,cos,floor,max,min,sin}=Math,{lerp}=T.MathUtils
 // 从头里面这一点往外量，每个方向上皮肤离它多远。单位是模型里的 1。
 const MIDDLE=new T.Vector3(0,1,.4)
-// 方向分成格子，一格一度半。横着从她的右耳往脸前面数，竖着从下往上数。
+// 方向分成格子，一格一度半。横着从她的耳朵往脸前面数，竖着从下往上数。
 const STEP=PI/120,COLUMNS=32,ROWS=24,FIRST=7,LOWEST=-22
 // 发际从耳朵前面斜着往上到太阳穴，往脸前面走 1 升高 slope。再往上是头发底下，living-light.mjs 照这条线涂深。
 export const hairline={base:.369,slope:.72}
-// 豁口在哪几格：往上过了发际再多补一点，参差的边藏在涂深的那一截里；往前到眼眶，眼眶本来就是空的。
-const gap=(turn,lift)=>{
-  const y=MIDDLE.y+.9*sin(lift*STEP),z=MIDDLE.z+.9*cos(lift*STEP)*sin(turn*STEP)
-  return turn>9&&turn+lift<20&&y<hairline.base+hairline.slope*z+.06
+// 豁口在哪几格。
+const gaps={
+  // 往上过了发际再多补一点，参差的边藏在涂深的那一截里；往前到眼眶，眼眶本来就是空的。
+  右(turn,lift) {
+    const y=MIDDLE.y+.9*sin(lift*STEP),z=MIDDLE.z+.9*cos(lift*STEP)*sin(turn*STEP)
+    return turn>9&&turn+lift<20&&y<hairline.base+hairline.slope*z+.06
+  },
+  // 左边只裂着一条斜的细缝，夹在外眼角和腮边之间，鬓角的尖正好压着。大笑时脸颊往上抬，缝就从尖底下露出来，像划了一道。
+  左:(turn,lift)=>turn>13&&lift<-12&&turn+2*lift<4,
 }
 // 两层皮肤叠着的地方，底下那层比上面低多少。
 const UNDER=.006
 
-export function fillCheek(face,head) {
+export function fillCheek(face,head,name) {
+  const side=name==='右'?-1:1,gap=gaps[name]
   const {index,attributes:{position,color}}=face.geometry,cells=COLUMNS*ROWS
   const reach=new Float32Array(cells),tint=new Float32Array(4*cells).fill(1)
-  // 脸上每个点在哪一格的方向上，离多远。左半边脸不管。
+  // 脸上每个点在哪一格的方向上，离多远。另外半边脸不管。
   const points=Array.from({length:position.count},(_,i)=>{
     const p=new T.Vector3().fromBufferAttribute(position,i).sub(MIDDLE),far=p.length()
-    return p.x<0&&{i,p,far,x:atan2(p.z,-p.x)/STEP-FIRST,y:asin(p.y/far)/STEP-LOWEST}
+    return p.x*side>0&&{i,p,far,x:atan2(p.z,p.x*side)/STEP-FIRST,y:asin(p.y/far)/STEP-LOWEST}
   })
   // 把脸上朝外的每一小片摊到格子上，记下最外面的一层离多远、是什么颜色。朝里卷的不算。
   const u=new T.Vector3(),v=new T.Vector3()
@@ -69,9 +75,9 @@ export function fillCheek(face,head) {
   const spots=[],triangles=[]
   for(let j=0;j<ROWS;j++)for(let i=0;i<COLUMNS;i++) {
     const k=j*COLUMNS+i,turn=(i+FIRST)*STEP,lift=(j+LOWEST)*STEP,far=reach[k]-(part[k]===1?UNDER:0)
-    spots.push(MIDDLE.x-far*cos(lift)*cos(turn),MIDDLE.y+far*sin(lift),MIDDLE.z+far*cos(lift)*sin(turn))
+    spots.push(MIDDLE.x+side*far*cos(lift)*cos(turn),MIDDLE.y+far*sin(lift),MIDDLE.z+far*cos(lift)*sin(turn))
     const [a,b,c,d]=square(k)
-    if(part[a]&&part[b]&&part[c]&&part[d]&&max(part[a],part[b],part[c],part[d])>1)triangles.push(a,b,d,a,d,c)
+    if(part[a]&&part[b]&&part[c]&&part[d]&&max(part[a],part[b],part[c],part[d])>1)triangles.push(...side<0?[a,b,d,a,d,c]:[a,d,b,a,c,d])
   }
   const patch=new T.BufferGeometry()
   patch.setIndex(triangles)
@@ -82,7 +88,7 @@ export function fillCheek(face,head) {
   patch.computeVertexNormals()
   // 和脸同一种材质，腮红和明暗都接得上。头发的影子也要落在上面，不然补的这一块比旁边的脸亮。
   const skin=new T.SkinnedMesh(patch,face.material)
-  skin.name='右脸颊'
+  skin.name=name+'脸颊'
   skin.bind(face.skeleton,face.bindMatrix)
   skin.frustumCulled=false
   skin.castShadow=skin.receiveShadow=true

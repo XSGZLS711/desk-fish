@@ -83,6 +83,29 @@ test('右脸颊上鬓角底下的豁口补上了，从外面哪个方向看都�
   for(const view of views)if(outside(patch,view)>outside(bare,view)+.01)assert.ok(outside(hair,view)>outside(patch,view),'站着时补的皮肤露在头发外面')
 })
 
+// 左边裂着的是一条细缝，两边的皮肤在缝里往外翻，鬓角的尖压在上面。
+test('左脸颊上鬓角尖底下的细缝补平了，往那里看第一眼都是朝外的皮肤，补的这块和旁边的脸一样高',async()=>{
+  const {scene}=await glb('docs/blender/tripo/standing/jiujiu-h35.glb'),ray=new T.Raycaster(),middle=new T.Vector3(0,1,.4),towards=new T.Vector3(),views=[]
+  for(let turn=21;turn<=51;turn+=1.5)for(let lift=-26;lift<=-20;lift+=1.5)if(turn+2*lift<6)views.push([turn,lift].map(T.MathUtils.degToRad))
+  const first=(pattern,[turn,lift])=>{
+    const meshes=[]
+    scene.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))meshes.push(new T.Mesh(o.geometry,new T.MeshBasicMaterial({side:T.DoubleSide})))})
+    towards.set(cos(lift)*cos(turn),sin(lift),cos(lift)*sin(turn))
+    ray.set(towards.clone().multiplyScalar(4).add(middle),towards.clone().negate())
+    return ray.intersectObjects(meshes)[0]
+  }
+  const smooth=view=>first(/^09__|^左脸颊/,view)?.face.normal.dot(towards)>.5,was=views.filter(smooth).length
+  fitFace({root:scene,bones:{Head:scene.getObjectByName('Head')},expression(){}})
+  console.log('往左脸颊看了',views.length,'个方向，原来碰到朝外的皮肤的',was,'补上以后',views.filter(smooth).length)
+  assert.ok(was<.6*views.length)
+  assert.ok(views.every(smooth))
+  // 底下还有皮肤的地方，补的这块最多高出两毫米。
+  for(const view of views) {
+    const [patch,skin]=[/^左脸颊/,/^09__/].map(pattern=>first(pattern,view)?.distance??0)
+    if(patch&&skin&&skin<4)assert.ok(skin-patch<.01,'补的皮肤鼓起来一块')
+  }
+})
+
 // 站在屋里的她。每走一帧，返回这一帧脸上画的各样，shutL、shutR 是左右眼皮合了几成。
 async function enter({start=layout.start,camera={x:.9,y:.75,z:2.6}}={}) {
   const scene=new T.Scene(),handset=(await glb('docs/blender/tripo/props/phone.glb')).scene.getObjectByName('Phone')
