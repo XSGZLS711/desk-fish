@@ -7,6 +7,8 @@ import {pillowFree,plot,topAt,topGLSL} from '../studio/pillow.mjs'
 import {bearings} from '../bearing.mjs'
 const {sin,cos,hypot,max,min,exp}=Math
 const smooth=T.MathUtils.smoothstep
+// 右鬓角搭在枕头上最多往外铺开多远，单位米。
+const SPILL=.2
 const support=`
 attribute float supportKind;
 attribute float hemPart;
@@ -232,7 +234,10 @@ if(seatShape.x>.00001&&supportKind>.1){
  if(hemPart>6.5)pt=mix(vec3(x,y,z),pt,smoothstep(.126,.156,-position.y*.2));
  if(!windowSeat && supportKind==5.){
    // 鬓角、鳍耳搭在枕头上，垫高一点，不和枕面叠在一起。
-   height=max(height,pillowAt(pt.xz)+.004);
+   // 右鬓角低过枕面多少，就往屋里铺开多少，朝外的一面在上。不然头一沉，它像被枕头吞掉一截。
+   float under=hemPart>0.?max(0.,pillowAt(pt.xz)+.004-pt.y):0.;
+   pt.x-=${SPILL}*(1.-exp(-under/${SPILL}));
+   height=max(height,pillowAt(pt.xz)+.004+hemPart*smoothstep(0.,.02,under));
  }
  // 躺着时摊在床单上的裙边按床单的起伏托住，不然会一块一块陷下去，只露出几片。荷叶边缝在蓝裙里面，仰着时在上面。
  if(!windowSeat && supportKind<2.5)height+=(hemPart==5.?.0025:.001)*seatShape.w;
@@ -328,6 +333,11 @@ export function settle(rig,layout){
    const tail=name==='长发'
    const zones=new Float32Array(p.count).fill(tail?-1:part)
    if(loft)for(let i=0;i<p.count;i++)zones[i]+=loft.getX(i)/.02
+   // 右鬓角记的是搭在枕头上时每一点垫多高，单位米：朝外的一面高，贴着脸的一面低。
+   if(name.startsWith('07__')){
+     const n=mesh.geometry.attributes.normal
+     for(let i=0;i<p.count;i++){const a=p.getX(i),b=p.getZ(i)-.2;zones[i]=.005+.004*(n.getX(i)*a+n.getZ(i)*b)/hypot(a,b)}
+   }
    mesh.geometry.setAttribute('hemPart',new T.Float32BufferAttribute(zones,1))
    mesh.geometry.setAttribute('supportKind',new T.Float32BufferAttribute(new Float32Array(p.count).fill(type),1))
    install(mesh.material)
@@ -485,7 +495,11 @@ export function settle(rig,layout){
        const k=smooth(-p.getY(i)*.2,.126,.156)
        v.x=x+(v.x-x)*k;v.y=y+(v.y-y)*k;v.z=z+(v.z-z)*k
      }
-     if(!window&&type===5)h=max(h,topAt(pillow.top,v.x,v.z)+.004)
+     if(!window&&type===5){
+       const ply=zones[i],under=ply?max(0,topAt(pillow.top,v.x,v.z)+.004-v.y):0
+       v.x-=SPILL*(1-exp(-under/SPILL))
+       h=max(h,topAt(pillow.top,v.x,v.z)+.004+ply*smooth(under,0,.02))
+     }
      if(!window&&type===2)h+=(part===5?.0025:.001)*seatShape.value.w
      if(!window&&type>5){
        const tuck=type===7?1-smooth(p.getY(i)*.2,-.100,-.065):0,down=.010*seated.value

@@ -9,8 +9,9 @@
 - **枕头**现在是一包软的填充：头一碰到就往下凹，两边鼓起来托着脸，落枕时晃一下再停住，枕套从头底下绷出几道褶子，荷叶边跟着动；翻身时坑跟着头挪，起来以后慢慢鼓回原样。照她真实的动作事先算好再放（[怎么重算](prototypes/lighthouse/motion/studio/pillow/build/README.md)），算法取自 [Ten Minute Physics](https://github.com/matthias-research/pages/tree/master/tenMinutePhysics) 的软体那一课（MIT），没有加新的依赖。
 - **头枕得高一点**：胸口和脖子垫高了，头枕在枕头上，不再一直陷到床垫里。睡着以后头不再左右来回晃，只随呼吸轻轻动。
 - **手**：头发一搭上枕头就松开，两手从两边放下来撑住床，头才落枕，再去拉被子。翻身时右手往屋里摊开、落在床面上，左手把被子拉上来盖住它，不再贴着脸钻进被子。胳膊正好从袖口中间伸出来，原来歪在一边，翻身时能看进空袖子里。
+- **右鬓角**：头落枕时那一把搭在枕头上往屋里铺开。原来低过枕面的发梢只是抬到枕面上，看着像被枕头吞掉一截。
 - **查过**：躺下、看平板、四趟翻身和起床，一格一格地量手、手肘、脸离枕头和床面多远，再换几个角度看。
-- 新加 [pillow.test.mjs](prototypes/lighthouse/evidence/pillow.test.mjs)，查脸和手有没有穿过枕头，枕头凹没凹、鼓没鼓、晃没晃，人走了有没有还原。[soft.test.mjs](prototypes/lighthouse/evidence/soft.test.mjs) 多一条，查枕头一路放过来和直接放到同一刻是不是一样。
+- 新加 [pillow.test.mjs](prototypes/lighthouse/evidence/pillow.test.mjs)，查脸和手有没有穿过枕头，枕头凹没凹、鼓没鼓、晃没晃，人走了有没有还原，右鬓角有没有铺在枕头上。[soft.test.mjs](prototypes/lighthouse/evidence/soft.test.mjs) 多一条，查枕头一路放过来和直接放到同一刻是不是一样。
 - **还没做的**：只在云端看过、量过，没有在 Mac 上看过。
 
 ## 2026-12-27：画室里的她和屋子是一个画风，头发的反光跟着灯走

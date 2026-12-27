@@ -8,8 +8,8 @@ import {above,apart} from './probe.mjs'
 import {T,stage} from '../motion/studio/pillow/build/stage.mjs'
 import {spans as baked} from '../motion/studio/pillow/build/takes.mjs'
 import {cols,rows} from '../motion/studio/pillow/nodes.mjs'
-const {pillowFree}=await import('../motion/studio/pillow.mjs')
-const {max,abs,round,hypot}=Math
+const {pillowFree,topAt}=await import('../motion/studio/pillow.mjs')
+const {max,min,abs,round,hypot}=Math
 const mm=x=>(1000*x).toFixed(1),names={enter:'躺下',view:'抱着平板躺下',leave:'起床',curl:'侧过去',flop:'摊开',tuck:'又侧过去',unroll:'转回仰着'}
 // 每一趟从第几秒看到第几秒，和算枕头时一样。起床从还躺着时看起。
 const spans={...baked,leave:[0,baked.leave[1]]}
@@ -78,4 +78,22 @@ test('头一落，枕头凹下去、朝屋里这边撑开、旁边鼓起来，�
   // 画出来的那一层也回到原样。
   const now=leave.bed.getObjectByName('bed_PillowFace').geometry.attributes.position.array,fresh=(await stage('leave')).bed.getObjectByName('bed_PillowFace').geometry.attributes.position.array
   assert.deepEqual(now,fresh)
+})
+
+test('头落枕以后，右鬓角搭在枕头上往屋里铺开，不像被枕头吞掉一截，也不铺出枕头',async()=>{
+  const scene=await stage('enter')
+  scene.to(spans.enter[1]);scene.look()
+  const {x,top}=scene.state.pillow,high=p=>p.y-topAt(top,p.x,p.z),lock=[]
+  let low=9,cheek=9,side=9
+  for(const mesh of scene.skins(/^07__/))points(mesh,p=>{const h=high(p);low=min(low,h);if(h<.02)lock.push(p.x)})
+  // 脸挨着枕头的地方，最靠屋里的一点；枕头最靠屋里的一点。
+  for(const mesh of scene.skins(/^09__/))points(mesh,p=>{if(abs(high(p))<.01)cheek=min(cheek,p.x)})
+  for(let i=0;i<x.length;i+=3)side=min(side,x[i])
+  lock.sort((a,b)=>a-b)
+  const half=cheek-lock[lock.length>>1],far=cheek-lock[0]
+  console.log('右鬓角搭在枕头上',lock.length,'点，一半铺到脸外 mm',mm(half),'最远 mm',mm(far),'离枕头边 mm',mm(lock[0]-side),'离枕面最近 mm',mm(low))
+  assert.ok(lock.length>1000,'鬓角没有搭在枕头上')
+  assert.ok(low>0,'鬓角陷进枕头里了')
+  assert.ok(half>.04,'鬓角缩在脸底下')
+  assert.ok(lock[0]>side+.02,'鬓角铺出枕头了')
 })
