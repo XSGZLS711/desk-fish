@@ -13,14 +13,14 @@ const pulse=(t,a,b,c,d)=>phase(t,a,b)*(1-phase(t,c,d))
 export const lying={
  back:{spin:0,chest:.045,head:.453,tilt:-1.50,pitch:-.93,yaw:-.143,prop:[.10,.35]},
  // 朝屋里侧着，屈着膝，两只手塞在被窝里，靠近下巴。
- side:{p:[1.965,.492,.140],spin:1.45,chest:1.52,head:1.18,tilt:-1.36,pitch:-1.02,yaw:-.05,prop:[.25,.55],
+ side:{p:[1.965,.492,.128],spin:1.45,chest:1.52,head:1.18,tilt:-1.36,pitch:-1.08,yaw:-.05,prop:[.25,.55],
   L:{at:[1.880,.435,.405],yaw:0,pitch:-.75},R:{at:[1.835,.376,.380],yaw:-.05,pitch:-.80},
   hands:{L:{wrist:[1.785,.485,.025],fingers:[-.80,-.55,.10],palm:[-.2,-.6,-.6],elbow:[.1,.2,1]},
    R:{wrist:[1.738,.380,.030],fingers:[-.97,.03,-.20],palm:[0,1,.1],elbow:[-.2,-.2,1]}}},
  // 摊开手脚，右手甩到被子外面、枕头跟前的床面上，左脚从靠墙那边的被边底下伸出来。
  sprawl:{p:[1.900,.409,.134],spin:-.06,chest:-.02,head:.52,tilt:-1.50,pitch:-.93,yaw:-.14,prop:[.10,.35],
   L:{at:[2.125,.392,.442],yaw:.50,pitch:-.95},R:{at:[1.565,.385,.395],yaw:-.55,pitch:-.95},
-  hands:{L:{wrist:[2.040,.389,.148],fingers:[0,0,1],palm:[0,-1,0],elbow:[1,0,0]},
+  hands:{L:{wrist:[2.018,.389,.100],fingers:[-.22,0,1],palm:[0,-1,0],elbow:[1,0,0]},
    R:{wrist:[1.583,.352,-.072],fingers:[-.98,-.05,-.02],palm:[-.05,1,.1],elbow:[-.1,-.3,1]}}},
 }
 

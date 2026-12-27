@@ -158,7 +158,8 @@ if(seatShape.x>.00001&&supportKind>.1){
    pt.y-=.033*tuck*smoothstep(.0,.092,pt.y-pelvis.y);
  }
  // 窗座里，膝盖带动裙边。腰带下方收拢腿根。
- if(!windowSeat && hemPart==6.)pt.z-=.029*seatShape.w*smoothstep(-.241,-.145,z)*smoothstep(1.673,1.744,x);
+ // 躺着时右袖口往枕头那边让开一点，不压在被头上。让多了胳膊会从袖口边上戳出来。
+ if(!windowSeat && hemPart==6.)pt.z-=.012*seatShape.w*smoothstep(-.241,-.145,z)*smoothstep(1.673,1.744,x);
  if(windowSeat && hemPart>.5 && seated>.0){
    vec2 dir=normalize(kneeL.xz+kneeR.xz-2.*pelvis.xz),side=vec2(dir.y,-dir.x);
    vec2 delta=vec2(x,z)-pelvis.xz;
@@ -420,7 +421,7 @@ export function settle(rig,layout){
        v.z+=tuck*(.050*az+.223*ax*side)
        v.y-=.033*tuck*smooth(v.y-P.y,0,.092)
      }
-     if(!window&&part===6)v.z-=.029*seatShape.value.w*smooth(z,-.241,-.145)*smooth(x,1.673,1.744)
+     if(!window&&part===6)v.z-=.012*seatShape.value.w*smooth(z,-.241,-.145)*smooth(x,1.673,1.744)
      if(window&&part&&part!==6&&seated.value>0){
        const L=kneeL.value,R=kneeR.value,P=pelvis.value
        const dx=L.x+R.x-2*P.x,dz=L.z+R.z-2*P.z

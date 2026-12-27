@@ -88,7 +88,8 @@ test('床垫、枕头是软的：坐下去陷进去再颠一下，头慢慢枕�
     }
     return ()=>v.fromBufferAttribute(p,best).applyMatrix4(m.matrixWorld).y
   }
-  const spots={床沿:probe('FittedSheet',1.50,z+.49),枕头:probe('PillowFace',x,z-.01)},free=Object.fromEntries(Object.entries(spots).map(([k,y])=>[k,y()]))
+  // 头陷得最深的是后脑勺底下，在枕头中间偏床头一点。
+  const spots={床沿:probe('FittedSheet',1.50,z+.49),枕头:probe('PillowFace',x-.04,z-.11)},free=Object.fromEntries(Object.entries(spots).map(([k,y])=>[k,y()]))
   const deep={床沿:[],枕头:[]},apart={}
   for(let i=0;i<=(leave+12)*hz;i++){
     const {time,state}=her.step()

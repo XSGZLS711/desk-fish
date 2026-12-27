@@ -4,6 +4,8 @@ import {quiltCols,quiltFor} from '../studio/quilt.mjs'
 import {outline,touch} from '@desk/hands/touch.mjs'
 // 手宽不到这么多格，竖着每格两厘米出头。指尖伸过翻边，搭到后面的被面上，再多看这几格。
 const SPAN=5,PAST=[9,10,11,12,13]
+// 指尖有这么多成在被面上，才算整只手搭着。再少就是被边正从手指底下抽走，按几成收着调，不然最后那一下手会一沉。
+const FULL=.4
 /** near 是手搭在竖着第几成。 */
 export function restOnFold(rig,s,amount,near,adjust){
  if(!amount)return
@@ -25,13 +27,13 @@ export function restOnFold(rig,s,amount,near,adjust){
      tips[n++].copy(p)
      x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);z0=Math.min(z0,p.z);z1=Math.max(z1,p.z)
    })
-   const under=(A,B,C)=>{
+   const over=new Uint8Array(n),under=(A,B,C)=>{
      if(Math.max(A.x,B.x,C.x)<x0||Math.min(A.x,B.x,C.x)>x1||Math.max(A.z,B.z,C.z)<z0||Math.min(A.z,B.z,C.z)>z1)return
      const bx=B.x-A.x,bz=B.z-A.z,cx=C.x-A.x,cz=C.z-A.z,det=bx*cz-bz*cx
      if(Math.abs(det)<1e-10)return
      for(let i=0;i<n;i++){
        const p=tips[i],x=p.x-A.x,z=p.z-A.z,b=(x*cz-z*cx)/det,c=(z*bx-x*bz)/det
-       if(b>=0&&c>=0&&b+c<=1)gap=Math.min(gap,p.y-A.y-b*(B.y-A.y)-c*(C.y-A.y))
+       if(b>=0&&c>=0&&b+c<=1){over[i]=1;gap=Math.min(gap,p.y-A.y-b*(B.y-A.y)-c*(C.y-A.y))}
      }
    }
    for(let j=0;j<rows.length-1;j++)for(let i=0;i<rows[j].length-1;i++){
@@ -39,7 +41,7 @@ export function restOnFold(rig,s,amount,near,adjust){
      under(a[i],a[i+1],b[i]);under(b[i+1],a[i+1],b[i])
    }
    if(!Number.isFinite(gap))return
-   const correction=amount*Math.max(-.012,Math.min(.012,.0022-gap))
+   const share=Math.min(1,over.reduce((sum,x)=>sum+x,0)/(FULL*n)),correction=amount*share*Math.max(-.012,Math.min(.012,.0022-gap))
    if(Math.abs(correction)<.00015)break
    adjust(correction)
  }

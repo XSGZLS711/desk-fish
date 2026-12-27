@@ -11,7 +11,7 @@ import {relief} from './relief.mjs'
 const {createMotion}=await import('../motion/index.mjs')
 const {createSocial}=await import('@desk/room3d/social.mjs')
 const {dressBed}=await import('../motion/studio/linens.mjs'),{upholstery}=await import('../motion/upholstery.mjs')
-const {part,staticSet}=await import('../art/studio/index.mjs')
+const {part,staticSet}=await import('../art/studio/index.mjs'),{topAt}=await import('../motion/studio/pillow.mjs')
 const {bedVisit}=await import('../motion/life/bed.mjs'),{whole}=await import('../motion/life/rest.mjs')
 const {SETTLE,firstTime,passes,turns}=await import('../motion/life/asleep.mjs')
 const {headAt,lasts}=await import('../portrait/hair/lying.mjs'),{reels}=await import('../portrait/hair/lying/reels.mjs')
@@ -204,9 +204,9 @@ for(const [name,{start,seconds,clock=frames(0,seconds),input,furniture,settled,l
       })
       worn=max(worn,cut/seen)
       if(bed&&calm) {
-        // 从上往下看，头发铺着的地方有几成是头发在上面。
-        const over=relief([hair],above,areas.bed),x0=areas.bed[0],z0=areas.bed[1];let on=0,all=0
-        for(let x=x0;x<areas.bed[2];x+=.01)for(let z=z0;z<areas.bed[3];z+=.01){const h=over(p.set(x,0,z)),s=bed(p);if(h<=0||s<=0)continue;all++;if(h>s)on++}
+        // 从上往下看，头发铺着的地方有几成是头发在上面。头把枕头压出一个坑，压在头底下的那一片从上面看不见，不算。
+        const over=relief([hair],above,areas.bed),her=relief(named(actor.root,/^(\d\d__|颈部|头皮|发辫)/),above,areas.bed),x0=areas.bed[0],z0=areas.bed[1];let on=0,all=0
+        for(let x=x0;x<areas.bed[2];x+=.01)for(let z=z0;z<areas.bed[3];z+=.01){const h=over(p.set(x,0,z)),s=bed(p);if(h<=0||s<=0||h<=s&&her(p)>s)continue;all++;if(h>s)on++}
         least=min(least,on/all)
       }
     }
@@ -220,7 +220,7 @@ for(const [name,{start,seconds,clock=frames(0,seconds),input,furniture,settled,l
   assert.ok(pierced<.01,'头发从手臂里穿过')
   assert.ok(worn<.005,'坐稳以后头发切进了衣服、手臂或者脖子')
   assert.ok(lifted<.005,'头顶的头发离开了头')
-  assert.ok(least>.8,'躺稳以后头发陷进了枕头和床单')
+  assert.ok(least>.9,'躺稳以后头发陷进了枕头和床单')
   assert.ok(fallen<.01,'躺着时头发拖到床沿外面')
   for(const [what,[depth]] of Object.entries(deep))assert.ok(depth<limits.find(([name])=>name.test(what))[1],what)
 })
@@ -245,19 +245,20 @@ for(const [name,{seconds,clock=frames(0,seconds),input}] of Object.entries({上�
   for(const [reel,d] of Object.entries(far))assert.ok(d<.004,reel+' 要重算')
 })
 
-// 她的脑袋是空的，头发里面垫着一层深色的头皮，见 portrait/scalp.mjs。头发拢到脖子后面、人往后靠时会贴紧，头皮不能从后脑勺顶出来。头枕着的那几秒底下有枕头挡着，不查。
+// 她的脑袋是空的，头发里面垫着一层深色的头皮，见 portrait/scalp.mjs。头发拢到脖子后面、人往后靠时会贴紧，头皮不能从后脑勺顶出来。头枕着的那几秒底下有枕头挡着，不查。刚抬起来时后脑勺还在枕头的坑里，低过枕面的那几点也不查。
 test('拢头发、往后靠、坐起来时后脑勺不露头皮',async()=>{
   const {actor,hair,bones}=await enter(layout.spots.bed),scalp=actor.root.getObjectByName('头皮'),toHead=new T.Matrix4(),p=V()
   // 从头里面往外看：朝哪个方向，多远。方向从正后方量起。
   const view=q=>{const {x,y,z}=q.applyMatrix4(toHead).sub(V(0,1.05,-.32)),r=hypot(x,y,z);return q.set(atan2(x,-z),atan2(y,hypot(x,z)),r)}
   let least=Infinity,when
   for(const [i,time] of frames(0,upAgain.seconds).entries()){
-    actor.update({time,...upAgain.input(time)})
+    const {pillow}=actor.update({time,...upAgain.input(time)})
     if(i%18||time<3||time>11.8&&time<wake+3.1)continue
     toHead.copy(bones[0].matrixWorld).invert()
     const under=relief([hair],view,[-1.55,-1,1.55,1.2])
     for(let k=0;k<scalp.geometry.attributes.position.count;k++){
-      const room=under(scalp.getVertexPosition(k,p).applyMatrix4(scalp.matrixWorld))
+      if(scalp.getVertexPosition(k,p).applyMatrix4(scalp.matrixWorld).y<topAt(pillow.top,p.x,p.z)+.004)continue
+      const room=under(p)
       // 这个方向上没有长发的不算。
       if(room&&room>-5&&room<least)[least,when]=[room,time]
     }
