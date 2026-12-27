@@ -20,6 +20,10 @@ export const [inner,outer]=[.06,.95].map(share=>Float32Array.from(nodes,([a,y],k
   const near=all.filter(([p,q])=>abs(p-a)<9&&abs(q-y)<.16).map(q=>q[2]).sort((x,y)=>x-y)
   return near.length>5?near[near.length*share|0]:middle[k]+(share<.5?-.1:.1)
 }))
+/** 垂在脑后时，离脖子多远以内的跟着头。 */
+export const lining=middle.map(r=>max(.36,r-.6))
+/** 脖子后面有几绺比 lining 还靠里，最靠里的离脖子多远。 */
+export const closest=Float32Array.from(nodes,([a,y],k)=>min(lining[k],...all.filter(([p,q])=>abs(p-a)<2*GRID.step&&abs(q-y)<GRID.drop).map(q=>q[2])))
 /** 方位 a（弧度）、高 y 那一处，从里往外数到 share 那一层离脖子多远（米）。铺在枕头上时照这个分先后。 */
 export function layer(share){
   const some=all.filter(([,y],i)=>i%4===0&&y<1.1).sort((a,b)=>a[2]-b[2]),A=25,Y=20

@@ -2,7 +2,7 @@
 import {bearing,count,level,spot} from '../cage.mjs'
 import {held,roll} from './bundle.mjs'
 import {NA,NY,createCloak,measure,n,standing} from './cloak.mjs'
-import {inner,middle,outer} from './layers.mjs'
+import {closest,inner,lining,middle,outer} from './layers.mjs'
 import {rooted,spread} from './spread.mjs'
 import {apply,inverse,lerp,mul,rotate,smooth,turnOf,undo} from './turns.mjs'
 const {parts,scale}=await import('../../obstacles.mjs')
@@ -138,8 +138,11 @@ export function dress(scene,lain){
     was.set(x);cloak.v.fill(0);q.set(measure(x).Q)
     pin()
   }
-  /** 此刻的样子存成一格：每个结点在哪，往里、往外走一格往哪去。grip 是两手拢着几成。old 是坐着时的那一格，掺 join 成。 */
-  function record({grip=0,old,join=0}={}){
+  /**
+   * 此刻的样子存成一格：每个结点在哪，往里、往外走一格往哪去。grip 是两手拢着几成。old 是坐着时的那一格，掺 join 成。
+   * snug 是几成照最靠里的那几绺跟着头。躺着时中间一层搭到枕头外面去了，还照 lining 算，更靠里的几绺就弯过头，从脖子后面穿到下巴前面。
+   */
+  function record({grip=0,old,join=0,snug=1}={}){
     const {M,g,bed}=s,[at,out]=grip?roll(x,outward(),grip,bed):[x,outward()],f=new Float32Array(9*count)
     each.forEach(({i,j,k,y},a)=>{
       const p=[at[3*a],at[3*a+1],at[3*a+2]],o=[out[3*a],out[3*a+1],out[3*a+2]],r=middle[k]
@@ -147,7 +150,7 @@ export function dress(scene,lain){
       // 坐着时的样子不管枕头，混完了再托到枕头和床面上面。
       if(join>0&&join<1&&p[0]>1.5){const low=bed(p[0],p[2])+clear[a]*.8;if(p[1]<low)p[1]+=(low-p[1])*(1-smooth(join,.7,1))}
       // 脖子那一段，里层一直跟着头。
-      const deep=max(.36,r-.6),q0=apply(M,...(grip?held(i,j,deep,grip):spot(i,j,deep))),low=bed(q0[0],q0[2])+.012
+      const deep=lining[k]+(closest[k]-lining[k])*snug,q0=apply(M,...(grip?held(i,j,deep,grip):spot(i,j,deep))),low=bed(q0[0],q0[2])+.012
       if(q0[1]<low&&y<1.1)q0[1]+=(low-q0[1])*g*smooth(y,1.1,.8)
       const inn=[0,1,2].map(e=>(p[e]-q0[e])/(r-deep)),h=smooth(y,-.15,.35)
       // 碰着床、枕头的那一面压扁，不陷进去。

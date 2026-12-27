@@ -228,8 +228,13 @@ for(const [name,{start,seconds,clock=frames(0,seconds),input,furniture,settled,l
 // 躺稳以后两秒叫她起来，存着的头发里起床那一趟也是这么算的。
 const wake=.5+whole(bedVisit)+2,upAgain={seconds:26,input:sit('bed',wake)}
 // 躺着的头发是照她的动作离线算好的。走到床边、躺下、翻身、起来的动作改了，要照 portrait/hair/lying/build/README.md 重算，不然头发跟不上她的头。
-for(const [name,{seconds,clock=frames(0,seconds),input}] of Object.entries({上床又起来:upAgain,睡着翻身:scenes.睡着翻身,看平板:{...scenes.躺着看平板,seconds:16}}))test(name+'时存着的头发是照现在这套动作算的',async()=>{
-  const {actor,hair,bones}=await enter(layout.spots.bed),now=new T.Matrix4(),far={}
+// 贴着脖子的几绺也要一起看：离得最近，弯过了头就会穿过脖子，从下巴旁边戳出来。
+for(const [name,{seconds,clock=frames(0,seconds),input}] of Object.entries({上床又起来:upAgain,睡着翻身:scenes.睡着翻身,看平板:{...scenes.躺着看平板,seconds:16}}))test(name+'时存着的头发是照现在这套动作算的，也不从脸和脖子前面穿出来',async()=>{
+  const {actor,hair,bones}=await enter(layout.spots.bed),now=new T.Matrix4(),far={},skin=named(actor.root,/^09__|脸颊|颈部/),p=V()
+  // 从头中间往外看：左右、上下各偏多少，多远。只看脸的下半边、下巴和脖子，左右各四十八度，再往两边有鬓角盖着。脑后的不看，不然正后方那条接缝两边会连到前面来。
+  const toHead=new T.Matrix4(),middle=V(0,.8,.35),area=[-.84,-.9,.84,.2]
+  const view=q=>{const {x,y,z}=q.applyMatrix4(toHead).sub(middle),turn=atan2(x,z);return q.set(turn,atan2(y,hypot(x,z)),abs(turn)<2?hypot(x,y,z):-9)}
+  let covered=0,when=0
   for(const [i,time] of clock.entries()){
     const at=input(time),{cover}=actor.update({time,...at}),{until,variant}=at.gesture
     if(i%4||!cover)continue
@@ -239,10 +244,22 @@ for(const [name,{seconds,clock=frames(0,seconds),input}] of Object.entries({上�
     const then=headAt(reel,t)
     // 头顶、下巴底下、右耳外面，三处都要对得上。
     far[reel]=max(far[reel]??0,...[V(0,3,.3),V(0,1.2,-.3),V(-1.4,1.8,.3)].map(p=>p.clone().applyMatrix4(then).distanceTo(p.applyMatrix4(now))))
+    if(i%28)continue
+    toHead.copy(now).invert()
+    const over=relief([hair],view,area)
+    let on=0,all=0
+    for(const mesh of skin)for(let k=0;k<mesh.geometry.attributes.position.count;k++){
+      mesh.getVertexPosition(k,p).applyMatrix4(mesh.matrixWorld);const deep=over(p)
+      if(p.x<area[0]||p.x>area[2]||p.y<area[1]||p.y>area[3])continue
+      // 十厘米以外的是搭在身前、床上的，不算。
+      all++;if(deep>.02&&deep<.5)on++
+    }
+    if(on/all>covered){covered=on/all;when=time}
   }
-  console.log(name,Object.entries(far).map(([reel,d])=>reel+' 差 '+(d*1000).toFixed(2)+' mm').join('，'))
+  console.log(name,Object.entries(far).map(([reel,d])=>reel+' 差 '+(d*1000).toFixed(2)+' mm').join('，'),'脸和脖子前面被长发挡住的 ‰',(covered*1000).toFixed(1),'在 '+when.toFixed(1)+' 秒')
   assert.ok(Object.keys(far).length)
   for(const [reel,d] of Object.entries(far))assert.ok(d<.004,reel+' 要重算')
+  assert.equal(covered,0,'长发从脸或者脖子前面穿了出来')
 })
 
 // 她的脑袋是空的，头发里面垫着一层深色的头皮，见 portrait/scalp.mjs。头发拢到脖子后面、人往后靠时会贴紧，头皮不能从后脑勺顶出来。头枕着的那几秒底下有枕头挡着，不查。刚抬起来时后脑勺还在枕头的坑里，低过枕面的那几点也不查。

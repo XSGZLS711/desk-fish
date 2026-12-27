@@ -92,7 +92,8 @@ async function leave(){
     s.limbs=[...(near>.01&&up<.99?[{a:[1.893,.345,.134],b:scene.nape(t),r:.12,k:.5*near*(1-up)}]:[]),...limbs(scene,t,up,up,up*(1-smooth(t,8.4,9.05)))]
     const pull=60+(HOLD.pull-60)*up
     s.advance(scene.head(t),{target:up?loosely(scene,t):null,toward:up*HOLD.toward,pull,drag:5+(HOLD.drag-5)*up,most:1.5+(HOLD.most-1.5)*up})
-    if(k%2===0)frames.push(s.record())
+    // 头一离开枕头，里层就松开，还多松一点，把后脑勺靠下盖住，不然露出头皮。
+    if(k%2===0)frames.push(s.record({snug:1-1.2*smooth(t,2.8,3.1)}))
   }
   return {from:0,frames:calm(frames)}
 }
