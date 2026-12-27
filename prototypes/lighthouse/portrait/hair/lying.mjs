@@ -36,19 +36,15 @@ export function headAt(name,t){
 // 接在骨头带好以后，和弹簧骨摆的样子按 caged 混。
 const bent=/* glsl */`
   #include <skinning_vertex>
-  #ifdef HAIR_SHADED
-    laid=vec4(0.);
-  #endif
   if(caged>0.){
-    vec3 q,m,away,stood=(modelMatrix*vec4(transformed,1.)).xyz;
-    inCage(position,normal,q,m,away);
+    vec3 q,m,stood=(modelMatrix*vec4(transformed,1.)).xyz;
+    inCage(position,normal,q,m);
     transformed=(bindMatrixInverse*vec4(mix(stood,q,caged),1.)).xyz;
     #ifdef HAIR_SHADED
       vNormal=normalize(mat3(viewMatrix)*mix(normalize(mat3(modelMatrix)*objectNormal),m,caged));
       #ifdef FLIP_SIDED
         vNormal=-vNormal;
       #endif
-      laid=vec4(away,caged);
     #endif
   }
 `
@@ -60,13 +56,11 @@ export function lying(rig,long,bow){
   const picture=new Float32Array(4*3*count),cage=new T.DataTexture(picture,3*across,down,T.RGBAFormat,T.FloatType),home=new T.Matrix4()
   const caged={value:0},uniforms={cage:{value:cage},cageHome:{value:home},caged}
   for(const material of [long,bow].flatMap(mesh=>[mesh.material,mesh.customDepthMaterial])){
-    const before=material.onBeforeCompile,carried='#ifdef HAIR_SHADED\nvarying vec4 laid;\n#endif\n'
-    material.defines={...material.defines,HAIR_LAID:''}
+    const before=material.onBeforeCompile
     material.onBeforeCompile=function(shader,renderer){
       before.call(this,shader,renderer)
       Object.assign(shader.uniforms,uniforms)
-      shader.vertexShader=glsl+carried+shader.vertexShader.replace('#include <skinning_vertex>',bent)
-      shader.fragmentShader=carried+shader.fragmentShader
+      shader.vertexShader=glsl+shader.vertexShader.replace('#include <skinning_vertex>',bent)
     }
   }
   // 离线量有没有穿过去时用的，和着色器里算法一样。

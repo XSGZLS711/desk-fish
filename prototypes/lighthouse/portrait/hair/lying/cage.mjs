@@ -49,8 +49,8 @@ export const glsl=/* glsl */`
     b=vec4(g*g*g,3.*f3-6.*f2+4.,-3.*f3+3.*f2+3.*f+1.,f3)/6.;
     d=vec4(-g*g,3.*f2-4.*f,-3.*f2+2.*f+1.,f2)*.5;
   }
-  // p、n 是站着时的位置和法线。q 是弯过以后在屋里哪，m 是法线，away 是从脖子往外的方向如今朝哪。
-  void inCage(vec3 p,vec3 n,out vec3 q,out vec3 m,out vec3 away){
+  // p、n 是站着时的位置和法线。q 是弯过以后在屋里哪，m 是法线。
+  void inCage(vec3 p,vec3 n,out vec3 q,out vec3 m){
     vec2 o=vec2(p.x,${f(axis)}-p.z);
     float r=max(.02,length(o)),u=(atan(o.x,o.y)*${f(1/rad)}+${f(turn)})/${f(step)},v=(${f(top)}-p.y)/${f(drop)};
     vec2 k=clamp(floor(vec2(u,v)),vec2(0.),vec2(${f(across-2)},${f(down-2)})),f=clamp(vec2(u,v)-k,0.,1.);
@@ -75,6 +75,5 @@ export const glsl=/* glsl */`
     vec3 da=turned*a+Au.xyz*s.x+Av.xyz*s.y+(s.z-Au.w*s.x-Av.w*s.y)*B+(r-A.w)*(Bu*s.x+Bv*s.y);
     vec3 db=turned*b+Au.xyz*t.x+Av.xyz*t.y+(t.z-Au.w*t.x-Av.w*t.y)*B+(r-A.w)*(Bu*t.x+Bv*t.y);
     m=normalize(cross(da,db));
-    away=normalize(turned*out1+B);
   }
 `

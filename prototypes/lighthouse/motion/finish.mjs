@@ -1,6 +1,8 @@
-// 上色之前先备好要用的量：每一点在模型上、在屋里的位置，布上的褶子和针脚，发束朝外的方向。颜色和明暗由 living-light.mjs 照屋里的光定。
+// 上色之前先备好要用的量：每一点在模型上、在屋里的位置，布上的褶子和针脚，头发哪里鼓哪里是缝。颜色和明暗由 living-light.mjs 照屋里的光定。
 import * as T from 'three'
 import {weave,pleatedNormal} from '../portrait/satin.mjs'
+import {comb,WHORL} from '../portrait/gloss.mjs'
+import {carve} from '../portrait/relief.mjs'
 
 // 缎面按裁片编号画褶子，23 是胸前的领结。脑后那只借它的画法，用小数区分开。
 const backBow=23.2
@@ -11,17 +13,10 @@ const carried={
     // 脑后的蝴蝶结是胸前那只放大、转到背后做的，褶子按胸前那只的位置画。
     if(abs(cutID-${backBow})<.05)seamLocal=vec3(-position.x,position.y-1.478,-1.328-position.z)/2.05+vec3(0.,.03,.92);`],
   neck:['varying float collarHeight;','collarHeight=uv.y;'],
+  hair:['varying float inCleft;','inCleft=cleft;'],
 }
-// 一绺一绺的鼓和沟，看它是不是朝着外面。头顶那团的中心和垂发的中心各随对应的骨头走。
-const outward=`
-  float crown=smoothstep(.30,1.24,seamLocal.y);
-  vec3 outward=roomPoint-mix(nape,headCenter,crown);
-  outward.y*=mix(.34,1.,crown);
-  outward*=inversesqrt(.003+dot(outward,outward));
-  // 头发照格子弯时朝外的方向跟着弯，见 portrait/hair/lying.mjs。
-  #ifdef HAIR_LAID
-    outward=normalize(mix(outward,laid.xyz,laid.w));
-  #endif`
+// 每个顶点上另外记着的数，这里读进来。
+const noted={woven:'tailoringPiece',hair:'cleft'}
 // 脸不按一粒一粒的面受光，换成一个光滑的蛋形，眼皮的褶、眼角的小碎片就不会脏。两侧往里收一点，藏在鬓发底下。
 const egg=`
   #include <morphnormal_vertex>
@@ -33,7 +28,7 @@ const tuck=`
 function finish(material,kind,uniforms) {
   const draw=material.onBeforeCompile,[declared='',given='']=carried[kind]??[]
   material.customProgramCacheKey=()=>'studio-'+kind
-  // 她的颜色在这里就定了，不再过房间的色调曲线，见 optics.mjs。
+  // 她的颜色在 living-light.mjs 里就定了，不再过房间的色调曲线，见 optics.mjs。
   material.toneMapped=false
   // 平涂的那几样用不着这些。
   if(!material.isMeshStandardMaterial)return
@@ -41,26 +36,26 @@ function finish(material,kind,uniforms) {
   material.onBeforeCompile=(shader,renderer)=>{
     draw(shader,renderer)
     Object.assign(shader.uniforms,uniforms)
-    shader.vertexShader=varyings+(kind==='woven'?'attribute float tailoringPiece;\n':'')+shader.vertexShader
+    shader.vertexShader=varyings+(noted[kind]?`attribute float ${noted[kind]};\n`:'')+shader.vertexShader
       .replace('#include <project_vertex>',`
         roomPoint=(modelMatrix*vec4(transformed,1.)).xyz;
         seamLocal=position;
         ${given}
         #include <project_vertex>`)
     if(kind==='face')shader.vertexShader=shader.vertexShader.replace('#include <morphnormal_vertex>',egg).replace('#include <skinning_vertex>',tuck)
-    shader.fragmentShader=varyings+(kind==='hair'?'uniform vec3 headCenter,nape,herLeft;\n':'')+shader.fragmentShader
+    if(kind==='hair')shader.fragmentShader='uniform vec3 headCenter,nape,herLeft;\n'+comb(shader.fragmentShader)
+    shader.fragmentShader=varyings+shader.fragmentShader
       .replace('#include <color_fragment>','#include <color_fragment>\n'+(kind==='woven'?weave:''))
       .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+(kind==='woven'?pleatedNormal:''))
       .replace('#include <opaque_fragment>',`
         vec3 roomNormal=inverseTransformDirection(normal,viewMatrix);
-        ${kind==='hair'?outward:''}
         #include <opaque_fragment>`)
   }
 }
 // 模型自己的材质名字的头两个字，对应哪一样。
 const kinds={暖瓷:'skin',鳍耳:'fin',夜蓝:'hair',缎面:'woven',蕾丝:'woven',漆皮:'shoe'}
 export function shadeActor(rig) {
-  const uniforms={headCenter:{value:new T.Vector3()},nape:{value:new T.Vector3()},herLeft:{value:new T.Vector3()}}
+  const uniforms={headCenter:{value:new T.Vector3()},nape:{value:new T.Vector3()},herLeft:{value:new T.Vector3()},whorl:{value:new T.Vector3()}}
   const seen=new Map()
   let ribbon
   rig.root.traverse(mesh=>{
@@ -81,6 +76,7 @@ export function shadeActor(rig) {
       const sheet=new Float32Array(mesh.geometry.attributes.position.count).fill(index)
       mesh.geometry.setAttribute('tailoringPiece',new T.BufferAttribute(sheet,1))
     }
+    if(kind==='hair')carve(mesh.geometry)
     if(!seen.has(m)){
       let own=m
       // 脸原来是平涂的，换成受光的材质，画法照旧。
@@ -90,6 +86,8 @@ export function shadeActor(rig) {
       }
       if(kind==='skin')own.emissive.setHex(0)
       if(kind==='woven')own.roughness=.84
+      // 鳍耳和皮鞋是滑的，灯在上面照得出光点。
+      if(kind==='fin'||kind==='shoe')Object.assign(own,{roughness:.26,specularIntensity:1})
       finish(own,kind,uniforms)
       seen.set(m,own)
     }
@@ -98,6 +96,7 @@ export function shadeActor(rig) {
   })
   return ()=>{
     uniforms.headCenter.value.set(0,1.04,0).applyMatrix4(rig.bones.Head.matrixWorld)
+    uniforms.whorl.value.fromArray(WHORL).applyMatrix4(rig.bones.Head.matrixWorld)
     uniforms.nape.value.setFromMatrixPosition(rig.bones.Hair.matrixWorld)
     uniforms.herLeft.value.setFromMatrixColumn(rig.root.matrixWorld,0).normalize()
   }

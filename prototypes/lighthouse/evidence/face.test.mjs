@@ -11,7 +11,7 @@ const {createSocial}=await import('@desk/room3d/social.mjs')
 const {aside}=await import('@desk/desktop3d/gaze.mjs')
 const {fitFace}=await import('../portrait/face.mjs')
 const {abs,cos,hypot,max,min,sin}=Math,hz=60
-const pick=(root,pattern)=>{let found;root.traverse(o=>{if(o.isSkinnedMesh&&!o.userData.outline&&pattern.test(o.name))found=o});return found}
+const pick=(root,pattern)=>{let found;root.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))found=o});return found}
 
 // 网格上的洞：只有一个三角挨着的边首尾相连，围成一圈。返回每一圈的中心和大小，单位和模型一样。
 function holes({attributes:{position:p},index:{array:I}}) {

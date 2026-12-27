@@ -70,7 +70,7 @@
 
 ## 表情
 
-- **和桌面挂件是同一张脸**。眼睛、眉毛、嘴、描边和肤色都是同一套画法，凑近了看也一样。
+- **和桌面挂件是同一张脸**。眼睛、眉毛、嘴和肤色都是同一套画法，凑近了看也一样。桌面上描了一圈边，衬着什么壁纸都看得清；屋里不描，她照着屋里的光有明有暗。
 - **做每件事都有自己的一张脸**。招手时先挑一下眉认出你，再笑弯了眼，有时朝你眨一只眼。摸小鲸时舒服得眯起来，嘴抿成小猫那样。灯一亮先晃了眼，睁开才高兴。写译稿时压着眉头，卡住了就歪着嘴想词，递稿时看着你笑。手机上收到回复，先一愣，马上笑开。被叫醒时先睁一只眼看看，另一只舍不得睁开。
 - **戳她**，她先一惊，瞪你一眼，又笑起来。
 - **没事做的时候**，眉毛和嘴角隔几秒自己动一下，眼珠隔一两秒轻轻跳一下。站久了会听听动静、想点什么，每一轮不一样。
@@ -137,7 +137,11 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 - **走路和小跑**分四处。落脚点、步长和身子起伏在 [walk.mjs](../prototypes/lighthouse/motion/walk.mjs)，脚跟先着地再滚到前掌在 [stride.mjs](../prototypes/lighthouse/motion/stride.mjs)，手臂在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)，胯、肩和裙摆在 [index.mjs](../prototypes/lighthouse/motion/index.mjs)。捧着平板走用 `amble`，步子小，身子放稳。手臂摆动的节奏在 [gait.mjs](../prototypes/lighthouse/motion/gait.mjs)，取自 Quaternius 的 [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)（CC0），她的短臂和大裙摆另定了平均位置。
 - **头发**分两部分。刘海、鬓角和呆毛是人物模型自带的，和桌面挂件一样，两侧贴腮的鬓角随头晃在 [temples.mjs](../prototypes/lighthouse/portrait/temples.mjs)。披在背后和身侧的长发也是挂件那一头，接上了会摆的骨头，脑后多两条细辫和一只蝴蝶结，单独放在 `hair.glb`，代码在 [portrait/hair/](../prototypes/lighthouse/portrait/hair/index.mjs)。软硬、轻重和走动时的风是 [springs.mjs](../prototypes/lighthouse/portrait/hair/springs.mjs) 开头的几行数，由开源的 [three-vrm](https://github.com/pixiv/three-vrm) 弹簧骨（MIT）推动。发型在挂件的 [hair.mjs](../apps/widget/desktop3d/hair.mjs) 里改，改完用[做头发的脚本](../prototypes/lighthouse/portrait/hair/build/README.md)重做一遍模型，两边才还是同一头。
 - **头皮**在 [scalp.mjs](../prototypes/lighthouse/portrait/scalp.mjs)。她的脑袋是空壳，躺下时鬓角拨到耳后，从太阳穴的缝里会看穿到窗外，所以贴着里面垫了一层最暗的发色。两眼背后的那一片画成皮肤，不然眯眼时眼角的细缝里会露出一个黑点。耳朵往下的后半边到 `FLOOR` 就收平，因为头发拢起来、往后靠时会一直贴到脖子上，再往下垫就会从后脑勺顶出来。改了头发或脸的网格，从右后方看一眼那条缝，从背后看一眼拢头发，再凑近看一眼眯眼。
-- **颜色和描边**跟桌面挂件用同一套颜料，在 [paint.mjs](../apps/widget/desktop3d/paint.mjs)，改了两边都变。头发容易发灰：头顶的红和绿要压得低，反光周围的那层雾要薄，垂在身后的里层要比前面的发束深。改发色时和原画并排看，别只看数。屋里的光只定明暗，照到多少就在那几档颜色里走到哪一档，黄昏、夜里、雨天再薄薄染一点天光，在 [living-light.mjs](../prototypes/lighthouse/living-light.mjs)。她身上的颜色画好就不再改：[optics.mjs](../prototypes/lighthouse/optics.mjs) 给家具调明暗的那条曲线会把她的皮肤压黄、裙子压紫，所以画她的材质在透明度里写一个记号，后期认出来就绕开。往她身上加新东西，要在 [finish.mjs](../prototypes/lighthouse/motion/finish.mjs) 里给它归一类，不归类的按扣子、珠子画。描边在 [outline.mjs](../prototypes/lighthouse/portrait/outline.mjs)，借她自己的材质画背面，坐下、靠着时衣服和头发怎么让，线就怎么让。
+- **颜色**跟桌面挂件用同一套颜料，在 [paint.mjs](../apps/widget/desktop3d/paint.mjs)，改了两边都变。头发容易发灰：头顶的红和绿要压得低，垂在身后的里层要比前面的发束深。改发色时和原画并排看，别只看数。她身上的颜色画好就不再过房间的色调曲线：[optics.mjs](../prototypes/lighthouse/optics.mjs) 给家具调明暗的那条曲线会把她的皮肤压黄、裙子压紫，所以画她的材质在透明度里写一个记号，后期认出来就绕开。往她身上加新东西，要在 [finish.mjs](../prototypes/lighthouse/motion/finish.mjs) 里给它归一类，不归类的按扣子、珠子画。
+- **她身上的光**在 [living-light.mjs](../prototypes/lighthouse/living-light.mjs)，明暗和冷暖都听屋里的灯和天色，照不到的地方就暗下去。她和家具才像在同一个屋子里，所以不描边，也不画固定的亮点。布和裙子往灯的颜色上偏四成，皮肤只偏一成多，不然傍晚发黄、夜里发灰。脸和手脚照不到光时也留四成多的亮，不会黑成一团。
+- **头发上的反光**在 [gloss.mjs](../prototypes/lighthouse/portrait/gloss.mjs)。每盏灯照过来都算一遍，所以她一转头、灯一开关、天一黑，亮的地方就跟着换。做法是游戏里画头发常用的那一套（[Scheuermann，ATI，2004](https://web.engr.oregonstate.edu/~mjb/cs557/Projects/Papers/HairRendering.pdf)）：反光横在发丝上，表面一层窄而亮，透进去的一层宽、带着发色。发丝的走向从后脑勺的发旋往外算，躺着、甩起来都对，不用重做模型。亮带多宽在 `strandLight`，一丝一丝错开多少在 `strandAt`，多亮、什么颜色在 living-light.mjs 的 `hair`。改了以后转一圈看看：亮处要一直留在有灯的那一侧，不能连成一条横着的塑料亮带，垂下来的也不能像缎带，站远了不能一粒一粒地闪。
+- **一绺一绺的立体感**在 [relief.mjs](../prototypes/lighthouse/portrait/relief.mjs)。进房间时从网格上量出哪里鼓、哪里是缝，鼓的地方亮，缝里深，不用在模型上画。换了发型会自己重新量。凑近了看到一道道生硬的暗印，多半是那里的顶点挤成一堆，把 `CLOSE` 放大一点。
+- **鳍耳和皮鞋**是滑的，光点是灯照出来的，不是画的。滑多少在 [finish.mjs](../prototypes/lighthouse/motion/finish.mjs)。
 - **站着、走着时头发碰到身子和家具**：她的身子、画桌、床、坐垫和墙在 [obstacles.mjs](../prototypes/lighthouse/portrait/hair/obstacles.mjs)，家具的位置多半是写在里面的数，挪了要一起改。画桌的桌沿是弯的，按每一列头发正对着的那一段算。新加的东西要挂在她身上，有一样没处挂，弹簧骨就不再刷新，整组都留在原地。碰到床、坐垫这些能搁住头发的，整列怎么一起让开在 [drape.mjs](../prototypes/lighthouse/portrait/hair/drape.mjs)。
 - **坐在飘窗上时**头发还是那一副，靠垫、窗子和坐垫怎么让在 [nook.mjs](../prototypes/lighthouse/portrait/hair/nook.mjs)。整头连同发辫、蝴蝶结当一块来挪，挪多少只看在哪里，不能一绺一绺各让各的，发梢会互相穿过去。同一套算法在着色器和脚本里各有一份，要一起改。靠垫、坐垫的高低存在 `hair.glb` 里，挪了它们要重做一遍模型。
 - **上床、睡着、起床时的头发**还是平时那一副，从她走到床边转过身起就不再由弹簧骨推，照事先算好的样子放，在 [lying.mjs](../prototypes/lighthouse/portrait/hair/lying.mjs)。她先坐着把头发拢到脖子后面，托着往后靠，搭在枕头上沿外面，手的动作在 [cradle.mjs](../prototypes/lighthouse/motion/life/cradle.mjs)。改了发型、脖子高低、床和枕头，或者从走到床边到起床站起来的任何动作，都要[重算一遍](../prototypes/lighthouse/portrait/hair/lying/build/README.md)，云端大约一分钟，忘了测试会报。她躺下时手什么时候松开头发、撑在哪，也写在 `cradle.mjs` 里。

@@ -3,7 +3,68 @@ import {
   BackSide, DepthTexture, DirectionalLight, DoubleSide, HemisphereLight,
   MeshBasicMaterial, PCFShadowMap, Vector3, WebGLRenderTarget,
 } from '../spike3d/vendor/three.module.js'
-import { fin, hair, lineOf, palette, shoe, toSkin } from './paint.mjs'
+import { fin, palette, shoe, toSkin, tress } from './paint.mjs'
+
+// 头发上的笔触和反光。桌面上的灯不动，照立绘画上去。画室里的由屋里的灯照出来，见 prototypes/lighthouse/portrait/gloss.mjs。
+// 桌面上总是从正面看她，朝着镜头就是朝她前面。
+const hair = /* glsl */ `
+  shadow = max(shadow, insideOf(cloth, normal.z));
+  float x = cloth.x, y = cloth.y;
+  // 前发和后发共用材质，在额前保留柔和的夜蓝色与短笔触，脸颊下方再过渡到侧发。
+  float fringe = smoothstep(.48,.87,cloth.z) * smoothstep(.75,.89,y) * (1. - smoothstep(2.4,2.53,y));
+  float crown = smoothstep(.33,1.05,y);
+  vec3 color = tressDye(cloth, diffuseColor.rgb);
+  float light = .53*tone + .30*smoothstep(-.17,.16,key) + .17*smoothstep(.56,.79,key);
+  vec3 ink = color * mix(vec3(.32,.34,.53), vec3(1.80,1.75,1.70), light);
+  ink += vec3(.002,.003,.010);
+  // 越往发带底下越深。
+  ink *= 1. - vec3(.30,.30,.21) * smoothstep(1.86,2.70,y) * (1. - smoothstep(2.77,3.,y));
+  // 上层发束向发根收拢，发尾用更长的弧线。笔触贴在发束上，随头转动。
+  float u = x*(1. + .41*(y - 1.71)) + .024*y - .083*sin(2.6*y + .7*x);
+  float swept = x*(1. + .54*(y - 1.71)) + .071*y - .073*sin(2.86*y + .73*x) - .047;
+  float flow = mix(x + clamp(x*2.,-1.,1.)*.28*sin(y*2.94 - .045) + .18*cloth.z, swept, crown);
+  flow = mix(flow, mix(x + .19*sin(y*3.06 + .53*x) + .13*cloth.z, u, crown), fringe);
+  float split = .51*sin(19.*flow+.42*y) + .28*sin(34.*flow+1.18*y) + .21*sin(63.*flow+1.41*y);
+  ink *= 1. + split * mix(mix(.127,.115,crown),mix(.107,.098,crown),fringe);
+  float narrow = sin(34.*flow + 2.33*y + .78*sin(13.*flow));
+  ink *= 1. - .073 * smoothstep(.79,1.,narrow) * smoothstep(-.64,.78,sin(7.*flow-4.*y));
+  ink *= mix(.80,1.,smoothstep(.06,.58,abs(normal.z)));
+  ink *= 1. - shadow * vec3(.42,.40,.24);
+  // 脸庞的发梢被肤色映暖，耳下和肩边带少量天光。
+  float temple = smoothstep(.43,1.25,cloth.z) * (1. - smoothstep(.77,1.02,abs(x)));
+  float rim = (1. - smoothstep(.84,1.53,y)) * smoothstep(.39,.78,y) * temple * (1. - fringe);
+  ink = mix(ink, vec3(.184,.113,.243), rim * (.63+.18*split));
+  float sky = smoothstep(.95,1.53,abs(x)) * (1. - smoothstep(.65,1.37,y)) * smoothstep(-.82,.21,y);
+  ink += sky * vec3(.017,.023,.047) * (.8 + .6*split);
+  // 肩旁的细束在转弯处接到浅蓝。
+  float bend = smoothstep(1.27,1.91,abs(x)) * (1. - smoothstep(.0,.56,abs(y+.28)));
+  ink += vec3(.025,.035,.092) * bend * (.74 + .35*split);
+  float lift = smoothstep(1.41,1.8,abs(x)) * smoothstep(-.84,-.43,y) * (1. - smoothstep(-.34,.04,y));
+  ink += vec3(.041,.035,.091) * lift * smoothstep(-.06,.76,2.*normal.x*sign(x) + normal.y);
+  float curl = smoothstep(2.76,3.29,y) * (1. - smoothstep(-.44,.18,x));
+  ink += vec3(.017,.017,.038) * curl * smoothstep(.31,.85,key);
+  // 刘海上那道淡紫色的反光。疏密不同的短簇，沿刘海的弧度留出断口。
+  float v = y - (1.71 + .199*x*x + .032*sin(4.*x) + .08*(cloth.z - 1.16));
+  vec4 sections = (vec4(u) - vec4(-.76,-.14,.42,1.03)) / vec4(.19,.34,.176,.235);
+  float tuft = dot(vec4(.78,.87,.55,.79), 1. - smoothstep(vec4(.32),vec4(1.),abs(sections)));
+  tuft *= .85 + .15*sin(32.*u + 1.12*cos(12.*u));
+  float tip = .5 + .5*cos(79.*u + .9*sin(32.*u));
+  float brush = .013 + tuft * (.059 + .055*tip);
+  float edge = abs(v + .015*sin(27.*u) + .009*sin(64.*u) - .012*tip) - brush*1.35;
+  float aa = max(.009,.5*fwidth(edge));
+  float stroke = (1. - smoothstep(-aa,aa,edge)) * smoothstep(.0,.93,tuft);
+  float bleed = (1. - smoothstep(.04,.195,abs(v))) * (.22 + .72*tuft);
+  float front = smoothstep(.49,.99,cloth.z) * (1. - smoothstep(1.11,1.31,abs(x)));
+  outgoingLight = ink + vec3(.30,.245,.41) * front * (stroke * (.60+.40*tip) + .18*bleed) * (.62 + .38*tone);
+`
+const fins = /* glsl */ `
+  // 小光点来自立绘，也是画上去的。
+  outgoingLight = paintFin(cloth, tone, shadow);
+  vec2 p = vec2(abs(cloth.x)*200.,701. - cloth.y*200.);
+  float dot1 = 1. - smoothstep(3.1,5.6,length(p-vec2(296.,333.)));
+  float dot2 = 1. - smoothstep(1.6,3.4,length(p-vec2(313.,345.)));
+  outgoingLight = mix(outgoingLight, vec3(.76,.86,1.), (.706*dot1 + .55*dot2) * smoothstep(.015,.095,cloth.z));
+`
 
 // 纹路按模型上的位置绘制，缩小后逐渐淡去，避免织纹在运动中闪烁。
 const weave = /* glsl */ `
@@ -89,14 +150,10 @@ const metal = /* glsl */ `
   outgoingLight += vec3(.016,.016,.022) * sky * sky;
   outgoingLight *= 1. - shadow * vec3(.385,.385,.33);
 `
-// 头发、鳍耳和鞋跟灯塔画室里画的是同一份，见 paint.mjs。桌面上总是从正面看她，朝着镜头就是朝她前面。
-const pigments = {
-  hair: 'outgoingLight = paintHair(cloth, diffuseColor.rgb, normal, key, tone, max(shadow, insideOf(cloth, normal.z)));',
-  fins: 'outgoingLight = paintFin(cloth, tone, shadow);',
-  shoes: 'outgoingLight = paintShoe(cloth, tone, shadow);',
-  fabric, plush, navy, skin, metal, base, desktop,
-}
-const brushes = { hair, fins: fin, shoes: shoe, fabric: palette, navy: palette, skin: palette }
+const shoes = 'outgoingLight = paintShoe(cloth, tone, shadow);'
+const pigments = { hair, fabric, plush, navy, skin, fins, shoes, metal, base, desktop }
+// 跟灯塔画室里同一份的颜料，见 paint.mjs。
+const brushes = { hair: tress, fins: fin, shoes: shoe, fabric: palette, navy: palette, skin: palette }
 // 这几样算明暗时已经算进了相接处的遮挡，亮处也自己收过。
 const settled = new Set(['fabric', 'navy', 'skin'])
 function category(material) {
@@ -187,7 +244,11 @@ function trace(root) {
   const parts = []
   root.traverse(mesh => {
     if (!mesh.isSkinnedMesh || !/^\d\d__/.test(mesh.name) || mesh.material.isMeshBasicMaterial) return
-    const { kind, width, color } = lineOf(mesh)
+    // 手指挨在一起时颜色一样，全靠线分开，手臂和手的线比脸上的深一点。
+    const arm = /^3[01]__/.test(mesh.name), kind = arm ? 'arm' : category(mesh.material)
+    const skin = kind === 'skin', light = kind === 'fabric'
+    const width = skin || arm ? .008 : light ? .009 : .0132
+    const color = arm ? 0xa4645a : skin ? 0xbd7c70 : light ? 0xa99bb5 : kind === 'hair' ? 0x1e2143 : 0x29264e
     if (!outlines.has(kind)) {
       const line = new MeshBasicMaterial({ color, side: BackSide })
       line.customProgramCacheKey = () => 'line-' + kind
