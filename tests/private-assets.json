@@ -24,14 +24,14 @@
       "头转到一边时，远处那道眉毛要么整道透出来，要么整道隐去，不会只剩一两小块粘在头发上",
       "她自己的刘海：额头和太阳穴落在影子里，眼睛往下的脸颊、鼻子和嘴都是干净的"
     ],
+    "apps/widget/test/desktop3d-fluff.test.mjs": [
+      "真的头发上，头顶到两侧都蓬起来，接缝不裂开，发带还露在外面"
+    ],
     "apps/widget/test/desktop3d-marks.test.mjs": [
       "每个符号都整个在窗口里，不挡住她的脸"
     ],
     "apps/widget/test/desktop3d-weld.test.mjs": [
       "真模型接好以后一个顶点不少，没有两块还能再接"
-    ],
-    "apps/widget/test/desktop3d-wisps.test.mjs": [
-      "真的头发上，使劲甩着头，薄发束也一直贴着头发"
     ]
   }
 }

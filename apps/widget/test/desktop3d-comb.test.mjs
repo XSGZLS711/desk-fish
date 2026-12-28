@@ -1,7 +1,7 @@
 // 发丝量得对不对。拿一绺弯着的圆条当头发，看发丝是不是顺着它走，同一根是不是认得出是同一根。真的头发上再看有没有朝反了的。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BufferGeometry, CatmullRomCurve3, Float32BufferAttribute, TubeGeometry, Vector3 } from '../spike3d/vendor/three.module.js'
+import { BufferGeometry, CatmullRomCurve3, DataUtils, Float32BufferAttribute, TubeGeometry, Vector3 } from '../spike3d/vendor/three.module.js'
 import { comb } from '../desktop3d/comb.mjs'
 import { paintPortrait } from '../desktop3d/portrait.mjs'
 import { thread } from '../desktop3d/strands.mjs'
@@ -97,7 +97,7 @@ test('抹平过的旧眉毛自己量不准，照补它的那几处来。空的�
 test('画发丝用的那块噪点首尾接得上，几块头发共用一份，挂在材质上好回收', () => {
   const shader = () => ({ uniforms: {}, vertexShader: '#include <skinnormal_vertex>', fragmentShader: '' })
   const [front, back] = [{}, {}].map(material => { const made = shader(); thread(made, material); return { ...made, material } })
-  const { grain } = front.uniforms, { data, width } = grain.value.image
+  const { grain } = front.uniforms, { width } = grain.value.image, data = Array.from(grain.value.image.data, x => DataUtils.fromHalfFloat(x))
   for (const { uniforms, material } of [front, back]) assert.ok(uniforms.grain.value === grain.value && material.grain === grain.value)
   assert.equal(data.length, width ** 3)
   // 三个方向上，最后一层到第一层的差别，和中间挨着的两层一样小。

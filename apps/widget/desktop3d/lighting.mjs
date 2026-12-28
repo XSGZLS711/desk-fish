@@ -4,21 +4,21 @@ import {
   MeshBasicMaterial, PCFShadowMap, Vector3, WebGLRenderTarget,
 } from '../spike3d/vendor/three.module.js'
 import { comb } from './comb.mjs'
+import { fluff } from './fluff.mjs'
 import { fin, palette, shoe, toSkin, tress } from './paint.mjs'
 import { thread } from './strands.mjs'
-import { sprout } from './wisps.mjs'
 
-// 头发。一根根的深浅和反光顺着发丝走，见 strands.mjs。画室里的由屋里的灯照，见 prototypes/lighthouse/portrait/gloss.mjs。
+// 头发。勾的线和反光顺着发丝走，见 strands.mjs。画室里的由屋里的灯照，见 prototypes/lighthouse/portrait/gloss.mjs。
 // 桌面上的灯和镜头都不动，她一转头，亮的那一圈就在头发上挪。
 const hair = /* glsl */ `
   vec3 hair = combedHere();
   shadow = max(shadow, insideOf(cloth, normal.z));
   vec3 color = tressDye(cloth, diffuseColor.rgb);
   vec3 lamp = directionalLights[0].direction, middle = normalize(lamp + geometryViewDir), arc = normalize(-vViewPosition - headCenter), way = normalize(strandWay.xyz);
-  // 明暗七成看整个头怎么鼓，三成看这一绺自己的。每一绺都亮暗分明，就像一根根塑料管。
+  // 明暗八成看整个头怎么鼓，两成看这一绺自己的，大片才是平的，像上了一层颜色。每一绺都亮暗分明，就像一根根塑料管。
   vec3 whole = normalize(mix(normal, normalize(arc*vec3(1.,.8,1.)), .6*smoothstep(-1.2,.8,cloth.y)));
-  float light = mix(.53*tone + .30*smoothstep(-.30,.45,key) + .17*smoothstep(.45,.95,key), smoothstep(-.75,1.05,dot(whole,lamp)), .7);
-  vec3 ink = strandInk(color * mix(vec3(.46,.48,.66), vec3(2.02,1.95,1.86), light) + vec3(.002,.003,.010), hair);
+  float light = mix(.53*tone + .30*smoothstep(-.30,.45,key) + .17*smoothstep(.45,.95,key), smoothstep(-.65,1.15,dot(whole,lamp)), .82);
+  vec3 ink = strandInk(color * mix(vec3(.42,.43,.62), vec3(1.96,1.84,1.84), light) + vec3(.002,.003,.010), hair);
   // 越往发带底下越深。
   ink *= 1. - vec3(.40,.40,.28) * smoothstep(1.86,2.70,cloth.y) * (1. - smoothstep(2.77,3.,cloth.y));
   ink *= mix(.86,1.,smoothstep(.04,.60,abs(normal.z)));
@@ -28,8 +28,8 @@ const hair = /* glsl */ `
   vec3 facing = normalize(mix(normal, arc, dome));
   way = normalize(way - dome*dot(way,arc)*arc);
   float lit = mix(1., smoothstep(.35,.95,dot(arc,middle)), dome) * smoothstep(-.05,.60,dot(normalize(mix(normal,arc,.5*dome)),lamp)) * smoothstep(0.,.45,normal.z);
-  float over = strandShine(normalize(way + (.12*tilt - .02)*facing), middle, 24.) * strandCatch(tilt) * (1. - .8*shadow) * mix(.35,1.,dome);
-  float below = strandShine(normalize(way + .05*tilt*facing), middle, 8.) * (1. - .7*shadow);
+  float over = 1.35*strandGleam(normalize(way + (.17*tilt - .02)*facing), middle) * (1. - .8*shadow) * mix(.35,1.,dome);
+  float below = .35*strandShine(normalize(way + .05*tilt*facing), middle, 8.) * (1. - .7*shadow);
   // 再亮也是头发自己的蓝紫，发白就像塑料。
   outgoingLight = ink + lit * (over*(.26*color + vec3(.034,.032,.062)) + below*(.20*color + vec3(.003,.003,.008)));
 `
@@ -215,7 +215,7 @@ function shadeMaterial(material, pad, key, depth) {
   }
 }
 
-// 用原骨架的背面勾出极细的彩色边沿。共享网格数据，不再导入第二份模型。头发不勾，边上散着的一根根才看得见，勾了就又像一整块。
+// 用原骨架的背面勾出极细的彩色边沿。共享网格数据，不再导入第二份模型。头发的线细一点，到梢上收成尖的，粗了就像剪纸。
 function trace(root) {
   const outlines = new Map()
   const parts = []
@@ -223,18 +223,18 @@ function trace(root) {
     if (!mesh.isSkinnedMesh || !/^\d\d__/.test(mesh.name) || mesh.material.isMeshBasicMaterial) return
     // 手指挨在一起时颜色一样，全靠线分开，手臂和手的线比脸上的深一点。
     const arm = /^3[01]__/.test(mesh.name), kind = arm ? 'arm' : category(mesh.material)
-    if (kind === 'hair') return
-    const skin = kind === 'skin', light = kind === 'fabric'
-    const width = skin || arm ? .008 : light ? .009 : .0132
-    const color = arm ? 0xa4645a : skin ? 0xbd7c70 : light ? 0xa99bb5 : 0x29264e
+    const skin = kind === 'skin', light = kind === 'fabric', hair = kind === 'hair'
+    const width = skin || arm ? .008 : hair ? .0082 : light ? .009 : .0132
+    const color = arm ? 0xa4645a : skin ? 0xbd7c70 : light ? 0xa99bb5 : hair ? 0x1d1c48 : 0x29264e
     if (!outlines.has(kind)) {
       const line = new MeshBasicMaterial({ color, side: BackSide })
       line.customProgramCacheKey = () => 'line-' + kind
       line.onBeforeCompile = shader => {
         shader.uniforms.stroke = { value: width }
-        shader.vertexShader = 'uniform float stroke;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+        shader.vertexShader = 'uniform float stroke;\n' + (hair ? 'attribute vec4 lockAt;\n' : '') + shader.vertexShader.replace('#include <project_vertex>', `
           #include <project_vertex>
-          gl_Position.xy -= normalize(transformedNormal).xy * stroke * vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+          float thick = stroke${hair ? ' * (1. - .85*smoothstep(.62,.95,lockAt.y))' : ''};
+          gl_Position.xy -= normalize(transformedNormal).xy * thick * vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
           gl_Position.z += .00079;
         `)
       }
@@ -333,7 +333,7 @@ export function lightDesk(renderer, scene, model) {
     seen.add(mesh.material)
     shadeMaterial(mesh.material, pad, kind, contactPass.uniforms)
   })
-  sprout(model)
+  fluff(model)
   trace(model)
   // 同一种材质，有没有形变要用两个着色程序。形变一样的挨着画，每帧少换近一半。投影照部件在骨架下的先后画，也这样排。
   const kind = ({ isMesh, isSkinnedMesh, geometry }) => {

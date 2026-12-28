@@ -42,9 +42,8 @@ const paints={
     // 发带底下、头顶根上深一点。
     ink*=1.-vec3(.35,.35,.25)*smoothstep(1.86,2.70,seamLocal.y)*(1.-smoothstep(2.77,3.,seamLocal.y));
     // 反光见 portrait/gloss.mjs，缝里和里层收一收。亮的一片只在头顶，垂下来的弱一半多，不然一绺绺像塑料、像缎带。
-    // 底下那一层朝向乱，碎的地方收得狠，薄发束本来就细，少收一点。
-    float still=${calm},crown=smoothstep(.9,1.7,seamLocal.y),clean=mix(.79,1.,smoothstep(0.,.85,rise))*(1.-.85*inside)*mix(mix(.25,.8,step(.5,wispAt.x)),1.,still);
-    float over=mix(.36,.85,crown)*luminance(glossOver)*clean*strandCatch(strandTilt(hair)),below=.32*luminance(glossUnder)*clean;
+    float still=${calm},crown=smoothstep(.9,1.7,seamLocal.y),clean=mix(.79,1.,smoothstep(0.,.85,rise))*(1.-.85*inside)*mix(.25,1.,still);
+    float over=mix(.36,.85,crown)*luminance(glossOver)*clean,below=.14*luminance(glossUnder)*clean;
     over/=1.+.8*over;below/=1.+.8*below;
     // 再亮也是头发自己的蓝紫，不往白里走，一发白就像塑料。灯的颜色只染一点点，夕阳照着不会发黄发灰。
     vec3 lamp=mix(vec3(1.),clamp(glossOver/max(1e-4,luminance(glossOver)),.4,1.7),.15*min(1.,1.5*over));

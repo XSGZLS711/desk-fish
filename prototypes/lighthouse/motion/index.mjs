@@ -4,7 +4,7 @@ import * as T from 'three'
 import { createRig, rotate } from '@desk/room3d/actor/rig.mjs'
 import { createHair } from '@desk/room3d/actor/hair.mjs'
 import { flatHand } from '@desk/desktop3d/desk-hands.mjs'
-import { sprout } from '@desk/desktop3d/wisps.mjs'
+import { fluff } from '@desk/desktop3d/fluff.mjs'
 import { phase } from '@desk/room3d/actor/steps.mjs'
 import {greet,handover,restHands,supportArms,swingArms} from './life/arms.mjs'
 import { hello,notice,presence } from './life/performance.mjs'
@@ -253,7 +253,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const device=social?carry({rig,social:social(rig,pack),scene,pouch,hosts:{desk:part('desk','desk_Bench'),bed:part('bed','bed_Suite')}}):null
   const cushion=settle(rig,layout),weigh=bearing(rig),pillow=pillowNow()
   const cloth=yielding(rig),attend=attentive(),mien=expressive()
-  sprout(rig.root)
+  fluff(rig.root)
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
   scene.add(rig.root)
   let previous,freeSince=0,lastStill=0

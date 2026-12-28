@@ -15,7 +15,7 @@ const whorl = z => { const k = ease((z - .15) / .6); return [-.05 * k, 2.85 - .2
 // 发带后面凹下去的一块，朝向跟着凹坑走，不算数，照发旋往下梳。
 const dent = (x, y, z) => ease((1 - hypot(x, y - 2.25, z + .6)) / .4)
 
-/** 量一块头发的网格。每个顶点多记几样：strand 是发丝的走向和走了几根桩远，postEven、postOdd 是前后两根桩在哪、量得准不准，wisp 见 wisps.mjs。 */
+/** 量一块头发的网格。每个顶点多记几样：strand 是发丝的走向和走了几根桩远，postEven、postOdd 是前后两根桩在哪、量得准不准。没有分绺的，lockAt 全是 0。 */
 export function comb(geometry) {
   const { position, normal } = geometry.attributes, n = position?.count ?? 0
   if (!n) return
@@ -40,9 +40,10 @@ export function comb(geometry) {
     for (let k = 0; k < 4; k++) strand[4 * i + k] = mean(strand, from, k)
   }
   if (geometry.attributes.lockAt) part(geometry, strand, even, odd)
+  else geometry.setAttribute('lockAt', new BufferAttribute(new Float32Array(4 * n), 4))
   for (const [name, list] of Object.entries({ strand, postEven: even, postOdd: odd })) geometry.setAttribute(name, new BufferAttribute(list, 4))
-  // 外面有没有盖薄发束，长出来以后由 wisps.mjs 改。
-  geometry.setAttribute('wisp', new BufferAttribute(new Float32Array(4 * n), 4))
+  // 藏得多深，由 fluff.mjs 来填。
+  geometry.setAttribute('deep', new BufferAttribute(new Float32Array(n), 1))
 }
 
 // 刘海和两鬓已经分好了绺（tresses.mjs），每一点记着自己离发根多远、横着在哪，发丝就是横着不变的那条线，不用量。

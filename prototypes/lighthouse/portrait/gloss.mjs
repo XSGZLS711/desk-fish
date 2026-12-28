@@ -21,7 +21,7 @@ const lamps=/* glsl */`
     // 头顶只亮在正对着灯的那一片，两头淡掉，不然像箍了一条带子。
     faces*=mix(1.,smoothstep(.60,.97,dot(arc,middle)),dome);
     vec3 beam=color*faces/(1.+1.3*max(color.r,max(color.g,color.b)));
-    glossOver+=beam*strandShine(overWay,middle,24.);
+    glossOver+=1.2*beam*strandGleam(overWay,middle);
     glossUnder+=beam*strandShine(underWay,middle,10.);
     glossEdge+=color*lit*pow(saturate(dot(-from,geometryViewDir)),6.);
   }
@@ -40,7 +40,7 @@ const lay=/* glsl */`
     sleek=normalize(mix(normal,arc,mix(.2,.8,top)));
     way=normalize(way-dome*dot(way,arc)*arc);
     vec3 facing=normalize(mix(normal,arc,dome));
-    overWay=normalize(way+(.12*tilt-.02)*facing);
+    overWay=normalize(way+(.17*tilt-.02)*facing);
     underWay=normalize(way+.05*tilt*facing);
     // 灯照上来，一半看整个头怎么鼓。每一绺都亮暗分明，就像一根根塑料管。
     normal=normalize(mix(normal,arc,.55*smoothstep(-1.2,.8,seamLocal.y)));
