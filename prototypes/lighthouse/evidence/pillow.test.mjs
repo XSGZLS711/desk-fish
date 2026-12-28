@@ -5,11 +5,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {surface} from '../motion/life/readproof/mesh.mjs'
 import {above,apart} from './probe.mjs'
-import {T,stage} from '../motion/studio/pillow/build/stage.mjs'
+import {T,heights,stage} from '../motion/studio/pillow/build/stage.mjs'
 import {spans as baked} from '../motion/studio/pillow/build/takes.mjs'
 import {cols,rows} from '../motion/studio/pillow/nodes.mjs'
-const {pillowFree,topAt}=await import('../motion/studio/pillow.mjs')
-const {max,min,abs,round,hypot}=Math
+const {TEMPLE}=await import('@desk/desktop3d/haircut.mjs')
+const {pillowFree,plot,topAt}=await import('../motion/studio/pillow.mjs')
+const {max,min,abs,floor,round,hypot}=Math
 const mm=x=>(1000*x).toFixed(1),names={enter:'躺下',view:'抱着平板躺下',leave:'起床',curl:'侧过去',flop:'摊开',tuck:'又侧过去',unroll:'转回仰着'}
 // 每一趟从第几秒看到第几秒，和算枕头时一样。起床从还躺着时看起。
 const spans={...baked,leave:[0,baked.leave[1]]}
@@ -19,7 +20,7 @@ const sunk=(face,p)=>above([face],p)<0?abs(apart(face,p,.1)):0
 const points=(mesh,each,every=1)=>{
   mesh.skeleton.update()
   const p=new T.Vector3()
-  for(let i=0;i<mesh.geometry.attributes.position.count;i+=every)each(mesh.getVertexPosition(i,p).applyMatrix4(mesh.matrixWorld))
+  for(let i=0;i<mesh.geometry.attributes.position.count;i+=every)each(mesh.getVertexPosition(i,p).applyMatrix4(mesh.matrixWorld),i)
 }
 
 for(const which of Object.keys(spans))test(names[which]+'时脸和手不穿过枕头，枕头一帧一帧接得上',async()=>{
@@ -83,17 +84,33 @@ test('头一落，枕头凹下去、朝屋里这边撑开、旁边鼓起来，�
 test('头落枕以后，右鬓角搭在枕头上往屋里铺开，不像被枕头吞掉一截，也不铺出枕头',async()=>{
   const scene=await stage('enter')
   scene.to(spans.enter[1]);scene.look()
-  const {x,top}=scene.state.pillow,high=p=>p.y-topAt(top,p.x,p.z),lock=[]
+  const {x,top}=scene.state.pillow,high=p=>p.y-topAt(top,p.x,p.z),lock=[],laid={},names=Object.keys(TEMPLE)
+  // 压在脸颊底下的两绺和垫在最里面的几片本来就该陷在枕头里，后面另外看。
+  const [hair]=scene.skins(/^07__/),{position,lockAt}=hair.geometry.attributes
+  const numbers=Array.from({length:position.count},(_,i)=>lockAt.getX(i)),first=min(...numbers),name=i=>names[numbers[i]-first],tucked=i=>/底$|^垂肩/.test(name(i))
   let low=9,cheek=9,side=9
-  for(const mesh of scene.skins(/^07__/))points(mesh,p=>{const h=high(p);low=min(low,h);if(h<.02)lock.push(p.x)})
+  points(hair,(p,i)=>{
+    if(tucked(i))return
+    const h=high(p),rows=laid[name(i)]??=new Set()
+    low=min(low,h)
+    if(h<.03){lock.push(p.x);rows.add(lockAt.getY(i))}
+  })
   // 脸挨着枕头的地方，最靠屋里的一点；枕头最靠屋里的一点。
   for(const mesh of scene.skins(/^09__|^右脸颊/))points(mesh,p=>{if(abs(high(p))<.01)cheek=min(cheek,p.x)})
   for(let i=0;i<x.length;i+=3)side=min(side,x[i])
   lock.sort((a,b)=>a-b)
   const half=cheek-lock[lock.length>>1],far=cheek-lock[0]
-  console.log('右鬓角搭在枕头上',lock.length,'点，一半铺到脸外 mm',mm(half),'最远 mm',mm(far),'离枕头边 mm',mm(lock[0]-side),'离枕面最近 mm',mm(low))
-  assert.ok(lock.length>1000,'鬓角没有搭在枕头上')
+  // 从上往下看，压在底下的那几绺贴着枕面的地方，有几格没有被别的东西盖住。
+  const fine={...plot,step:plot.step/4,columns:4*plot.columns-3,rows:4*plot.rows-3},under=heights([hair],fine,{keep:(_,i)=>tucked(i)})
+  const over=heights([hair],fine,{keep:(_,i)=>!tucked(i)}),rest=heights(scene.skins(/^(?!07__)/),fine)
+  const peeks=under.filter((y,i)=>{
+    const h=topAt(top,fine.x+i%fine.columns*fine.step,fine.z+floor(i/fine.columns)*fine.step)
+    return y<h+.05&&y>max(h,over[i],rest[i])+.001
+  }).length
+  console.log('右鬓角每一绺有几排搭在枕头上',Object.entries(laid).map(([k,s])=>k+' '+s.size).join('，'),'；一半铺到脸外 mm',mm(half),'最远 mm',mm(far),'离枕头边 mm',mm(lock[0]-side),'离枕面最近 mm',mm(low),'压在底下的露出来几格',peeks)
+  for(const [k,s] of Object.entries(laid))assert.ok(s.size>=10,k+'没有搭在枕头上')
   assert.ok(low>0,'鬓角陷进枕头里了')
   assert.ok(half>.04,'鬓角缩在脸底下')
   assert.ok(lock[0]>side+.02,'鬓角铺出枕头了')
+  assert.equal(peeks,0,'压在脸底下的几绺从枕头里冒出来了')
 })
