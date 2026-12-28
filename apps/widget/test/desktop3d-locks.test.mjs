@@ -1,5 +1,5 @@
 /**
- * 几个小动作里，胳膊和手有没有从头发、裙子、自己的袖子里穿过去，脸边那绺鬓发让开和落回时干不干净。
+ * 几个小动作里，胳膊和手有没有从头发、裙子、自己的袖子里穿过去，脸边那绺鬓发让开和落回时干不干净，头发荡开以后脸上有没有破洞。
  * 用实际蒙皮后的网格，从桌面镜头看过去量。只加载本地站姿，不开窗口，不连接桥。
  */
 import test from 'node:test'
@@ -11,6 +11,7 @@ import { player } from '../desktop3d/player.mjs'
 import { SETTLED, turnAt } from '../desktop3d/sway.mjs'
 import { deskView } from '../desktop3d/view.mjs'
 import { owners } from './arms.mjs'
+import { holes } from './holes.mjs'
 import { open, seated } from './models.mjs'
 
 const model = await open(), pose = seated(model), view = deskView().matrixWorldInverse
@@ -146,6 +147,13 @@ test('鬓发让到耳后时，脸颊上不剩一截头发，也不露出缝', ()
   for (let f = 0; f < index.count; f += 3) for (let k = 0; k < 3; k++) { const a = index.getX(f + k), b = index.getX(f + (k + 1) % 3); if (!edges.delete(b * n + a)) edges.add(a * n + b) }
   const slit = [...edges].map(edge => edge % n).filter(i => abs(position.getX(i)) > .5 && abs(position.getX(i)) < .69 && position.getY(i) > .53 && position.getY(i) < .612 && position.getZ(i) > .9)
   assert.deepEqual(slit, [], '脸颊边上有一道缝')
+})
+
+test('眼角后面、左边眉梢底下和眉心的六个针眼都合上了，刘海荡开时不会露出一粒黑点', async () => {
+  // 眉毛抹平以后，额头上会挤出几道看不见的细缝，不算。
+  const pins = ({ geometry }) => holes(geometry).filter(({ size, y }) => size < .2 && y < 1.2), { scene } = await open()
+  assert.equal(pins(scene.getObjectByName(face.name)).length, 6, '模型上本来有六个')
+  assert.deepEqual(pins(face), [])
 })
 
 test('动作做到一半被点到，鬓发和手一起慢慢放下来，不会一下子跳回去', () => {
