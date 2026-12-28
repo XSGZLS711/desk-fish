@@ -17,6 +17,7 @@ import { swaying } from './dangle.mjs'
 import { foam } from './foam.mjs'
 import { marks } from './marks.mjs'
 import { border, lengthen } from './neck.mjs'
+import { closePinholes } from './pinholes.mjs'
 import { tresses } from './tresses.mjs'
 import { smoothBrows } from './unbrow.mjs'
 import { aim, rigHands } from '../hands/rig.mjs'
@@ -178,6 +179,7 @@ export function seated(gltf, models) {
   const sleeve = gatherSleeve(root.getObjectByName('21__右泡袖'), rest)
   const rightLock = root.getObjectByName('07__右鬓角')
   const skin = root.getObjectByName('09__脸和颈部')
+  closePinholes(skin.geometry)
   for (const side of [1, -1]) mendCheek(skin, side)
   lengthen(skin, bones)
   const nest = bedding(root)
