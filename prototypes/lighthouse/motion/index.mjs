@@ -31,6 +31,7 @@ import { attentive,foldFin } from './life/attend.mjs'
 import { fitFace } from '../portrait/face.mjs'
 import { followLamp } from '../portrait/lamp.mjs'
 import { swingTemples } from '../portrait/temples.mjs'
+import { swingBangs } from '../portrait/bangs.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
 import { closeArmholes } from '../portrait/armholes.mjs'
@@ -243,6 +244,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const hair=createHair(rig,()=>({p:vec(0,.475,0),yaw:0,active:0,sway:0,beat:0}))
   fitFace(rig)
   swingTemples(rig)
+  const bangs=swingBangs(rig)
   const mane=attachHair(rig,parts?.hair,layout)
   addScalp(rig)
   const light=shadeActor(rig),faceLamp=followLamp(rig,scene)
@@ -355,6 +357,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     walk.pillow=pillow(time,activity)
     cloth(pose)
     mane?.follow(time,activity)
+    bangs(time)
     cushion(activity,pose,walk)
     // 手指按本帧床面与身体坐标测量，早一帧的逆矩阵会把上一帧的速度再叠给指尖。
     if(activity?.finishHands){

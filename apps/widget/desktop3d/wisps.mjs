@@ -14,6 +14,8 @@ const dice = seed => () => {
 
 // 都是模型的单位，一格二十厘米。离得多近的顶点算在附近，描线时一步走多远。
 const NEAR = .075, STEP = .05, HIGH = .08
+// 底下那一层往里收多少，和 strands.mjs 里的一样。上头压着东西时，薄发束要比它再低多少才不会冒出来。
+const SINK = .014, PRESS = .034
 
 // 把几块头发和戴在上面的东西的顶点收到一起，附近的挨着放，好找。
 function gather(hair, worn) {
@@ -124,10 +126,14 @@ function walk({ at, up, way, own, felt, feel, touch }, v, side, most) {
   }
   return { line, done: false }
 }
-// 穿过顶点 v 的那一整根，从发根到发梢。
+// 穿过顶点 v 的那一整根，从发根到发梢。每一步记下头顶上还有多高，前后抹匀，伏下去、再起来都是慢慢的。两头整段压在别的头发底下的不要。
 function whole(field, v) {
-  const up = walk(field, v, -1, 160).line.reverse(), down = walk(field, v, 1, 160)
-  return { line: [...up.slice(0, -1), ...down.line], done: down.done }
+  const up = walk(field, v, -1, 160).line.reverse(), down = walk(field, v, 1, 160), line = [...up.slice(0, -1), ...down.line]
+  const beside = (list, i) => [-2, -1, 0, 1, 2].map(k => list[min(list.length - 1, max(0, i + k))])
+  const high = line.map(field.room), low = high.map((_, i) => min(...beside(high, i)))
+  line.forEach((spot, i) => { spot.high = beside(low, i).reduce((sum, x) => sum + x / 5, 0) })
+  const out = ({ high }) => high > PRESS - SINK, last = line.findLastIndex(out)
+  return { line: line.slice(max(0, line.findIndex(out)), last + 1), done: down.done && last === line.length - 1 }
 }
 
 // 刘海和鬓角的梢都落在脸前面，呆毛的在头顶上。这几处的尖由原来那一块定，薄发束到尖以前就收住，伸出去会交叉成一团。
@@ -181,18 +187,20 @@ const layers = [
 
 // 描线。随便挑一处，附近还没有线经过就描一根，直到整头都盖满。
 function* draw(field, { seed, gap, most = Infinity, tips }, roll) {
-  const { count, at, own, seen } = field, taken = new Set(), spot = (x, y, z) => (floor(x / gap) * 4096 + floor(y / gap)) * 4096 + floor(z / gap)
+  const { count, at, up, own, seen, room } = field, three = (list, v) => [list[3 * v], list[3 * v + 1], list[3 * v + 2]]
+  // 一绺归一绺算，叠在上面的那一绺也要盖满。
+  const taken = new Set(), spot = ([x, y, z], v) => own[v] + ',' + floor(x / gap) + ',' + floor(y / gap) + ',' + floor(z / gap)
   const order = Int32Array.from({ length: count }, (_, i) => i), shuffle = dice(seed)
   for (let i = count - 1; i > 0; i--) { const j = floor(shuffle() * (i + 1)); [order[i], order[j]] = [order[j], order[i]] }
   for (const v of order) {
     if (!most) return
-    if (own[v] < 0 || taken.has(spot(at[3 * v], at[3 * v + 1], at[3 * v + 2]))) continue
+    if (own[v] < 0 || taken.has(spot(three(at, v), v)) || room({ p: three(at, v), n: three(up, v), who: v }) < PRESS) continue
     // 后脑勺里头也有断开的地方，那不是发梢。
     if (tips && !(at[3 * v + 1] < .95 || at[3 * v + 2] > .55 || at[3 * v + 1] > crown)) continue
     if (!seen(v) || tips && !walk(field, v, 1, 8).done) continue
     const strand = whole(field, v)
     if (strand.line.length < 14) continue
-    for (const { p } of strand.line) taken.add(spot(...p))
+    for (const { p } of strand.line) taken.add(spot(p, v))
     most--
     yield strand
   }
@@ -215,15 +223,9 @@ function extend(line, tail, curl) {
     const l = hypot(...d)
     d = d.map(x => x / l)
     at = at.map((x, k) => x + STEP * d[k])
-    added.push({ p: at, n, d, who })
+    added.push({ p: at, n, d, who, high: HIGH })
   }
   return [...line, ...added]
-}
-// 沿着一条线，每一处头顶上还有多高。前后抹匀，伏下去、再起来都是慢慢的，不会一颤一颤。
-function clear(line, room) {
-  const high = line.map(room), beside = (list, i) => [-2, -1, 0, 1, 2].map(k => list[min(list.length - 1, max(0, i + k))])
-  const low = high.map((_, i) => min(...beside(high, i)))
-  return low.map((_, i) => beside(low, i).reduce((sum, x) => sum + x / 5, 0))
 }
 // 直的地方用不着那么多点，弯的地方多留几个。中间的点离直线不到半毫米就省掉。鬓角躺下时要在枕头上弯，多留些才弯得圆。
 function* sparse(line) {
@@ -241,10 +243,13 @@ function* sparse(line) {
   yield line.length - 1
 }
 
+const grouped = ({ material, skeleton, morphTargetInfluences, uuid }) => [material.uuid, skeleton.uuid, morphTargetInfluences && uuid].join()
+
 /**
  * 在她头上长出一层薄发束，root 是她整个人。过了 comb.mjs 的 comb()、带好了骨头的头发外面都长，发辫是编紧的，不长。
  * 骨头怎么带、碰到枕头靠垫怎么让，都抄脚下那块头发的，所以要等头发上样样都记好了再长。材质一样、骨架一样的长在一块网格里，返回这些新的网格。
- * 每个顶点多记一样 wisp：第一个数是 1 到 2，从根到梢走了几成，底下被盖住的那一层记 -1，没有盖薄发束的是 0。第二个是这一片比旁边深还是浅，第三个是 -1 到 1，从这边到那边。怎么画见 strands.mjs。
+ * 每个顶点多记一样 wisp：第一个数是 1 到 2，从根到梢走了几成，第二个是这一片比旁边深还是浅，第三个是 -1 到 1，从这边到那边。
+ * 底下被盖住的那一层，第一个数记 -1，第三个数是 0 到 1，不许往里收几成。没有盖薄发束的都是 0。怎么画见 strands.mjs。
  */
 export function sprout(root) {
   const hair = [], worn = []
@@ -254,9 +259,10 @@ export function sprout(root) {
     if (/^(13|18)__/.test(mesh.name)) worn.push(mesh)
   })
   if (!hair.length) return []
-  const field = gather(hair, worn), { up, home, room } = field, groups = new Map()
+  const field = gather(hair, worn), { up, home } = field, groups = new Map()
   for (const mesh of hair) {
-    const key = mesh.material.uuid + mesh.skeleton.uuid
+    // 右边鬓角另有让开枕头的形变，自己长一块，好跟着变。
+    const key = grouped(mesh)
     if (!groups.has(key)) groups.set(key, { mesh, rows: [], copied: Object.entries(mesh.geometry.attributes).filter(([name]) => !['position', 'normal', 'strand', 'postEven', 'postOdd', 'wisp', 'lockAt'].includes(name)) })
   }
   for (const layer of layers) {
@@ -264,20 +270,27 @@ export function sprout(root) {
     for (const strand of draw(field, layer, roll)) {
       const tone = roll(), wisp = layer.grow(strand, roll, tone)
       if (!wisp || wisp.line.length < 4) continue
-      const line = extend(wisp.line, wisp.tail, wisp.curl), last = line.length - 1, seat = [3 * roll(), 3 * roll(), 3 * roll()], half = .5 * wisp.width(.4), high = clear(line, room)
-      const { material, skeleton } = hair[home[2 * line[0].who]], { rows } = groups.get(material.uuid + skeleton.uuid)
+      const line = extend(wisp.line, wisp.tail, wisp.curl), last = line.length - 1, seat = [3 * roll(), 3 * roll(), 3 * roll()], half = .5 * wisp.width(.4)
+      const { rows } = groups.get(grouped(hair[home[2 * line[0].who]]))
       let first = true
       for (const i of sparse(line)) {
-        const { p, n, d, who } = line[i], t = i / last, w = .5 * wisp.width(t), h = min(wisp.lift(t), high[i] - .034), s = wisp.drift(t)
+        const { p, n, d, who, high } = line[i], t = i / last, h = min(wisp.lift(t), high - PRESS), s = wisp.drift(t)
+        // 伏到底下去的时候也收成尖的，再露出来不会是齐头的一刀。
+        const w = .5 * wisp.width(t) * ease(1 + h / SINK)
         const side = [d[1] * n[2] - d[2] * n[1], d[2] * n[0] - d[0] * n[2], d[0] * n[1] - d[1] * n[0]]
         rows.push({ first, p, n, d, who, t, w, h, s, side, tone, seat, half })
         first = false
       }
     }
   }
-  for (const { geometry } of hair) geometry.setAttribute('wisp', new BufferAttribute(Float32Array.from({ length: 3 * geometry.attributes.position.count }, (_, i) => i % 3 ? 0 : -1), 3))
+  // 底下那一层往里收。分好绺的边上不收，不然两绺中间会裂开一道，露出额头。梢头薄，也收不了那么多，前后两层会翻过来。
+  for (const { geometry } of hair) {
+    const { wisp, lockAt } = geometry.attributes
+    for (let i = 0; i < wisp.count; i++) wisp.setXYZ(i, -1, 0, lockAt?.getX(i) ? 1 - (1 - lockAt.getZ(i) ** 4) * min(1, 8 * lockAt.getW(i)) : 0)
+  }
   return [...groups.values()].filter(({ rows }) => rows.length).map(({ mesh, rows, copied }) => {
     const count = 2 * rows.length, list = wide => new Float32Array(wide * count), position = list(3), normal = list(3), strand = list(4), post = list(4), wisp = list(3), index = []
+    const bends = (mesh.geometry.morphAttributes.position ?? []).map(from => ({ from, to: list(3) }))
     const extra = copied.map(([name, { array, itemSize, normalized }]) => [name, itemSize, normalized, new array.constructor(itemSize * count)])
     rows.forEach(({ first, p, n, d, who, t, w, h, s, side, tone, seat, half }, r) => {
       const { geometry: { attributes } } = hair[home[2 * who]], from = home[2 * who + 1]
@@ -293,6 +306,7 @@ export function sprout(root) {
         // 一片里的几根从根到梢一个深浅，越到尖上靠得越拢。
         post.set([seat[0] + u * half, seat[1] + .12 * t, seat[2], 1], 4 * v)
         wisp.set([1 + t, tone - .5, u], 3 * v)
+        for (const { from: bend, to } of bends) to.set([bend.getX(from), bend.getY(from), bend.getZ(from)], 3 * v)
         for (const [name, wide, , to] of extra) for (let k = 0; k < wide; k++) to[wide * v + k] = attributes[name].array[wide * from + k]
       }
       if (!first) index.push(2 * r - 2, 2 * r - 1, 2 * r, 2 * r - 1, 2 * r + 1, 2 * r)
@@ -304,7 +318,12 @@ export function sprout(root) {
     geometry.setAttribute('postOdd', posts)
     for (const [name, wide, normalized, array] of extra) geometry.setAttribute(name, new BufferAttribute(array, wide, normalized))
     geometry.setIndex(index)
+    if (bends.length) {
+      geometry.morphTargetsRelative = true
+      geometry.morphAttributes.position = bends.map(({ to }) => new BufferAttribute(to, 3))
+    }
     const layer = new SkinnedMesh(geometry, mesh.material)
+    if (bends.length) layer.morphTargetInfluences = mesh.morphTargetInfluences
     layer.name = '薄发束'
     layer.frustumCulled = false
     layer.receiveShadow = true

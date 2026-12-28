@@ -2,6 +2,10 @@
 // 再用太阳的视张角计算软化半径。只替换这个独立页面三维引擎的平行光 PCF 路径。
 import * as T from 'three'
 const disc=`
+  // 挨得再近，影子的边也化开这么多格，一格三毫米。她脸上要软得多，见 motion/finish.mjs。
+  #ifndef SOFTEST
+  #define SOFTEST 1.18
+  #endif
   vec2 scale=1./shadowMapSize;
   float angle=6.283185*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   vec2 rotation=vec2(cos(angle),sin(angle));
@@ -26,7 +30,7 @@ const disc=`
     rotation=spiral*rotation;
   }
   float separation=total/max(.7,blockers);
-  vec2 width=scale*clamp(vec2(1.18)+shadowRadius*separation*vec2(1.,1.28),vec2(1.),vec2(12.,15.));
+  vec2 width=scale*clamp(vec2(SOFTEST)+shadowRadius*separation*vec2(1.,1.28),vec2(1.),vec2(12.,15.));
   float power=0.;
   for(int i=0;i<18;i++){
     float r=sqrt((float(i)+.5)/18.);

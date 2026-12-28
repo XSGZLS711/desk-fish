@@ -48,7 +48,7 @@ const turned = /* glsl */ `
 // 被薄发束盖住的那一层往里收一点，薄薄的几片才不会半截埋在里头。
 const sunk = /* glsl */ `
   #include <begin_vertex>
-  transformed += .014 * min(0., wisp.x) * normal;
+  transformed += .014 * min(0., wisp.x) * (1. - wisp.z) * normal;
 `
 // 薄发束一片叠一片，几乎贴在一起。每一片定一个前后，浅的在上，深的在下，挨着的才不会你中有我、断成鳞片。只改远近，画在哪里不变。
 const stacked = /* glsl */ `

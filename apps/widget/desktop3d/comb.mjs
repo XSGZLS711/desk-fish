@@ -39,9 +39,34 @@ export function comb(geometry) {
     for (let k = 0; k < 4; k++) { even[4 * i + k] = mean(even, near, k); odd[4 * i + k] = mean(odd, near, k) }
     for (let k = 0; k < 4; k++) strand[4 * i + k] = mean(strand, from, k)
   }
+  if (geometry.attributes.lockAt) part(geometry, strand, even, odd)
   for (const [name, list] of Object.entries({ strand, postEven: even, postOdd: odd })) geometry.setAttribute(name, new BufferAttribute(list, 4))
   // 外面有没有盖薄发束，长出来以后由 wisps.mjs 改。
   geometry.setAttribute('wisp', new BufferAttribute(new Float32Array(3 * n), 3))
+}
+
+// 刘海和两鬓已经分好了绺（tresses.mjs），每一点记着自己离发根多远、横着在哪，发丝就是横着不变的那条线，不用量。
+// 桩也只用一根，立在横着的位置上，照这一绺最宽的地方算，越往梢头几根靠得越拢。
+function part({ index, attributes: { position, lockAt } }, strand, even, odd) {
+  const n = lockAt.count, way = new Float32Array(3 * n), wide = new Map()
+  for (let i = 0; i < n; i++) wide.set(lockAt.getX(i), max(wide.get(lockAt.getX(i)) ?? 0, lockAt.getW(i)))
+  for (let c = 0; c < index.count; c += 3) {
+    const [a, b, d] = [0, 1, 2].map(k => index.getX(c + k))
+    if (!lockAt.getX(a)) continue
+    // 三角面上横着不变的方向，朝着发梢。
+    const u = lockAt.getZ(d) - lockAt.getZ(a), v = lockAt.getZ(a) - lockAt.getZ(b), down = sign(u * (lockAt.getY(b) - lockAt.getY(a)) + v * (lockAt.getY(d) - lockAt.getY(a)))
+    for (let k = 0; k < 3; k++) {
+      const from = position.getComponent(a, k), go = down * (u * (position.getComponent(b, k) - from) + v * (position.getComponent(d, k) - from))
+      for (const i of [a, b, d]) way[3 * i + k] += go
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const lock = lockAt.getX(i), l = hypot(way[3 * i], way[3 * i + 1], way[3 * i + 2])
+    if (!lock) continue
+    if (l > 1e-9) for (let k = 0; k < 3; k++) strand[4 * i + k] = way[3 * i + k] / l
+    strand[4 * i + 3] = 0
+    for (const post of [even, odd]) post.set([1.7 * lock + lockAt.getZ(i) * wide.get(lock), .9 * lock, .4 * lock, 1], 4 * i)
+  }
 }
 
 // 靠得很近的顶点并成一处，记下每一处和哪几处连着：第 a 处的邻居是 who 里从 from[a] 到 from[a+1] 的那几个。

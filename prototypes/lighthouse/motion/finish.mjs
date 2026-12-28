@@ -89,6 +89,9 @@ export function shadeActor(rig) {
         own=new T.MeshStandardMaterial({side:m.side,roughness:1})
         own.onBeforeCompile=m.onBeforeCompile
         own.fringe=m.fringe
+        own.drift=m.drift
+        // 太阳照着时，刘海落在额头上的影子边要软，清楚一点就是几道灰印，像脏了。
+        own.defines.SOFTEST='8.'
       }
       if(kind==='skin')own.emissive.setHex(0)
       if(kind==='woven')own.roughness=.84

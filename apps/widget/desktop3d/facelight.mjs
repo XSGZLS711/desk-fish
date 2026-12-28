@@ -4,7 +4,7 @@
 // 刘海的影子照刘海自己的轮廓，往灯的对面落，做法见 https://github.com/NoiRC256/URPSimpleGenshinShaders 。
 // 单位和 portrait.mjs 一样：x 从鼻梁起，往她的左手边，y 从头顶往下，200 个单位是模型里的 1。
 // 看得见的脸在 x ±135、y 400 到 636 之间，眼睛在 500 到 570，嘴在 606。
-import { DataTexture, LinearFilter, RedFormat } from '../spike3d/vendor/three.module.js'
+import { DataTexture, LinearFilter, RedFormat, RGFormat } from '../spike3d/vendor/three.module.js'
 import { swap } from './features.mjs'
 import { fromSkin } from './paint.mjs'
 
@@ -56,8 +56,21 @@ export function fringeMap(meshes) {
   return map
 }
 
+// 刘海在动，影子跟着它挪。脸前面每隔 GRAIN 个单位记一处，那里的头发比原来挪开了多少，左右、上下各一个数。
+// 一个字节管半个单位，128 是没挪。由画室每帧填，见 bangs.mjs 的 moved。places 是每一处的 [x, y]。
+const GRAIN = 20
+export function driftMap() {
+  const cols = CELL * COLS / GRAIN, rows = CELL * ROWS / GRAIN
+  const map = new DataTexture(new Uint8Array(2 * cols * rows).fill(128), cols, rows, RGFormat)
+  map.minFilter = map.magFilter = LinearFilter
+  map.needsUpdate = true
+  map.places = Array.from({ length: cols * rows }, (_, i) => [LEFT + GRAIN * (i % cols + .5), TOP + GRAIN * (floor(i / cols) + .5)])
+  return map
+}
+
 const shading = /* glsl */ `
   uniform sampler2D fringe;
+  uniform sampler2D drift;
   varying vec3 lampHer; // 灯在她的哪一边：x 往她的左手边，y 往上，z 往她正前方
   vec2 bump(vec2 at, vec2 size, float high) {
     at /= size;
@@ -75,7 +88,12 @@ const shading = /* glsl */ `
     vec3 ball = vec3(b, sqrt(max(.09, 1. - dot(b,b))));
     return normalize(ball / ball.z + vec3(-k.x, k.y, 0.));
   }
-  float hairOver(vec2 at) { return texture2D(fringe, (at - vec2(${LEFT}., ${TOP}.)) / vec2(${CELL * COLS}., ${CELL * ROWS}.)).x; }
+  // 头发盖住了这里几成。挪开以后，看这里的头发原来在哪儿。
+  float hairOver(vec2 at) {
+    const vec2 size = vec2(${CELL * COLS}., ${CELL * ROWS}.);
+    at -= vec2(${LEFT}., ${TOP}.);
+    return texture2D(fringe, (at - .5 * (255. * texture2D(drift, at / size).xy - 128.)) / size).x;
+  }
   // 这一点受光几成。lit 是照到这里的光有几成亮。
   float faceLight(vec3 spotAt, float lit) {
     vec2 at = spotAt.xy;
@@ -106,7 +124,7 @@ const shading = /* glsl */ `
   }
 `
 
-// 接在那张脸的着色程序上。原来画死在颜料里的影子去掉，只留颜料。uniforms 里要有 fringe 和 lamp。
+// 接在那张脸的着色程序上。原来画死在颜料里的影子去掉，只留颜料。uniforms 里要有 fringe、drift 和 lamp。
 export function sculpt(shader) {
   let text = swap(shader.fragmentShader, '#include <common>', '#include <common>\n' + shading)
   text = swap(text, 'float shade = (1. - smoothstep(457., 539.,p.y)) * .90 + smoothstep(613.,689.,p.y)*.59;', 'float shade = 0.;')
