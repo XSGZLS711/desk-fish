@@ -141,10 +141,10 @@ test('鬓发让到耳后时，脸颊上不剩一截头发，也不露出缝', ()
   }
   assert.ok(covered(0) > .1, '垂着时鬓发本来就贴在脸颊上')
   for (const k of [.3, .6, 1]) assert.ok(covered(k) < .02, `让开 ${k} 时脸颊上还盖着 ${covered(k)}`)
-  // 只属于一个面的棱是脸的边。眼眶以下这一带，边不会凹进脸颊里。
+  // 只属于一个面的棱是脸的边。眼眶以下这一带，左右两边都不会凹进脸颊里。
   const edges = new Set(), n = position.count
   for (let f = 0; f < index.count; f += 3) for (let k = 0; k < 3; k++) { const a = index.getX(f + k), b = index.getX(f + (k + 1) % 3); if (!edges.delete(b * n + a)) edges.add(a * n + b) }
-  const slit = [...edges].map(edge => edge % n).filter(i => position.getX(i) < -.5 && position.getX(i) > -.69 && position.getY(i) > .53 && position.getY(i) < .612 && position.getZ(i) > .9)
+  const slit = [...edges].map(edge => edge % n).filter(i => abs(position.getX(i)) > .5 && abs(position.getX(i)) < .69 && position.getY(i) > .53 && position.getY(i) < .612 && position.getZ(i) > .9)
   assert.deepEqual(slit, [], '脸颊边上有一道缝')
 })
 

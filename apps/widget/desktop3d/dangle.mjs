@@ -4,7 +4,7 @@
 // 单位和 portrait.mjs 一样：x 从鼻梁起，往她的左手边，y 从头顶往下，z 往她正前方，200 个单位是模型里的 1。
 import { Matrix4, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { VRMSpringBoneJoint, VRMSpringBoneManager } from '../spike3d/vendor/three-vrm-springbone.module.js'
-import { bearing, faceShell, lift, shell, spotsOf } from './crown.mjs'
+import { WHOLE, bearing, faceShell, headShell, lift, shell, spotsOf } from './crown.mjs'
 import { aim, bind, ease, graft, regrow } from './graft.mjs'
 import { lining } from './haircut.mjs'
 import { smooth } from './motion.mjs'
@@ -71,9 +71,9 @@ export function swaying(root, bones, locks) {
   const { Head } = bones, { skeleton } = locks[0].mesh, head = skeleton.bones.indexOf(Head), into = skeleton.boneInverses[head], rest = into.clone().invert()
   const manager = new VRMSpringBoneManager(), spot = new Vector3()
   // 一处离脸有多高，连眼睛睫毛一起算；不算眼睛的另有一份。
-  const above = faceShell(root, true, 72), skin = faceShell(root, false, 72), bald = faceShell(root)
+  const above = headShell(root, true), skin = headShell(root, false), bald = faceShell(root)
   // 头发铺成的那一层，抹平了用。每一绺挪到哪儿都顺着它的弧度走。
-  const crown = shell([...new Set(locks.map(({ mesh }) => mesh))].flatMap(spotsOf), { beyond: 72, soft: 6 })
+  const crown = shell([...new Set(locks.map(({ mesh }) => mesh))].flatMap(spotsOf), { ...WHOLE, soft: 6 })
 
   // 分好绺的：正中照骨架，closest 是离脸最近的一点离脸有多远。
   const lone = lock => {
@@ -390,9 +390,9 @@ export function swaying(root, bones, locks) {
     for (const { joints } of chains) {
       let led = 0
       for (const a of joints) {
-        const own = a.rise - a.wish
+        const own = a.rise - a.wish, to = a.free * led
         // 自己正让人往里压的，少跟一点，压得一样多就不跟。
-        if (own < led) a.rise += a.free * max(0, min(1, 1 + own / led)) * (led - own)
+        if (own < to) a.rise += max(0, min(1, 1 + own / led)) * (to - own)
         led = max(0, a.rise - a.wish)
       }
     }
