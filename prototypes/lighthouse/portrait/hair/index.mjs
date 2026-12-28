@@ -40,7 +40,7 @@ export function attachHair(rig,part,layout){
   const lean=byWindow(rig,[long,braids,bow],part.getObjectByName('让开·窗面')),bed=lying(rig,long,bow)
   let clock,laid=false
   return {follow(time,seat){
-    const near=lean(time-clock)
+    const near=lean(time-clock,seat?.support?.swell)
     clock=time
     sway.follow(time,seat,laid||near)
     laid=bed(time,seat)

@@ -1,7 +1,7 @@
 // 对 Blender 原件的经纬、包边、绣线用同一位移场。以出厂坐标重算，长时间暂停或重新进入不积累形变。
 // 窗边的垫子有十一万个点，压得到的只有她身子周围一圈，所以只挪这一圈，法线也只重算挨着它的面。
 import * as T from 'three'
-import {area,cushions,deformSupport,dimmed,follows,hollow,leaning,pads,presser,reaches,settled,spread} from './support.mjs'
+import {area,cushions,deformSupport,dimmed,follows,hollow,leaning,pads,presser,reaches,settled,slumped,spread} from './support.mjs'
 import {all,smoothNormals} from './normals.mjs'
 // 圈子多留的余地。落点挪动不超过这么远，就不用重新圈。
 const SLACK=.05
@@ -45,15 +45,15 @@ function netted(kind,points){
       const key=(c+1000)*10000+d+1000
       if(!made.has(key)){made.set(key,spots.length);spots.push([c*NET,d*NET,0,0])}
       const n=made.get(key),spot=spots[n]
-      corner[4*k+j]=3*n;share[4*k+j]=part
+      corner[4*k+j]=4*n;share[4*k+j]=part
       spot[2]+=high;spot[3]++
     })
   })
-  // 网上每个点放在它四周布面的平均高低上。found 里每个点记三样：压多深写成 a+b·高度，还有多暗。
-  return {corner,share,spots:spots.map(([u,v,high,many])=>new T.Vector3(...back(u,v,high/many))),found:new Float64Array(3*spots.length)}
+  // 网上每个点放在它四周布面的平均高低上。found 里每个点记四样：压多深写成 a+b·高度，有多暗，连着四周塌了多少。
+  return {corner,share,spots:spots.map(([u,v,high,many])=>new T.Vector3(...back(u,v,high/many))),found:new Float64Array(4*spots.length)}
 }
 const outgrown=(a,b)=>b.x0<a.x0-SLACK||b.x1>a.x1+SLACK||b.z0<a.z0-SLACK||b.z1>a.z1+SLACK
-const same=(a,b,by)=>a.press.length===b.press.length&&a.much.every((x,i)=>Math.abs(x-b.much[i])<.002)&&a.press.every((c,i)=>{for(const k in c)if(Math.abs(c[k]-b.press[i][k])>by)return false;return true})
+const same=(a,b,by)=>a.press.length===b.press.length&&a.version===b.version&&a.much.every((x,i)=>Math.abs(x-b.much[i])<.002)&&a.press.every((c,i)=>{for(const k in c)if(Math.abs(c[k]-b.press[i][k])>by)return false;return true})
 export function upholstery(site,groups){
   const meshes=[]
   const v=new T.Vector3()
@@ -86,7 +86,7 @@ export function upholstery(site,groups){
   function lay(mesh,press,s){
     const {kind,top,source,local,normals,inverse,p,n,c,base,index,idle,flat,was}=mesh,cushion=cushions[kind]
     // 悬在它上面、碰不到它的几截怎么动都不相干。
-    const on=press?.filter(c=>Math.min(c.ay,c.by)<top),now=press&&{press:on,much:cushion?[leaning(kind,s)]:[s.load,s.recline]}
+    const on=press?.filter(c=>Math.min(c.ay,c.by)<top),now=press&&{press:on,much:cushion?[leaning(kind,s)]:[s.load,s.recline],version:cushion?0:s.swell?.version}
     if(now?was&&same(was,now,cushion?HAZE:STILL):!was)return
     mesh.was=now&&{...now,press:on.map(c=>({...c}))}
     let whole=!was||!now
@@ -104,21 +104,21 @@ export function upholstery(site,groups){
       const pressing=presser(on,pads[kind]?.far??.05,top),much=now.much[0]
       net?.spots.forEach(({x,y,z},i)=>{
         if(cushion)({x,y,z}=deformSupport(kind,v.set(x,y,z),s))
-        const w=pressing.at(x,y,z),shadow=pressing.shadow,b=w&&!cushion?(w-pressing.at(x,y-.004,z))/.004:0
-        net.found.set([w-b*y,b,shadow],3*i)
+        const low=cushion?0:slumped(s,x,z),w=pressing.at(x,y-low,z),shadow=pressing.shadow,b=w&&!cushion?(w-pressing.at(x,y-low-.004,z))/.004:0
+        net.found.set([w-b*y,b,shadow,low],4*i)
       })
       for(let k=0;k<near.length;k++){
         const j=3*near[k]
         v.set(source[j],source[j+1],source[j+2])
-        let a=0,b=0,shadow=0
-        if(net)for(let q=4*k;q<4*k+4;q++){const f=net.corner[q],part=net.share[q];a+=part*net.found[f];b+=part*net.found[f+1];shadow+=part*net.found[f+2]}
+        let a=0,b=0,shadow=0,low=0
+        if(net)for(let q=4*k;q<4*k+4;q++){const f=net.corner[q],part=net.share[q];a+=part*net.found[f];b+=part*net.found[f+1];shadow+=part*net.found[f+2];low+=part*net.found[f+3]}
         if(cushion){
           const push=much*give[2*k]
           v.x+=cushion.sin*push;v.z+=cushion.cos*push
           v.y-=much*give[2*k+1]
-        }else if(net)v.y-=fall[k]*Math.max(0,a+b*lid[k])
+        }else if(net)v.y-=fall[k]*(low+Math.max(0,a+b*lid[k]))
         else{
-          if(fall[k]){v.y-=fall[k]*settled(kind,v.x,v.z,pressing.at(v.x,lid[k],v.z),s);({shadow}=pressing)}
+          if(fall[k]){low=slumped(s,v.x,v.z);v.y-=fall[k]*(low+settled(kind,v.x,v.z,pressing.at(v.x,lid[k]-low,v.z),s));({shadow}=pressing)}
         }
         dimmed(shadow,base,colors,j)
         v.applyMatrix4(inverse)

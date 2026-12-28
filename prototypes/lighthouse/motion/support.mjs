@@ -2,21 +2,39 @@
 // 脚本照这里的公式挪网格，衣服的着色器照同一套公式托住裙边，所以两处看到的是同一张床单。
 const {max,min,sin,cos,exp,sqrt,cbrt,hypot}=Math
 const smooth=(x,a,b)=>{const u=min(1,max(0,(x-a)/(b-a)));return u*u*(3-2*u)}
-// far 是坑往外缓多远。座面和床垫里高过 low 的点才动，到 high 动足，侧面跟着上沿一起矮下去。
-export const pads={window:{far:.095,low:.133,high:.191},desk:{far:.022,low:.174,high:.196},bed:{far:.100,low:.200,high:.316}}
+// far 是坑往外缓多远。床垫里高过 low 的点才动，到 high 动足，侧面跟着上沿一起矮下去。飘窗的垫子、画凳的圆垫怎么动在 plump.mjs。
+export const pads={window:{far:.095},desk:{far:.022},bed:{far:.100,low:.200,high:.316}}
 // 搭在床上的针织毯跟着床垫一起凹。
 pads.throw=pads.bed
 // 坐下去、躺下去陷多深。软的东西要陷得看得出来。
 const depth={window:.056,desk:.006,bed:.055}
 /** 刚坐下去、躺下去会颠两下再停住。at 是碰着垫子以后过了几秒，much 大概是头一下的一倍半。往下是正的。 */
 export const bounce=(at,much)=>at>0?much*exp(-at/.30)*sin(11.5*at)*min(1,at/.12):0
-export function loadSeat(s,site,{recline=0,bob=0}={}){
+/** 挪着坐，每落一下轻轻颠一颠。at 是落下去以后过了几秒，much 大概是头一下的一倍七。 */
+export const settling=(at,much)=>at>0?much*exp(-at/.36)*sin(13*at)*min(1,at/.10):0
+// 碰着垫子那一刻，胯比最后坐稳时高 drop + afloat。beat 是颠得多快，calm 是几下停住，afloat 是垫子里的气托着的那一点，leak 秒里慢慢跑掉。
+const spring={window:{drop:.073,beat:11.9,calm:3.75,afloat:.026,leak:.9},bed:{drop:.064,beat:11.5,calm:3.05,afloat:.0235,leak:.9},desk:{drop:.044,beat:11.5,calm:3.3,afloat:.010,leak:.45}}
+// 落座的一下传到头上晚这么多秒，胯每颠一米头点多少弧度。
+const NOD={late:.07,much:2.8}
+/** 一屁股坐下去。碰着垫子以后，胯多高由垫子说了算：像坐在弹簧上，先压到底，被弹起来，再颠两下才停。
+ * at 是碰着以后过了几秒，short 是动作里离坐稳还差多高。sink 是此刻该陷多深，bob 是比慢慢坐下去多陷了多少，jolt 是头跟着点多少。 */
+function plop(site,at,short){
+  if(at<=0)return {sink:0,bob:0,jolt:0}
+  const {drop,beat,calm,afloat,leak}=spring[site],swing=at=>-drop*exp(-calm*at)*cos(beat*at),bob=swing(at)
+  return {sink:smooth(at,0,.06)*(depth[site]+short-afloat*exp(-at/leak)+bob),bob:bob*smooth(at,0,.2),jolt:NOD.much*swing(at-NOD.late)*smooth(at,NOD.late,NOD.late+.15)}
+}
+/** plopped 是一屁股坐下去那一下：碰着垫子过了几秒 at、离坐稳还差多高 short，起身时 out 到 1 就不算了。
+ * slump 是四周一大片跟着塌几成，不给就是全塌。deep 是比平时多陷多少：坐在床沿时分量都压在一处，比躺着陷得深。 */
+export function loadSeat(s,site,{recline=0,bob=0,plopped,out=0,slump,deep=0}={}){
   const {x,z}=s.p
-  const load=smooth(s.sit,.72,1)
-  const sink=depth[site]*load+bob
+  const load=smooth(s.sit,.72,1),still=(depth[site]+deep)*load
+  const first=plopped&&plop(site,plopped.at,plopped.short+deep)
+  const sink=(first?first.sink+(still-first.sink)*out:still)+bob
+  if(first)bob+=first.bob*(1-out)
   s.sink=sink
+  s.jolt=first?first.jolt*(1-out):0
   s.p.y-=sink
-  s.support={site,x,z,sink,recline,yaw:s.yaw,load,bob}
+  s.support={site,x,z,sink,recline,yaw:s.yaw,load,bob,slump}
   return s
 }
 // 没压时高 y 的一点，被 press 里的几截身子压下去多少。每截挨着身子的地方照身子的弧度走，离开以后按 far 慢慢收回来。
@@ -154,11 +172,13 @@ export function deformSupport(kind,q,s,pressing){
   }
   const fall=follows(kind,y)
   if(!fall)return q
-  // 侧面的点跟着正上方的上沿矮下去。
-  const {far,high}=pads[kind],w=pressing?pressing.at(x,max(y,high),z):dent(s.press,x,max(y,high),z,far)
-  q.y-=fall*settled(kind,x,z,w,s)
+  // 侧面的点跟着正上方的上沿矮下去。先连着四周塌下去一片，挨着身子的再凹进去。
+  const {far,high}=pads[kind],low=slumped(s,x,z),lid=max(y,high)-low,w=pressing?pressing.at(x,lid,z):dent(s.press,x,lid,z,far)
+  q.y-=fall*(low+settled(kind,x,z,w,s))
   return q
 }
+// 四周连着塌下去的一大片，见 springy.mjs。没有坐着就没有。
+export const slumped=(s,x,z)=>s.swell?.sag(x,z)??0
 // 高 y 的一点跟着面矮下去几成。
 export const follows=(kind,y)=>smooth(y,pads[kind].low,pads[kind].high)
 // 身子把这里压下去 w，布面实际矮多少：坐垫四周鼓起一圈，坐着时坑边扯出几道褶。

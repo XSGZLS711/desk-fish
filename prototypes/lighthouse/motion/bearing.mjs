@@ -1,7 +1,7 @@
 // 她坐着、躺着时身上哪几截压着垫子。照真实骨架取，翻身、呼吸、往后靠时垫子跟着变，不另外编一套深浅。
 import {MathUtils,Vector3} from 'three'
 import {layout} from '../layout.mjs'
-import {pads} from './support.mjs'
+import {round,springs} from './springy.mjs'
 const {max,min,exp,hypot}=Math,{lerp,smoothstep}=MathUtils
 const V=(...p)=>new Vector3(...p)
 // 每截是一根两头圆的柱子，a、b 是两头在哪根骨头上。under 是柱子轴线到贴着垫子那一面多远，两头不一样粗的写两个数。
@@ -16,7 +16,7 @@ const parts=[
   {a:'ShinR',b:'FootR',under:[.050,.038],round:.05},
   {a:'HandL',b:'HandL',under:.016,round:.05},
   {a:'HandR',b:'HandR',under:.016,round:.05},
-  // 脚跟比小腿往后凸一截，见 portrait/shoes.mjs 的袜脚。
+  // 脚跟比小腿往后凸一截，见 portrait/foot.mjs。
   {a:'FootL',b:'FootL',middle:[.367,-3.245,.262],under:.037,round:.045},
   {a:'FootR',b:'FootR',middle:[-.367,-3.245,.262],under:.037,round:.045},
   // 头隔着枕头压在床垫上，半径连压扁的枕头一起算。middle 是头心，模型站直时的坐标。
@@ -28,12 +28,12 @@ const turned=(rig,a,b)=>{const p=rig.bones[a].getWorldPosition(V()),q=rig.bones[
 // 松开以后这么多秒鼓回来一大半。
 const BACK=.32
 // 离垫子边沿多远，在垫子上是正数。垂在床沿外面的小腿不算压着。
-const onto={bed:x=>x-1.437,window:(x,z)=>hypot(x,z)-1.62,desk:(x,z)=>.172-hypot(x-layout.stool.x,z-layout.stool.z)}
+const onto={bed:x=>x-1.437,window:(x,z)=>hypot(x,z)-1.62,desk:(x,z)=>round.r-hypot(x-layout.stool.x,z-layout.stool.z)}
 const AWAY=9
-// 画凳的垫子薄，大腿实打实压在上面，多让出这么多才不会陷进垫子里。
+// 画凳的垫子小，大腿实打实压在上面，多让出这么多才不会陷进垫子里。
 const THIN=.008
 // 高过这里就没有压着。
-const level=site=>pads[site].high+.03
+const level={window:.246,desk:.258,bed:.346}
 export function bearing(rig){
   let bind
   rig.root.traverse(o=>{if(o.isSkinnedMesh&&!bind)bind=o.skeleton})
@@ -59,26 +59,35 @@ export function bearing(rig){
     }
     return c
   })}
-  // 压下去是当场的，抬起来以后垫子慢慢鼓回来，人走开了坑还要留一会儿。
+  // 压下去是当场的，抬起来以后坑慢慢鼓回来，人走开了还要留一会儿。
+  // 四周跟着塌的一大片照身子真正在哪算，见 springy.mjs，她被弹起来时它也跟着起来。
   let marks=null,where=null,last=0
+  const fields={window:springs('window'),bed:springs('bed'),desk:springs('desk')}
   return (support,time)=>{
     const dt=time-last,jumped=!(dt>=0&&dt<.5),k=1-exp(-dt/BACK)
     last=time
     if(support){
-      const press=now(support)
+      // 起来就坐到另一张上去的，前一张不再算，下回坐上去从鼓满的样子开始。
+      if(where&&where.site!==support.site)fields[where.site].reset()
+      const body=now(support),press=body.map(c=>({...c})),field=fields[support.site]
       if(marks&&!jumped&&where?.site===support.site)press.forEach((c,i)=>{
         const old=marks[i]
         // 离开垫子的那一截，坑留在原来的地方。
-        const free=level(support.site)
+        const free=level[support.site]
         if(min(c.ay,c.by)>free)for(const key of ['ax','az','bx','bz'])c[key]=old[key]
         for(const key of ['ay','by'])if(c[key]>old[key])c[key]=old[key]+(min(c[key],free+.05)-old[key])*k
       })
       support.press=marks=press
+      support.swell=jumped?field.settle(body,support.slump):field.step(dt,body,support.slump)
       where=support
     }else if(where){
-      const full=level(where.site)+.02
-      if(!jumped)marks=marks.map(c=>({...c,ay:c.ay+max(0,full-c.ay)*k,by:c.by+max(0,full-c.by)*k}))
-      where=!jumped&&marks.some(c=>min(c.ay,c.by)<full-.021)?{...where,load:0,press:marks}:null
+      const full=level[where.site]+.02,field=fields[where.site]
+      if(jumped)field.reset()
+      else{
+        marks=marks.map(c=>({...c,ay:c.ay+max(0,full-c.ay)*k,by:c.by+max(0,full-c.by)*k}))
+        field.step(dt,[],where.slump)
+      }
+      where=!jumped&&(marks.some(c=>min(c.ay,c.by)<full-.021)||!field.still)?{...where,load:0,press:marks}:null
     }
     return where
   }

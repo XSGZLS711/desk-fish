@@ -1,6 +1,6 @@
 // 按原版型压陷绒面，背部与手指复用完全相同的核。坐墩向中心沉，边缘保留形状。
 import * as T from 'three'
-import {velvet,softCore} from '../../art/plush.mjs'
+import {squashed,velvet} from '../../art/plush.mjs'
 function form(mesh,field,flukes=false){
  const {geometry:g}=mesh,p=g.attributes.position,normal=g.attributes.normal
  const flat=p.array.slice(),norms=normal.array.slice()
@@ -30,11 +30,11 @@ function form(mesh,field,flukes=false){
 export function compress(surfaces,cushion){
  const fluff=surfaces.map(m=>form(m,velvet,true))
  const pad=form(cushion,(x,z,y)=>{
-   // 按原件腹部与双鳍投影拓宽承重区，边缘与未受力部分连续过渡。
+   // 按原件腹部与双鳍投影拓宽承重区，芯子被挤到外面一圈，边缘与未受力部分连续过渡。
    const r=((x+.054)/.184)**2+((z+.016)/.178)**2
-   return T.MathUtils.smoothstep(y,.001,.021)*(-.0034*(1-T.MathUtils.smoothstep(r,.74,1.33))+.0009*Math.exp(-(((r-1.28)/.32)**2)))
+   return T.MathUtils.smoothstep(y,.001,.021)*(-.0112*(1-T.MathUtils.smoothstep(r,.60,1.36))+.0042*Math.exp(-(((r-1.42)/.34)**2)))
  })
- return (w,flex)=>{fluff.forEach(fn=>fn(w/softCore(w),flex));pad(w)}
+ return (w,flex)=>{fluff.forEach(fn=>fn(w/squashed(w).tall,flex));pad(w)}
 }
 
 // 短绒的柔和天光散射和顺毛色差。以材质局部位置取样，压掌阴影使用每帧实际指腹的世界坐标。

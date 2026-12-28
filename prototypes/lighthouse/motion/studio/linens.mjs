@@ -2,6 +2,8 @@
 import * as T from 'three'
 import {upholstery} from '../upholstery.mjs'
 import {nudge} from '../nudge.mjs'
+import {ride} from '../plump.mjs'
+import {slumped} from '../support.mjs'
 import {band,loft,quiltSheet,rim,rimHigh} from './quilt.mjs'
 import {cols,rows,size} from './quilt/shape.mjs'
 import {sewn} from './pillow.mjs'
@@ -111,12 +113,13 @@ function folded(quilt,{bed}){
   cut('FarHem',across,rim.length,round((n,b=0)=>[n,b],0),true)
   cut('NearHem',across,rim.length,round((n,b=0)=>[n,down-1-b],0),false)
   quilt.userData.keep=true
-  let before=null
-  return cover=>{
-    const x=quiltSheet(cover)
-    if(x===before)return
-    before=x
-    spread(x)
+  let before=null,felt
+  // s 是她怎么坐在床上。床沿塌下去，叠在床尾的被子跟着沉，垂在外面的跟着床沿沉。
+  return (cover,s)=>{
+    const x=quiltSheet(cover),version=s?.swell?.version,low=s?.slump===0?null:s
+    if(x===before&&version===felt)return
+    if(x!==before)spread(x)
+    before=x;felt=version
     for(const {geo,wide,tall,side,at,off,hem} of cuts){
       const p=geo.attributes.position,n=geo.attributes.normal,xyz=p.array
       for(let i=0,j=0;i<at.length;i++,j+=3){
@@ -126,12 +129,20 @@ function folded(quilt,{bed}){
           const q=hem.inner[i],dx=mid[k]-mid[q],dy=mid[k+1]-mid[q+1],dz=mid[k+2]-mid[q+2],f=hem.out[i]/(sqrt(dx*dx+dy*dy+dz*dz)||1)
           x+=f*dx;y+=f*dy;z+=f*dz
         }
+        if(low)y-=slumped(low,max(x,BRINK),z)
         xyz[j]=z-bed.z;xyz[j+1]=y;xyz[j+2]=bed.x-x
       }
       facing(xyz,n.array,wide,tall,side)
       p.needsUpdate=n.needsUpdate=true
     }
   }
+}
+// 床单里面的羽绒垫是一整块平板，中间没有点，压不出坑，她一坐就从床单里顶出来。外面看不见它，压薄了沉到坑底以下。
+function sunk(pad){
+  pad.updateWorldMatrix(true,true)
+  const {position}=pad.geometry.attributes,back=pad.matrixWorld.clone().invert(),p=new T.Vector3()
+  const points=Array.from({length:position.count},(_,i)=>new T.Vector3().fromBufferAttribute(position,i).applyMatrix4(pad.matrixWorld)),low=min(...points.map(p=>p.y))
+  points.forEach((at,i)=>position.setXYZ(i,...p.copy(at).setY(low+(at.y-low)*.15).applyMatrix4(back)))
 }
 // 床单原来两厘米半一格，压出来的坑会有棱角。她坐得到、躺得到的地方每个面分成四个，新点按两头的法线补圆。
 // 靠墙那一条和床尾最多跟着矮几毫米，不用分。reach 是分到离屋子多远、离床头多远为止，屋里的坐标。
@@ -247,10 +258,11 @@ export function dressBed({parts,layout,register,m}){
   sheet.geometry.setAttribute('color',occlusion)
   sheet.material=sheet.material.clone()
   sheet.material.vertexColors=true
+  sunk(node('Feather'))
   // 搭毯跟着床垫一起凹，两只玩偶跟着颠，先各自合成一块。
   for(const k of ['KnittedThrow','Polaris','Dreamer'])batch(node(k))
   const press=upholstery('bed',[['bed',node('FeatherBed')],['throw',node('KnittedThrow')]])
-  const pillow=sewn(node('HeadRest'))
+  const pillow=sewn(node('HeadRest')),propped=ride(node('HeadRest'))
   const toys=['Polaris','Dreamer'].map(k=>nudge(node(k),[1,0,0]))
   const cover=folded(node('Quilt'),layout)
   glass.name='bedGlass';glass.emissive.setHex(0xffe1ad);glass.emissiveIntensity=1.68
@@ -283,10 +295,10 @@ export function dressBed({parts,layout,register,m}){
     if(port&&m?.porthole&&port.material!==m.porthole){
       port.material=m.porthole
     }
-    press(pose);cover(pose?.cover)
-    pillow(pose?.pillow,pose?.support?.site==='bed'?pose.support.press:null)
-    const s=pose?.support
-    for(const rock of toys)rock(s?.site==='bed'?s:null)
+    const s=pose?.support?.site==='bed'?pose.support:null
+    press(pose);cover(pose?.cover,s)
+    pillow(pose?.pillow,s?.press??null);propped(s?.swell)
+    for(const rock of toys)rock(s)
   }
   move({})
   return move
