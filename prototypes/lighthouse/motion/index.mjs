@@ -7,6 +7,7 @@ import { flatHand } from '@desk/desktop3d/desk-hands.mjs'
 import { fluff } from '@desk/desktop3d/fluff.mjs'
 import { phase } from '@desk/room3d/actor/steps.mjs'
 import {greet,handover,restHands,supportArms,swingArms} from './life/arms.mjs'
+import {onLap,onPad} from './life/palms.mjs'
 import { hello,notice,presence } from './life/performance.mjs'
 import { fond,petArms } from './life/fish.mjs'
 import { bedView,bedVisit } from './life/bed.mjs'
@@ -37,6 +38,7 @@ import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
 import { closeArmholes } from '../portrait/armholes.mjs'
 import { loosenShoes } from '../portrait/shoes.mjs'
+import { dressLegs } from '../portrait/drawers.mjs'
 import { attachHair } from '../portrait/hair/index.mjs'
 import { addScalp } from '../portrait/scalp.mjs'
 import { shadeActor } from './finish.mjs'
@@ -239,6 +241,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const shoes=loosenShoes(model.scene)
   const rig=createRig(model,.2)
   rig.neck=fitNeck(rig,parts?.neck)
+  dressLegs(rig.root)
   const loungeLegs=limbAngles(rig)
   const gait={start:layout.start}
   const route=reachWalk((from,to)=>gait.depart?planExit(gait.depart,from,to,planWalk):to.trail?[from,...to.trail(from)]:planWalk(from,to))
@@ -253,6 +256,8 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const part=(zone,name)=>parts?.[zone]?.getObjectByName(name)
   const device=social?carry({rig,social:social(rig,pack),scene,pouch,hosts:{desk:part('desk','desk_Bench'),bed:part('bed','bed_Suite')}}):null
   const cushion=settle(rig,layout),weigh=bearing(rig),pillow=pillowNow()
+  // 上一格垫子的样子。手照着它搁，见 life/palms.mjs。
+  let pad=null
   const cloth=yielding(rig),attend=attentive(),mien=expressive()
   fluff(rig.root)
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
@@ -346,15 +351,13 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(seat?.draw)pen.paint(rig,seat.draw)
     if(a.fish)support(a.fish.crouch,a.fish.reach)
     if(seat?.lift)support(seat.lift,seat.lift)
-    if(seat?.lift)for(const m of sleeves){
-      // 扶裙与拿笔时，保留一段袖口包住上臂，避免屈肘后蕾丝越过上臂网格起点。
-      m.morphTargetInfluences[0]*=1-.72*seat.lift
-    }
     shoes(activity?.shoes)
     // 手臂和手势都定了，再把手指写进骨架，翻掌的扭转也在这时分给小臂。
     rig.hands.apply()
     rig.root.updateMatrixWorld(true)
-    walk.support=weigh(activity?.support??seat?.support,time)
+    if(activity?.site==='window')onPad(rig,activity,pad)
+    if(seat?.fold)onLap(rig,seat)
+    pad=walk.support=weigh(activity?.support??seat?.support,time)
     walk.pillow=pillow(time,activity)
     cloth(pose)
     mane?.follow(time,activity)
@@ -366,6 +369,8 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
       activity.finishHands(held?held.loose:1)
       rig.bones.UpperArmR.updateWorldMatrix(true,true)
     }
+    // 胳膊弯起来，袖口往肩膀收，不盖住小臂。平时只收一点，收多了露出上头的断口；肘弯到底时小臂把袖口再顶上去一截。
+    for(const {morphTargetInfluences:w} of sleeves)w[0]=.14*(1-(1-w[0])**3)+.4*phase(w[0],.85,1)
     light()
     faceLamp(time)
     if(seat){

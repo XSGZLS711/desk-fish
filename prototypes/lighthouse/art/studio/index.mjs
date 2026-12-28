@@ -1,6 +1,7 @@
 // Blender 可编辑部件在入场后只合并同材质、同遮挡、同交互层。动作始终在对应原件上执行。
+import {leaning} from '../../motion/support.mjs'
 import {upholstery} from '../../motion/upholstery.mjs'
-import {nudge} from '../../motion/nudge.mjs'
+import {buoyed,footing,plump,puff,ride} from '../../motion/plump.mjs'
 import {attachTower} from './tower.mjs'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -56,6 +57,21 @@ function plant(post){
     for(let i=0;i<p.count;i++)if(p.getY(i)<0)p.setY(i,p.getY(i)-drop)
   }
 }
+/** 飘窗的坐垫、搭毯和四只靠垫。垫子做鼓，靠垫跟着垫高。返回的函数每帧拿她这时的样子来调。 */
+export function softSeat(bay){
+  const get=name=>part(bay,'bay_'+name),pads=Array.from({length:8},(_,i)=>puff(get('Pad0'+i))),throwOver=puff(get('StripedThrow'))
+  for(const name of ['IndigoRest','SailorRest','SeaRest','SmallRest'])get(name).position.y+=buoyed(.196)
+  // 她坐得到的是靠左的四块。背后两只靠垫除了跟着垫子歪，还会被她的背压进去。
+  const spring=plump('window',[...pads.slice(4),throwOver].map(o=>staticSet(o))),rests=['IndigoRest','SailorRest'].map(name=>staticSet(get(name)))
+  const press=upholstery('window',[['indigo',rests[0]],['sailor',rests[1]]]),riding=rests.map(o=>ride(o,1.4))
+  return pose=>{
+    press(pose);spring(pose)
+    const s=pose?.support?.site==='window'?pose.support:null
+    // 她的背一靠上来，靠垫就给顶住了，不再往她那边歪。
+    const free=s?1-Math.max(leaning('indigo',s),leaning('sailor',s)):1
+    for(const move of riding)move(s?.swell,free)
+  }
+}
 function reading({parts,register,layout}){
   const bay=parts.bay
   const sash=part(bay,'bay_Sash')
@@ -72,15 +88,11 @@ function reading({parts,register,layout}){
   })
   register(staticSet(sash),'wall',{azimuth:Math.PI})
   const seat=part(bay,'bay_Seat')
-  const press=upholstery('window',[
-    ...['04','05','06','07'].map(i=>['window',staticSet(part(bay,'bay_Pad'+i))]),
-    ['window',staticSet(part(bay,'bay_StripedThrow'))],
-    ['indigo',staticSet(part(bay,'bay_IndigoRest'))],['sailor',staticSet(part(bay,'bay_SailorRest'))]
-  ])
-  const rests=['bay_IndigoRest','bay_SailorRest'].map(k=>nudge(part(bay,k),[0,0,-1],{swing:1.6}))
+  const soft=softSeat(bay)
   register(staticSet(seat),'window')
   const book=part(bay,'bay_Book')
-  const rest=book.position.clone(),attitude=book.quaternion.clone()
+  book.position.y=layout.contact.book.hinge[1]
+  const rest=book.position.clone(),attitude=book.quaternion.clone(),{under}=footing(book)
   const leaves=['bay_Recto','bay_Verso'].map(name=>{
     const leaf=part(bay,name)
     leaf.userData.keep=true;leaf.frustumCulled=false
@@ -92,14 +104,11 @@ function reading({parts,register,layout}){
   register(staticSet(book),'book')
   let phase=-1
   return ({pose})=>{
-    press(pose)
-    const s=pose?.support?.site==='window'?pose.support:null
-    for(const rock of rests)rock(s)
-    const hold=pose?.book
-    book.position.copy(hold?.position??rest)
-    // 画册还摊在垫子上时，她一坐下来跟着颠一下。
-    book.position.y-=.4*(s?.bob??0)*(1-(pose.touch??0))
-    book.quaternion.copy(hold?.quaternion??attitude)
+    soft(pose)
+    // 画册还摊在垫子上时，她一坐下来跟着沉、跟着颠。手碰着了就照手里的来。
+    const hold=pose?.book,left=hold?1-(pose.touch??0):1,{sag,turn}=under(pose?.support?.site==='window'?pose.support.swell:null)
+    book.position.copy(hold?.position??rest);book.position.y-=left*sag
+    book.quaternion.identity().slerp(turn,left).multiply(hold?.quaternion??attitude)
     const t=(hold?.turn??0)*Math.PI
     if(t===phase)return
     phase=t

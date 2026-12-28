@@ -13,6 +13,8 @@ const pulse=(t,a,b,c,d)=>phase(t,a,b)*(1-phase(t,c,d))
 const leg=sign=>sign===1?'L':'R'
 const end=5.8
 export const enterTime=end
+// 坐稳时髋多高，屁股几时碰着凳上的圆垫。
+const SEAT=.2808,TOUCHDOWN=3.27
 export const landings=[.55,1.07,1.59,2.09,2.54]
 export function seatFrame(time,layout,out=false){
   const t=T.MathUtils.clamp(time,0,end)
@@ -85,19 +87,21 @@ export function seatFrame(time,layout,out=false){
   const sit=phase(t,2.54,3.75)
   pos.x=mix(pos.x+.014*sway*Math.cos(yaw),x+.004,sit)
   pos.z=mix(pos.z-.014*sway*Math.sin(yaw),z,sit)
-  pos.y=mix(.475-.019*Math.cos(cycle-.15)**2*activity,.2708,.60*phase(t,2.54,3.55)+.40*sit)
+  pos.y=mix(.475-.019*Math.cos(cycle-.15)**2*activity,SEAT,.60*phase(t,2.54,3.55)+.40*sit)
   pos.y+=.0014*(pulse(t,3.86,4.13,4.30,4.61)+pulse(t,4.91,5.18,5.33,5.54))
   // 转着脚抬膝时，软垫的受力侧略微抬起。
   pos.y+=.00062*pulse(t,3.80,3.95,5.60,5.75)
   limitHeight(pos,L,R,yaw,sway,activity)
   const body={p:pos,base:v(x+.076,.475,z-.274),sit,bow:Math.sin(sit*pi),yaw}
-  standFrom(body,'desk',t,2.54,v(x+.004,0,z),.2708,Number(out))
+  standFrom(body,'desk',t,2.54,v(x+.004,0,z),SEAT,Number(out))
   limitHeight(pos,L,R,yaw,sway,activity)
   const {bow}=body
   const fold=phase(t,2.21,3.56)
   const lift=phase(t,1.98,2.67)
-  return loadSeat({p:pos,x:pos.x,z:pos.z,yaw,L,R,active:activity,beat,sway,twist:0,cycle,
-    sit:body.sit,bow,fold,lift,press:body.press,pushOff:body.pushOff,tilt:.25*bow+.09*sit,head:.115*bow+.155*sit+.115*pulse(t,2.81,3.46,4.02,4.79)},'desk')
+  const s=loadSeat({p:pos,x:pos.x,z:pos.z,yaw,L,R,active:activity,beat,sway,twist:0,cycle,
+    sit:body.sit,bow,fold,lift,press:body.press,pushOff:body.pushOff,tilt:.25*bow+.09*sit,head:.115*bow+.155*sit+.115*pulse(t,2.81,3.46,4.02,4.79)},'desk',{plopped:{at:t-TOUCHDOWN,short:pos.y-SEAT},out:Number(out)})
+  s.head+=s.jolt
+  return s
 }
 export function lapHands(rig,seat){
   if(!seat.lift)return

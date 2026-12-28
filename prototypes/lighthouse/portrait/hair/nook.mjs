@@ -2,7 +2,10 @@
 // 整头头发连同发辫、蝴蝶结当成一块来挪：挪多少只看在哪里，不看跟着哪根骨头，挨着的一起让，不会互相穿过去。
 // 发梢的卷不变形，收短的是上面直的一段。
 // 着色器里和这里各有一份，算法一样，离线量有没有穿过去时用这里的。坐垫、靠垫的形状由 build/ 从画室里量好，存在模型里，家具挪了要重做。
+// 量的是模型里原来的垫子。做鼓以后的高低、她坐下去塌了多少，照 motion/springy.mjs 的加上去；靠垫跟着垫高。
 import * as T from 'three'
+import {springs} from '../../motion/springy.mjs'
+import {buoyed} from '../../motion/plump.mjs'
 const {hypot,max,min,exp,abs,SQRT2}=Math
 const smooth=T.MathUtils.smoothstep
 const f=x=>x.toFixed(4)
@@ -22,7 +25,8 @@ const SLOPE=1.2
 const LATE=.025
 
 // 坐垫按 (x,z) 量的高度，靠垫按 (z,y) 量的前面在哪，存成一张图。
-function surfaces({geometry,userData:{columns,pad,back}}){
+function surfaces({geometry,userData:{columns,pad,back:{y:foot,...back}}}){
+  back.y=foot+buoyed(.196)
   const faces=geometry.attributes._faces.array,rows=faces.length/2/columns,seat=new Float32Array(columns*rows),wall=new Float32Array(columns*rows)
   for(let i=0;i<seat.length;i++){seat[i]=faces[2*i];wall[i]=max(-3,faces[2*i+1])}
   const drop=SLOPE*back.step
@@ -123,8 +127,9 @@ export function byWindow(rig,meshes,faces){
     return hanging.w?giveWay(to.applyMatrix4(mesh.matrixWorld),mesh!==long).applyMatrix4(mesh.bindMatrixInverse):to
   }
   let up=0
-  // 返回她是不是在飘窗跟前。这时靠垫、窗子都由这里让，弹簧骨不用管。
-  return dt=>{
+  const empty=springs('window')
+  // swell 是这时的垫子，没坐上去时不给。返回她是不是在飘窗跟前。这时靠垫、窗子都由这里让，弹簧骨不用管。
+  return (dt,swell=empty)=>{
     const {position:{x,z}}=rig.root
     hanging.w=z<0&&abs(x)<-z?smooth(hypot(x,z),...NEAR):0
     if(!hanging.w){up=0;return false}
@@ -134,7 +139,7 @@ export function byWindow(rig,meshes,faces){
     // 最低的一处比坐垫低多少，就收上来多少。
     for(const i of tips){
       bound.call(long,i,p).applyMatrix4(long.matrixWorld)
-      const r=hypot(p.x,p.z),pull=min(1,2.5/r),d=min(FLAT,seat(max(p.x,-.86)*pull,p.z*pull))+HOVER-p.y
+      const r=hypot(p.x,p.z),pull=min(1,2.5/r),x=max(p.x,-.86)*pull,z=p.z*pull,d=min(FLAT,seat(x,z))+swell.at(x,z)+HOVER-p.y
       least=min(least,p.y)
       want=max(want,smooth(r,...INSIDE)*(d<0?0:d<HOVER?d*d/(2*HOVER):d-HOVER/2))
     }

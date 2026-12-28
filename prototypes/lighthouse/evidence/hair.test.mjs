@@ -10,8 +10,8 @@ import {floorY,planWalk} from '../navigation.mjs'
 import {relief} from './relief.mjs'
 const {createMotion}=await import('../motion/index.mjs')
 const {createSocial}=await import('@desk/room3d/social.mjs')
-const {dressBed}=await import('../motion/studio/linens.mjs'),{upholstery}=await import('../motion/upholstery.mjs')
-const {part,staticSet}=await import('../art/studio/index.mjs'),{topAt}=await import('../motion/studio/pillow.mjs')
+const {dressBed}=await import('../motion/studio/linens.mjs'),{plumped}=await import('../motion/springy.mjs')
+const {part,softSeat}=await import('../art/studio/index.mjs'),{topAt}=await import('../motion/studio/pillow.mjs')
 const {bedVisit}=await import('../motion/life/bed.mjs'),{whole}=await import('../motion/life/rest.mjs')
 const {SETTLE,firstTime,passes,turns}=await import('../motion/life/asleep.mjs')
 const {headAt,lasts}=await import('../portrait/hair/lying.mjs'),{reels}=await import('../portrait/hair/lying/reels.mjs')
@@ -71,7 +71,7 @@ const curve=[-2.075,-2.055,-2.014,-1.966,-1.927,-1.911,-1.911],sill=z=>{const at
 const solids={
   地板:(x,y)=>-y,
   玻璃:(x,y,z)=>z<-1.5?hypot(x,z)-2.76:0,
-  飘窗坐垫:(x,y,z)=>z<-.95&&abs(x)<-.75*z&&y>.02?min(.198-y,hypot(x,z)-1.64):0,
+  飘窗坐垫:(x,y,z)=>z<-.95&&abs(x)<-.75*z&&y>.02?min(.198+plumped(x,z)-y,hypot(x,z)-1.64):0,
   床垫:(x,y,z)=>z>-.88&&z<.77&&x<2.6?min(.33-y,x-1.45):0,
   床头板:(x,y,z)=>x>1.46&&x<2.55&&z>-1?min(-.915-z,.83-y):0,
   塔墙:(x,y,z)=>x>0?hypot(x,z)-2.73:0,
@@ -111,15 +111,16 @@ async function inBed() {
   }
 }
 async function byWindow() {
-  const bay=await load('bay'),seat=part(bay,'bay_Seat'),rests=['Indigo','Sailor'].map(name=>staticSet(part(seat,`bay_${name}Rest`)))
-  const press=upholstery('window',[['indigo',rests[0]],['sailor',rests[1]]])
+  const bay=await load('bay'),lay=softSeat(bay),pick=names=>names.flatMap(name=>named(part(bay,'bay_'+name),/./))
+  const rests=pick(['IndigoRest','SailorRest']),soft=pick(['Pad04','Pad05','Pad06','Pad07','StripedThrow'])
   // 窗子从塔心往外看，横着按角度算。
   const outward=p=>V(atan2(p.x,-p.z),p.y,-hypot(p.x,p.z)),panes=relief(named(part(bay,'bay_Sash'),/./),outward,[-.7,.2,.3,1.4])
-  for(const rest of rests)rest.removeFromParent()
-  const pads=relief(named(seat,/./),above,areas.window)
+  const hard=relief(named(part(bay,'bay_Seat'),/./).filter(o=>!rests.includes(o)&&!soft.includes(o)),above,areas.window)
+  // 垫子坐下去会塌、会颠，靠垫跟着沉，每次照这时的样子量。
   return state=>{
-    press(state)
-    return {坐垫:pads,窗子:panes,靠垫:relief(rests.flatMap(rest=>named(rest,/./)),p=>V(p.z,p.y,p.x),[-2.45,.15,-1.5,.75],{hollow:true})}
+    lay(state);bay.updateMatrixWorld(true)
+    const pads=relief(soft,above,areas.window)
+    return {坐垫:p=>max(hard(p),pads(p)),窗子:panes,靠垫:relief(rests,p=>V(p.z,p.y,p.x),[-2.45,.15,-1.5,.75],{hollow:true})}
   }
 }
 // 最多许陷进去多深，单位米，照头一条对得上的算。停稳以后不许切进坐垫、靠垫、窗子。

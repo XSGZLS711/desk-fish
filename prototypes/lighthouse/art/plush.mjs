@@ -6,23 +6,25 @@ const angle=Math.atan2(.907,-.42),C=cos(angle),S=sin(angle)
 const X=-.054,Z=-.016,M=.983
 const A=.174,B=.137,Y=.117,H=.153
 const clamp=x=>Math.max(0,Math.min(1,x))
-const dent=t=>clamp(t)*.0025
-const force=t=>1-clamp(t)*.0135/(Y+H)
-// 旧图的高点保持不变，顶面由内芯压缩和局部绒层凹陷共同决定。
-export const softCore=t=>1-.016*clamp(t)
+// 一掌按到底：整只陷进软墩 SUNK 米，身子压扁 FLAT 成、往四周鼓开 WIDE 成，掌心底下再凹 HOLLOW 米。
+const SUNK=.009,FLAT=.055,WIDE=.032,HOLLOW=.019
+const dent=t=>clamp(t)*SUNK
+const force=t=>1-clamp(t)*FLAT
+/** 压到 t 成时，整只往下沉多少 down，高、宽各是原来的几成。松手弹过头时 t 是负的，身子反而长高一点。 */
+export const squashed=t=>({down:dent(t),tall:1-FLAT*t,wide:1+WIDE*t})
 export function velvet(x,z,y){
  const r=Math.sqrt((x*x+z*z))
  const crown=T.MathUtils.smoothstep(y,.204,.245)
- const center=1-T.MathUtils.smoothstep(r,.041,.121)
- const rim=Math.exp(-(((r-.108)/.021)**2))
- return crown*(-.00918*center+.00155*rim)
+ const center=Math.exp(-((r/.076)**3))
+ const rim=Math.exp(-(((r-.128)/.022)**2))
+ return crown*(-HOLLOW*center+.0018*rim)
 }
 export function backAt(point,layout,touch=0){
-  const p=layout.plush,x=point.x-p.x-X,z=point.z-p.z-Z
+  const {down,tall,wide}=squashed(clamp(touch)),p=layout.plush,x=(point.x-p.x-X)/wide,z=(point.z-p.z-Z)/wide
   const a=C*x-S*z,b=S*x+C*z,f=1-(a/A)**2-(b/B)**2
   if(f<0)return null
   const y=Y+H*Math.sqrt(f)
-  return p.y-dent(touch)+softCore(touch)*y+clamp(touch)*velvet(a,b,y)
+  return p.y-down+tall*y+clamp(touch)*velvet(a,b,y)
 }
 // 用两股交错的绒线和随机短纤维生成小块重复织物，自身不依赖浏览器图像。
 function knit(){
