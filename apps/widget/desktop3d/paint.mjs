@@ -43,19 +43,22 @@ export const tress = /* glsl */ `
   }
 `
 
-// 鳍耳和鞋口沿用模型的绘图标尺，纵坐标从头顶向下，每个模型单位对应 200 个绘图单位。
+// 耳朵照视频里的大肥鱼上色：皮是偏紫的藏青，上沿靠耳根的地方有一小片亮的；底下的白绒像在影子里，是淡淡的蓝紫，几道褶子若有若无。
+// plume 是 ears.mjs 给每个点记的：离耳根多远，横着在哪（皮 0 到 1，白绒 1 到 2），在一片绒的哪里，是不是正面。
+const ink = (...c) => `vec3(${linear(c).map(v => v.toFixed(4)).join()})`
 export const fin = /* glsl */ `
-  vec3 paintFin(vec3 at, float tone, float shadow) {
-    // 两侧鳍耳的渐变来自立绘，覆盖模型上被拉长的旧白斑。
-    vec2 p = vec2(abs(at.x)*200.,701. - at.y*200.);
-    float h = p.y - .16 * (p.x - 309.);
-    vec3 dye = mix(vec3(.030,.035,.125),vec3(.052,.066,.215),smoothstep(300.,386.,h));
-    dye = mix(dye,vec3(.125,.265,.640),smoothstep(350.,412.,h));
-    dye = mix(dye,vec3(.36,.64,.93),smoothstep(387.,423.,h));
-    return dye * (.72 + .36*tone) * (1. - .16*shadow);
+  vec3 paintFin(vec4 plume, float tone, float shadow) {
+    float far = plume.x, across = plume.y, down = across - 1.;
+    vec3 skin = mix(${ink(43, 47, 90)}, ${ink(55, 49, 88)}, smoothstep(.1, .95, far));
+    float glint = smoothstep(.05, .10, across) * (1. - smoothstep(.17, .27, across)) * max(smoothstep(.20, .27, far) * (1. - smoothstep(.34, .56, far)), .7 * smoothstep(.61, .65, far) * (1. - smoothstep(.69, .76, far)));
+    skin = mix(skin, ${ink(122, 116, 158)}, .62 * glint * plume.w) * (.78 + .34 * tone);
+    float fold = smoothstep(.0, .5, plume.z) * (1. - smoothstep(.5, 1., plume.z));
+    vec3 plush = mix(${ink(168, 171, 205)}, ${ink(211, 214, 234)}, smoothstep(.02, .48, down) * (.62 + .38 * fold)) * (.86 + .16 * tone);
+    return (across > 1. ? plush : skin) * (1. - .18 * shadow);
   }
 `
 
+// 鞋口沿用模型的绘图标尺，纵坐标从头顶向下，每个模型单位对应 200 个绘图单位。
 export const shoe = /* glsl */ `
   vec3 paintShoe(vec3 at, float tone, float shadow) {
     // 区分鞋口、搭带和鞋底，鞋里的白袜不再糊成一道反光。

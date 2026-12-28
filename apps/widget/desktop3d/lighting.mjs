@@ -33,14 +33,7 @@ const hair = /* glsl */ `
   // 再亮也是头发自己的蓝紫，发白就像塑料。
   outgoingLight = ink + lit * (over*(.26*color + vec3(.034,.032,.062)) + below*(.20*color + vec3(.003,.003,.008)));
 `
-const fins = /* glsl */ `
-  // 小光点来自立绘，也是画上去的。
-  outgoingLight = paintFin(cloth, tone, shadow);
-  vec2 p = vec2(abs(cloth.x)*200.,701. - cloth.y*200.);
-  float dot1 = 1. - smoothstep(3.1,5.6,length(p-vec2(296.,333.)));
-  float dot2 = 1. - smoothstep(1.6,3.4,length(p-vec2(313.,345.)));
-  outgoingLight = mix(outgoingLight, vec3(.76,.86,1.), (.706*dot1 + .55*dot2) * smoothstep(.015,.095,cloth.z));
-`
+const fins = 'outgoingLight = paintFin(plumeAt, tone, shadow);'
 
 // 纹路按模型上的位置绘制，缩小后逐渐淡去，避免织纹在运动中闪烁。
 const weave = /* glsl */ `
@@ -129,7 +122,7 @@ const metal = /* glsl */ `
 const shoes = 'outgoingLight = paintShoe(cloth, tone, shadow);'
 const pigments = { hair, fabric, plush, navy, skin, fins, shoes, metal, base, desktop }
 // 跟灯塔画室里同一份的颜料，见 paint.mjs。
-const brushes = { hair: tress + 'uniform vec3 headCenter;\n', fins: fin, shoes: shoe, fabric: palette, navy: palette, skin: palette }
+const brushes = { hair: tress + 'uniform vec3 headCenter;\n', fins: 'varying vec4 plumeAt;\n' + fin, shoes: shoe, fabric: palette, navy: palette, skin: palette }
 // 这几样算明暗时已经算进了相接处的遮挡，亮处也自己收过。
 const settled = new Set(['fabric', 'navy', 'skin'])
 function category(material) {
@@ -191,6 +184,7 @@ function shadeMaterial(material, pad, key, depth) {
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\nlocalUV = .5 * gl_Position.xy / gl_Position.w + .5;')
     if (key === 'hair') thread(shader, material)
+    if (key === 'fins') shader.vertexShader = 'attribute vec4 plume;\nvarying vec4 plumeAt;\n' + shader.vertexShader.replace('#include <begin_vertex>', 'plumeAt = plume;\n#include <begin_vertex>')
     shader.fragmentShader = contact + (brushes[key] ?? '') + 'varying vec3 cloth;\nuniform vec3 tabletCenter;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec3 padOffset = -vViewPosition - tabletCenter;
       float key = dot(normal, directionalLights[0].direction);

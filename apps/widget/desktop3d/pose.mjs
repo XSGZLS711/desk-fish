@@ -2,6 +2,7 @@
 import {
   AnimationMixer, Euler, Float32BufferAttribute, Mesh, Quaternion, SphereGeometry, Vector3,
 } from '../spike3d/vendor/three.module.js'
+import { growEars, moodOf, wagging } from './ears.mjs'
 import { shapeHair } from './hair.mjs'
 import { eyelidClosure, smooth } from './motion.mjs'
 import { bedding, bedside } from './sleep.mjs'
@@ -172,8 +173,9 @@ export function seated(gltf, models) {
     bones[o.name] = o
     rest[o.name] = { q: orientation(o), p: position(o) }
   })
-  // 刘海和两鬓换成一绺一绺的发片，再给头发和裙子接上骨头。
-  const locks = tresses(root), flow = flowing(root, bones), dangle = swaying(root, bones, locks)
+  // 换上照视频做的耳朵，刘海和两鬓换成一绺一绺的发片，再给头发、裙子和耳朵接上骨头。
+  growEars(root)
+  const locks = tresses(root), flow = flowing(root, bones), dangle = swaying(root, bones, locks), wag = wagging(root, bones)
   const tablet = root.getObjectByName('Tablet')
   const sleeve = gatherSleeve(root.getObjectByName('21__右泡袖'), rest)
   const rightLock = root.getObjectByName('07__右鬓角')
@@ -494,10 +496,9 @@ export function seated(gltf, models) {
       -.026 * soft + .039 * drift + tipZ * loose).multiply(base.HairEnd))
     turn(bones.Ahoge, rotate(.044 * soft + .12 * flick + tuftX * loose, 0,
       -.08 * sway - .22 * (wave?.follow ?? 0) + tuftZ * loose).multiply(head).multiply(base.Ahoge))
-    for (const [key, side] of [['FinL', 1], ['FinR', -1]]) {
-      const raise = (p[key === 'FinL' ? 'finL' : 'finR'] ?? 0) * loose
-      turn(bones[key], rotate(0, 0, side * (.034 * soft + .18 * flick + .07 * look + raise)).multiply(head).multiply(base[key]))
-    }
+    // 耳朵跟着心情抬起、垂下，头一转就落后一点。
+    const mood = .5 * moodOf(p.face) + .034 * soft + .18 * flick
+    wag(t, { L: mood + .07 * look + (p.finL ?? 0) * loose, R: mood - .07 * look + (p.finR ?? 0) * loose })
     rightLock.morphTargetInfluences[0] = Math.max(.88 * (script?.clipR ?? 0) * (1 - arms), smooth((reachR - .12) / .63),
       (p.cheerR ?? 0) * (1 - arms), (p.tuckR ?? 0) * (1 - arms))
     for (const edge of skirt) {
