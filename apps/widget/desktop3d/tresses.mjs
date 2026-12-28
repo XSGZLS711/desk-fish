@@ -47,8 +47,9 @@ function upright(grid, i, j, across, back) {
  * 整绺挪到别处去，像鬓角拨到耳后。to 说正中的某一处挪开多少，收和给都是模型里的 Vector3。
  * 一排一排地挪，发片跟着头发的走向转，长短不变：逐点去挪，梢上那几排会皱成一团。从别的头发底下长出来的，发根跟着那一绺走，垫底的不挪。
  * 返回网格上每个点挪开多少，接在形变里用。count 是网格一共有几个点。
+ * 挪过去以后叠着的几绺也要分得开，apart 给出照挪到几成时的样子让，和 layer.mjs 要的那两层皮肤。不给就不让。
  */
-export function carry(locks, count, to) {
+export function carry(locks, count, to, apart) {
   const moved = new Float32Array(3 * count), v = new Vector3(), done = new Map()
   // 这一排带着的一点，挪过去以后在哪。
   const taken = ({ from, there, turns }, i, at) => at.clone().sub(from[i]).applyQuaternion(turns[i]).add(there[i])
@@ -76,8 +77,30 @@ export function carry(locks, count, to) {
       taken(done.get(lock), round(lockAt.getY(k) * n), v).sub(v).toArray(moved, 3 * k)
     }
   }
+  if (apart) clear(locks, done, moved, ...apart)
   return moved
 }
+// 把挪到 share 成时的每一排摆出来，照 layer.mjs 让一遍，让开多少也记进 moved 里。
+function clear(locks, done, moved, share, ...skins) {
+  const v = new Vector3(), flat = ({ x, y, z }) => [200 * x, 701 - 200 * y, 200 * z]
+  const now = locks.map(lock => {
+    const gone = done.get(lock)
+    return { ...lock, rows: lock.rows.map((row, i) => {
+      if (!gone) return [...row]
+      const turned = [3, 6, 9].flatMap(k => { const { x, y, z } = v.set(row[k], -row[k + 1], row[k + 2]).applyQuaternion(gone.turns[i]); return [x, -y, z] })
+      return [...flat(gone.there[i]), ...turned].map((to, k) => row[k] + share * (to - row[k]))
+    }) }
+  }), was = now.map(({ rows }) => rows.map(row => [...row]))
+  layer(now, ...skins)
+  locks.forEach(({ rows, first, count, mesh: { geometry: { attributes: { lockAt } } } }, n) => {
+    for (let i = first; i < first + count; i++) {
+      const r = round(lockAt.getY(i) * (rows.length - 1)), across = lockAt.getZ(i), a = now[n].rows[r], b = was[n][r]
+      for (const k of [0, 1, 2]) moved[3 * i + k] += (k === 1 ? -1 : 1) * (a[k] - b[k] + across * (a[3 + k] - b[3 + k])) / 200 / share
+    }
+  })
+}
+// 拨到耳后，照挪到几成时的样子让开。画画、看窗外、躺下各用几成不一样，取中间。
+const APART = .7
 /** 往耳后拨的那个形变叫什么。画室躺下时用的另一个，名字也以它开头。这时头发掖着、压着，不自己动，见 dangle.mjs。 */
 export const SWEPT = '拨到耳后'
 // 右边的鬓角拨到耳后，举起右手、躺下时用。眼角以下整束一起往后走，贴在脸颊上的尖走得更快，一动就收到脸颊后面去，不在皮肤上露一截。
@@ -147,7 +170,8 @@ export function tresses(root) {
     ...Object.entries(FRINGE).map(([name, cut]) => ({ name, side: 0, on: cut.on ?? '03', rows: measure(cut, false, deepest(cut.on ?? '03')) })),
     ...[1, -1].flatMap(side => Object.entries(TEMPLE).map(([name, cut]) => ({ name, side, on: side > 0 ? '03' : '07', rows: measure(cut, side < 0, deepest('temple')) }))),
   ]
-  layer(locks, faceShell(root, true), faceShell(root, false, 5))
+  const skins = [faceShell(root, true), faceShell(root, false, 5)]
+  layer(locks, ...skins)
   locks.forEach((lock, i) => {
     lock.number = i + 1
     lock.mesh = parts[lock.on]
@@ -164,7 +188,7 @@ export function tresses(root) {
     const { morphAttributes: { position: bends } } = old, { count } = whole.attributes.position
     if (bends) {
       whole.morphTargetsRelative = true
-      whole.morphAttributes.position = bends.map((_, k) => new BufferAttribute(name === '07' && !k ? carry(own, count, behind) : new Float32Array(3 * count), 3))
+      whole.morphAttributes.position = bends.map((_, k) => new BufferAttribute(name === '07' && !k ? carry(own, count, behind, [APART, ...skins]) : new Float32Array(3 * count), 3))
       if (name === '07') whole.morphAttributes.position[0].name = SWEPT
     }
     mesh.updateMorphTargets()
