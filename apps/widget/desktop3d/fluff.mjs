@@ -63,7 +63,7 @@ export function fluff(root) {
     for (let i = 0; i < position.count; i++) {
       const p = [position.getX(i), position.getY(i), position.getZ(i)], from = centred(p), way = unit(from), near = tied(...p)
       // 挨着发带的那几绺，两边往里掖一点，绺和绺中间才不漏出发带的白。
-      const tuck = lockAt.getX(i) && .06 * lockAt.getZ(i) ** 4 * ease(6 * near)
+      const tuck = lockAt.getX(i) && .1 * lockAt.getZ(i) ** 4 * ease(12 * near)
       const out = puff(p, from) * (1 - ease(3 * max(near, beside(...p)))) - tuck
       deep.setX(i, buried(packed, p, way))
       position.setXYZ(i, ...p.map((x, k) => x + out * way[k]))

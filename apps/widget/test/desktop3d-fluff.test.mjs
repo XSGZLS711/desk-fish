@@ -136,19 +136,24 @@ test('发辫是编紧的，不动。没带骨头的、空的也不动', () => {
   ;[braid, still].forEach((mesh, k) => spots(mesh).forEach((p, i) => assert.ok(p.distanceTo(was[k][i]) < 1e-9)))
 })
 
-test('真的头发上，头顶到两侧都蓬起来，接缝不裂开，发带还露在外面', async () => {
+/** 真的她：头发梳好、分好绺、蓬起来，站着建模姿势。返回每块头发和它原来在哪，还有带着发带的那几块布。 */
+async function real() {
   const { open, seated } = await import('./models.mjs'), { paintPortrait } = await import('../desktop3d/portrait.mjs'), { weld } = await import('../desktop3d/weld.mjs')
-  const model = await open(), hair = [], band = []
+  const model = await open(), hair = [], bands = []
   seated(model)
   paintPortrait(model.scene)
   weld(model.scene)
   model.scene.traverse(mesh => {
     if (!mesh.isSkinnedMesh) return
     if (/^夜蓝/.test(mesh.material.name)) { comb(mesh.geometry); hair.push({ mesh, was: spots(mesh) }) }
-    else if (/(^|、)13__/.test(mesh.name)) band.push(...spots(mesh).filter(p => p.y > 2))
+    else if (/(^|、)(13|18)__/.test(mesh.name)) bands.push(mesh)
   })
   fluff(model.scene)
-  const seams = new Map(), sides = []
+  return { hair, bands }
+}
+
+test('真的头发上，头顶到两侧都蓬起来，接缝不裂开，发带还露在外面', async () => {
+  const { hair, bands } = await real(), band = bands.flatMap(spots).filter(p => p.y > 2), seams = new Map(), sides = []
   for (const { mesh, was } of hair) {
     const { lockAt } = mesh.geometry.attributes
     was.forEach((from, i) => {
@@ -169,4 +174,27 @@ test('真的头发上，头顶到两侧都蓬起来，接缝不裂开，发带�
   for (const { mesh } of hair) for (const p of spots(mesh)) if (p.y > 1.8 && !/呆毛/.test(mesh.name)) tall.set(cell(p), max(tall.get(cell(p)) ?? -9, p.y))
   const covered = band.filter(p => (tall.get(cell(p)) ?? -9) > p.y + .02)
   assert.ok(covered.length < .5 * band.length, `${band.length} 点里盖住了 ${covered.length}`)
+})
+
+test('真的头发上，从前面和两边看，绺和绺中间都不漏出发带的白', async () => {
+  const { depths, facing } = await import('../desktop3d/measure.mjs'), { hair, bands } = await real()
+  for (const angle of [[-35, 5], [-20, -5], [-8, 12], [8, -5], [8, 12], [20, -5], [35, 5], [20, 30]]) {
+    const view = facing(angle), dark = depths(hair.map(({ mesh }) => mesh), view), white = depths(bands, view)
+    // 看得见发带的一片片，四周都是头发的就是缝。只看头，围裙也在这几块布里。
+    const seen = new Set(), key = (u, v) => 1e4 * v + u, shown = (u, v) => white(u, v) > dark(u, v)
+    let leak = 0
+    for (let v = 100; v < 420; v++) for (let u = -300; u < 300; u++) {
+      if (seen.has(key(u, v)) || !shown(u, v)) continue
+      const patch = [[u, v]]
+      let open = false
+      seen.add(key(u, v))
+      for (const [a, b] of patch) for (const [x, y] of [[a - 1, b], [a + 1, b], [a, b - 1], [a, b + 1]]) {
+        if (seen.has(key(x, y))) continue
+        if (shown(x, y)) { seen.add(key(x, y)); patch.push([x, y]) }
+        else if (dark(x, y) === -Infinity) open = true
+      }
+      if (!open && patch.length < 900) leak += patch.length
+    }
+    assert.ok(leak < 6, `转 ${angle[0]} 度、抬 ${angle[1]} 度，漏了 ${leak} 格`)
+  }
 })
