@@ -70,7 +70,6 @@ export function attentive(){
   }
   if(seat?.site==='bed'){
    const {at,awake,recline}=seat
-   a.foldFin=(.753+.51*seat.turn)*smooth(recline,.17,.61)
    const soften=beat(at,4.95,5.27,6.02,6.66)
    a.down+=.29*soften
    a.intent+=.11*soften
@@ -91,13 +90,4 @@ export function attentive(){
   }
   for(const k of ['down','notice','smile','delight','parted','laugh','round'])a[k]=sat(a[k])
  }
-}
-
-// 睡上枕头时，软鳍由耳根缓缓向外侧折下；先让整片转过，再由枕面托起剩下的薄边。
-export function foldFin(rig,much){
- const fin=rig.bones.FinR
- const reach=1-smooth(fin.getWorldPosition(new T.Vector3()).y,.455,.627)
- const parent=fin.parent.getWorldQuaternion(new T.Quaternion())
- const fold=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),-reach*much)
- fin.quaternion.premultiply(parent.clone().invert().multiply(fold).multiply(parent))
 }

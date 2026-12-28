@@ -10,8 +10,8 @@ const {wrist}=await import('@desk/test/arms.mjs')
 const {max,min,abs}=Math,mm=x=>(1000*x).toFixed(0)+' 毫米',names={L:'左手',R:'右手'},up=new T.Vector3(0,1,0)
 // 手和小臂前半截。后半截本来就从袖口里伸出来。
 const front=/^(Hand|Index|Middle|Ring|Little|Thumb|ForearmTwist02)/,palm=/^(Hand|Index|Middle|Ring|Little|Thumb)/
-// 她自己身上的：泡袖、鬓角、鳍耳、脸、衣身、领结。裙子、围裙和腿盖在被子底下时看不见，另外算。
-const body=/^(03|07|09|16|17|19|21|23|25|33|34)__|^颈部|^右脸颊/,skirts=/^(02|05|06|10|12|24)__|小兜$/
+// 她自己身上的：泡袖、鬓角、鳍耳和耳根的蝴蝶结、脸、衣身、领结。裙子、围裙和腿盖在被子底下时看不见，另外算。
+const body=/^(03|07|09|16|17|19|21|23|25|33|34|42|43)__|^颈部|^[左右]脸颊/,skirts=/^(02|05|06|10|12|24)__|小兜$/
 
 /** 走一趟，从 begin 到 end 每隔 every 秒看一眼，记下两只手各在哪、碰到了什么。clothed 说这一刻这只手要不要查裙子、围裙和腿。 */
 async function walk(which,[begin,end],every,clothed){

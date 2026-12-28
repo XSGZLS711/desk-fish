@@ -65,18 +65,22 @@ const kinds={暖瓷:'skin',鳍耳:'fin',夜蓝:'hair',缎面:'woven',蕾丝:'wov
 export function shadeActor(rig) {
   const uniforms={headCenter:{value:new T.Vector3()},nape:{value:new T.Vector3()},herLeft:{value:new T.Vector3()}}
   const seen=new Map()
-  let ribbon
+  // 同一种料子，换个颜色另存一份，几块用同一种的合用。
+  const dyed=new Map(),dye=(material,name,...color)=>{
+    if(!dyed.has(name)){
+      const own=material.clone()
+      own.color.multiply(new T.Color(...color))
+      dyed.set(name,own)
+    }
+    return dyed.get(name)
+  }
   rig.root.traverse(mesh=>{
     if(!mesh.isSkinnedMesh)return
-    // 腰结在手臂后方，借长发的冷色暗部把白丝带与裸露前臂区分开。
     let m=mesh.material
-    if(/^(08|26)__/.test(mesh.name)){
-      if(!ribbon) {
-        ribbon=m.clone()
-        ribbon.color.multiply(new T.Color(.41,.49,.72))
-      }
-      m=ribbon
-    }
+    // 腰结在手臂后方，借长发的冷色暗部把白丝带与裸露前臂区分开。
+    if(/^(08|26)__/.test(mesh.name))m=dye(m,'腰结',.41,.49,.72)
+    // 耳根的蝴蝶结别在头发跟前，颜色又和头发挨着，屋里暗下来要亮一点才看得出来。
+    if(/耳蝴蝶结$/.test(mesh.name))m=dye(m,'耳根',1.42,1.46,1.36)
     // 领口里那片内衬也是布，没有裁片编号。
     const kind=m.isMeshBasicMaterial?m.customProgramCacheKey().split('-')[1]:m.name==='暖瓷颈部'?'neck':m.name==='neck_Poplin'?'woven':kinds[m.name.slice(0,2)]??'trinket'
     if(kind==='woven'){

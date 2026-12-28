@@ -13,6 +13,7 @@ const {bedVisit}=await import('../motion/life/bed.mjs')
 const {whole}=await import('../motion/life/rest.mjs')
 const {quiltSheet}=await import('../motion/studio/quilt.mjs')
 const {snooze}=await import('../activity/snooze.mjs')
+const {createSocial}=await import('@desk/room3d/social.mjs')
 const {SETTLE,firstTime,passes,rouse,sleeper,slumber,turns}=await import('../motion/life/asleep.mjs')
 const V=(...a)=>new T.Vector3(...a),hz=60,{abs,min,max}=Math,mm=x=>(1000*x).toFixed(1)
 const seeds=Array.from({length:60},(_,i)=>i*1.37)
@@ -88,7 +89,10 @@ async function night({leave=Infinity,tablet=false}={}){
   const bed=await piece('bed'),spot=layout.spots.bed,skins=[]
   bed.updateMatrixWorld(true)
   const dress=dressBed({parts:{bed},layout,register(){}})
-  const actor=createMotion({model:await glb(model),scene:new T.Scene(),layout:{...layout,start:spot},floorY,planWalk,painting:false})
+  // 平板要真的到她手里，胳膊才是屏幕上那个摆法。
+  const phone=tablet&&(await glb('docs/blender/tripo/props/phone.glb')).scene.getObjectByName('Phone')
+  const actor=createMotion({model:await glb(model),scene:new T.Scene(),layout:{...layout,start:spot},floorY,planWalk,painting:false,
+    ...(tablet?{social:(rig,pack)=>createSocial({rig,phone,pack})}:{})})
   actor.root.traverse(o=>{if(o.isSkinnedMesh)skins.push(o)})
   const gesture={name:'bed',at:0,hold:true,...(tablet?{variant:'tablet',job:video}:{})},things={tablet:tablet?'hand':'desk',phone:'pocket'}
   const her={skins,bed,time:0,state:null,at:name=>actor.root.getObjectByName(name).getWorldPosition(V()),part:name=>actor.root.getObjectByName(name),
@@ -263,11 +267,11 @@ test('做到开心的梦，闭着的眼睛弯起来；做到不开心的，皱�
     const shader={uniforms:{...uniforms},vertexShader,fragmentShader}
     her.pick(/^09__/)[0].material.onBeforeCompile(shader)
     const {lipSize,delight}=shader.uniforms,{brows}=her.part('眉毛').material.uniforms,lids=['左','右'].map(side=>her.pick(new RegExp('^上眼睑.*'+side))[0])
-    // joy 是眼睛笑弯几成，shut 是眼皮合上几成，corner 是嘴角往上翘多少（扁着嘴是负的），frown 是眉头皱多少。
+    // joy 是眼睛笑弯几成，shut 是眼皮合上几成，corner 是嘴角往上翘多少，照嘴自己的宽窄算（扁着嘴是负的），frown 是眉头皱多少，wide 是嘴咧开多宽。
     let before=null,jump=0
     const face=()=>{
-      const now={joy:delight.value,shut:min(...lids.map(o=>o.morphTargetInfluences[o.morphTargetDictionary['闭眼']])),corner:lipSize.value.y,frown:min(brows.value.z,brows.value.w)}
-      if(before)jump=max(jump,abs(now.joy-before.joy),abs(now.corner-before.corner)/30,abs(now.frown-before.frown))
+      const now={joy:delight.value,shut:min(...lids.map(o=>o.morphTargetInfluences[o.morphTargetDictionary['闭眼']])),corner:lipSize.value.y/lipSize.value.x,wide:lipSize.value.x,frown:min(brows.value.z,brows.value.w)}
+      if(before)jump=max(jump,abs(now.joy-before.joy),abs(now.corner-before.corner)/1.6,abs(now.wide-before.wide)/20,abs(now.frown-before.frown))
       return before=now
     }
     return {her,face,jump:()=>jump,to(time){while(her.time<time-1e-6){her.step();face()}return before}}
@@ -285,8 +289,8 @@ test('做到开心的梦，闭着的眼睛弯起来；做到不开心的，皱�
     const peak=to(go+3),after=to(go+7.2)
     told.push([label,peak])
     assert.ok(peak.shut>.98,label+'的梦把眼睛睁开了')
-    if(mood==='joy')assert.ok(peak.joy>.9&&peak.corner>1.5*calm.corner&&abs(peak.frown)<.02,'开心的梦没有笑')
-    else assert.ok(peak.frown>.15&&peak.corner<-15&&peak.joy<.02,'不开心的梦没有皱眉、扁嘴')
+    if(mood==='joy')assert.ok(peak.joy>.9&&peak.wide>1.5*calm.wide&&peak.corner>.2&&abs(peak.frown)<.02,'开心的梦没有笑')
+    else assert.ok(peak.frown>.15&&peak.corner<-.7&&peak.joy<.02,'不开心的梦没有皱眉、扁嘴')
     assert.ok(plain(after),label+'的梦做完了表情还在')
   }
   told.push(['一帧最多变',jump()])
@@ -296,7 +300,7 @@ test('做到开心的梦，闭着的眼睛弯起来；做到不开心的，皱�
     face()
     const soon=to(when+1.2)
     told.push([(at==='back'?'仰着':'')+'正做着梦叫醒，一秒后',soon,'一帧最多变',jump()])
-    assert.ok(soon.joy<.05&&soon.frown<.03&&soon.corner>-3,'叫醒了还在做梦')
+    assert.ok(soon.joy<.05&&soon.frown<.03&&soon.corner>-.15,'叫醒了还在做梦')
     assert.ok(jump()<.16,'叫醒时表情跳了一下')
   }
   for(const row of told)console.log(...row)

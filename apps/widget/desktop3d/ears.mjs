@@ -227,7 +227,7 @@ export function ribbons(root) {
     geometry.computeBoundingSphere()
     const mesh = bow.clone(false)
     mesh.geometry = geometry
-    mesh.name = side > 0 ? '40__左耳蝴蝶结' : '41__右耳蝴蝶结'
+    mesh.name = side > 0 ? '42__左耳蝴蝶结' : '43__右耳蝴蝶结'
     bow.parent.add(mesh)
   }
 }

@@ -14,7 +14,7 @@ import {V,mix,pulse,local,sitStart,landing} from './rest.mjs'
 import {restOnFold} from './fold.mjs'
 import {guideArm,easeBend,pointElbow,putHand} from './arms.mjs'
 import {SETTLE,lieDown,lying,passes,placeHand,rouse,sleeper,snore,turns} from './asleep.mjs'
-import {GATHER,cradle,steadied} from './cradle.mjs'
+import {GATHER,cradle,dodged,steadied} from './cradle.mjs'
 import {brace} from './brace.mjs'
 import {AFTER,quiltAt} from '../studio/quilt.mjs'
 const {PI,sin,cos}=Math
@@ -112,6 +112,8 @@ function body(clock,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,nap={}){
  Object.assign(s,{gather,kept,up,woke,haul,wide,brace,pivot,settle,recline,slow,breath,roll,turn,behind,awake,view,sleep,rest,night,idle,zzz,
    // 侧着睡时压在下面的那只鳍耳往后折平几成。
    tuckFin:idle>0&&!view?phase(turn,.10,.62):0,
+   // 拢头发时两只耳朵抬起几成。
+   raiseFins:view?0:kept*dodged(gather),
    // 起身时从盖着的样子接到推开的样子。被子还没拉好就叫她起来，要多用一会儿。
    cover:{weight,clock:up?t:clock,from:up?enter:lap,after:Math.min(AFTER,idle),out:up?phase(left,0,1.4):0,view,back:up&&view?mix(...RECLINE,(t-RISE[0])/(RISE[1]-RISE[0])):0,breath:breath*weight,pass:turns.indexOf(pass)+1,t:night?.pass?night.t:pass?passes[pass].long+Math.min(SETTLE,night.since):0},
    roomy:t<1.5||recline>.9&&(!out||doze>.5&&t>8.3),spare:t<1.9||!out&&t>=7.02,free:view===1&&t>=7.62,lean:-1.05*recline,
@@ -163,8 +165,8 @@ function expression(a,s){
  a.down+=.39*sit-.28*r
  if(kept){
   // 拢头发时下巴微微抬着：被头刚拉到下巴底下，一低头就蹭进被子里，从侧面看后脑勺也会高出前面一截。往后靠时下巴先收着，头最后才落枕，落下去再蹭一蹭。
-  const lift=kept*phase(t,6.0,GATHER.at)*(1-phase(gather,.85,1.55)),up=kept*pulse(gather,1.05,1.65,1.75,2.35),nestle=kept*pulse(s.idle,.02,.28,.36,.80)
-  a.pitch-=.05*lift+.10*up-.05*nestle;a.roll+=.05*lift;a.tilt-=.02*lift+.07*up;a.nod+=.05*nestle
+  const lift=kept*phase(t,6.0,GATHER.at)*(1-phase(gather,1.0,1.7)),up=kept*pulse(gather,1.05,1.65,1.75,2.35),nestle=kept*pulse(s.idle,.02,.28,.36,.80)
+  a.pitch-=.115*lift+.10*up-.05*nestle;a.roll+=.05*lift;a.tilt-=.02*lift+.07*up;a.nod+=.05*nestle
  }
  // 头快落枕时右鬓角才拨到耳后，梢头跟着落向枕头。坐着的时候照旧垂在脸边。
  const fall=mix(phase(r,.45,1),phase(t,6.30,7.30),up)
