@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { GARDEN_VERSION, gardenAction, gardenNews, normalizeGarden, rainOnGarden, settle } from './garden.mjs'
+import { GARDEN_VERSION, HOUR, WATER_MS, gardenAction, gardenNews, normalizeGarden, rainOnGarden, settle } from './garden.mjs'
 
 function write(io, file, state) {
   io.mkdirSync(path.dirname(file), { recursive: true })
@@ -41,20 +41,35 @@ function load(io, file, now) {
   return state
 }
 
-export function createGardenStore({ home, memory = false, io = fs }) {
+export function createGardenStore({ home, memory = false, io = fs, steady = () => performance.now() }) {
   const file = path.join(home, 'garden.json')
-  let current
-  function step(now, { action, rain = false, speak = false, checkpoint = false } = {}) {
+  let current, saved, lastTick, raining = false
+  function step(now, { action, rain, speak = false } = {}) {
     current ??= memory ? normalizeGarden(null, now) : load(io, file, now)
-    let next = action === undefined ? settle(current, now) : gardenAction(current, action, now)
+    saved ??= current
+    const tick = steady()
+    let next = settle(current, now, tick - lastTick)
+    if (action !== undefined) next = gardenAction(next, action, now)
     if (!next) return null
-    if (rain) next = rainOnGarden(next, now)
+    // 作息每分钟读一次。雨刚下时浇足，连续下雨时余水不足十一小时才续。
+    const refill = rain && (!raining || next.beds.some(b => b.wetUntil - next.at < WATER_MS - HOUR))
+    if (refill) next = rainOnGarden(next, now)
     const news = speak && gardenNews(next)
     if (news) next = news.state
-    // 状态轮询最快每秒一次。只在操作、报喜、作息更新时落盘，空箱和干土无变化就不重写。
-    const changed = !!(action || news || ((checkpoint || rain) && !isDeepStrictEqual(current.beds, next.beds)))
-    if (changed && !memory) write(io, file, next)
-    if (changed) current = next
+    const dried = current.beds.some((bed, i) => bed.wetUntil && !next.beds[i].wetUntil)
+    // 校时破坏了从旧时间戳重算进度的前提。只有余水平移或回拨会丢掉尚未保存的生长时，
+    // 才单独记下这次校时。同一次回拨后等时钟追上，不重复写。
+    const corrected = current.beds.some((b, i) => b.wetUntil && next.beds[i].wetUntil &&
+      (b.wetUntil !== next.beds[i].wetUntil || (now < current.at && b.grown > saved.beds[i].grown)))
+    const changed = !!(action || news || refill || dried || corrected)
+    if (changed) {
+      if (!memory) write(io, file, next)
+      saved = next
+    }
+    // 不写盘的轮询也留住到目前为止的进度，防止下次回拨。需要落盘时必须写成功才换快照。
+    current = next
+    lastTick = tick
+    if (rain !== undefined) raining = rain
     return { state: next, changed, text: news?.text }
   }
   return { step }

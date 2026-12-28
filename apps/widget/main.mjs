@@ -142,7 +142,7 @@ function chatIncoming(payload = {}) {
 }
 function chatReply(exchange) {
   console.log('[chat-reply] reply received')
-  speakingUntil = Date.now() + REPLY_MS
+  speakingUntil = performance.now() + REPLY_MS
   localReadingSince = null
   clearTimeout(localReadingTimer)
   phoneReading = false
@@ -231,6 +231,10 @@ function send(channel, payload) {
   if (roomWin && !roomWin.isDestroyed() && roomReady) roomWin.webContents.send(channel, payload)
 }
 
+// 同一轮里先派读信或分享，再看菜地。不能等到画面下一帧回报忙碌才避让。
+function hasTask(command) {
+  return !!command && !!(command.activity !== 'idle' || command.chat || command.shareId || command.jobId)
+}
 function pushDesk(json, force = false) {
   if (!win || win.isDestroyed() || !rendererReady) return
   const update = desk.update({
@@ -238,7 +242,10 @@ function pushDesk(json, force = false) {
     packaged: Boolean(app.isPackaged), debug: fish.debugState, activity: fish.activity,
     delivering: fish.activity === 'happy' && !celebrating,
   })
-  if (update) win.webContents.send('fish:desk', update)
+  if (update) {
+    deskOccupied = hasTask(update.command)
+    win.webContents.send('fish:desk', update)
+  }
 }
 
 function pushRoomActivity(json, force = false, completedId = null) {
@@ -246,7 +253,10 @@ function pushRoomActivity(json, force = false, completedId = null) {
   const ready = roomReady && roomWin && !roomWin.isDestroyed()
   const paused = !ready || !roomWin.isVisible?.() || suspended || !!fish.debugState
   const update = roomSignal({ json, force, paused, jobId: roomJobId, completedId })
-  if (ready && update) roomWin.webContents.send('room:activity', update)
+  if (ready && update) {
+    roomOccupied = hasTask(update)
+    roomWin.webContents.send('room:activity', update)
+  }
 }
 
 // 状态图标按窗口分别去重，重载的页面单独补发。每次读取仍要交给三维判断新信、分享和过期。
@@ -275,7 +285,7 @@ function pushState(json, completedId = null, forceRoom = false) {
 }
 
 function bubble(text, ms = 4000) {
-  speakingUntil = Date.now() + ms
+  speakingUntil = performance.now() + ms
   console.log(`[bubble] ${text}`)
   send('fish:bubble', { text: String(text), ms })
 }
@@ -525,7 +535,7 @@ async function pollLife() {
     if (result.error && result.error !== lifeError) console.log(`[life] 拿不到：${result.error}（小屋只跟状态走）`)
     lifeError = result.error
     if (life) console.log(`[life] ${life.clock?.phase ?? '?'} · ${life.activity.kind} · ${life.weather.kind}`)
-    syncGarden({ checkpoint: true, rain: life?.weather.kind === 'rain' })
+    syncGarden({ rain: life?.weather.kind === 'rain' })
     pushLife()
     refreshTray()
   } finally {
@@ -540,27 +550,31 @@ function startLifePolling() {
   lifeTimer = setInterval(pollLife, LIFE_POLL_MS)
 }
 
-// 菜地独立存档。每分钟跟随真实作息结算，状态轮询只负责在她闲下来时补说成熟提醒。
+// 只有作息和用户操作提供天气。平常的状态轮询不打断连续的雨，在她闲下来时补说成熟提醒。
 const garden = createGardenStore({ home: process.env.DESK_FISH_HOME || DESK_FISH_HOME, memory: !!(SMOKE || CAPTURE_DIR || CHAT_DEMO) })
-let speakingUntil = 0, roomQuiet = false
-function syncGarden({ action, checkpoint = false, rain = false, initial = false } = {}) {
-  const now = Date.now()
-  const room = roomReady && roomWin && !roomWin.isDestroyed() ? roomWin : null
-  const shown = room?.isVisible()
-  const speak = (shown || (rendererReady && !deskHidden)) && !(shown && roomQuiet) &&
-    !suspended && !awaitingStatus && !awaitingLife && (!lifeTimer || life || lifeError) &&
-    !fish.debugState && !fish.live && !fish.activity && !fish.polled.ask && !translating &&
-    !phoneReading && !localReadingSince && now >= speakingUntil &&
-    ['idle', 'sleep'].includes(fish.polled.state) && !isAsleep(life, fish.polled.state, now) &&
-    (!life || life.activity.kind === 'idle')
+let speakingUntil = 0, roomQuiet = false, gardenUnavailable = false
+let deskOccupied = false, roomOccupied = false
+function syncGarden({ action, rain, initial = false } = {}) {
   try {
-    const result = garden.step(now, { action, rain, speak, checkpoint })
+    const now = Date.now()
+    const room = roomReady && roomWin && !roomWin.isDestroyed() ? roomWin : null
+    const shown = room?.isVisible?.()
+    const desktop = rendererReady && !deskHidden
+    const speak = (shown || desktop) && !(shown && (roomQuiet || roomOccupied)) && !(desktop && deskOccupied) &&
+      !suspended && !awaitingStatus && !awaitingLife && (!lifeTimer || life || lifeError) &&
+      !fish.debugState && !fish.live && !fish.activity && !fish.polled.ask && !translating &&
+      !phoneReading && !localReadingSince && performance.now() >= speakingUntil &&
+      fish.polled.state === 'idle' && !isAsleep(life, fish.polled.state, now) &&
+      (!life || life.activity.kind === 'idle')
+    const result = garden.step(now, { action, rain, speak })
     if (!result) return { ok: false, error: '菜箱已变化，请重新点选。' }
-    if (room && (initial || result.changed)) room.webContents.send('room:garden', result.state)
+    if (room && (initial || result.changed || gardenUnavailable)) room.webContents.send('room:garden', result.state)
+    gardenUnavailable = false
     if (result.text) bubble(result.text, 5000)
     return { ok: true }
   } catch (error) {
-    console.warn('[菜地]', error.message)
+    if (!gardenUnavailable) console.warn('[菜地]', error.message)
+    gardenUnavailable = true
     return { ok: false, error: '菜地存档暂时不可用，请稍后再试。' }
   }
 }
@@ -1328,7 +1342,7 @@ ipcMain.on('room:ready', () => {
   pushRoomSound()
   pushGrowth()
   roomQuiet = false
-  syncGarden({ initial: true, checkpoint: true })
+  syncGarden({ initial: true })
   pushLife()
   for (const resolve of roomReadyWaiters.splice(0)) resolve()
 })

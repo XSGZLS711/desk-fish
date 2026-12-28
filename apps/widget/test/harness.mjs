@@ -203,7 +203,7 @@ export function main(ui, argv = ['electron', '.'], { packaged = false, models = 
   const pdf = translationFiles()
   const context = vm.createContext({
     ...room, ...life, ...asks, Date, AbortSignal, JSON, Buffer, ...ui.time, console: { log: (...s) => logs.push(s.join(' ')), warn: (...s) => logs.push(s.join(' ')), error: (...s) => logs.push(s.join(' ')) },
-    BrowserWindow: windows.BrowserWindow,
+    BrowserWindow: windows.BrowserWindow, performance: { now: ui.time.now },
     URL, path, fileURLToPath, AbortController, ...shares, resolveTranslatorUrl, os: { homedir: () => '/tmp' },
     fs: { ...pdf.fs, readFileSync }, writePdf: pdf.writePdf,
     missingModels: () => models ? [] : ['desktop3d/models/standing/jiujiu-h35.glb'],

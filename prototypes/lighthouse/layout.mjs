@@ -9,6 +9,8 @@ export const layout = {
   stool: {x:-1.78,z:.06,r:.170,y:.20,legCenter:.170,ring:.155,walkMargin:.394},
   bed: {x:2.03,z:-.055,width:1.16,length:1.69,y:.32},
   door: {angle:30,width:1.40},
+  // 菜箱的朝向（度）、离塔心的距离、竖向比例。落地高度由岛面实测。
+  garden: [[244,3.97,1.32],[258.5,4.1,1.54],[273,4.25,1.62]],
   cabinet: {start:-58,end:-23,inner:2.38,outer:2.76,y:.52},
   plush: {x:.30,z:2.13,y:.305,r:.182,outer:.257,walkMargin:.289},
   lamp: [-2.305,.699,-.76],

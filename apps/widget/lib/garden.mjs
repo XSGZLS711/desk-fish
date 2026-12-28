@@ -1,8 +1,9 @@
-// 菜地的钟只往前走。时间戳和累计湿土时间都用整数毫秒，房间、主进程和单页共用这一套规则。
+// 时间戳和累计湿土时间都用整数毫秒，房间、主进程和单页共用这一套规则。
 import { dayKey } from '../room/lib/interact.mjs'
 
 export const HOUR = 3_600_000
 export const WATER_MS = 12 * HOUR
+const DAY = 24 * HOUR
 export const BED_COUNT = 3
 export const GARDEN_VERSION = 1
 export const CROPS = Object.freeze({
@@ -47,13 +48,35 @@ export function normalizeGarden(value, now = 0) {
   const at = stamp(value?.at) ? value.at : stamp(now) ? now : 0
   const beds = Array.from({ length: BED_COUNT }, (_, i) => normalBed(value?.beds?.[i], at))
   const harvest = Object.fromEntries(Object.keys(CROPS).map(id => [id, record(value?.harvest?.[id])]))
-  return { version: GARDEN_VERSION, at, beds, harvest }
+  const state = { version: GARDEN_VERSION, at, beds, harvest }
+  if (stamp(value?.futureAt) && value.futureAt > at) state.futureAt = value.futureAt
+  return state
 }
 
-// 只取 [上次结算, 现在] 和湿润时段的交集。回拨时连湿土的截止点也不动，追上以后不会重复生长。
-export function settle(state, now) {
+// 校时只挪结算点和水分，已经长好的部分不动。
+function shiftClock(state, at) {
+  for (const bed of state.beds) if (bed.wetUntil) bed.wetUntil += at - state.at
+  state.at = at
+}
+
+// 两个日期本身分不清「真实离线三天」和「瞬间拨快三天」。同一进程可以另传
+// 单调钟测到的间隔，只用于识别调钟。重开没有间隔时，完整结算离线的湿土时间。
+export function settle(state, now, elapsed) {
   const next = normalizeGarden(state, now)
-  if (!stamp(now) || now <= next.at) return next
+  if (!stamp(now)) return next
+  const shift = now - next.at
+  if (shift < -DAY) {
+    next.futureAt = next.at
+    shiftClock(next, now)
+  } else if (next.futureAt && Number.isFinite(elapsed) && shift - elapsed > DAY && now >= next.futureAt - 60_000) {
+    // 又跳回撤销的读数（手动设钟可能只精确到分）。只跳过回拨的区间，
+    // 超过旧读数的那段仍正常长，不能把整次离线都抹掉。
+    shiftClock(next, next.futureAt)
+    delete next.futureAt
+  }
+  if (now <= next.at) return next
+  if (now >= next.futureAt) delete next.futureAt
+  // 生长只取 [上次结算, 现在] 和湿润时段的交集。
   for (const bed of next.beds) {
     if (!bed.wetUntil) continue
     const elapsed = Math.min(now, bed.wetUntil) - next.at
@@ -100,7 +123,7 @@ export function gardenAction(state, action, now) {
   } else if (type === 'harvest' && info.stage === 'ripe') {
     const entry = next.harvest[bed.crop]
     entry.count = Math.min(Number.MAX_SAFE_INTEGER, entry.count + 1)
-    entry.firstDay ??= dayKey(next.at)
+    entry.firstDay ??= dayKey(stamp(now) ? now : next.at)
     const again = CROPS[bed.crop].again
     if (again) {
       bed.grown -= again * HOUR

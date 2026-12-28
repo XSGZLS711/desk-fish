@@ -52,7 +52,8 @@ const main = read(path.resolve(base, input))
 const file = (p, hash) => {
   const data = fs.readFileSync(path.resolve(original,p))
   const digest = createHash('sha256').update(data).digest('hex')
-  if (hash && digest !== hash) throw new Error('输入文件的 SHA-256 与原型版本不符：' + p)
+  if (!hash) throw new Error('没有模型校验值：' + p)
+  if (digest !== hash) throw new Error('输入文件的 SHA-256 与原型版本不符：' + p)
   return gzipSync(data,{level:6}).toString('base64')
 }
 const data = {
@@ -61,27 +62,32 @@ const data = {
 const zones=['desk','bay','plush','neck','bed','tower','coast','hair']
 const missing=[]
 const models=trial&&get('models')||path.join(base,'studio','models')
-// 只还原了运行文件时，原分区仍逐件用仓库清单校验。不能因缺少旁边的说明文件而跳过核对。
-const manifest=JSON.parse(text(path.join(base,'../../assets.manifest.json')))
-function modelHash(model) {
-  if(fs.existsSync(model+'.json'))return JSON.parse(text(model+'.json')).glbSHA256
-  const name=path.relative(path.resolve(base,'../..'),model+'.glb').split(path.sep).join('/')
-  return manifest.find(entry=>entry.path===name)?.sha256
+// 只还原运行文件的副本缺少原屋分区的导出说明。仅这些原件可退回仓库清单，不能替代菜地的摘要。
+let manifest
+function modelHash(model,zone) {
+  const info=model+'.json'
+  if(fs.existsSync(info)) {
+    try { return JSON.parse(text(info)).glbSHA256 }
+    catch { throw Error('无法读取模型校验值：'+info) }
+  }
+  if(zone && model===path.join(base,'studio','models',zone)){
+    manifest??=JSON.parse(text(path.join(base,'../../assets.manifest.json')))
+    return manifest.find(entry=>entry.path==='prototypes/lighthouse/studio/models/'+zone+'.glb')?.sha256
+  }
+  throw Error('缺少模型校验文件：'+info)
 }
 for(const name of zones){
   const model=path.join(models,name)
   const input = model + '.glb'
   if (!fs.existsSync(input)) { missing.push(name); continue }
-  const hash=modelHash(model)
-  if(!hash)throw Error('没有模型校验值 '+name)
-  data[name] = file(path.resolve(input), hash)
+  data[name] = file(path.resolve(input),modelHash(model,name))
 }
 if(missing.length)throw Error('整屋尚缺分件 '+missing.join(', '))
 console.log('原生分组',Object.keys(data).join(', '),missing.length?'样板阶段':'装配齐备')
 const garden={}
 for(const id of GARDEN_MODELS){
   const name='garden-'+id,model=path.join(models,name)
-  if(!fs.existsSync(model+'.glb')){console.warn('菜地尚缺 '+name);continue}
+  if(!fs.existsSync(model+'.glb'))throw Error('菜地缺少模型：'+name)
   garden[name]=file(path.resolve(model+'.glb'),modelHash(model))
 }
 const encode = object => JSON.stringify(object).replaceAll('<','\\u003c')

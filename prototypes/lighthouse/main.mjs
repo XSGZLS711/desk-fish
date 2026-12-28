@@ -18,6 +18,7 @@ import {props,keys,routine,labels,manualSite} from './activity/routine.mjs'
 import {reactions} from './activity/reactions.mjs'
 import {livingObjects} from './activity/objects.mjs'
 import {bindUI} from './ui.mjs'
+import {createGarden} from './garden/index.mjs'
 import {createDuty,deviceOf,gaitOf,excuse,pressing} from './activity/duty.mjs'
 import {createBelongings} from './activity/belongings.mjs'
 import {createRoam,ramble,spotOf} from './activity/roam.mjs'
@@ -89,11 +90,15 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   const draw=optics(renderer,scene,camera)
   const penStand=scene.getObjectByName("画桌的铅笔与笔座")
   if(penStand) register(penStand,"desk")
-  const photo=studioCamera(camera,walls,registrations,parts.coast.getObjectByName('coast_Island'))
+  const island=parts.coast.getObjectByName('coast_Island')
+  const photo=studioCamera(camera,walls,registrations,island)
   const exteriorTargets=registrations.filter(x=>x.key==='exterior').map(r=>r.object)
   const openTower=exteriorTargets.concat(parts.bed,parts.tower,parts.bay,parts.desk,parts.plush)
   const ui=bindUI(action,chosen=>{keep.style=style=chosen;life.renew(time)},{parent:host.parent,extra:host.laptop?['laptop']:[],guide:host.guide,style:keep.style})
   owned.push(ui.remove)
+  const garden=createGarden({scene,hud:ui.group,host,signal,assets,loader,island})
+  owned.push(garden.dispose)
+  let quiet
   const weather={sunset:1,night:0,rain:0}
   let sky='sunset',stars=0,time=0,paused=false,style=keep.style??'auto'
   let pose={...layout.start,moving:false},target=null,goal=null,gesture={name:'wave',at:0,auto:true},focus=null
@@ -177,10 +182,11 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     ui.notice('画面正在恢复…',60000)
   },{signal})
   canvas.addEventListener('webglcontextrestored',()=>{light.prepare();lost=false;last=performance.now();ui.notice('')},{signal})
-  function setView(view) {
+  function setView(view,keyboard=false) {
     manual=false
     pendingView=null;settling=false
     photo.go(view)
+    garden.open(view==='garden',keyboard)
   }
   function pause(v) {
     paused=v;ui.pause(v)
@@ -240,6 +246,8 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     ui.notice(name==='bed'?'慢慢醒来…':name==='window'?'准备起身…':name==='desk'?'收好画笔…':'',1350)
   }
   function action(key,p,auto=false){
+    if(key==='garden-bed')return garden.select(p)
+    if(key==='garden')return setView(photo.mode==='garden'?'home':'garden',p===true)
     if(!auto)life.renew(time)
     if(!auto&&photo.outside&&(props.includes(key)||['bed','plush','window','book','desk','story'].includes(key)))setView('home')
     if(day.includes(key)){ui.sky(keep.sky=sky=key);return}
@@ -371,6 +379,10 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   function findHit(x,y) {
     const rect=canvas.getBoundingClientRect()
     ray.setFromCamera({x:(x-rect.left)/rect.width*2-1,y:1-(y-rect.top)/rect.height*2},camera)
+    if(photo.mode==='garden'){
+      const index=garden.pick(ray)
+      return index==null?null:{key:'garden-bed',point:index}
+    }
     if(photo.shell){
       return ray.intersectObjects(photo.interior?openTower:exteriorTargets,true).length?{key:'exterior'}:null
     }
@@ -415,7 +427,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     hover=setTimeout(()=>{
       const key=findHit(e.clientX,e.clientY)?.key
       const id=key==='book'?'window':key==='stool'?'desk':key
-      const title=id==='exterior'?'回到屋里':id==='actor'&&host.poke?'戳戳她，右键看成长':id&&ui.title(id)||labels[id]
+      const title=id==='garden-bed'?'照料菜箱':id==='exterior'?'回到屋里':id==='actor'&&host.poke?'戳戳她，右键看成长':id&&ui.title(id)||labels[id]
       if(title){canvas.title=title;canvas.style.cursor='pointer'}
       else if(id==='floor')canvas.style.cursor='crosshair'
     },130)
@@ -462,10 +474,11 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   },{passive:false,signal})
   addEventListener('keydown',e=>{
     if(held||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.target.tagName==='SELECT') return
-    if(e.repeat&&(keys[e.key]||['i','I',' ','h','H'].includes(e.key)))return
-    if(e.key==='Escape'){ui.dismiss();return}
+    if(e.repeat&&(keys[e.key]||['i','I','g','G',' ','h','H'].includes(e.key)))return
+    if(e.key==='Escape'){ui.dismiss();garden.dismiss();return}
     if(keys[e.key]){ui.dismiss();return action(keys[e.key])}
     if(e.key==='i'||e.key==='I')return action('island')
+    if(e.key==='g'||e.key==='G'){ui.dismiss();return action('garden',true)}
     if(e.key==='h'||e.key==='H') return ui.hide()
     if(e.key==='0'||e.key==='Home') return action('home')
     if(e.key==='1') return action('map')
@@ -609,12 +622,19 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     for(const name of day) weather[name]+=(Number(name===sky)-weather[name])*(1-Math.exp(-dt*3.3))
     update(delta)
     const age=gesture && gesture.until===undefined ? time-gesture.at : 0
+    // 去菜地时收起尚未选中的空星，否则等待超时会自动把镜头拉回灯前。
+    if(photo.mode==='garden' && lantern.phase===2){lantern.handle('leave',time);ui.notice('')}
     const event=lantern.update(time,!pose.busy && !pose.moving && !goal,gesture?.name==='gaze'?age:0)
     if(event==='join') aim('gaze',layout.spots.gaze)
     if(event==='hint') ui.notice('最后一颗星，留给你。')
     if(event==='glow') ui.notice('看，是一头小鲸鱼！',1800)
     // 写译稿时镜头一直停在桌边特写，不随画一颗星的时长退回去。
-    photo.frame(dt,canvas.clientWidth/canvas.clientHeight,pose,gesture?.name==='desk'?gesture.job?Math.min(age,8):age:0)
+    photo.frame(dt,canvas.clientWidth/canvas.clientHeight,pose,gesture?.name==='desk'?gesture.job?Math.min(age,8):age:0,canvas.clientHeight)
+    garden.frame(dt,photo,weather)
+    if(host.gardenQuiet && present){
+      const occupied=!!(dozing()||pose.busy||duty.job||goal||gesture||errand||rest.asleep||rest.offline||rest.suspended)
+      if(quiet!==occupied)host.gardenQuiet(quiet=occupied)
+    }
     actor.root.visible=photo.interior
     zzz(photo.interior?pose.zzz:null)
     if(previousIsland!==photo.outside){previousIsland=photo.outside;ui.outside(previousIsland)}
@@ -638,7 +658,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     frame=requestAnimationFrame(tick)
     if(document.hidden || lost) return
     const d=(now-last)/1000
-    if(!due(d,!paused&&(pose.moving||errand||gesture&&!calm()))) return
+    if(!due(d,garden.pouring||!paused&&(pose.moving||errand||gesture&&!calm()))) return
     last=now
     try{render(Math.min(.10,d))}
     catch(error){
@@ -677,6 +697,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   // 测量区开始
   if(globalThis.__trial) {
     globalThis.__studio={
+      garden:garden.trial,
       step(dt=0){cancelAnimationFrame(frame);render(dt)},
       advance(dt=0,rate=60){
         cancelAnimationFrame(frame)
@@ -694,6 +715,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
   // 测量区结束
   return {
     open,pause,
+    setGarden:garden.sync,
     perform:duty.perform,
     setEnvironment(next){Object.assign(rest,next)},
     // 灯跟着她的作息，天色跟着外面。你按过、换过的记在 keep 里，由挂件在下一次变化时清掉。
@@ -702,7 +724,11 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     // 窗口藏起来或盖着分享面板时停住，回来接着原来的那一刻。
     hold(on){
       held=on
-      if(held){stopHover();touches.clear()}
+      if(held){
+        stopHover();touches.clear()
+        host.gardenQuiet?.(true)
+        quiet=undefined
+      }
       run()
     },
   }

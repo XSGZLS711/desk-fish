@@ -1,11 +1,13 @@
 // 每个视角都是同一空间里的实相机。剖面只移除镜头所在侧墙段，手和布偶不参加裁剪。
 import * as T from 'three'
 import {layout as L} from './layout.mjs'
+import {frameGarden} from './garden/view.mjs'
 const clamp = T.MathUtils.clamp
 const angle = a => Math.atan2(Math.sin(a),Math.cos(a))
 const presets = {
   home:  [-.493,.753,-.218,-.253,.055,3.69,3.22,4.67],
   island:[0,.055,0,-.435,.158,22.49,15.64,19.94],
+  garden:[-3.97,-1.46,-.78,-1.79,.56,5,3.04,4.33],
   cabinet:[-1.188,.766,1.842,3.887,.224,1.483,1.546,1.812],
   map:   [ .00, .31, .07,  .00,1.35,7.45,7.92,7.85],
   plush: [ .066,.662,2.046, 2.196,.093,2.11,1.746,1.63],
@@ -81,13 +83,22 @@ export function studioCamera(camera,segments,registrations,island) {
   function go(name) {
     if(mode===name) return
     plushCut=false
-    const crossing=external||shell||name==='island'
-    external=name==='island'
+    const garden=mode==='garden'||name==='garden'
+    const crossing=external||shell||name==='island'||name==='garden'
+    external=name==='island'||name==='garden'
     const arc=Math.abs(angle(presets[name][3]-pose[3]))
-    transition={start:pose.slice(),elapsed:0,crossing,duration:(external||shell?1.57:.62)+arc*.43}
+    transition={start:pose.slice(),elapsed:0,crossing,garden,duration:(external||shell?1.57:.62)+arc*.43}
     mode=name;custom=null;zoom=1
   }
   function adjust(dx,dy,scale=1) {
+    if(mode==='garden'){
+      if(scale>1&&zoom*scale>1.29){go('island');return}
+      custom??=presets.garden.slice()
+      custom[3]=clamp(custom[3]+dx,presets.garden[3]-.33,presets.garden[3]+.33)
+      custom[4]=clamp(custom[4]+dy,.39,.81)
+      zoom=clamp(zoom*scale,.84,1.29)
+      return
+    }
     if(external && scale<1 && zoom<=.227 && pose[5]<5.22) {go('home');return}
     if(!external && !transition?.crossing && scale>1 && pose[5]*scale>6.20 && pose[4]<.51){go('island');return}
     if (!custom) {
@@ -105,7 +116,7 @@ export function studioCamera(camera,segments,registrations,island) {
       custom[5]=22.49;custom[6]=15.64;custom[7]=19.94
     }
   }
-  function frame(dt,aspect,state,deskAge=0) {
+  function frame(dt,aspect,state,deskAge=0,height=640) {
     const target = (custom ?? presets[mode]).slice()
     if (!custom && narrow[mode]) {
       const k=1-T.MathUtils.smoothstep(aspect,.69,1.04)
@@ -189,7 +200,7 @@ export function studioCamera(camera,segments,registrations,island) {
       target[0]+=state.x*(.16*near+.26*T.MathUtils.smoothstep(Math.abs(state.x),.62,1.56))
       target[4]+=.146*near
     }
-    if(custom) {
+    if(custom && mode!=='garden') {
       // 近距离绕看时，把人物带回画面中心。远景保留用户选择的观察中心。
       const follow=external||target[5]>6.3?0:T.MathUtils.smoothstep(Math.hypot(target[0]-state.x,target[2]-state.z),.33,1.1)
       target[0]+=(state.x-target[0])*follow
@@ -203,6 +214,7 @@ export function studioCamera(camera,segments,registrations,island) {
         target[4]=Math.max(target[4],.216)
       }
     }
+    if(mode==='garden')frameGarden(target,aspect,height,zoom)
     const blend = !initialized ? 1 : 1-Math.exp(-Math.min(.16,dt)*(custom?22:4.25))
     initialized=true
     if(transition) {
@@ -232,7 +244,9 @@ export function studioCamera(camera,segments,registrations,island) {
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld(true)
     const pos=camera.position
-    const far=outside.length>0 && (external ? !transition||r>9.04||shell : !!transition&&shell&&r>9.04)
+    // 菜地的注视点也在移动，不能再用镜头至注视点的距离判断是否出塔。
+    const beyond=transition?.garden?Math.hypot(pos.x,pos.z)>4.9:r>9.04
+    const far=outside.length>0 && (external ? !transition||beyond||shell : !!transition&&shell&&beyond)
     // 远景岸边与水线有共面接缝，岛外、俯看、转场和自由绕看都保持原顺序。
     const order=!far&&!external&&!transition&&(mode==='home'||mode==='desk'||mode==='window')?1:0
     for(const o of cliffs)o.renderOrder=order

@@ -51,13 +51,13 @@ test('三天一次跳与逐分钟跳完全相同，干了停长，隔一年再�
 test('电脑回拨再追上不损失也不重复计时，重开及干掉以后也不复活旧水', () => {
   const wet = act(plant('corn'), 'water', 0)
   const before = settle(wet, at(7))
-  const back = settle(JSON.parse(JSON.stringify(before)), at(-48))
+  const back = settle(JSON.parse(JSON.stringify(before)), at(-17)) // 正好回拨 24 小时仍冻结
   assert.deepEqual(back, before)
   assert.deepEqual(settle(back, at(7)), before)
   assert.deepEqual(settle(back, at(8)), settle(wet, at(8)))
   const dry = settle(back, at(36))
-  assert.deepEqual(settle(dry, at(1)), dry)
-  const again = act(dry, 'water', 1)
+  assert.deepEqual(settle(dry, at(12)), dry)
+  const again = act(dry, 'water', 12)
   assert.equal(settle(again, at(36)).beds[0].grown, 12 * HOUR)
   assert.equal(settle(again, at(37)).beds[0].grown, 13 * HOUR)
 })
@@ -121,4 +121,69 @@ test('坏数据、老版本、半份总账只保留合法内容，不能靠过�
   assert.equal(Object.keys(s.harvest).length, 7)
   assert.deepEqual(s.harvest.daikon, { count: 2, firstDay: null })
   assert.deepEqual(normalizeGarden(s), s)
+})
+
+test('错调一年时播下，调回后可以马上浇水，真实过了 100 小时能长满一轮湿土时间', () => {
+  const wrong = act(blank(), 'plant', 8760, 0, { crop: 'pumpkin' })
+  const back = act(wrong, 'water', 0)
+  assert.equal(back.at, start)
+  assert.equal(back.beds[0].wetUntil, at(12))
+  assert.equal(settle(back, at(100)).beds[0].grown, 12 * HOUR)
+})
+
+test('大幅回拨同时平移剩余水分，反复切回误设的未来时刻不重复生长', () => {
+  const future = act(act(blank(), 'plant', 8760, 0, { crop: 'corn' }), 'water', 8760)
+  let s = settle(future, at(8764))
+  for (let i = 0; i < 4; i++) {
+    s = settle(s, at(4))
+    assert.equal(s.at, at(4))
+    assert.equal(s.beds[0].grown, 4 * HOUR)
+    assert.equal(s.beds[0].wetUntil, at(12))
+    // 只改日历，单调钟没有前进。
+    s = settle(JSON.parse(JSON.stringify(s)), at(8764), 0)
+    assert.equal(s.beds[0].grown, 4 * HOUR)
+  }
+  const back = settle(s, at(4))
+  assert.equal(settle(back, at(7)).beds[0].grown, 7 * HOUR)
+  const dry = settle(back, at(50))
+  assert.equal(settle(dry, at(1)).beds[0].wetUntil, 0)
+})
+
+test('跨日校时保留剩余五小时水分，恢复旧读数不重复计时；从另一个时刻起算三天仍与分步相同', () => {
+  const wet = act(plant('corn'), 'water', 0)
+  const before = settle(wet, at(7))
+  const shifted = settle(before, at(-48))
+  assert.equal(shifted.at, at(-48))
+  assert.equal(shifted.beds[0].wetUntil, at(-43))
+  assert.equal(shifted.beds[0].grown, 7 * HOUR)
+  assert.deepEqual(settle(shifted, at(7), 0), before)
+  assert.equal(settle(shifted, at(7) - 1000, 0).beds[0].grown, 7 * HOUR)
+  assert.equal(settle(shifted, at(7) + 1000, 1000).beds[0].grown, 7 * HOUR + 1000)
+  const dry = settle(before, at(36))
+  const again = act(dry, 'water', 1)
+  assert.equal(again.beds[0].wetUntil, at(13))
+  assert.equal(settle(again, at(36), 0).beds[0].grown, 12 * HOUR)
+  assert.equal(settle(again, at(37), HOUR).beds[0].grown, 13 * HOUR)
+  assert.equal(settle(settle(again, at(36), 0), at(37)).beds[0].grown, 13 * HOUR)
+
+  let stepped = shifted
+  for (let i = 1; i <= 3 * 24 * 60; i++) stepped = settle(stepped, at(-48) + i * 60_000)
+  assert.deepEqual(settle(shifted, at(24)), stepped)
+  assert.equal(stepped.beds[0].grown, 12 * HOUR)
+})
+
+test('从快了三天的钟调回，真实离线三天到旧读数和逐分走到旧读数完全一样', () => {
+  const seed = act(blank(), 'plant', 72, 0, { crop: 'corn' })
+  const startOver = settle(act(seed, 'water', 72), at(0))
+  let stepped = startOver
+  for (let i = 1; i <= 72 * 60; i++) stepped = settle(stepped, start + i * 60_000)
+  assert.deepEqual(settle(startOver, at(72)), stepped)
+  assert.equal(stepped.beds[0].grown, 12 * HOUR)
+  assert.equal(stepped.beds[0].wetUntil, 0)
+})
+
+test('跨午夜小回拨仍按采收时的本地日期记首次收成', () => {
+  const ready = settle(act(plant('daikon'), 'water', 0), at(15) + 600_000)
+  const picked = gardenAction(ready, { type: 'harvest', index: 0 }, at(15) - 600_000)
+  assert.equal(picked.harvest.daikon.firstDay, '2026-12-28')
 })
