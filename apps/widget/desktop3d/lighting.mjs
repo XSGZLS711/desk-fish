@@ -18,6 +18,10 @@ const hair = /* glsl */ `
   // 明暗八成看整个头怎么鼓，两成看这一绺自己的，大片才是平的，像上了一层颜色。每一绺都亮暗分明，就像一根根塑料管。
   vec3 whole = normalize(mix(normal, normalize(arc*vec3(1.,.8,1.)), .6*smoothstep(-1.2,.8,cloth.y)));
   float light = mix(.53*tone + .30*smoothstep(-.30,.45,key) + .17*smoothstep(.45,.95,key), smoothstep(-.65,1.15,dot(whole,lamp)), .82);
+  // 天蓝的那一截颜色淡，背着光、在影子里也不压得那么深，不然右边垂下来的还是一片深蓝。
+  float pale = smoothstep(.09,.24,color.g);
+  light = max(light, .42*pale);
+  shadow *= 1. - .55*pale;
   vec3 ink = strandInk(color * mix(vec3(.56,.57,.72), vec3(1.90,1.82,1.82), light) + vec3(.002,.003,.010), hair);
   // 越往发带底下越深。
   ink *= 1. - vec3(.40,.40,.28) * smoothstep(1.86,2.70,cloth.y) * (1. - smoothstep(2.77,3.,cloth.y));

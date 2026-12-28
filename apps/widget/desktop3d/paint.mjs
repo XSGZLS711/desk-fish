@@ -31,16 +31,19 @@ export const palette = /* glsl */ `
 `
 
 export const tress = /* glsl */ `
-  // 垂在身后的头发，从前面看到的是里层，当成在影子里，前面的发束靠它衬出来。front 是这一面朝她正前方多少。
+  // 垂在身后的头发，从前面看到的是里层，当成在影子里，前面的发束靠它衬出来。过了肩膀就不算了，那里褪成了天蓝。
+  // front 是这一面朝她正前方多少。
   float insideOf(vec3 at, float front) {
-    return .85 * smoothstep(.05,.55,front) * (1. - smoothstep(-.35,.25,at.z)) * smoothstep(-.9,.1,at.y) * (1. - smoothstep(1.6,2.1,at.y));
+    return .85 * smoothstep(.05,.55,front) * (1. - smoothstep(-.35,.25,at.z)) * smoothstep(-.35,.45,at.y) * (1. - smoothstep(1.6,2.1,at.y));
   }
   // 照视频里的大肥鱼上色，网格自带的底色只拿来看这一根褪了多少。头顶到脸边是清亮的蓝，往红里多一点就发紫、发灰。
-  // 长发过了肩膀慢慢褪成天蓝。前面分好绺的，梢上也浅一点。lock 是在第几绺上、走了几成（tresses.mjs）。
+  // 长发从肩膀起慢慢褪成天蓝，到胳膊肘那么高就褪完了。前面分好绺的，垂到下巴底下的那一截也褪，别的只在梢上浅一点。
+  // lock 是在第几绺上、走了几成（tresses.mjs）。
   vec3 tressDye(vec3 at, vec3 dye, vec4 lock) {
-    float faded = max(smoothstep(.045,.22,dye.g), .85 * smoothstep(.55,-1.15,at.y)) * (1. - smoothstep(.1,.8,at.y));
+    float front = step(.5,lock.x), low = front * smoothstep(.42,.08,at.y);
+    float faded = max(max(smoothstep(.045,.22,dye.g), .95 * smoothstep(.60,-.45,at.y)) * (1. - smoothstep(.2,.85,at.y)), low);
     vec3 color = mix(vec3(.0355,.0605,.166), vec3(.142,.268,.462), faded);
-    return color * mix(vec3(1.), vec3(1.50,1.45,1.22), step(.5,lock.x) * smoothstep(.45,1.,lock.y));
+    return color * mix(vec3(1.), vec3(1.50,1.45,1.22), front * smoothstep(.45,1.,lock.y) * (1. - low));
   }
 `
 
