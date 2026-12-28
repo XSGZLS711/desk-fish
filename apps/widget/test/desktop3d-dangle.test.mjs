@@ -86,7 +86,7 @@ test('刚出场时每一点都在原来的地方，站着时每一绺都看得�
     if (before) quick = max(quick, ...now.map((p, k) => p.distanceTo(before[k]) * 60))
     before = now
   })
-  her.ends.forEach(({ lock }, k) => assert.ok(high[k] - low[k] > (/贴脸|外翘/.test(lock) ? 8 : 18) && high[k] - low[k] < 110, `${lock}左右漂了 ${high[k] - low[k]}`))
+  her.ends.forEach(({ lock }, k) => assert.ok(high[k] - low[k] > (/贴脸|遮耳/.test(lock) ? 8 : 18) && high[k] - low[k] < 110, `${lock}左右漂了 ${high[k] - low[k]}`))
   assert.ok(quick < 220, '漂得太急 ' + quick)
   const held = her.list.filter(({ lock }) => lock.endsWith('底'))
   assert.ok(held.length > 500)

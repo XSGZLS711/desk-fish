@@ -18,12 +18,12 @@ const STEP = 1 / 60
 // from 是从哪儿起能动，0 是发根，1 是发梢。quick 是从上到下每一节来回摆有多快，弧度每秒，越小越软越慢，有几个数就有几节。
 // calm 是阻尼比，越小荡得越久。swing 是头动起来时甩多开，bend 是整绺最多弯多少弧度。
 // drift 是平时自己漂，一阵里最大的那一下发梢离开原处多远，hang 是头歪过去、躺下时往地上垂几成。
-// 外翘的梢本来就往外弯着，荡大了会在后面那一大把头发外面冒出一个尖来，收着一点。
+// 遮耳垂在耳朵前面，荡大了会让耳朵从里头戳出来，收着一点。
 const KINDS = {
   刘海: { from: .3, quick: [13, 11, 9.5], calm: .23, swing: .75, bend: .85, drift: 64, hang: .1 },
   贴脸: { from: .45, quick: [16, 14, 12, 11], calm: .28, swing: .3, bend: .45, drift: 26, hang: .06 },
   鬓发: { from: .4, quick: [13.5, 11.5, 10, 9, 8], calm: .24, swing: .3, bend: .9, drift: 80, hang: .1 },
-  外翘: { from: .4, quick: [15, 14, 13, 12, 11], calm: .26, swing: .2, bend: .5, drift: 40, hang: .05 },
+  遮耳: { from: .4, quick: [15, 14, 13, 12, 11], calm: .26, swing: .2, bend: .5, drift: 40, hang: .05 },
   耳下: { from: .1, quick: [11.5, 9.5, 8], calm: .23, swing: .52, bend: .9, drift: 80, hang: .1 },
   垂肩: { from: .15, quick: [10.5, 8.5, 7.5], calm: .22, swing: .6, bend: .95, drift: 80, hang: .1 },
   呆毛: { from: .1, quick: [18, 15, 13], calm: .15, swing: .35, bend: .5, drift: 30, hang: .03 },
