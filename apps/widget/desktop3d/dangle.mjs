@@ -8,7 +8,7 @@ import { bearing, faceShell, lift, shell, spotsOf } from './crown.mjs'
 import { aim, bind, ease, graft, regrow } from './graft.mjs'
 import { lining } from './haircut.mjs'
 import { smooth } from './motion.mjs'
-import { model, spot as leaf } from './strand.mjs'
+import { model, spot as leaf } from './measure.mjs'
 import { SWEPT } from './tresses.mjs'
 
 const { abs, atan2, exp, floor, hypot, max, min, round, sin, tanh, PI } = Math

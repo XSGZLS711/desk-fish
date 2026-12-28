@@ -3,7 +3,7 @@
 import { bearing, inside, lift, reach } from './crown.mjs'
 import { lining } from './haircut.mjs'
 import { smooth } from './motion.mjs'
-import { model, spot } from './strand.mjs'
+import { model, spot } from './measure.mjs'
 
 const { abs, acos, ceil, floor, max, min, round, PI } = Math
 // 上面的要比底下的高出 GAP。离脸至少留 BARE，垫底的不动，可以贴着脸，只留 UNDER。最多让 MOST，一排比一排最多多让 STEP，不然梢上会打折。

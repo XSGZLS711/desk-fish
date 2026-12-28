@@ -1,5 +1,5 @@
 /** 数头发互相插进去的地方：从一个方向看过去，每一绺各画一张深浅图，相邻两格里最上面换了一绺，而这两绺两格里都有，就是在这里插进去的。 */
-import { depths, facing } from '../desktop3d/strand.mjs'
+import { depths, facing } from '../desktop3d/measure.mjs'
 
 // 每隔几个单位看一格，看头的哪一块：左右、上下。
 const EVERY = 3, SIDE = 360, TOP = 120, LOW = 780

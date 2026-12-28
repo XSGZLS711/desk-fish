@@ -1,13 +1,13 @@
 // 她前面的头发：刘海和两鬓，一绺一绺分开的发片。
 // 模型上这几块各是连成一整张的面，怎么晃都是一块板。载入时照着它重新铺一遍：每一绺的左右两条边记在 haircut.mjs 里，
-// 深浅从模型的表面上量（strand.mjs），底下的给上面的让一点空（layer.mjs），铺成前后两层、边上合拢的一片长叶子。
+// 深浅从模型的表面上量（measure.mjs），底下的给上面的让一点空（layer.mjs），铺成前后两层、边上合拢的一片长叶子。
 // 站着不动时和原来的发型一样，动起来各走各的，见 dangle.mjs。桌面挂件和灯塔画室共用这一份，模型文件不用改。
 import { BufferAttribute, BufferGeometry, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { faceShell } from './crown.mjs'
 import { FRINGE, TEMPLE, lining } from './haircut.mjs'
 import { layer } from './layer.mjs'
 import { smooth } from './motion.mjs'
-import { depths, facing, measure, model, spot } from './strand.mjs'
+import { depths, facing, measure, model, spot } from './measure.mjs'
 
 const { abs, floor, hypot, max, min, round } = Math
 // 一排横着分几格。整绺挪开时，一截最多转过多少弧度。
