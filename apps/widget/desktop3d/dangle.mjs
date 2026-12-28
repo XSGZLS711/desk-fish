@@ -18,10 +18,12 @@ const STEP = 1 / 60
 // from 是从哪儿起能动，0 是发根，1 是发梢。quick 是从上到下每一节来回摆有多快，弧度每秒，越小越软越慢，有几个数就有几节。
 // calm 是阻尼比，越小荡得越久。swing 是头动起来时甩多开，bend 是整绺最多弯多少弧度。
 // drift 是平时自己漂，一阵里最大的那一下发梢离开原处多远，hang 是头歪过去、躺下时往地上垂几成。
+// 外翘的梢本来就往外弯着，荡大了会在后面那一大把头发外面冒出一个尖来，收着一点。
 const KINDS = {
   刘海: { from: .3, quick: [13, 11, 9.5], calm: .23, swing: .75, bend: .85, drift: 64, hang: .1 },
   贴脸: { from: .45, quick: [16, 14, 12, 11], calm: .28, swing: .3, bend: .45, drift: 26, hang: .06 },
   鬓发: { from: .4, quick: [13.5, 11.5, 10, 9, 8], calm: .24, swing: .3, bend: .9, drift: 80, hang: .1 },
+  外翘: { from: .4, quick: [15, 14, 13, 12, 11], calm: .26, swing: .2, bend: .5, drift: 40, hang: .05 },
   耳下: { from: .1, quick: [11.5, 9.5, 8], calm: .23, swing: .52, bend: .9, drift: 80, hang: .1 },
   垂肩: { from: .15, quick: [10.5, 8.5, 7.5], calm: .22, swing: .6, bend: .95, drift: 80, hang: .1 },
   呆毛: { from: .1, quick: [18, 15, 13], calm: .15, swing: .35, bend: .5, drift: 30, hang: .03 },
@@ -148,9 +150,9 @@ export function swaying(root, bones, locks) {
       manager.addJoint(joint)
       return {
         joint, quick: own * quick[k], stiff: (own * quick[k]) ** 2 * tail.distanceTo(points[k]), tail: tail.clone().applyMatrix4(into),
-        // 不晃时末端在哪，比头发那一层高出多少。gone 是荡开多少，up 是往外多少，go 是最后摆到哪。
-        // rise 是最后往外多少，now 是还没挪到那里时，least 是最少要多少才不进皮肤。free 是能动几成，拨到耳后、压在枕头上时小。
-        home: tail, over: crown(tail), gone: new Vector3(), up: 0, go: new Vector3(), rise: 0, now: 0, least: 0, free: 1,
+        // 不晃时末端在哪，比头发那一层高出多少。gone 是荡开多少，up 是往外多少，pushed 是其中让皮肤推出去的，go 是最后摆到哪。
+        // rise 是最后往外多少，wish 是还没让皮肤和别的头发推开时，now 是还没挪到那里时，least 是最少要多少才不进皮肤。free 是能动几成，拨到耳后、压在枕头上时小。
+        home: tail, over: crown(tail), gone: new Vector3(), up: 0, pushed: 0, go: new Vector3(), rise: 0, wish: 0, now: 0, least: 0, free: 1,
         // 绕着头挪开多少弧度，发片跟着转过去多少。
         swung: 0, turned: 0,
         // 往里最多还能贴近脸多少。已经挨着脸的只能往外、往两边走。
@@ -247,10 +249,13 @@ export function swaying(root, bones, locks) {
     manager.update(dt)
     last = dt
   }
-  // 往脸上荡过去的，离得近了慢慢停，贴着皮肤和睫毛，横着扫过眼睛时让到外面。
+  // 往脸上荡过去的，离得近了慢慢停，贴着皮肤和睫毛，横着扫过眼睛时让到外面。返回往外让了多少。
   function clear(p, { high, room }) {
     const near = min(room, SLOW), deep = high - above(p) - room + near
-    return deep > 0 ? lift(p, deep - near * tanh(deep / near)) : p
+    if (!(deep > 0)) return 0
+    const out = deep - near * tanh(deep / near)
+    lift(p, out)
+    return out
   }
   // 不晃时的这一处，挨着抬起来的大臂几成。
   function beside(p, { at, along, raised }) {
@@ -292,7 +297,8 @@ export function swaying(root, bones, locks) {
       for (const a of joints) {
         ease(a.joint, loose * a.free)
         a.gone.copy(a.joint.child.position).applyMatrix4(a.joint.bone.matrixWorld).applyMatrix4(toModel)
-        a.up = crown(clear(a.gone, a)) - a.over
+        a.pushed = clear(a.gone, a)
+        a.up = crown(a.gone) - a.over
         a.gone.sub(a.home)
       }
     }
@@ -306,6 +312,7 @@ export function swaying(root, bones, locks) {
       const now = crown(a.go) - a.over
       a.least = a.free ? now + a.high - a.room - above(a.go) : -Infinity
       a.now = now
+      a.wish = a.rise - a.free * a.pushed
       a.rise = max(a.rise, a.least)
     }
     // 挨着的两绺现在还能凑近多少。
@@ -362,6 +369,7 @@ export function swaying(root, bones, locks) {
     // 让了这一对，旁边的又挤上了，来回让几遍。八遍以后剩下的只有一两个单位，再多也看不出来。
     for (let again = 0, most = 1; again < 8 && most > .002; again++) {
       most = 0
+      trail()
       for (const { low, high, slack, total } of piles) {
         let over = -slack
         for (const { a, w } of low) over += w * a.rise
@@ -375,6 +383,18 @@ export function swaying(root, bones, locks) {
     for (const a of all) {
       lift(a.go, a.rise - a.now)
       a.now = a.rise
+    }
+  }
+  // 一节让皮肤、让别的头发推出去了，底下几节也跟着它出去。不然只剩发梢留在原处，折成一个钩。
+  function trail() {
+    for (const { joints } of chains) {
+      let led = 0
+      for (const a of joints) {
+        const own = a.rise - a.wish
+        // 自己正让人往里压的，少跟一点，压得一样多就不跟。
+        if (own < led) a.rise += a.free * max(0, min(1, 1 + own / led)) * (led - own)
+        led = max(0, a.rise - a.wish)
+      }
     }
   }
   // 把这一节摆过去。摆好以后，贴着皮肤的那一面有没有陷进去，陷了多深就把末端再往外抬多少。

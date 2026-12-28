@@ -86,7 +86,7 @@ test('刚出场时每一点都在原来的地方，站着时每一绺都看得�
     if (before) quick = max(quick, ...now.map((p, k) => p.distanceTo(before[k]) * 60))
     before = now
   })
-  her.ends.forEach(({ lock }, k) => assert.ok(high[k] - low[k] > (lock.endsWith('贴脸') ? 8 : 18) && high[k] - low[k] < 110, `${lock}左右漂了 ${high[k] - low[k]}`))
+  her.ends.forEach(({ lock }, k) => assert.ok(high[k] - low[k] > (/贴脸|外翘/.test(lock) ? 8 : 18) && high[k] - low[k] < 110, `${lock}左右漂了 ${high[k] - low[k]}`))
   assert.ok(quick < 220, '漂得太急 ' + quick)
   const held = her.list.filter(({ lock }) => lock.endsWith('底'))
   assert.ok(held.length > 500)
@@ -162,6 +162,16 @@ test('使劲甩头，头发不裂开，不戳进皮肤，也不从别的头发�
   assert.ok(torn < 12, '拉长了 ' + torn)
   assert.ok(deep < 6 && neck < 16, `戳进皮肤 ${deep} ${neck}`)
   assert.ok(max(...more) < 330 && more.reduce((a, b) => a + b, 0) / more.length < 190, '插进去的地方多了 ' + more)
+})
+
+test('一绺中间让皮肤、让别的头发顶出去，发梢跟着出去，不折成一个钩', () => {
+  const { bones } = her.meshes[0].skeleton
+  pose(clock += 100, still)
+  // 每一绺最末两节，比不晃时多折了多少度。
+  const last = NAMES.flatMap((_, k) => bones.filter(({ name }) => name.startsWith(`绺${k + 1}-`)).slice(-2)).map(bone => ({ bone, rest: bone.quaternion.clone() })), folds = []
+  play(6, wild, (_, i) => { if (i % 3 === 0) folds.push(...last.map(({ bone, rest }) => bone.quaternion.angleTo(rest) * 180 / PI)) })
+  const most = max(...folds), sharp = folds.filter(fold => fold > 60).length / folds.length
+  assert.ok(most > 30 && most < 75 && sharp < .003, `最多折了 ${most} 度，折过六十度的占 ${sharp}`)
 })
 
 test('猛地看过来、画着画忽然改去接稿，发梢不会一格里跳一下', () => {
