@@ -1,11 +1,12 @@
 /**
  * 她前面的头发：刘海、两鬓一绺一绺自己动。不动时就是铺好的发型，头一转晚一拍跟着甩，停下来就收住，
- * 怎么甩都不裂开、不戳进皮肤、不从别的头发里插出来，发梢不会一格里猛跳一下。
+ * 怎么甩都不裂开、不戳进皮肤、不从别的头发里插出来，发梢不会一格里猛跳一下。搭在肩上的几绺不插进衣服，手和胳膊过来时让开。
  * 用本地站姿模型和手动推进的时钟，量每一绺在她头上挪了多少，单位和 portrait.mjs 一样，200 是模型里的 1。不开窗口。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BufferGeometry, Euler, Matrix4, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
+import { company } from '../desktop3d/attention.mjs'
 import { faceShell, headShell } from '../desktop3d/crown.mjs'
 import { driftMap } from '../desktop3d/facelight.mjs'
 import { shapeHair } from '../desktop3d/hair.mjs'
@@ -13,10 +14,12 @@ import { FRINGE, TEMPLE, lining } from '../desktop3d/haircut.mjs'
 import { idleMotion, seconds } from '../desktop3d/idle.mjs'
 import { spot } from '../desktop3d/measure.mjs'
 import { player } from '../desktop3d/player.mjs'
+import { SETTLED, turnAt } from '../desktop3d/sway.mjs'
 import { tresses } from '../desktop3d/tresses.mjs'
 import { smoothBrows } from '../desktop3d/unbrow.mjs'
 import { crossings } from './crossings.mjs'
 import { open, seated } from './models.mjs'
+import { crossed, surface } from './touching.mjs'
 const { swaying } = await import('../desktop3d/dangle.mjs')
 
 const { abs, cos, hypot, max, min, sin, PI } = Math
@@ -162,6 +165,51 @@ test('使劲甩头，头发不裂开，不戳进皮肤，也不从别的头发�
   assert.ok(torn < 12, '拉长了 ' + torn)
   assert.ok(deep < 6 && neck < 16, `戳进皮肤 ${deep} ${neck}`)
   assert.ok(max(...more) < 330 && more.reduce((a, b) => a + b, 0) / more.length < 190, '插进去的地方多了 ' + more)
+})
+
+test('肩上的发梢搭在泡泡袖前头：转头看鼠标、被拎着甩，不插进衣服和脸；手和胳膊从胸前过时让开', () => {
+  const { scene } = model, find = key => { let found; scene.traverse(o => { if (o.isSkinnedMesh && o.name.startsWith(key)) found ??= o }); return found }
+  const tips = her.meshes.filter(({ name }) => /^0[37]/.test(name)).map(mesh => surface(mesh, i => NAMES[mesh.geometry.attributes.lockAt.getX(i) - 1].includes('垂肩')))
+  const [sleeves, body, skin, arms] = [['19__', '21__'], ['06__', '23__', '33__', '34__'], ['09__'], ['30__', '31__']].map(keys => keys.map(key => surface(find(key))))
+  // 四绺里有几处插进了这几块网格。
+  const touch = others => {
+    scene.updateMatrixWorld(true)
+    for (const one of [...tips, ...others]) one.refresh()
+    return tips.reduce((sum, tip) => sum + others.filter(other => crossed(tip, other)).length, 0)
+  }
+  // 鼠标先绕着她画圈，再把她拎起来左右甩。
+  const dice = () => .5, show = player('idle', { random: dice }), mouse = company({ random: dice }), fps = 48, found = { 袖子: 0, 衣服: 0, 脸: 0 }
+  let looks = 0
+  clock += 100
+  play(4.8, t => {
+    if (t < 2.4) mouse.point({ x: 230 * sin(4.2 * t), y: -10 + 70 * sin(8.4 * t) })
+    else if (t < 2.5) { mouse.point({ x: 0, y: -40 }); mouse.grab() } else mouse.carry(900 * cos(9 * t), 260 * sin(18 * t))
+    show.advance(1 / fps)
+    mouse.advance(1 / fps, show.free, show.lull)
+    show.steady(mouse.absorbed)
+    return { ...mouse.dress(show.frame(0)), marks: [] }
+  }, (_, i) => {
+    if (i < 12 || i % 6) return
+    looks++
+    found.袖子 += touch(sleeves)
+    found.衣服 += touch(body)
+    found.脸 += touch(skin)
+  }, fps)
+  // 梢头要是垂在肩窝里，这一段两只袖子会插进去将近五十次。甩得最猛的几格还会擦进去一点。
+  assert.ok(looks > 30 && found.袖子 < 20 && found.衣服 < 3 && found.脸 === 0, `${looks} 格里：${JSON.stringify(found)}`)
+
+  // 理头发时手从胸前举到鬓角，伸懒腰时两只胳膊从身前举过头顶。
+  for (const [name, seed, from, to] of [['tidy', 3, .5, 1.2], ['stretch', 14, 1.2, 3]]) {
+    let turn = turnAt(0, seed), hit = 0
+    while (turn.hold !== '') turn = turnAt(turn.to + .01, seed)
+    const start = turn.from + SETTLED
+    clock += 100
+    play(to + .5, t => idleMotion(start + t - .5, -Infinity, t > .5 ? { act: { name, t: t - .5 }, since: t - .5, seed } : { seed }), (t, i) => {
+      if (t - .5 > from && i % 2 === 0) hit += touch(arms)
+    })
+    assert.equal(hit, 0, name + ' 时胳膊从肩上的发梢里穿过去')
+  }
+  scene.traverse(o => assert.ok(!o.isBone || o.matrixWorld.elements.every(Number.isFinite), o.name + ' 没了'))
 })
 
 test('一绺中间让皮肤、让别的头发顶出去，发梢跟着出去，不折成一个钩', () => {

@@ -16,8 +16,8 @@ function fit(node) {
   node.box.copy(around(node.parts ?? node.list))
 }
 
-/** 一块网格此刻在世界里的三角。她动过以后调一次 refresh，返回值里的 root 才是新的。 */
-export function surface(mesh) {
+/** 一块网格此刻在世界里的三角。她动过以后调一次 refresh，返回值里的 root 才是新的。只量其中一部分时，part 照第一个点认要哪几个三角。 */
+export function surface(mesh, part = () => true) {
   const { attributes: { position }, index } = mesh.geometry
   const spots = Array.from({ length: position.count }, () => new Vector3()), order = index ? [...index.array] : spots.map((_, i) => i)
   const place = () => {
@@ -25,7 +25,7 @@ export function surface(mesh) {
     spots.forEach((at, i) => mesh.getVertexPosition(i, at).applyMatrix4(mesh.matrixWorld))
   }
   place()
-  const list = Array.from({ length: Math.floor(order.length / 3) }, (_, t) => {
+  const list = Array.from({ length: Math.floor(order.length / 3) }, (_, t) => t).filter(t => part(order[3 * t])).map(t => {
     const corners = [0, 1, 2].map(k => spots[order[3 * t + k]])
     return { corners, box: new Box3().setFromPoints(corners) }
   })
