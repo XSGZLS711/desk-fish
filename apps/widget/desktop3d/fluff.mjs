@@ -4,24 +4,25 @@ import { FRINGE, TEMPLE, lining } from './haircut.mjs'
 
 const { floor, hypot, max, min } = Math
 const ease = x => { x = min(1, max(0, x)); return x * x * (3 - 2 * x) }
-const unit = p => { const l = hypot(...p) || 1; return p.map(x => x / l) }
 
 // 都是模型的单位，一格二十厘米。
 const CELL = .06
 /** 把几块网格的顶点铺进一格格的方块里，抹匀 again 遍，随便问哪一处都答得出那里有多满，0 到 1。不用一个个顶点去找。 */
 function cloud(meshes, again) {
   const spots = meshes.map(({ geometry }) => geometry.attributes.position), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], edge = again + 1
-  const each = put => { for (const list of spots) for (let i = 0; i < list.count; i++) put(list.getX(i), list.getY(i), list.getZ(i)) }
-  each((...p) => p.forEach((x, k) => { low[k] = min(low[k], x); high[k] = max(high[k], x) }))
+  for (const list of spots) for (let i = 0; i < list.count; i++) for (let k = 0; k < 3; k++) {
+    const x = list.getComponent(i, k)
+    if (x < low[k]) low[k] = x
+    if (x > high[k]) high[k] = x
+  }
   if (low[0] > high[0]) return () => 0
   const [x0, y0, z0] = low.map(x => x - edge * CELL), [w, h, d] = high.map((x, k) => floor((x - low[k]) / CELL) + 2 * edge + 2), up = w * h
-  let full = new Float32Array(up * d)
-  each((x, y, z) => { full[floor((x - x0) / CELL) + floor((y - y0) / CELL) * w + floor((z - z0) / CELL) * up] = 1 })
+  let full = new Float32Array(up * d), next = new Float32Array(up * d)
+  for (const list of spots) for (let i = 0; i < list.count; i++) full[floor((list.getX(i) - x0) / CELL) + floor((list.getY(i) - y0) / CELL) * w + floor((list.getZ(i) - z0) / CELL) * up] = 1
   // 四周空着的那几格够抹开了，最外面的总是 0。
   for (let n = 0; n < again; n++) for (const step of [1, w, up]) {
-    const was = full
-    full = new Float32Array(was.length)
-    for (let i = step; i < was.length - step; i++) full[i] = .5 * was[i] + .25 * (was[i - step] + was[i + step])
+    for (let i = step, end = full.length - step; i < end; i++) next[i] = .5 * full[i] + .25 * (full[i - step] + full[i + step]);
+    [full, next] = [next, full]
   }
   return (x, y, z) => {
     const a = (x - x0) / CELL - .5, b = (y - y0) / CELL - .5, c = (z - z0) / CELL - .5, i = floor(a), j = floor(b), k = floor(c)
@@ -32,22 +33,19 @@ function cloud(meshes, again) {
   }
 }
 
-// 从正中到这一处：头上从头的正中量，垂下来的从身子量。
-const centred = ([x, y, z]) => {
-  const top = ease((y - .5) / 1.2)
-  return [x, top * (y - 1.38), z - .1 - .22 * top]
-}
 // 藏得多深：从这一处往外、往斜上方看，前面挡着的头发越多越深，0 是最外面，1 是最里头。照网格自己的朝向看，挨着的几点差得太多，会看出一块块三角。
 const GAZE = [[.15, .48], [.24, .48], [.35, .40], [.50, .24]]
-const buried = (packed, [x, y, z], [a, b, c]) => {
-  const [e, f, g] = unit([a, b + 1, c])
-  return min(1, GAZE.reduce((sum, [far, share]) => sum + share * (packed(x + far * a, y + far * b, z + far * c) + packed(x + far * e, y + far * f, z + far * g)), 0))
+const buried = (packed, x, y, z, a, b, c) => {
+  const l = hypot(a, b + 1, c) || 1, e = a / l, f = (b + 1) / l, g = c / l
+  let sum = 0
+  for (const [far, share] of GAZE) sum += share * (packed(x + far * a, y + far * b, z + far * c) + packed(x + far * e, y + far * f, z + far * g))
+  return min(1, sum)
 }
 // 蓬起来多少：整头往外鼓一点，头顶、两侧和后脑勺都不贴着头皮。刘海的梢和搭在肩上往下的不动，
 // 挨着脖子的那几层也不动，不然躺下、低头时会从脖子前面戳出来。
-const puff = ([, y, z], from) => {
+const puff = (y, z, far) => {
   const front = ease((z - .55) / .45) * (1 - ease((y - 1.45) / .8))
-  return .10 * ease((y - .25) / .6) * (1 - front) * (1 - ease((y - 2.2) / .6)) * ease((hypot(...from) - .4) / .4)
+  return .10 * ease((y - .25) / .6) * (1 - front) * (1 - ease((y - 2.2) / .6)) * ease((far - .4) / .4)
 }
 
 // 名字对得上的是第几绺，数法和 tresses.mjs 一样。
@@ -71,14 +69,16 @@ export function fluff(root) {
   const packed = cloud(hair, 1), tied = cloud(worn, 12), beside = cloud(fins, 4)
   for (const { geometry: { attributes: { position, deep, lockAt } } } of hair) {
     for (let i = 0; i < position.count; i++) {
-      const p = [position.getX(i), position.getY(i), position.getZ(i)], from = centred(p), way = unit(from), near = tied(...p), lock = lockAt.getX(i)
+      const x = position.getX(i), y = position.getY(i), z = position.getZ(i), near = tied(x, y, z), lock = lockAt.getX(i)
+      // 从正中到这一处：头上从头的正中量，垂下来的从身子量。
+      const top = ease((y - .5) / 1.2), dy = top * (y - 1.38), dz = z - .1 - .22 * top, far = hypot(x, dy, dz), l = far || 1, a = x / l, b = dy / l, c = dz / l
       // 挨着发带的那几绺，两边往里掖一点，绺和绺中间才不漏出发带的白。耳后几绺朝前的那条边再多掖一点，
       // 不然她仰头伸懒腰时，从那条边和脸旁边的头发中间，看得见发带的头。
-      const across = lockAt.getZ(i), tuck = lock && (BEHIND.has(lock) && across * p[0] < 0 ? .12 : .1) * across ** 4 * ease(12 * near)
-      const rise = BEHIND.has(lock) ? ease((p[1] - 1.3) / .4) : 1
-      const out = rise * puff(p, from) * (1 - ease(3 * max(near, beside(...p)))) - tuck
-      deep.setX(i, min(UNDER.has(lock) ? .35 : 1, buried(packed, p, way)))
-      position.setXYZ(i, ...p.map((x, k) => x + out * way[k]))
+      const across = lockAt.getZ(i), tuck = lock && (BEHIND.has(lock) && across * x < 0 ? .12 : .1) * across ** 4 * ease(12 * near)
+      const rise = BEHIND.has(lock) ? ease((y - 1.3) / .4) : 1
+      const out = rise * puff(y, z, far) * (1 - ease(3 * max(near, beside(x, y, z)))) - tuck
+      deep.setX(i, min(UNDER.has(lock) ? .35 : 1, buried(packed, x, y, z, a, b, c)))
+      position.setXYZ(i, x + out * a, y + out * b, z + out * c)
     }
     position.needsUpdate = true
   }

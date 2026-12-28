@@ -6,6 +6,8 @@ import { BufferAttribute } from '../spike3d/vendor/three.module.js'
 
 const { abs, atan2, cos, floor, hypot, max, min, round, sign, sin, sqrt } = Math
 const ease = x => { x = min(1, max(0, x)); return x * x * (3 - 2 * x) }
+// 走一根、量一条棱都要用，总共几百万回，自带的 hypot 太慢。
+const long = (x, y, z) => sqrt(x * x + y * y + z * z)
 
 // 都是模型的单位，一格二十厘米。离得多近的顶点当成一个，桩和桩隔多远。
 const CLOSE = .024, SPAN = .6
@@ -17,19 +19,25 @@ const dent = (x, y, z) => ease((1 - hypot(x, y - 2.25, z + .6)) / .4)
 
 /** 量一块头发的网格。每个顶点多记几样：strand 是发丝的走向和走了几根桩远，postEven、postOdd 是前后两根桩在哪、量得准不准。没有分绺的，lockAt 全是 0。 */
 export function comb(geometry) {
-  const { position, normal } = geometry.attributes, n = position?.count ?? 0
+  const { position, normal, lockAt } = geometry.attributes, n = position?.count ?? 0
   if (!n) return
-  const at = new Float32Array(3 * n), up = new Float32Array(3 * n), corners = geometry.index.array
-  for (let i = 0; i < n; i++) {
-    at[3 * i] = position.getX(i); at[3 * i + 1] = position.getY(i); at[3 * i + 2] = position.getZ(i)
-    up[3 * i] = normal.getX(i); up[3 * i + 1] = normal.getY(i); up[3 * i + 2] = normal.getZ(i)
-  }
-  const net = knit(at, up, corners), way = lean(net), far = reach(net, way)
-  const strand = new Float32Array(4 * n), [even, odd] = plant(at, corners, net.own, way, far)
-  for (let i = 0; i < n; i++) {
-    const a = net.own[i]
-    for (let k = 0; k < 3; k++) strand[4 * i + k] = way[3 * a + k]
-    strand[4 * i + 3] = far[a] / SPAN
+  const strand = new Float32Array(4 * n), loose = new Uint8Array(n)
+  let even = new Float32Array(4 * n), odd = new Float32Array(4 * n)
+  // 分好了绺的后面另有办法，整块都分好了就不用量。
+  for (let i = 0; i < n; i++) loose[i] = lockAt?.getX(i) ? 0 : 1
+  if (loose.includes(1)) {
+    const at = new Float32Array(3 * n), up = new Float32Array(3 * n), corners = geometry.index.array
+    for (let i = 0; i < n; i++) {
+      at[3 * i] = position.getX(i); at[3 * i + 1] = position.getY(i); at[3 * i + 2] = position.getZ(i)
+      up[3 * i] = normal.getX(i); up[3 * i + 1] = normal.getY(i); up[3 * i + 2] = normal.getZ(i)
+    }
+    const net = knit(at, up, corners), way = lean(net), far = reach(net, way);
+    [even, odd] = plant(at, corners, net.own, way, far, loose)
+    for (let i = 0; i < n; i++) {
+      const a = net.own[i]
+      for (let k = 0; k < 3; k++) strand[4 * i + k] = way[3 * a + k]
+      strand[4 * i + 3] = far[a] / SPAN
+    }
   }
   // 原来的眉毛抹平以后（unbrow.mjs）留下些碎片，自己量不准，照补它的那几个顶点来。隔着一根桩的不能混在一起，只取占得最多的那一边。
   // 补它的多半也是抹平过的，多走几遍才和旁边接得上。
@@ -70,16 +78,23 @@ function part({ index, attributes: { position, lockAt } }, strand, even, odd) {
   }
 }
 
+// 落在同一格里的顶点算一处，照先来后到编号。cell 说一个坐标在第几格。
+function gather(at, cell) {
+  const own = new Int32Array(at.length / 3), grid = new Int32Array(at.length), size = 2 ** (32 - Math.clz32(2 * own.length)), first = new Int32Array(size).fill(-1)
+  for (let k = 0; k < at.length; k++) grid[k] = cell(at[k])
+  let count = 0
+  for (let i = 0; i < own.length; i++) {
+    const x = grid[3 * i], y = grid[3 * i + 1], z = grid[3 * i + 2]
+    let h = Math.imul(Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791), 0x9E3779B1) >>> 8 & size - 1, j
+    while ((j = first[h]) >= 0 && (grid[3 * j] !== x || grid[3 * j + 1] !== y || grid[3 * j + 2] !== z)) h = h + 1 & size - 1
+    if (j < 0) { first[h] = i; own[i] = count++ } else own[i] = own[j]
+  }
+  return { own, count }
+}
+
 // 靠得很近的顶点并成一处，记下每一处和哪几处连着：第 a 处的邻居是 who 里从 from[a] 到 from[a+1] 的那几个。
 function knit(at, up, corners) {
-  const own = new Int32Array(at.length / 3), seen = new Map(), cell = x => round(x / CLOSE) + 4096
-  for (let i = 0; i < own.length; i++) {
-    const key = (cell(at[3 * i]) * 8192 + cell(at[3 * i + 1])) * 8192 + cell(at[3 * i + 2])
-    let a = seen.get(key)
-    if (a === undefined) seen.set(key, a = seen.size)
-    own[i] = a
-  }
-  const count = seen.size, spot = new Float32Array(3 * count), face = new Float32Array(3 * count), many = new Uint16Array(count)
+  const { own, count } = gather(at, x => round(x / CLOSE)), spot = new Float32Array(3 * count), face = new Float32Array(3 * count), many = new Uint16Array(count)
   for (let i = 0; i < own.length; i++) {
     many[own[i]]++
     for (let k = 0; k < 3; k++) { spot[3 * own[i] + k] += at[3 * i + k]; face[3 * own[i] + k] += up[3 * i + k] }
@@ -116,19 +131,23 @@ function level(list) {
     list[k] /= l; list[k + 1] /= l; list[k + 2] /= l
   }
 }
-// 每一处和连着的几处取平均。一处占 wide 个数，close 说两处之间算几成。
+// 每一处和连着的几处取平均。一处占六个数，或者三个数，三个数的可以用 close 说两处之间算几成。
 function blur({ count, from, who }, now, wide, close) {
-  const mean = new Float32Array(now.length), sum = new Float64Array(wide)
+  const mean = new Float32Array(now.length), six = wide === 6
   for (let a = 0, i = 0; a < count; a++) {
     const at = wide * a, end = from[a + 1]
-    let all = 1
-    for (let k = 0; k < wide; k++) sum[k] = now[at + k]
-    for (; i < end; i++) {
-      const b = wide * who[i], w = close ? close(a, who[i]) : 1
-      all += w
-      for (let k = 0; k < wide; k++) sum[k] += w * now[b + k]
+    let all = 1, x = now[at], y = now[at + 1], z = now[at + 2], u = six ? now[at + 3] : 0, v = six ? now[at + 4] : 0, w = six ? now[at + 5] : 0
+    if (six) for (; i < end; i++) {
+      const b = 6 * who[i]
+      all++
+      x += now[b]; y += now[b + 1]; z += now[b + 2]; u += now[b + 3]; v += now[b + 4]; w += now[b + 5]
+    } else for (; i < end; i++) {
+      const b = 3 * who[i], k = close ? close(a, who[i]) : 1
+      all += k
+      x += k * now[b]; y += k * now[b + 1]; z += k * now[b + 2]
     }
-    for (let k = 0; k < wide; k++) mean[at + k] = sum[k] / all
+    mean[at] = x / all; mean[at + 1] = y / all; mean[at + 2] = z / all
+    if (six) { mean[at + 3] = u / all; mean[at + 4] = v / all; mean[at + 5] = w / all }
   }
   return mean
 }
@@ -261,17 +280,10 @@ function reach(net, way) {
 }
 
 // 立桩。每个顶点沿着自己那一根，往回走到一根桩，再往前走到下一根，记下两处的位置，第四个数是准不准。
-// 单数的桩和双数的桩分开记，画的时候这一根淡下去、下一根接上来，换桩的地方看不出来。
-function plant(at, corners, own, way, far) {
+// 单数的桩和双数的桩分开记，画的时候这一根淡下去、下一根接上来，换桩的地方看不出来。loose 是没分好绺的，只替它们走。
+function plant(at, corners, own, way, far, loose) {
   // 走的时候要踩着原来的三角面，只有真正重合的顶点才并起来。
-  const same = new Int32Array(own.length), seen = new Map(), cell = x => round((x + 4) * 16384)
-  for (let i = 0; i < own.length; i++) {
-    const key = (cell(at[3 * i]) * 131072 + cell(at[3 * i + 1])) * 131072 + cell(at[3 * i + 2])
-    let v = seen.get(key)
-    if (v === undefined) seen.set(key, v = seen.size)
-    same[i] = v
-  }
-  const count = seen.size, spot = new Float32Array(3 * count), lead = new Float32Array(3 * count), deep = new Float32Array(count)
+  const { own: same, count } = gather(at, x => round(x * 16384)), spot = new Float32Array(3 * count), lead = new Float32Array(3 * count), deep = new Float32Array(count)
   for (let i = 0; i < own.length; i++) {
     const v = same[i], a = own[i]
     for (let k = 0; k < 3; k++) { spot[3 * v + k] = at[3 * i + k]; lead[3 * v + k] = way[3 * a + k] }
@@ -279,21 +291,27 @@ function plant(at, corners, own, way, far) {
   }
   // 三角面按角记：第 i 个角在哪个顶点上，next、last 是同一面上后一个、前一个角。
   // fan 是绕着每个顶点的那些角。past 是从第 i 个角走到后一个角的这条棱，跨过去以后正对着的那个角，-1 是到边了。
-  const corner = []
+  const corner = new Int32Array(corners.length)
+  let kept = 0
   for (let c = 0; c < corners.length; c += 3) {
     const a = same[corners[c]], b = same[corners[c + 1]], d = same[corners[c + 2]]
-    if (a !== b && b !== d && d !== a) corner.push(a, b, d)
+    if (a === b || b === d || d === a) continue
+    corner[kept++] = a; corner[kept++] = b; corner[kept++] = d
   }
   const next = i => i % 3 === 2 ? i - 2 : i + 1, last = i => i % 3 ? i - 1 : i + 2
-  const from = new Int32Array(count + 1), fan = new Int32Array(corner.length), past = new Int32Array(corner.length).fill(-1)
-  for (const v of corner) from[v + 1]++
+  const from = new Int32Array(count + 1), fan = new Int32Array(kept), past = new Int32Array(kept).fill(-1)
+  for (let i = 0; i < kept; i++) from[corner[i] + 1]++
   for (let v = 0; v < count; v++) from[v + 1] += from[v]
   const free = from.slice()
-  corner.forEach((v, i) => { fan[free[v]++] = i })
-  corner.forEach((v, i) => {
-    const w = corner[next(i)]
+  for (let i = 0; i < kept; i++) fan[free[corner[i]]++] = i
+  for (let i = 0; i < kept; i++) {
+    const v = corner[i], w = corner[next(i)]
     for (let k = from[w]; k < from[w + 1]; k++) if (corner[next(fan[k])] === v) past[i] = last(fan[k])
-  })
+  }
+  // 要替谁走：没分好绺的，还有和它们挨着的，不然看不出准不准。
+  const mine = new Uint8Array(count), near = new Uint8Array(count)
+  for (let i = 0; i < own.length; i++) if (loose[i]) mine[same[i]] = near[same[i]] = 1
+  for (let i = 0; i < kept; i++) if (mine[corner[i]]) near[corner[next(i)]] = near[corner[last(i)]] = 1
   const end = new Float32Array(3)
   // 从顶点 v 出发，side 是 1 往发梢走，是 -1 往发根走，走到离发根 goal 那么远的地方。走到哪写进 end。
   function walk(v, side, goal) {
@@ -303,7 +321,7 @@ function plant(at, corners, own, way, far) {
     const step = (nx, ny, nz, nl) => {
       const there = side * (nl - goal) >= 0, k = there ? min(1, max(0, (goal - l) / (nl - l || 1))) : 1
       const mx = k * (nx - x), my = k * (ny - y), mz = k * (nz - z)
-      x += mx; y += my; z += mz; l = nl; gone += hypot(mx, my, mz)
+      x += mx; y += my; z += mz; l = nl; gone += long(mx, my, mz)
       return there || gone > 1.6 * SPAN
     }
     const stop = () => { end[0] = x; end[1] = y; end[2] = z }
@@ -362,11 +380,12 @@ function plant(at, corners, own, way, far) {
   }
   const posts = [new Float32Array(4 * count), new Float32Array(4 * count)], which = [new Int16Array(count), new Int16Array(count)]
   for (let v = 0; v < count; v++) {
+    if (!near[v]) continue
     const k = floor(deep[v] / SPAN), odd = abs(k % 2)
     walk(v, -1, k * SPAN); posts[odd].set(end, 4 * v); which[odd][v] = k
     walk(v, 1, (k + 1) * SPAN); posts[1 - odd].set(end, 4 * v); which[1 - odd][v] = k + 1
   }
-  doubt(corner, next, spot, lead, deep, posts, which)
+  doubt(corner.subarray(0, kept), next, spot, lead, deep, posts, which)
   return posts.map(post => {
     const all = new Float32Array(4 * own.length)
     for (let i = 0; i < own.length; i++) for (let k = 0; k < 4; k++) all[4 * i + k] = post[4 * same[i] + k]
@@ -377,24 +396,28 @@ function plant(at, corners, own, way, far) {
 // 每个顶点摸到的桩准不准，写在第四个数里，不准的地方不画发丝，免得画出锯齿。三种不准：
 // 挨着的两处离发根的远近一下差很多；同一根上的两处摸到的不是一处；并排的几根全挤到了一处，中间会糊成一片。
 function doubt(corner, next, spot, lead, deep, posts, which) {
-  const count = deep.length, torn = new Uint8Array(count), apart = (list, wide, a, b) => hypot(list[wide * a] - list[wide * b], list[wide * a + 1] - list[wide * b + 1], list[wide * a + 2] - list[wide * b + 2])
-  posts.forEach((post, odd) => {
+  const count = deep.length, torn = new Uint8Array(count)
+  for (const [odd, post] of posts.entries()) {
     // 顺着的和横着的分开量，各记总共差多少、量了多长。
-    const slip = new Float32Array(count), long = new Float32Array(count), open = new Float32Array(count), wide = new Float32Array(count)
-    corner.forEach((a, i) => {
-      const b = corner[next(i)], l = apart(spot, 3, a, b) || 1
+    const leg = which[odd], slip = new Float32Array(count), run = new Float32Array(count), open = new Float32Array(count), wide = new Float32Array(count)
+    for (let i = 0; i < corner.length; i++) {
+      const a = corner[i], b = corner[next(i)], x = spot[3 * b] - spot[3 * a], y = spot[3 * b + 1] - spot[3 * a + 1], z = spot[3 * b + 2] - spot[3 * a + 2], l = long(x, y, z) || 1
       if (abs(deep[a] - deep[b]) > .05 + 2 * l) torn[a] = torn[b] = 1
-      if (which[odd][a] !== which[odd][b]) return
-      let along = 0
-      for (let k = 0; k < 3; k++) along += (spot[3 * b + k] - spot[3 * a + k]) * (lead[3 * a + k] + lead[3 * b + k])
-      along = abs(along) / (2 * l)
-      const gap = apart(post, 4, a, b) / l, [sum, all, x, w] = along < .5 ? [open, wide, min(1.5, gap), (1 - along) * l] : [slip, long, max(0, gap - 1.3 * sqrt(max(0, 1 - along * along))), along * along * l]
-      sum[a] += x * w; sum[b] += x * w; all[a] += w; all[b] += w
-    })
+      if (leg[a] !== leg[b]) continue
+      const along = abs(x * (lead[3 * a] + lead[3 * b]) + y * (lead[3 * a + 1] + lead[3 * b + 1]) + z * (lead[3 * a + 2] + lead[3 * b + 2])) / (2 * l)
+      const gap = long(post[4 * a] - post[4 * b], post[4 * a + 1] - post[4 * b + 1], post[4 * a + 2] - post[4 * b + 2]) / l
+      if (along < .5) {
+        const w = (1 - along) * l, far = min(1.5, gap) * w
+        open[a] += far; open[b] += far; wide[a] += w; wide[b] += w
+      } else {
+        const w = along * along * l, far = max(0, gap - 1.3 * sqrt(max(0, 1 - along * along))) * w
+        slip[a] += far; slip[b] += far; run[a] += w; run[b] += w
+      }
+    }
     for (let v = 0; v < count; v++) {
-      const same = 1 - ease((slip[v] / (long[v] || 1) - .12) / .4), spread = wide[v] ? min(1, max(0, (open[v] / wide[v] - .12) / .4)) : 1
+      const same = 1 - ease((slip[v] / (run[v] || 1) - .12) / .4), spread = wide[v] ? min(1, max(0, (open[v] / wide[v] - .12) / .4)) : 1
       post[4 * v + 3] = same * spread
     }
-  })
+  }
   for (const post of posts) for (let v = 0; v < count; v++) if (torn[v]) post[4 * v + 3] = 0
 }
