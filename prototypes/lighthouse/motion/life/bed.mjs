@@ -95,6 +95,8 @@ function body(clock,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,nap={}){
  // 往前探身。上床时把被子拉过来，起床时把它推到脚边，倒着走就是。
  s.pull=pulse(haul,4.82,5.56,mix(5.92,6.15,wide),mix(6.42,6.91,wide))
  s.reachDown=pulse(haul,5.04,5.6,5.79,6.18)
+ // 上床时猛地一探，呆毛往后一甩再弹回来。床尾的帘子就在额头跟前，正好让开。
+ s.dip=(1-up)*pulse(haul,4.82,5.28,5.48,6.08)
  s.stretch=out*pulse(t,4.11,4.66,4.92,5.42)
  s.p.z+=.052*s.pull
  s.p.x-=.018*s.reachDown
@@ -132,12 +134,11 @@ function expression(a,s){
  const waking=sin(awake*PI)
  a.hipTilt=-1.47*r;a.lay=r
  a.chestRoll=.086*lean+.075*s.pull-.146*(s.exitLean??0)
- // 探身去拉、去推被子时，床尾的帘子就在额头跟前：头少低一点，呆毛落在后面，都不戳进去。
- a.tuft=trailing(s.pull)
+ a.tuft=trailing(s.dip)
  a.tilt=mix(a.tilt+.84*s.pull+.28*s.reachDown+.279*bow+.157*(s.exitLean??0)+.098*lean-.172*settle,of('chest',q=>q.tilt)+.014*breath,r)
  a.side=r*(of('chest',q=>q.chest)-spin)
  a.shoulders+=.194*lean-.094*r-.28*(s.exitTwist??0)
- // 头枕着就不晃了，只跟着呼吸轻轻动一点，不然会在枕头的窝里来回蹭。
+ // 头枕着就不晃了，只跟着呼吸轻轻动一点，不然会在枕头的窝里来回蹭。探身时少低一点，刘海才不戳进床尾的帘子。
  a.pitch=mix(a.pitch+.14*s.pull+.183*bow+.121*sit-.174*sigh,of('head',q=>q.pitch)+.010*slow+.163*waking,lie)
  a.yaw=mix(a.yaw-.19*s.pull+.206*lean-.41*(s.exitTwist??0),of('head',q=>q.yaw)+.010*slow,lie)
  a.nod=lie*(of('head',q=>q.head)-spin+.10*roll-.145*waking)*(.14+.86*sleep)

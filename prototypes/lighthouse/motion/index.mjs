@@ -164,10 +164,10 @@ function poseBody(rig,hair,pose,time,a) {
   rig.orient('Head',head.clone())
   const flick=Math.sin(8.4*time-.39)*(.025+.047*active)+.12*pose.look+a.twitch
   hair(1+5.4*pose.sit+1.2*pose.sit**2,{head,headYaw:yaw,breath,flick,seconds:time,strands:pose.strands})
-  // 呆毛绕着发根往后仰 back，尖往身后转 aside，弧度，给脸前面的东西让开。
+  // 呆毛绕着发根往后仰 back，尖往身后转 aside，往她左手边歪 roll，弧度，给脸前面的东西让开。
   if(a.tuft){
     const {Ahoge:tuft}=rig.bones,world=o=>o.getWorldQuaternion(new T.Quaternion()),now=world(tuft),own=world(rig.root)
-    tuft.quaternion.copy(world(tuft.parent).invert()).multiply(own).multiply(rotate(-a.tuft.back,-a.tuft.aside,0)).multiply(own.invert()).multiply(now)
+    tuft.quaternion.copy(world(tuft.parent).invert()).multiply(own).multiply(rotate(-a.tuft.back,-a.tuft.aside,-a.tuft.roll)).multiply(own.invert()).multiply(now)
   }
   // 裙摆随转胯甩开，比胯慢半拍。走路和招手点步时，大腿抬到身前就把这一侧往前顶，膝盖不会从裙边里钻出来。
   const stroll=active*(1-run),swish=.13*Math.cos(cycle-.55)*stroll,lean=.06*Math.sin(cycle-.35)*stroll

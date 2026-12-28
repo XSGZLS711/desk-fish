@@ -4,8 +4,8 @@ const {sin,cos,atan2,hypot,min}=Math
 const mix=(a,b,k)=>a+(b-a)*k
 // 髋心到腰、腰到头根的高度，单位米。弯到底时按这两节估出眼睛在哪，低头的角度跟着东西走。
 const waist=.119,neck=.262
-// 身子往前一探，呆毛落在后面几成，不戳到脸前面的帘子和藤叶。
-export const trailing=k=>({back:.5*k,aside:.9*k})
+// 身子往前一探，呆毛往后甩几成，不戳到脸前面的帘子和藤叶。
+export const trailing=k=>({back:.6*k,aside:.3*k,roll:.6*k})
 export function stoop(a,pose,spot,{bow,look}){
  const {drop,lean,hip,back}=spot.bow,{p,yaw}=pose
  const s=sin(yaw),c=cos(yaw)
