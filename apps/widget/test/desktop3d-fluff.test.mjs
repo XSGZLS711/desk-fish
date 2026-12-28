@@ -231,7 +231,7 @@ test('真的头发上，从前面和两边看，绺和绺中间都不漏出发�
   }
 })
 
-test('她左右看看时，头发荡开了也不漏：照桌面的镜头，绺和绺中间看不见发带的白', async () => {
+test('她左右看看、伸懒腰时，头发荡开了也不漏：照桌面的镜头，绺和绺中间看不见发带的白', async () => {
   const { facing } = await import('../desktop3d/measure.mjs'), { idleMotion } = await import('../desktop3d/idle.mjs')
   const { hair, bands, pose, scene } = await real(), view = facing([20, 6]), spot = new Vector3()
   // 这一刻她每一块网格摆在哪，照原样抄一份。
@@ -240,13 +240,17 @@ test('她左右看看时，头发荡开了也不漏：照桌面的镜头，绺�
     for (let i = 0; i < at.length / 3; i++) mesh.getVertexPosition(i, spot).applyMatrix4(mesh.matrixWorld).toArray(at, 3 * i)
     return new Mesh(new BufferGeometry().setAttribute('position', new BufferAttribute(at, 3)).setIndex(mesh.geometry.index))
   }
-  for (let i = -24; i <= 84; i++) {
-    const t = i / 24
-    pose(5000 + t, { face: {}, ...idleMotion(5000 + t, -Infinity, { act: t < 0 ? null : { name: 'glance', t }, since: t < 0 ? 20 + t : t, stand: 20 + t, seed: 14 }) })
-    if (i < 0 || i % 14) continue
-    scene.updateMatrixWorld(true)
-    for (const mesh of [...hair.map(({ mesh }) => mesh), ...bands]) mesh.skeleton.update()
-    const leak = await leaks(hair.map(({ mesh }) => now(mesh)), bands.map(now), view)
-    assert.ok(leak < 6, `第 ${t.toFixed(2)} 秒漏了 ${leak} 格`)
+  // 一格一格从头走过来，头发才荡得和她真动时一样，只挑几刻看。
+  for (const [k, [name, act, moments]] of [['左右看看', 'glance', [0, .6, 1.2, 1.8, 2.4, 3, 3.5]], ['伸懒腰', 'stretch', [2.4, 2.5, 2.6, 2.7]]].entries()) {
+    const from = 5000 + 100 * k
+    for (let i = -24; i <= 24 * moments.at(-1); i++) {
+      const t = i / 24
+      pose(from + t, { face: {}, ...idleMotion(from + t, -Infinity, { act: t < 0 ? null : { name: act, t }, since: t < 0 ? 20 + t : t, stand: 20 + t, seed: 14 }) })
+      if (!moments.some(at => Math.round(24 * at) === i)) continue
+      scene.updateMatrixWorld(true)
+      for (const mesh of [...hair.map(({ mesh }) => mesh), ...bands]) mesh.skeleton.update()
+      const leak = await leaks(hair.map(({ mesh }) => now(mesh)), bands.map(now), view)
+      assert.equal(leak, 0, `${name}第 ${t.toFixed(2)} 秒漏了 ${leak} 格`)
+    }
   }
 })

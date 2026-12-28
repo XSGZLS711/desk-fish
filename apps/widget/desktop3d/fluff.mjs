@@ -72,8 +72,9 @@ export function fluff(root) {
   for (const { geometry: { attributes: { position, deep, lockAt } } } of hair) {
     for (let i = 0; i < position.count; i++) {
       const p = [position.getX(i), position.getY(i), position.getZ(i)], from = centred(p), way = unit(from), near = tied(...p), lock = lockAt.getX(i)
-      // 挨着发带的那几绺，两边往里掖一点，绺和绺中间才不漏出发带的白。
-      const tuck = lock && .1 * lockAt.getZ(i) ** 4 * ease(12 * near)
+      // 挨着发带的那几绺，两边往里掖一点，绺和绺中间才不漏出发带的白。耳后几绺朝前的那条边再多掖一点，
+      // 不然她仰头伸懒腰时，从那条边和脸旁边的头发中间，看得见发带的头。
+      const across = lockAt.getZ(i), tuck = lock && (BEHIND.has(lock) && across * p[0] < 0 ? .12 : .1) * across ** 4 * ease(12 * near)
       const rise = BEHIND.has(lock) ? ease((p[1] - 1.3) / .4) : 1
       const out = rise * puff(p, from) * (1 - ease(3 * max(near, beside(...p)))) - tuck
       deep.setX(i, min(UNDER.has(lock) ? .35 : 1, buried(packed, p, way)))
