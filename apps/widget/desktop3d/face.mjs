@@ -58,7 +58,7 @@ const browFragment = /* glsl */ `
     float far = brow.x, thick = brow.y, aa = max(.7, .62 * fwidth(at.y));
     float ink = 1. - smoothstep(thick - aa, thick + aa, far);
     // 头发上先垫一圈淡淡的肤色，像透过刘海看见额头，眉毛才跳得出来。画室的镜头凑得很近时看得清，不用垫。
-    float veil = .3 * (1. - smoothstep(thick, thick + 5., far)) * smoothstep(.45, 2.2, fwidth(at.y));
+    float veil = .13 * (1. - smoothstep(thick, thick + 4., far)) * smoothstep(.45, 2.2, fwidth(at.y));
     float solid = .99 * ink, under = (1. - solid) * veil, alpha = solid + under, seen = shown * level;
     if (alpha * seen < .004) discard;
     vec3 color = (vec3(.155, .085, .165) * solid + vec3(.93, .72, .72) * under) / alpha;
