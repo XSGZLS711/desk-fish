@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BufferGeometry, CatmullRomCurve3, DataUtils, Float32BufferAttribute, TubeGeometry, Vector3 } from '../spike3d/vendor/three.module.js'
 import { comb } from '../desktop3d/comb.mjs'
+import { FRINGE, TEMPLE } from '../desktop3d/haircut.mjs'
 import { paintPortrait } from '../desktop3d/portrait.mjs'
 import { thread } from '../desktop3d/strands.mjs'
 import { weld } from '../desktop3d/weld.mjs'
@@ -94,11 +95,12 @@ test('抹平过的旧眉毛自己量不准，照补它的那几处来。空的�
   assert.deepEqual(Object.keys(bare.attributes), [])
 })
 
+const wired = material => { const made = { uniforms: {}, vertexShader: '#include <skinnormal_vertex>', fragmentShader: '' }; thread(made, material); return { ...made, material } }
+
 test('画发丝用的那块噪点首尾接得上，几块头发共用一份，挂在材质上好回收', () => {
-  const shader = () => ({ uniforms: {}, vertexShader: '#include <skinnormal_vertex>', fragmentShader: '' })
-  const [front, back] = [{}, {}].map(material => { const made = shader(); thread(made, material); return { ...made, material } })
-  const { grain } = front.uniforms, { width } = grain.value.image, data = Array.from(grain.value.image.data, x => DataUtils.fromHalfFloat(x))
-  for (const { uniforms, material } of [front, back]) assert.ok(uniforms.grain.value === grain.value && material.grain === grain.value)
+  const [front, back] = [{}, {}].map(wired)
+  const { grain, pens } = front.uniforms, { width } = grain.value.image, data = Array.from(grain.value.image.data, x => DataUtils.fromHalfFloat(x))
+  for (const { uniforms, material } of [front, back]) for (const [name, { value }] of Object.entries({ grain, pens })) assert.ok(uniforms[name].value === value && material[name] === value)
   assert.equal(data.length, width ** 3)
   // 三个方向上，最后一层到第一层的差别，和中间挨着的两层一样小。
   for (const step of [1, width, width * width]) {
@@ -109,6 +111,14 @@ test('画发丝用的那块噪点首尾接得上，几块头发共用一份，�
     }
     assert.ok(Math.abs(gap(width - 1, 0) / gap(20, 21) - 1) < .1)
   }
+})
+
+test('分好的每一绺都有自己的四笔，没有两绺勾得一样', () => {
+  const { data, height } = wired({}).uniforms.pens.value.image, size = data.length / height
+  // 多了一绺，表里也要添一行，不然它就借第一绺的来用。
+  assert.equal(height, Object.keys(FRINGE).length + 2 * Object.keys(TEMPLE).length)
+  assert.equal(new Set(Array.from({ length: height }, (_, i) => data.slice(size * i, size * i + size).join())).size, height)
+  assert.ok(data.every(x => x >= 0 && x < 1))
 })
 
 test('真的头发上每一处都量得出来，挨着的朝同一边', async () => {
