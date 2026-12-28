@@ -13,6 +13,7 @@ import {aim,shape} from '@desk/hands/rig.mjs'
 import {V,mix,pulse,local,sitStart,landing} from './rest.mjs'
 import {restOnFold} from './fold.mjs'
 import {guideArm,easeBend,pointElbow,putHand} from './arms.mjs'
+import {trailing} from './reach.mjs'
 import {SETTLE,lieDown,lying,passes,placeHand,rouse,sleeper,snore,turns} from './asleep.mjs'
 import {GATHER,cradle,dodged,steadied} from './cradle.mjs'
 import {brace} from './brace.mjs'
@@ -132,7 +133,7 @@ function expression(a,s){
  a.hipTilt=-1.47*r;a.lay=r
  a.chestRoll=.086*lean+.075*s.pull-.146*(s.exitLean??0)
  // 探身去拉、去推被子时，床尾的帘子就在额头跟前：头少低一点，呆毛落在后面，都不戳进去。
- a.tuft={back:.5*s.pull,aside:.6*s.pull}
+ a.tuft=trailing(s.pull)
  a.tilt=mix(a.tilt+.84*s.pull+.28*s.reachDown+.279*bow+.157*(s.exitLean??0)+.098*lean-.172*settle,of('chest',q=>q.tilt)+.014*breath,r)
  a.side=r*(of('chest',q=>q.chest)-spin)
  a.shoulders+=.194*lean-.094*r-.28*(s.exitTwist??0)
