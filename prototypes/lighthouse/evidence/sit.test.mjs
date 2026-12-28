@@ -46,10 +46,10 @@ function rim({geometry:{index,attributes:{position:p}}}){
   for(let t=0;t<index.count;t+=3)for(let e=0;e<3;e++){const k=[same[index.getX(t+e)],same[index.getX(t+(e+1)%3)]].sort((a,b)=>a-b).join();edges.set(k,(edges.get(k)??0)+1)}
   return [...new Set([...edges].filter(([,n])=>n===1).flatMap(([k])=>k.split(',').map(Number)))]
 }
-/** 让她一格一格走到 end 秒，第 up 秒叫她起来。每一格都给 look 看一眼。 */
-async function visit(site,{up=Infinity,end},look){
+/** 让她一格一格走到 end 秒，第 up 秒叫她起来。painting 是坐在画凳上一直画，不然画完自己就起来。每一格都给 look 看一眼。 */
+async function visit(site,{up=Infinity,end,painting=false},look){
   const spot=layout.spots[site],model=await glb('docs/blender/tripo/standing/jiujiu-h35.glb'),things={tablet:'desk',phone:'pocket'},gesture={name:site,at:0,hold:true,variant:'read'}
-  const actor=createMotion({model,scene:new T.Scene(),layout:{...layout,start:spot},floorY,planWalk,painting:false}),skins=[]
+  const actor=createMotion({model,scene:new T.Scene(),layout:{...layout,start:spot},floorY,planWalk,painting}),skins=[]
   let state=actor.update({time:0,things})
   actor.root.traverse(o=>{if(o.isSkinnedMesh)skins.push(o)})
   for(let f=0;f<=round(end*HZ);f++){
@@ -131,4 +131,48 @@ test('坐在床沿、转身上床的半路上叫她起来，也一样',async()=>
 // 这时候被子还没盖上，叠在床尾，比睡醒时离脚更近。
 test('正往后躺的时候叫她起来，也一样',async()=>{
   tidy(await watch('bed',{from:9.4,to:14.4,up:9.4}))
+})
+
+// 布搭在垫子边上一碰一离，自己推着自己晃，裙边就会快快地抖。一格一格看不出来，连着放才看得见。
+// 半秒里来回折返六次、每次一毫米以上算抖。坐下那一颠裙边自己也会荡几下，所以留一点余地。
+const TREMBLE=6,SWING=1e-3,SHARE=.02
+/** 每一格各点在哪，数出每半秒里有几成的点在抖。 */
+function trembling(rows,from){
+  const count=rows[0].length/3,halves=new Map()
+  for(let i=0;i<count;i++){
+    const most=new Map()
+    for(let c=0;c<3;c++){
+      const q=3*i+c,hits=new Map()
+      let far=rows[0][q],way=0
+      rows.forEach((row,f)=>{
+        const v=row[q],half=Math.floor((from+f/HZ)*2)
+        if(!way){if(Math.abs(v-far)>SWING){way=Math.sign(v-far);far=v}}
+        else if((v-far)*way>0)far=v
+        else if((far-v)*way>SWING){hits.set(half,(hits.get(half)??0)+1);far=v;way=-way}
+      })
+      for(const [half,n] of hits)most.set(half,max(n,most.get(half)??0))
+    }
+    for(const [half,n] of most)if(n>=TREMBLE)halves.set(half,(halves.get(half)??0)+1/count)
+  }
+  return halves
+}
+// 坐到 still 秒布就该落定了，到 up 秒叫她起来，看到 end 秒站直为止。坐在床沿一直有动作，没有坐稳的时候。
+for(const [site,{still,up,end}] of Object.entries({window:{still:11.5,up:12.5,end:17.6},desk:{still:8.6,up:9.6,end:14.6},bed:{up:14.1,end:23.2}}))test({window:'坐上飘窗',desk:'坐上画凳',bed:'坐到床沿、睡下、睡醒'}[site]+'再站起来，裙子和花边不快快地抖，坐稳以后一动不动',async()=>{
+  const from=2.5,rows=[]
+  let picks,stir=0
+  await visit(site,{up,end,painting:site==='desk'},({time,actor,skins})=>{
+    // 只看整个交给布算的那一截，腰带跟着身子起伏，不算。
+    picks??=skins.filter(o=>o.geometry.attributes.gownAt).flatMap(mesh=>Array.from({length:Math.floor(mesh.geometry.attributes.position.count/37)},(_,k)=>[mesh,37*k])).filter(([mesh,i])=>mesh.geometry.attributes.gownAt.getW(i)>.99)
+    if(time<from-1e-6)return
+    actor.root.updateMatrixWorld(true)
+    const row=new Float32Array(3*picks.length),p=V()
+    picks.forEach(([mesh,i],k)=>mesh.getVertexPosition(i,p).applyMatrix4(mesh.matrixWorld).toArray(row,3*k))
+    if(time>still&&time<up)row.forEach((v,q)=>{stir=max(stir,Math.abs(v-rows.at(-1)[q]))})
+    rows.push(row)
+  })
+  assert.ok(picks.length>400,'只量到 '+picks.length+' 个点')
+  const worst=[...trembling(rows,from)].reduce((a,b)=>b[1]>a[1]?b:a,[0,0])
+  console.log(site,'快快来回抖的点最多',(100*worst[1]).toFixed(1)+'%','在第',worst[0]/2,'秒，坐稳以后每格最多挪 mm',(1000*stir).toFixed(3))
+  assert.ok(worst[1]<SHARE,`第 ${worst[0]/2} 秒起半秒里，裙子上 ${(100*worst[1]).toFixed(1)}% 的点在快快地来回抖`)
+  assert.ok(stir<1e-4,'坐稳以后裙子每格还挪 '+(1000*stir).toFixed(2)+' 毫米')
 })

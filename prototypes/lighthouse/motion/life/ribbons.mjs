@@ -3,7 +3,7 @@
 // 只绕着接头转，不会扯开，也不会揉皱。身边撑着胳膊和手的时候，顺着裙子往身后挪开，搭在胳膊后面。
 import * as T from 'three'
 import {weave} from './gown.mjs'
-const {cos,exp,floor,max,min,round,sin,sqrt,atan2}=Math
+const {cos,exp,floor,log,max,min,round,sin,sqrt,atan2}=Math
 const smooth=T.MathUtils.smoothstep,V=(...p)=>new T.Vector3(...p),M=()=>new T.Matrix4(),UNIT=.2
 // 耳朵、带子底下各是裙子网上从第几行到第几行。
 const spans=[[1,4.4],[4.4,7.8]]
@@ -11,10 +11,12 @@ const spans=[[1,4.4],[4.4,7.8]]
 const CLEAR=.010/UNIT,FLAT=.018/UNIT
 // 上臂、小臂、手，各从哪根骨头到哪根，有多粗。
 const LIMBS=[['UpperArm','Forearm',.036],['Forearm','Hand',.032],['Hand','Middle02',.030]].map(([from,to,r])=>[from,to,r/UNIT])
-// 跟上裙子要多久，单位秒。
-const LAG=.08
+// 跟上裙子要多久；裙子落定以后，过这么久飘带也停稳了。单位秒。
+const LAG=.08,HUSH=.8
 // 一截底下的裙子横着、竖着各取几个点。
 const WIDE=7,LONG=5,SPREAD=(.022/UNIT)**2
+// 比最近的那个点还远出这么多的，掺进来不到千分之二，不算。
+const FAINT=-log(.002)*SPREAD
 const spot={},left=V(),a=V(),b=V()
 // 飘带往旁边挪开时，结那里不动，越往下挪得越多。
 const away=row=>(row-1)/6.5
@@ -59,20 +61,27 @@ export function ribbons(rig,{near,plain,net}){
       const bone=new T.Bone();bone.name=(k?'Tail':'Bow')+side;bone.matrixAutoUpdate=false;rig.root.add(bone)
       // 每一厘米半见方里留一个点，拿来量离裙子、离胳膊多远。
       const feel=[...new Map(flat.map(p=>[p.toArray().map(c=>round(c*UNIT/.015)).join(),p])).values()]
-      return {span,line,from,size,back,feel,grid,bone,row:k?7.5:4.4,off:near(to.clone().multiplyScalar(UNIT)).off/UNIT,roll:k?.5*atan2(2*ln,ll-nn):0,level:face.y,aim:aim.clone(),face:face.clone(),still:{aim,face}}
+      // 整截装在一个球里，胳膊离球远的时候不用一个点一个点地量。
+      const core=feel.reduce((s,p)=>s.add(p),V()).divideScalar(feel.length),bulk=max(...feel.map(p=>p.distanceTo(core)))+.001
+      return {span,line,from,size,back,feel,core,bulk,grid,bone,row:k?7.5:4.4,off:near(to.clone().multiplyScalar(UNIT)).off/UNIT,roll:k?.5*atan2(2*ln,ll-nn):0,level:face.y,aim:aim.clone(),face:face.clone(),still:{aim,face}}
     })
     const {skeleton}=mesh,hips=skeleton.bones.indexOf(rig.bones.Hips),inverse=skeleton.boneInverses[hips],none=mesh.bindMatrix.clone().invert()
     mesh.geometry.setAttribute('skinIndex',new T.BufferAttribute(joint,4));mesh.geometry.setAttribute('skinWeight',new T.BufferAttribute(share,4))
     mesh.bind(new T.Skeleton([rig.bones.Hips,...parts.map(o=>o.bone)],[inverse.clone(),none,none]),mesh.bindMatrix)
-    all.push({parts,back:side==='L'?1:-1,inverse:inverse.clone().multiply(mesh.bindMatrix),arm:LIMBS.map(([from,to,r])=>({r,from:rig.bones[from+side],to:rig.bones[to+side],a:V(),b:V()}))})
+    all.push({parts,back:side==='L'?1:-1,inverse:inverse.clone().multiply(mesh.bindMatrix),arm:LIMBS.map(([from,to,r])=>({r,from:rig.bones[from+side],to:rig.bones[to+side],a:V(),b:V(),a0:V(),b0:V()}))})
   })
   const root=M(),held=M(),free=M(),now=M(),turn=M(),out=V(),up=V(),mean=V(),aim=V(),face=V(),hinge=V(),end=V(),p=V(),under=V(),slope=V(),way=V()
   // 离 p 最近的那片裙子：附近几个点照远近掺，位置写进 under，朝向写进 slope。
+  const far=new Float64Array(WIDE*LONG)
   function beneath(p,grid){
     let least=Infinity,sum=0
-    for(const o of grid)least=min(least,p.distanceToSquared(o.at))
+    for(let k=0;k<far.length;k++){far[k]=p.distanceToSquared(grid[k].at);least=min(least,far[k])}
     under.set(0,0,0);slope.set(0,0,0)
-    for(const o of grid){const w=exp((least-p.distanceToSquared(o.at))/SPREAD);if(w<.002)continue;sum+=w;under.addScaledVector(o.at,w);slope.addScaledVector(o.face,w)}
+    for(let k=0;k<far.length;k++){
+      if(far[k]-least>FAINT)continue
+      const w=exp((least-far[k])/SPREAD),o=grid[k]
+      sum+=w;under.addScaledVector(o.at,w);slope.addScaledVector(o.face,w)
+    }
     under.divideScalar(sum);slope.normalize()
   }
   // 这一截绕着接头朝 way 那边转过去 angle。
@@ -87,6 +96,8 @@ export function ribbons(rig,{near,plain,net}){
     for(const {a:p0,b:p1,r} of arm){
       a.subVectors(p1,p0)
       const l=a.lengthSq()
+      turned(o.core,now,p).add(hinge).sub(p0)
+      if(p.addScaledVector(a,-max(0,min(1,p.dot(a)/l))).length()>r+o.bulk)continue
       for(const q of o.feel){
         turned(q,now,p).add(hinge).sub(p0)
         const d=p.addScaledVector(a,-max(0,min(1,p.dot(a)/l))).lengthSq()
@@ -103,11 +114,12 @@ export function ribbons(rig,{near,plain,net}){
     for(let n=0;n<4;n++){const middle=(low+high)/2;if(deep(middle)<=floor)high=middle;else low=middle}
     return high
   }
-  let last=-Infinity
-  /** 每帧调一次。on 是裙子此刻照布弯几成，time 是她的钟。 */
-  return (on,time)=>{
+  let last=-Infinity,rest=0
+  /** 每帧调一次。on 是裙子此刻照布弯几成，time 是她的钟，settled 是裙子落定了、这一格没有动。 */
+  return (on,time,settled=false)=>{
     const gone=time-last,ease=gone>=0&&gone<.25?1-exp(-gone/LAG):1
     last=time
+    rest=settled&&on===1?rest+gone:0
     root.copy(rig.root.matrixWorld).invert()
     for(const {parts,inverse,arm,back} of all){
       // 下面都在胯的坐标里算：站着时每一截就在模型里原来的地方。
@@ -128,6 +140,9 @@ export function ribbons(rig,{near,plain,net}){
       // 裙子揉成一团、翻过去的时候，还朝身后、朝上。
       const steady=(o,out)=>{mean.copy(o.still.face).add(up).normalize();return out.addScaledVector(mean,2*(1-smooth(out.dot(mean),-.2,.4))).normalize()}
       const reach=parts.some(o=>arm.some(limb=>{a.subVectors(limb.b,limb.a);p.subVectors(parts[0].from,limb.a);return p.addScaledVector(a,-max(0,min(1,p.dot(a)/a.lengthSq()))).length()<limb.r+parts[0].size+parts[1].size+.2}))
+      // 裙子落定以后飘带跟上来就停在那儿了，胳膊够不着，或者没挪过一毫米，就不用再算。
+      if(rest>HUSH&&(!reach||arm.every(o=>o.a.distanceTo(o.a0)+o.b.distanceTo(o.b0)<.001/UNIT)))continue
+      for(const o of arm){o.a0.copy(o.a);o.b0.copy(o.b)}
       const aside=reach?least(k=>{
         let deep=0
         hinge.copy(parts[0].from)

@@ -1,6 +1,6 @@
 // 坐在飘窗上时手搁在垫子上。手腕照动作走，垫面却会塌、会颠，外面一圈比坑边高，毯子又厚一截，光照动作走，手指会埋进去压成薄薄一片。
 // 每一帧量手的皮肤比垫面低多少：左手撑着，掌根低了把手腕抬起来，手指低了把手掌往上翘平；右手指尖点着毯子，整只抬起来。
-import {Quaternion,SkinnedMesh,Vector3} from 'three'
+import {Matrix4,Quaternion,Vector3} from 'three'
 import {phase} from '@desk/room3d/actor/steps.mjs'
 import {outline} from '@desk/hands/touch.mjs'
 import {stools} from './cushion.mjs'
@@ -8,6 +8,8 @@ const V=()=>new Vector3(),Q=()=>new Quaternion()
 const {max,min,sqrt,atan2}=Math
 // 手离垫面留这么多，中间隔着裙边。离手腕这么近的算掌根。快碰到的时候提前这么多开始收，不一下子顿住。单位米。
 const OVER=.004,HEEL=.035,EARLY=.006
+// 垫子鼓得再高、毯子再厚也到不了这么高，手上比它还高的点不用量。单位米。
+const HIGH=.34
 // 低了 k 就抬 k，差一点碰到时先慢慢抬起来。
 const soft=k=>k>EARLY?k:k>-EARLY?(k+EARLY)**2/(4*EARLY):0
 const world=(b,q)=>b.quaternion.copy(b.parent.getWorldQuaternion(Q()).invert().multiply(q))
@@ -27,20 +29,47 @@ export function moveWrist(rig,side,to,palm){
   world(hand,palm)
   hand.updateWorldMatrix(false,true)
 }
+// 手上要量的点，照骨头挪到屋里，一个一个给 visit。垫子那一层把陷进去的顶平了，量不出来，所以不问网格，自己照骨头算；
+// 每根骨头的矩阵一格只乘一次，一只手七百多个点才花得起。
+function feeler(mesh){
+  const {skeleton:{bones,boneInverses},bindMatrix,geometry:{attributes:{position,skinIndex,skinWeight}}}=mesh
+  const spots=outline(mesh,/^(Hand|Thumb|Index|Middle|Ring|Little)/),used=[],at=[],joint=[],share=[],p=V()
+  for(const i of spots){
+    p.fromBufferAttribute(position,i).applyMatrix4(bindMatrix);at.push(p.x,p.y,p.z)
+    for(let k=0;k<4;k++){
+      const w=skinWeight.getComponent(i,k),b=skinIndex.getComponent(i,k)
+      let n=used.indexOf(b)
+      if(n<0&&w)n=used.push(b)-1
+      joint.push(max(0,n));share.push(w)
+    }
+  }
+  const now=used.map(()=>new Matrix4())
+  return visit=>{
+    mesh.updateMatrixWorld(true)
+    used.forEach((b,n)=>now[n].multiplyMatrices(bones[b].matrixWorld,boneInverses[b]))
+    for(let i=0;i<spots.length;i++){
+      const x=at[3*i],y=at[3*i+1],z=at[3*i+2]
+      p.set(0,0,0)
+      for(let k=4*i;k<4*i+4;k++){
+        const w=share[k],e=now[joint[k]].elements
+        if(!w)continue
+        p.x+=w*(e[0]*x+e[4]*y+e[8]*z+e[12]);p.y+=w*(e[1]*x+e[5]*y+e[9]*z+e[13]);p.z+=w*(e[2]*x+e[6]*y+e[10]*z+e[14])
+      }
+      visit(p.applyMatrix4(mesh.bindMatrixInverse).applyMatrix4(mesh.matrixWorld))
+    }
+  }
+}
 /** 一只手搁在软的东西上。sunk 给出屋里一点陷了多深；amount 是听几成；tilt 是手指低了时手掌翘起来补几成，剩下的整只抬。 */
 function lay(rig,side,amount,tilt,sunk){
   if(!amount)return
-  const mesh=rig.root.getObjectByName(side==='L'?'31__左臂和手':'30__右臂和手'),hand=rig.bones['Hand'+side],middle=rig.bones['Middle01'+side],p=V()
-  const spots=(rig.palmspots??={})[side]??=outline(mesh,/^(Hand|Thumb|Index|Middle|Ring|Little)/)
+  const hand=rig.bones['Hand'+side],middle=rig.bones['Middle01'+side]
+  const feel=(rig.palms??={})[side]??=feeler(rig.root.getObjectByName(side==='L'?'31__左臂和手':'30__右臂和手'))
   for(let pass=0;pass<2;pass++){
-    mesh.updateMatrixWorld(true)
     const wrist=hand.getWorldPosition(V()),ahead=middle.getWorldPosition(V()).sub(wrist).setY(0).normalize(),low=[]
-    for(const i of spots){
-      // 不经过垫子那一层，不然陷进去的早被顶平了，量不出来。
-      SkinnedMesh.prototype.getVertexPosition.call(mesh,i,p).applyMatrix4(mesh.matrixWorld)
+    feel(p=>{
       const k=sunk(p)+OVER
       if(k>-EARLY)low.push([amount*soft(k),p.sub(wrist).dot(ahead)])
-    }
+    })
     if(!low.length)return
     const all=max(...low.map(([k])=>k)),heel=max(0,...low.map(([k,far])=>far<HEEL?k:0)),up=heel+(all-heel)*(1-tilt)
     const turn=max(0,...low.map(([k,far])=>far<HEEL?0:atan2(k-up,far)))
@@ -51,7 +80,7 @@ function lay(rig,side,amount,tilt,sunk){
 /** s 是飘窗上的动作，on 是上一格垫子的样子。去拿书以后手不在垫子上，不管。 */
 export function onPad(rig,s,on){
   if(on?.site!=='window'||!on.press)return
-  const seat=stools.window(on),sunk=p=>seat.deep(p.x,p.z)>0?seat.top(p.x,p.z)-p.y:-1
+  const seat=stools.window(on),sunk=p=>p.y<HIGH&&seat.deep(p.x,p.z)>0?seat.top(p.x,p.z)-p.y:-1
   lay(rig,'L',1-phase(s.at,5.26,5.9),1,sunk)
   lay(rig,'R',1-phase(s.at,5.61,6.2),0,sunk)
 }

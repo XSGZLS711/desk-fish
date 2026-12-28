@@ -4,6 +4,7 @@
 // 尺寸都是模型站直时的坐标，一个单位合 20 厘米。
 import * as T from 'three'
 import {rotate} from '@desk/room3d/actor/rig.mjs'
+import {smoothNormals} from '../motion/normals.mjs'
 import {CUFF,cavity,heart,knit} from './foot.mjs'
 const {min,max,hypot,floor,sin,cos,PI}=Math
 const {smoothstep:smooth,lerp:mix}=T.MathUtils
@@ -47,6 +48,8 @@ const even=p=>p.map((_,i)=>{
 const THIN=.003,THICK=.015,ROOM=.010,insole=z=>-3.432+.047*smooth(z,.20,.34)*(1-smooth(z,.42,.60))
 // 袜子收进里子时，四周跟着缓 EASE 遍，再熨 IRON 遍。最上面 TOP 圈和长袜接着，不收，往下到第 HOLD 圈才收足。FLARE 是鞋口上面敞得多开。
 const EASE=8,IRON=3,TOP=3,HOLD=6,FLARE=1.4
+// 鞋穿着时，脚踝以下的袜子在鞋里一动不动，只有跟着小腿走的那几圈和往外 NEAR 圈要重算。脚踝上的袜子挪不到 STILL 就不用算，那是五分之一毫米。
+const NEAR=4,STILL=1e-3
 const typed=(Kind,size,count,read)=>new T.BufferAttribute(Kind.from({length:size*count},(_,i)=>read(i/size|0,i%size)),size)
 /** 皮子剪开以后的样子：皮子（带包边）、里子，和鞋里还剩多大地方。 */
 function cobble(geometry,sign,joint){
@@ -214,18 +217,38 @@ export function loosenShoes(root){
     // 每一针收几成，和它上下左右四针。
     const grasp=Float32Array.from({length:count},(_,i)=>smooth(floor(i/stitches),TOP-1,HOLD))
     const near=Int32Array.from({length:4*count},(_,n)=>{const i=n>>2,row=i-i%stitches;return [i-stitches,min(count-1,i+stitches),row+(i-row+stitches-1)%stitches,row+(i-row+1)%stitches][n&3]})
+    // 要算哪些点 dots、哪些面 faces。first 是能收的那些，最上面 TOP 圈和脚尖那一点不收。
+    const work=some=>{
+      const dots=Uint32Array.from(some).sort(),faces=index.map((i,k)=>some.has(i)?k/3|0:-1).filter(t=>t>=0)
+      return {dots,first:dots.filter(i=>i>=TOP*stitches&&i<count-1),faces:Uint32Array.from(new Set(faces))}
+    }
+    const ankle=new Set([...held.keys()].filter(i=>held[i]<1))
+    for(let n=0;n<NEAR;n++)for(const i of [...ankle])for(const k of near.subarray(4*i,4*i+4))if(k>=0)ankle.add(k)
     const bind=boneInverses[own].clone().multiply(long.bindMatrix),free=bind.clone().invert()
-    feet[side]={bone,foot:bones[own],inside,whole,peek,cloth,plain:Float32Array.from(points),snug,held,fit,sign,first:TOP*stitches,near,grasp,far:new Float32Array(count),at:new Float32Array(3*count),last:null,bind,free,calf:boneInverses[shin].clone().multiply(long.bindMatrix),
+    feet[side]={bone,foot:bones[own],inside,whole,peek,cloth,plain:Float32Array.from(points),snug,held,fit,sign,near,grasp,far:new Float32Array(count),firm:new Float64Array(count),at:new Float32Array(3*count),last:new Float64Array(27).fill(NaN),every:work(new Set(held.keys())),some:work(ankle),on:false,bind,free,calf:boneInverses[shin].clone().multiply(long.bindMatrix),
       strap:V(sign*.367,-3.12,.60).applyMatrix4(bind),rest:bones[own].getWorldQuaternion(new T.Quaternion()),scale:bones[own].getWorldScale(V())}
   }
-  const target=new T.Matrix4(),size=V(),spot=V(),turn=new T.Matrix4(),flex=new T.Matrix4(),blend=new T.Matrix4(),back=new T.Matrix4(),home=new T.Matrix4(),unit=root.scale.x
-  // 袜子每个点先照脚和小腿走到鞋里的位置，戳出去的收回来，再换算回脚上。
-  const squeeze=(f,grip,out,wide)=>{
-    const {cloth,plain,snug,held,fit,sign,first,near,grasp,far,at}=f,{position}=cloth.attributes,p=position.array,count=held.length
-    const key=[...turn.elements,...flex.elements,grip]
-    if(f.last?.every((x,i)=>Math.abs(x-key[i])<1e-6))return
-    f.last=key
-    for(let k=0;k<p.length;k++)p[k]=mix(snug[k],plain[k],out)
+  const target=new T.Matrix4(),size=V(),spot=V(),turn=new T.Matrix4(),flex=new T.Matrix4(),blend=new T.Matrix4(),home=new T.Matrix4(),unit=root.scale.x
+  const ankles=[[.367,-2.75,.08],[.367,-2.75,.49],[.16,-2.75,.286]],now=new Float64Array(27)
+  // 每一格要算两千多个点，直接读写数组，不经过 three 的取数函数，不然光取数就要两三毫秒。
+  const pick=(from,j)=>{spot.x=from[j];spot.y=from[j+1];spot.z=from[j+2];return spot}
+  const put=(to,j)=>{to[j]=spot.x;to[j+1]=spot.y;to[j+2]=spot.z}
+  const moved=({elements:e})=>{
+    const {x,y,z}=spot
+    spot.x=e[0]*x+e[4]*y+e[8]*z+e[12];spot.y=e[1]*x+e[5]*y+e[9]*z+e[13];spot.z=e[2]*x+e[6]*y+e[10]*z+e[14]
+  }
+  // 袜子每个点先照脚和小腿走到鞋里的位置，戳出去的收回来，再换算回脚上。on 是鞋还穿在脚上。
+  const squeeze=(f,on,grip,out,wide)=>{
+    const {cloth,plain,snug,held,fit,sign,near,grasp,far,firm,at,last}=f,{position,normal}=cloth.attributes,p=position.array,count=held.length
+    // 小腿相对脚动了多少，看脚踝前后左右三个点。脚整个出来以后，和鞋在哪儿、脚踝怎么弯都没有关系了。
+    now.fill(0)
+    if(grip){now.set(turn.elements);ankles.forEach(([x,y,z],k)=>{spot.set(sign*x,y,z);moved(flex);put(now,16+3*k)})}
+    now[25]=grip;now[26]=out
+    if(now.every((x,k)=>Math.abs(x-last[k])<(on&&k>15&&k<25?STILL:1e-6)))return
+    last.set(now)
+    const {dots,first,faces}=on&&f.on?f.some:f.every
+    f.on=on
+    for(const i of dots)for(let k=3*i;k<3*i+3;k++)p[k]=snug[k]+(plain[k]-snug[k])*out
     if(grip){
       const flare=FLARE+wide+6*(1-grip)**2
       const placed=i=>{
@@ -233,38 +256,39 @@ export function loosenShoes(root){
         for(let k=0;k<16;k++)blend.elements[k]=mix(flex.elements[k],turn.elements[k],held[i])
         return blend
       }
-      for(let i=0;i<count;i++){
-        const b=spot.fromArray(p,3*i).applyMatrix4(placed(i))
-        b.x*=sign
-        far[i]=1+grasp[i]*max(0,fit.over(b,flare)-1)
-        b.toArray(at,3*i)
+      for(const i of dots){
+        pick(p,3*i);moved(placed(i))
+        spot.x*=sign
+        far[i]=grasp[i]?1+grasp[i]*max(0,fit.over(spot,flare)-1):1
+        put(at,3*i)
       }
       // 一处被收进去，四周也跟着缓缓地往里走，袜面上不留一道道棱。
-      for(let n=0;n<EASE;n++)for(let i=first,k=4*first;i<count-1;i++,k+=4){
-        const mean=(far[near[k]]+far[near[k+1]]+far[near[k+2]]+far[near[k+3]])/4
+      for(let n=0;n<EASE;n++)for(const i of first){
+        const k=4*i,mean=(far[near[k]]+far[near[k+1]]+far[near[k+2]]+far[near[k+3]])/4
         if(mean>far[i])far[i]=mean
       }
-      for(let i=first;i<count;i++)if(far[i]>1)fit.pull(spot.fromArray(at,3*i),far[i]).toArray(at,3*i)
+      for(const i of dots)if(far[i]>1){fit.pull(pick(at,3*i),far[i]);put(at,3*i)}
       // 收过的地方再熨平，熨出去的收回来。
-      for(let n=0;n<IRON;n++)for(let i=first;i<count-1;i++){
-        const w=.7*smooth(far[i],1,1.05)
+      for(const i of first)firm[i]=.7*smooth(far[i],1,1.05)
+      for(let n=0;n<IRON;n++)for(const i of first){
+        const w=firm[i]
         if(!w)continue
         const a=3*near[4*i],b=3*near[4*i+1],c=3*near[4*i+2],d=3*near[4*i+3],j=3*i
-        spot.set(mix(at[j],(at[a]+at[b]+at[c]+at[d])/4,w),mix(at[j+1],(at[a+1]+at[b+1]+at[c+1]+at[d+1])/4,w),mix(at[j+2],(at[a+2]+at[b+2]+at[c+2]+at[d+2])/4,w))
+        spot.x=mix(at[j],(at[a]+at[b]+at[c]+at[d])/4,w);spot.y=mix(at[j+1],(at[a+1]+at[b+1]+at[c+1]+at[d+1])/4,w);spot.z=mix(at[j+2],(at[a+2]+at[b+2]+at[c+2]+at[d+2])/4,w)
         const over=grasp[i]*(fit.over(spot,flare)-1)
         if(over>0)fit.pull(spot,1+over)
-        spot.toArray(at,j)
+        put(at,j)
       }
       home.copy(turn).invert()
-      for(let i=first;i<count;i++){
+      for(const i of dots){
         if(far[i]===1)continue
-        spot.fromArray(at,3*i).x*=sign
-        spot.applyMatrix4(held[i]===1?home:back.copy(placed(i)).invert()).toArray(p,3*i)
+        pick(at,3*i).x*=sign
+        moved(held[i]===1?home:placed(i).invert());put(p,3*i)
       }
     }
     position.needsUpdate=true
-    cloth.computeVertexNormals()
-    cloth.attributes.normal.needsUpdate=true
+    smoothNormals(normal.array,p,cloth.index.array,faces,dots)
+    normal.needsUpdate=true
   }
   return left=>{
     for(const side of ['L','R']){
@@ -281,7 +305,7 @@ export function loosenShoes(root){
       }else{bone.position.set(0,0,0);bone.quaternion.identity();bone.scale.set(1,1,1);turn.identity()}
       foot.updateMatrix()
       flex.copy(foot.matrix).invert().multiply(f.calf).premultiply(f.free).premultiply(turn)
-      squeeze(f,at?at.grip??1:1,smooth(away,.002,.045),.7*smooth(away,.09,.125))
+      squeeze(f,!at,at?at.grip??1:1,smooth(away,.002,.045),.7*smooth(away,.09,.125))
     }
   }
 }

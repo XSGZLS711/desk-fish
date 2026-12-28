@@ -399,11 +399,11 @@ export function settle(rig,layout){
    free=gone>=0&&gone<.25?max(want,free-SLACK*gone):want
    last=time
    const on=max(smooth(sat,0,.06),smooth(free,0,.15))*(1-off)
-   dress.step(time,{on,free,settled:smooth(sat,.8,1),seat,press,drape})
+   const still=dress.step(time,{on,free,settled:smooth(sat,.8,1),seat,press,drape})
    // 模型自带的坐姿变形只有平平一片，照布弯的时候用不着。
    if(on)for(const o of skirts)o.morphTargetInfluences[0]*=1-on
    // 往后躺时飘带早一点收回身后，不跟着摊开的裙子往两边甩。
-   trail(on*(1-smooth(hold,0,.6)),time)
+   trail(on*(1-smooth(hold,0,.6)),time,still)
  }
  // 躺下的半路上，布往躺着的样子上靠。p 是网上一格照骨架该在的地方，down 是它站直时离腰多低。
  function drape(p,down){
