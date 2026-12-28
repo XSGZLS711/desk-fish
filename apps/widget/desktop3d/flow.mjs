@@ -60,11 +60,12 @@ export function flowing(root, bones) {
     if (/^发绺/.test(name)) locks.push({ chain, end, lever: points.reduce((sum, at) => sum + at.y - points.at(-1).y, 0) })
     return first
   }
-  // 一束在某个高度的正中，取它附近那些点的平均。
-  function middle(spots, near, y, reach = .14) {
-    const some = spots.filter(at => near(at) && abs(at.y - y) < reach)
-    if (!some.length) return reach < 1 ? middle(spots, near, y, reach * 1.6) : new Vector3(0, y, 0)
-    return some.reduce((v, at) => v.add(new Vector3(at.x, 0, at.z)), new Vector3()).divideScalar(some.length).setY(y)
+  // 一束在某个高度的正中，取它附近那些点的平均。spots 是这一束里的点。
+  function middle(spots, y, reach = .14) {
+    const some = spots.filter(at => abs(at.y - y) < reach), sum = new Vector3(0, y, 0)
+    if (!some.length) return reach < 1 ? middle(spots, y, reach * 1.6) : sum
+    for (const { x, z } of some) { sum.x += x; sum.z += z }
+    return sum.divideScalar(some.length).setY(y)
   }
 
   // 头发。每个点归哪一绺，和它原来跟着头发走几成。
@@ -79,8 +80,8 @@ export function flowing(root, bones) {
     })
   })
   const all = strands.flat(), roots = Array.from({ length: LOCKS }, (_, lock) => {
-    const near = at => at.loose > .3 && abs(at.lock - lock) < .5
-    return hang('发绺' + lock, bones.Hair, [...BACK.knots, BACK.tip].map(y => middle(all, near, y)), BACK, { phase: lock })
+    const own = all.filter(at => at.loose > .3 && abs(at.lock - lock) < .5)
+    return hang('发绺' + lock, bones.Hair, [...BACK.knots, BACK.tip].map(y => middle(own, y)), BACK, { phase: lock })
   })
   // 原来挂在四根大骨头上的份量，分给左右两绺、上下两节。跟着头走的那一份不动。
   hair.forEach((mesh, m) => bind(mesh, i => {
@@ -117,8 +118,8 @@ export function flowing(root, bones) {
   const hem = folds.flat().filter(({ y }) => y < -.5)
   const panels = Array.from({ length: PANELS }, (_, j) => {
     const side = sin(2 * PI * j / PANELS), parent = abs(side) < .1 ? centre : side > 0 ? bones.SkirtL : bones.SkirtR
-    const near = ({ panel }) => abs((panel - j + PANELS * 1.5) % PANELS - PANELS / 2) < .5
-    return hang('裙片' + j, parent, [...SKIRT.knots, SKIRT.tip].map(y => middle(hem, near, y)), SKIRT,
+    const own = hem.filter(({ panel }) => abs((panel - j + PANELS * 1.5) % PANELS - PANELS / 2) < .5)
+    return hang('裙片' + j, parent, [...SKIRT.knots, SKIRT.tip].map(y => middle(own, y)), SKIRT,
       { phase: 3 + j, held: ({ L, R }) => side > .1 ? side * side * L : side < -.1 ? side * side * R : 0 }, thighs)
   })
   cloth.forEach((mesh, m) => {

@@ -37,17 +37,31 @@ export function regrow(skeleton) {
   skeleton.boneTexture = null
 }
 
-/** 换上新的骨头编号和份量。shares 给出第 i 个点挂在哪几根骨头上，不用改的给 null。 */
+/** 换上新的骨头编号和份量。shares 给出第 i 个点挂在哪几根骨头上，不用改的给 null。最多留四根，份量大的在前。 */
 export function bind(mesh, shares) {
   const { skinIndex, skinWeight } = mesh.geometry.attributes, n = skinIndex.count
-  const to = new skinIndex.array.constructor(4 * n), weight = new Float32Array(4 * n)
+  const to = new skinIndex.array.constructor(4 * n), weight = new Float32Array(4 * n), which = [0, 0, 0, 0], part = [0, 0, 0, 0]
+  let last, total
   for (let i = 0; i < n; i++) {
-    const list = shares(i)?.filter(([, w]) => w > 1e-4).sort((a, b) => b[1] - a[1]).slice(0, 4)
-    const total = list?.reduce((sum, [, w]) => sum + w, 0)
-    for (let k = 0; k < 4; k++) {
-      to[4 * i + k] = list ? list[k]?.[0] ?? 0 : skinIndex.getComponent(i, k)
-      weight[4 * i + k] = list ? (list[k]?.[1] ?? 0) / total : skinWeight.getComponent(i, k)
+    const list = shares(i)
+    if (!list) {
+      for (let k = 0; k < 4; k++) { to[4 * i + k] = skinIndex.getComponent(i, k); weight[4 * i + k] = skinWeight.getComponent(i, k) }
+      continue
     }
+    // 上万个点，一个个排进去，不建新数组。和上一个点给的是同一份就不用再排。
+    if (list !== last) {
+      last = list
+      which.fill(0)
+      part.fill(0)
+      for (const [bone, w] of list) {
+        if (!(w > 1e-4)) continue
+        let k = 4
+        for (; k > 0 && w > part[k - 1]; k--) if (k < 4) { which[k] = which[k - 1]; part[k] = part[k - 1] }
+        if (k < 4) { which[k] = bone; part[k] = w }
+      }
+      total = part[0] + part[1] + part[2] + part[3]
+    }
+    for (let k = 0; k < 4; k++) { to[4 * i + k] = which[k]; weight[4 * i + k] = part[k] / total }
   }
   mesh.geometry.setAttribute('skinIndex', new BufferAttribute(to, 4))
   mesh.geometry.setAttribute('skinWeight', new BufferAttribute(weight, 4))
