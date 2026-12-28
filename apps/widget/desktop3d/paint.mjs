@@ -30,7 +30,11 @@ export const palette = /* glsl */ `
   }
 `
 
+const ink = (...c) => `vec3(${linear(c).map(v => v.toFixed(4)).join()})`
+
 export const tress = /* glsl */ `
+  // 头顶上那一小片反光的颜色。
+  const vec3 tressGlint = ${ink(116, 143, 196)};
   // 垂在身后的头发，从前面看到的是里层，当成在影子里，前面的发束靠它衬出来。过了肩膀就不算了，那里褪成了天蓝。
   // front 是这一面朝她正前方多少。
   float insideOf(vec3 at, float front) {
@@ -49,7 +53,6 @@ export const tress = /* glsl */ `
 
 // 耳朵照视频里的大肥鱼上色：皮是偏紫的藏青，上沿靠耳根的地方有一小片亮的；底下的白绒像在影子里，是淡淡的蓝紫，几道褶子若有若无。
 // plume 是 ears.mjs 给每个点记的：离耳根多远，横着在哪（皮 0 到 1，白绒 1 到 2），在一片绒的哪里，是不是正面。
-const ink = (...c) => `vec3(${linear(c).map(v => v.toFixed(4)).join()})`
 export const fin = /* glsl */ `
   vec3 paintFin(vec4 plume, float tone, float shadow) {
     float far = plume.x, across = plume.y, down = across - 1.;

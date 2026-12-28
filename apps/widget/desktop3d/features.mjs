@@ -17,7 +17,7 @@ export const plain = Object.freeze({
 // 闭着是一条线，张开是两条线夹着的一块，小圆口是一个椭圆。x 从左嘴角 -1 到右嘴角 1，往下为正。
 // ink 是线的一半多粗，taper 是到嘴角细去几成，lines、deep 是线和嘴里从深到浅的颜色。
 const rgb = c => `vec3(${c.map(v => v.toFixed(3)).join()})`
-const lips = ({ ink = 1.55, taper = .35, lines = [[.36, .17, .19], [.70, .40, .39]], deep = [[.80, .43, .43], [.93, .60, .57]] } = {}) => /* glsl */ `
+const lips = ({ ink = 1.35, taper = .35, lines = [[.42, .22, .23], [.70, .40, .39]], deep = [[.80, .43, .43], [.93, .60, .57]] } = {}) => /* glsl */ `
   uniform vec4 lipSize; // 半宽、嘴角翘多高、张开多高、多圆
   uniform vec4 lipShape; // 猫嘴、波浪、歪、往旁边偏
   uniform vec2 lipMore; // 往下移、露出上牙
@@ -29,7 +29,7 @@ const lips = ({ ink = 1.55, taper = .35, lines = [[.36, .17, .19], [.70, .40, .3
   }
   float lipLow(float x) { return lipTop(x) + lipSize.z * pow(max(0., 1. - x * x), .46); }
   vec3 mouthOn(vec3 skin) {
-    vec2 q = vec2(portrait.x - lipShape.w, portrait.y - 620. - lipMore.x);
+    vec2 q = vec2(portrait.x - lipShape.w, portrait.y - 625. - lipMore.x);
     if (abs(q.x) > 64. || abs(q.y) > 64. || portrait.z < 200.) return skin;
     float w = lipSize.x, x = clamp(q.x / w, -1., 1.), top = lipTop(x), low = lipLow(x), aa = max(.7, .6 * fwidth(portrait.y));
     // 离嘴唇多远，嘴里面是负数。线斜着走时按斜率折算，猫嘴和笑脸的粗细才一样。
@@ -76,11 +76,11 @@ export function withMouth(text, style) {
 export function mouth({ lipSize, lipShape, lipMore }, p, f) {
   const { smile = 0, laugh = 0, parted = 0, round = 0, start = 0, intent = 0, yawn = 0 } = p
   const circle = clamp(max(round, yawn, f.round), 0, 1), gape = 25 * parted + 17 * laugh
-  // 她的嘴很小，闭着只有一点点弯，张开时才跟着变宽。
-  const wide = 12 + 6.5 * smile + 3 * laugh - 2.5 * intent + .30 * (gape + f.open)
+  // 她的嘴很小，闭着只有一点点弯，张开、笑出声时才跟着变宽。
+  const wide = 10 + 5 * smile + 6 * laugh - 2 * intent + .32 * (gape + f.open)
   lipSize.value.set(
-    max(5, mix(mix(wide, 10.5 + 4.5 * start, round), 19, yawn) + .6 * f.wide),
-    (3.6 + 6 * smile - 9 * intent + .6 * f.lift) * (1 - .7 * clamp((gape + f.open) / 40, 0, 1)),
+    max(6, mix(mix(wide, 10.5 + 4.5 * start, round), 19, yawn) + .6 * f.wide),
+    (2.6 + 4.6 * smile + 2.4 * laugh - 8 * intent + .6 * f.lift) * (1 - .7 * clamp((gape + f.open) / 40, 0, 1)),
     clamp(mix(gape + 10 * start * round, 45, yawn) + f.open, 0, 46),
     circle)
   lipShape.value.set(f.cat, f.wave, f.skew, f.side)

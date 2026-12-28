@@ -50,7 +50,7 @@ function finish(material,kind,uniforms) {
     if(kind==='face')shader.vertexShader=shader.vertexShader.replace('#include <morphnormal_vertex>',egg).replace('#include <skinning_vertex>',tuck)
     if(kind==='hair'){
       thread(shader,material)
-      shader.fragmentShader='uniform vec3 headCenter,nape,herLeft;\n'+gloss(shader.fragmentShader)
+      shader.fragmentShader='uniform vec3 headCenter,nape,herLeft,ahead,aloft,lamp;\n'+gloss(shader.fragmentShader)
     }
     shader.fragmentShader=varyings+shader.fragmentShader
       .replace('#include <color_fragment>','#include <color_fragment>\n'+(kind==='woven'?weave:''))
@@ -63,7 +63,8 @@ function finish(material,kind,uniforms) {
 // 模型自己的材质名字的头两个字，对应哪一样。
 const kinds={暖瓷:'skin',鳍耳:'fin',夜蓝:'hair',缎面:'woven',蕾丝:'woven',漆皮:'shoe'}
 export function shadeActor(rig) {
-  const uniforms={headCenter:{value:new T.Vector3()},nape:{value:new T.Vector3()},herLeft:{value:new T.Vector3()}}
+  // ahead、aloft 是她的脸和头顶朝哪边，lamp 是屋里最亮的光从哪边来，和脸上用的是同一个，见 portrait/lamp.mjs。
+  const uniforms={headCenter:{value:new T.Vector3()},nape:{value:new T.Vector3()},herLeft:{value:new T.Vector3()},ahead:{value:new T.Vector3()},aloft:{value:new T.Vector3()},lamp:{value:rig.lamp}}
   const seen=new Map()
   // 同一种料子，换个颜色另存一份，几块用同一种的合用。
   const dyed=new Map(),dye=(material,name,...color)=>{
@@ -115,5 +116,7 @@ export function shadeActor(rig) {
     uniforms.headCenter.value.set(0,1.04,0).applyMatrix4(rig.bones.Head.matrixWorld)
     uniforms.nape.value.setFromMatrixPosition(rig.bones.Hair.matrixWorld)
     uniforms.herLeft.value.setFromMatrixColumn(rig.root.matrixWorld,0).normalize()
+    uniforms.ahead.value.setFromMatrixColumn(rig.bones.Head.matrixWorld,2).normalize()
+    uniforms.aloft.value.setFromMatrixColumn(rig.bones.Head.matrixWorld,1).normalize()
   }
 }

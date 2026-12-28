@@ -234,16 +234,16 @@ const eye = /* glsl */ `
     float wider = p.y < 0. ? clamp(8. * (1. - pupil), 0., 1.) : 0.;
     vec2 uv = p / vec2(34.5,40.5 + 9. * wider);
     float radius = pow(pow(abs(uv.x) + .0001, 2.3) + pow(abs(uv.y) + .0001, 2.3), .4348), soft = max(.02, .65 * fwidth(radius));
-    float aside = abs(p.x), blur = max(1.3, .7 * fwidth(p.y));
+    float aside = abs(p.x), blur = max(2., .7 * fwidth(p.y));
     vec3 iris = mix(vec3(.118,.125,.285), vec3(.190,.245,.515), smoothstep(-32., 6., p.y));
     float shore = p.y + 5. - .50 * max(0., aside - 7.) + 1.6 * cos(.42 * aside);
-    vec3 pool = mix(vec3(.345,.490,.760), vec3(.430,.635,.845), smoothstep(-4., 30., p.y));
+    vec3 pool = mix(vec3(.335,.455,.700), vec3(.415,.575,.785), smoothstep(-4., 30., p.y));
     iris = mix(iris, pool, smoothstep(-blur, blur, shore));
     float fan = p.y - 13. - .042 * aside * aside;
-    iris = mix(iris, mix(vec3(.500,.705,.905), vec3(.700,.850,.950), smoothstep(12., 38., p.y)), smoothstep(-blur, 1.6 * blur, fan));
+    iris = mix(iris, mix(vec3(.480,.660,.860), vec3(.660,.785,.905), smoothstep(12., 38., p.y)), smoothstep(-blur, 1.6 * blur, fan));
     // 瞳仁是一粒竖着的圆角方块。
     vec2 pill = (p - vec2(0., 2.5)) / (vec2(7.8, 11.) * pupil);
-    float hole = pow(pow(abs(pill.x) + .0001, 3.2) + pow(abs(pill.y) + .0001, 3.2), .3125), rim = max(.10, .8 * fwidth(hole));
+    float hole = pow(pow(abs(pill.x) + .0001, 3.2) + pow(abs(pill.y) + .0001, 3.2), .3125), rim = max(.17, .8 * fwidth(hole));
     iris = mix(iris, vec3(.070,.130,.345), 1. - smoothstep(1. - rim, 1. + rim, hole));
     // 边上一圈深的，到正底下淡掉。
     float foot = smoothstep(30., 38., p.y) * (1. - smoothstep(7., 15., aside));
@@ -261,20 +261,20 @@ const eye = /* glsl */ `
     return mix(white, iris, 1. - smoothstep(1. - soft, 1. + soft, radius));
   }
 `
-// 睫毛：上沿近黑，眼头带一点棕，贴着眼白的一边和眼尾透出红褐，上面有两粒若有若无的光。
-const lash = ['mix(vec3(.147,.098,.149),vec3(.279,.151,.178),smoothstep(104.,170.,abs(portrait.x)))', `mix(mix(vec3(.085,.060,.120), vec3(.235,.130,.165), .8 * (1. - smoothstep(46.,66.,abs(portrait.x)))), vec3(.290,.095,.115), smoothstep(116.,164.,abs(portrait.x) + .6 * (portrait.y - 520.)))
-    + vec3(.30,.22,.30) * (spot(vec2(abs(portrait.x), portrait.y) - vec2(79.,505.5), vec2(3.2,1.9)) + .8 * spot(vec2(abs(portrait.x), portrait.y) - vec2(99.,505.), vec2(2.6,1.9)))`]
+// 睫毛：上沿近黑，眼头带一点棕，眼尾透出一点红褐，上面有一粒若有若无的光。
+const lash = ['mix(vec3(.147,.098,.149),vec3(.279,.151,.178),smoothstep(104.,170.,abs(portrait.x)))', `mix(mix(vec3(.085,.060,.120), vec3(.235,.130,.165), .8 * (1. - smoothstep(46.,66.,abs(portrait.x)))), vec3(.225,.070,.095), smoothstep(116.,168.,abs(portrait.x) + .6 * (portrait.y - 520.)))
+    + vec3(.17,.12,.13) * spot(vec2(abs(portrait.x), portrait.y) - vec2(96.,505.), vec2(4.2,1.7))`]
 
 // 皮肤的颜料。前面是 portrait.mjs 里的，后面是换成的。整张脸一样白净，额头和下巴只深一点点；腮红淡而大，落在眼睛外侧的底下。
 const paints = [
   ['vec3 complexion() {', 'uniform vec2 shut;\n  vec3 complexion() {'],
   ['vec3(.984,.808,.776), ', 'vec3(.988,.858,.826), '],
   ['skin = mix(skin,vec3(.914,.659,.658),shade);', 'skin = mix(skin,vec3(.985,.868,.850),shade);'],
-  ['vec3(.978,.536,.55),spot(p-vec2(94.,584. - 7. * delight),vec2(41. + 6. * laugh,17.)) * (.40 + .27 * warmth + .18 * laugh)', 'vec3(.970,.675,.600),spot(p-vec2(108.,603. - 7. * delight),vec2(37. + 5. * laugh,19.)) * (.62 + .16 * warmth + .12 * laugh)'],
+  ['vec3(.978,.536,.55),spot(p-vec2(94.,584. - 7. * delight),vec2(41. + 6. * laugh,17.)) * (.40 + .27 * warmth + .18 * laugh)', 'vec3(.958,.690,.632),spot(p-vec2(107.,609. - 7. * delight),vec2(38. + 5. * laugh,25.)) * (.74 + .10 * warmth + .10 * laugh)'],
   // 鼻子只有一个淡淡的小点。眼皮的褶子是内侧一小段细线，闭眼时跟着眼皮往下走。
   ['skin = mix(skin,vec3(1.,.643,.565),spot(p-vec2(0.,575.),vec2(13.,7.)) * .26);', `skin = mix(skin,vec3(.860,.640,.600),.55 * oval(p-vec2(0.,590.),vec2(1.9,1.3)));
-    float fold = (p.x - 51.) / 33., line = abs(p.y - 500. - 40. * (portrait.x > 0. ? shut.x : shut.y) + 10. * fold - 5. * fold * (1. - fold));
-    skin = mix(skin,vec3(.560,.390,.400),.85 * step(0.,fold) * step(fold,1.) * (1. - smoothstep(.45,.95 + .7 * fwidth(p.y),line * (1. + .8 * fold))));`],
+    float fold = (p.x - 56.) / 30., line = abs(p.y - 497. - 40. * (portrait.x > 0. ? shut.x : shut.y) + 7. * fold + 3. * fold * (1. - fold));
+    skin = mix(skin,vec3(.640,.460,.460),.75 * smoothstep(0.,.25,fold) * smoothstep(1.,.6,fold) * (1. - smoothstep(.40,.90 + .7 * fwidth(p.y),line)));`],
   ['spot(p-vec2(94.,510.),vec2(55.,15.)) * .28', 'spot(p-vec2(94.,510.),vec2(55.,15.)) * .06'],
   // 照着网格的朝向算的明暗，下眼皮那一圈会显出一道眼袋，平涂才干净。
   ['skin *= 1. + min(1.,side) * (soft - .68) * vec3(.069,.128,.105);', ''],

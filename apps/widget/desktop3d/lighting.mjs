@@ -22,6 +22,9 @@ const hair = /* glsl */ `
   float pale = smoothstep(.09,.24,color.g);
   light = max(light, .42*pale);
   shadow *= 1. - .55*pale;
+  // 头顶和刘海照一个圆球上大片的明暗：正对着镜头和灯的亮，往两边、往发带底下慢慢收暗。垂下来的还照原来的。
+  float ball = smoothstep(.75,1.25,cloth.y);
+  light = mix(light, .10 + .62*smoothstep(-.25,1.,dot(arc,middle)) + .12*light, ball);
   vec3 ink = strandInk(color * mix(vec3(.56,.57,.72), vec3(1.90,1.82,1.82), light) + vec3(.002,.003,.010), hair);
   // 越往发带底下越深。
   ink *= 1. - vec3(.40,.40,.28) * smoothstep(1.86,2.70,cloth.y) * (1. - smoothstep(2.77,3.,cloth.y));
@@ -32,10 +35,13 @@ const hair = /* glsl */ `
   vec3 facing = normalize(mix(normal, arc, dome));
   way = normalize(way - dome*dot(way,arc)*arc);
   float lit = mix(1., smoothstep(.35,.95,dot(arc,middle)), dome) * smoothstep(-.05,.60,dot(normalize(mix(normal,arc,.5*dome)),lamp)) * smoothstep(0.,.45,normal.z);
-  float over = 1.15*strandGleam(normalize(way + (.17*tilt - .02)*facing), middle) * (1. - .8*shadow) * mix(.35,1.,dome);
+  float over = strandGleam(normalize(way + (.17*tilt - .02)*facing), middle) * (1. - .8*shadow) * mix(.40,.12,dome);
   float below = .35*strandShine(normalize(way + .05*tilt*facing), middle, 8.) * (1. - .7*shadow);
   // 再亮也是头发自己的蓝，发白就像塑料。
   outgoingLight = ink + lit * (over*(.26*color + vec3(.025,.036,.066)) + below*(.20*color + vec3(.002,.004,.008)));
+  // 头顶正中点一小片亮蓝。
+  vec3 crown = normalize((viewMatrix * vec4(0.,1.,0.,0.)).xyz);
+  outgoingLight = mix(outgoingLight, tressGlint, .95 * dome * (1. - .7*shadow) * strandPatch(arc, normalize(middle + .22*geometryViewDir - .13*crown), crown, hair));
 `
 const fins = 'outgoingLight = paintFin(plumeAt, tone, shadow);'
 
@@ -60,7 +66,7 @@ const fabric = /* glsl */ `
   // 袜子在裙摆的影子里，别发灰。
   t = mix(t, max(t, .50 + .40 * t), under);
   // 发带顶着天光，低头时也别发灰。
-  t = max(t, step(1.5, cloth.y) * (.36 + .40 * t));
+  t = max(t, step(1.5, cloth.y) * (.58 + .34 * t));
   outgoingLight = diffuseColor.rgb * linenRamp(t) * (1. + .020*yarn);
   outgoingLight = underWhite(mix(outgoingLight, diffuseColor.rgb * (.92 + .08 * t), whaleOf(diffuseColor.rgb)));
 `
@@ -218,20 +224,27 @@ function trace(root) {
   const outlines = new Map()
   const parts = []
   root.traverse(mesh => {
-    if (!mesh.isSkinnedMesh || !/^\d\d__/.test(mesh.name) || mesh.material.isMeshBasicMaterial) return
+    // 脸是平涂的，只沿着腮边和下巴勾一道，和脖子、头发分得开。眼睛一圈的网格是碎的，不勾。
+    const face = /^09__/.test(mesh.name)
+    if (!mesh.isSkinnedMesh || !/^\d\d__/.test(mesh.name) || mesh.material.isMeshBasicMaterial && !face) return
     // 手指挨在一起时颜色一样，全靠线分开，手臂和手的线比脸上的深一点。
-    const arm = /^3[01]__/.test(mesh.name), kind = arm ? 'arm' : category(mesh.material)
+    const arm = /^3[01]__/.test(mesh.name), kind = face ? 'face' : arm ? 'arm' : category(mesh.material)
     const skin = kind === 'skin', light = kind === 'fabric', hair = kind === 'hair'
-    const width = skin || arm ? .008 : hair ? .0082 : light ? .009 : .0132
-    const color = arm ? 0xa4645a : skin ? 0xbd7c70 : light ? 0xa99bb5 : hair ? 0x1d1c48 : 0x29264e
+    const width = face ? .0095 : skin || arm ? .008 : hair ? .0082 : light ? .009 : .0132
+    const color = face ? 0x7d4450 : arm ? 0xa4645a : skin ? 0xbd7c70 : light ? 0xa99bb5 : hair ? 0x1d1c48 : 0x29264e
     if (!outlines.has(kind)) {
       const line = new MeshBasicMaterial({ color, side: BackSide })
       line.customProgramCacheKey = () => 'line-' + kind
       line.onBeforeCompile = shader => {
         shader.uniforms.stroke = { value: width }
-        shader.vertexShader = 'uniform float stroke;\n' + (hair ? 'attribute vec4 lockAt;\n' : '') + shader.vertexShader.replace('#include <project_vertex>', `
+        // 腮边从下眼皮底下起，往下慢慢粗到下巴。脖子在下巴后面，也不勾。
+        if (face) shader.fragmentShader = 'varying float jaw;\n' + shader.fragmentShader.replace('#include <map_fragment>', 'if (jaw < .02) discard;')
+        // 白布的线是淡紫的，只有头箍照视频勾成深蓝，褶边一瓣一瓣才看得清。
+        if (light) shader.fragmentShader = 'varying float high;\n' + shader.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.041,.036,.122), high);')
+        shader.vertexShader = 'uniform float stroke;\n' + (hair ? 'attribute vec4 lockAt;\n' : face ? 'varying float jaw;\n' : light ? 'varying float high;\n' : '') + shader.vertexShader.replace('#include <project_vertex>', `
           #include <project_vertex>
-          float thick = stroke${hair ? ' * (1. - .85*smoothstep(.62,.95,lockAt.y))' : ''};
+          ${face ? 'jaw = smoothstep(.47,.38,position.y) * smoothstep(.62,.72,position.z);' : light ? 'high = step(1.4, position.y);' : ''}
+          float thick = stroke${hair ? ' * (1. - .85*smoothstep(.62,.95,lockAt.y))' : face ? ' * jaw' : light ? ' * (1. + .5*high)' : ''};
           gl_Position.xy -= normalize(transformedNormal).xy * thick * vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
           gl_Position.z += .00079;
         `)

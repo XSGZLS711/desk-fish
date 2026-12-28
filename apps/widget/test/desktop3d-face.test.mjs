@@ -17,7 +17,7 @@ import { fromSkin, toSkin } from '../desktop3d/paint.mjs'
 import { paintPortrait } from '../desktop3d/portrait.mjs'
 import { previews, smallActions } from '../desktop3d/routine.mjs'
 import { smoothBrows } from '../desktop3d/unbrow.mjs'
-import { open } from './models.mjs'
+import { open, seated } from './models.mjs'
 
 const { abs, max, min } = Math
 
@@ -54,7 +54,7 @@ const compile = mesh => {
 const reserved = /^(active|asm|cast|class|common|double|enum|extern|external|filter|fixed|flat|goto|half|inline|input|interface|long|namespace|output|packed|partition|patch|public|resource|sample|shared|short|sizeof|static|template|this|typedef|union|unsigned|using|volatile)$/
 
 test('眉眼和嘴接在原来那张脸的着色程序后面：用到的量都给了，每个只声明一次，括号配得上。原来那份改了就报错提醒', () => {
-  // 桌面上不给灯，脸的颜色在这里上好。画室给了灯，脸上多出跟着灯走的影子。
+  // 桌面上不给灯，照桌面自己的灯，脸的颜色和明暗都在这里上好。画室给了灯，颜色由那边照屋里的光来定。两边都要刘海的影子。
   for (const lamp of [undefined, new Vector3(0, 1, 1)]) {
     const { root, skin, iris, lash } = head()
     paintPortrait(root)
@@ -74,7 +74,8 @@ test('眉眼和嘴接在原来那张脸的着色程序后面：用到的量都�
       return declared
     })
     assert.ok(extra[0].includes('lipSize') && extra[1].includes('look'))
-    for (const name of ['fringe', 'lamp']) assert.equal(extra[0].includes(name), Boolean(lamp), name)
+    for (const name of ['fringe', 'drift', 'lamp']) assert.ok(extra[0].includes(name), name)
+    assert.equal(compile(skin).fragmentShader.includes('* roundly(portrait)'), !lamp, '脸上的明暗只该在桌面上由这里来上')
   }
   const other = head()
   liven(other.root)
@@ -246,6 +247,29 @@ test('画上去的眉毛贴着额头，不陷进去，也不飘在前面。眼�
     }
     assert.ok(Math.hypot(gaze + look.value.x, look.value.y) > 12, '还得看得出在往那边看')
   }
+})
+
+test('眉毛画两遍：露着额头的地方看得见贴着皮肤的那一遍，刘海挡着的地方只看得见往前挪的那一遍；两遍一起抬、一起隐去', async () => {
+  const model = await open()
+  seated(model)
+  paintPortrait(model.scene)
+  liven(model.scene)
+  const [over, under] = ['眉毛', '眉毛贴着额头'].map(name => model.scene.getObjectByName(name)), [a, b] = [over, under].map(({ material }) => material.uniforms)
+  assert.ok(a.brows === b.brows && a.shown === b.shown, '两遍各抬各的，头发边上就会错开')
+  assert.ok(under.renderOrder > over.renderOrder, '贴着皮肤的要后画，才盖得住前一遍')
+  // 往前挪多少，照着色程序里写的算，贴着皮肤的另写了一个数。
+  const [, far] = over.material.vertexShader.match(/float ahead = ([.\d]+)/), [, near] = over.material.vertexShader.match(/#ifdef ON_SKIN\s+ahead = ([.\d]+)/)
+  assert.ok('ON_SKIN' in under.material.defines && !('ON_SKIN' in over.material.defines))
+  const forehead = relief(part(model, '09__')), locks = ['03__', '07__', '27__'].map(key => relief(part(model, key))), { position } = over.geometry.attributes
+  let brown = 0, blue = 0, lost = 0, stray = 0
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i) * 200, y = 701 - position.getY(i) * 200, z = position.getZ(i) * 200, skin = forehead(x, y), hair = max(...locks.map(lock => lock(x, y)))
+    if (abs(x) < 46 || abs(x) > 122 || y < 440 || y > 480 || skin === -Infinity) continue
+    if (hair < skin) { brown++; assert.ok(z + 200 * near > skin, `${x.toFixed(0)}, ${y.toFixed(0)} 露着额头，深褐的陷在皮肤里`) }
+    else { blue++; lost += +(z + 200 * far < hair); stray += +(z + 200 * near > hair) }
+  }
+  // 发梢贴着皮肤的那一点点边上，深褐的会压过去一线。
+  assert.ok(brown > 8 && blue > 8 && lost < .1 * blue && stray < .1 * blue, `露着 ${brown}，挡着 ${blue}，其中透不出来 ${lost}，画成深褐 ${stray}`)
 })
 
 test('头转到一边时，远处那道眉毛要么整道透出来，要么整道隐去，不会只剩一两小块粘在头发上', async () => {

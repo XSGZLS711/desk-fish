@@ -46,11 +46,14 @@ const paints={
     ink*=1.-vec3(.35,.35,.25)*smoothstep(1.86,2.70,seamLocal.y)*(1.-smoothstep(2.77,3.,seamLocal.y));
     // 反光见 portrait/gloss.mjs，缝里和里层收一收。亮的一片只在头顶，垂下来的弱一半多，不然一绺绺像塑料、像缎带。
     float still=${calm},crown=smoothstep(.9,1.7,seamLocal.y),clean=mix(.79,1.,smoothstep(0.,.85,rise))*(1.-.85*inside)*mix(.25,1.,still);
-    float over=mix(.36,.85,crown)*luminance(glossOver)*clean,below=.14*luminance(glossUnder)*clean;
+    float over=mix(.36,.30,crown)*luminance(glossOver)*clean,below=.14*luminance(glossUnder)*clean;
     over/=1.+.8*over;below/=1.+.8*below;
     // 再亮也是头发自己的蓝，不往白里走，一发白就像塑料。灯的颜色只染一点点，夕阳照着不会发黄发灰。
-    vec3 lamp=mix(vec3(1.),clamp(glossOver/max(1e-4,luminance(glossOver)),.4,1.7),.15*min(1.,1.5*over));
-    ink+=below*(1.6*dye+vec3(.007,.011,.030))*mix(vec3(1.),lamp,.4)+over*(1.05*dye+vec3(.080,.110,.215))*lamp;
+    vec3 tinge=mix(vec3(1.),clamp(glossOver/max(1e-4,luminance(glossOver)),.4,1.7),.15*min(1.,1.5*over));
+    ink+=below*(1.6*dye+vec3(.007,.011,.030))*mix(vec3(1.),tinge,.4)+over*(1.05*dye+vec3(.080,.110,.215))*tinge;
+    // 刘海正中点一小片亮蓝，和挂件上的是同一笔（desktop3d/strands.mjs），往灯和镜头那边偏一点，屋里暗它也暗。
+    vec3 above=(viewMatrix*vec4(aloft,0.)).xyz,shine=normalize((viewMatrix*vec4(lamp,0.)).xyz+geometryViewDir);
+    ink=mix(ink,tressGlint*mix(.62,1.08,smoothstep(.2,1.5,lit)),.9*dome*facing*(1.-inside)*strandPatch(arc,normalize(normalize((viewMatrix*vec4(ahead,0.)).xyz+.36*above)+.45*shine),above,hair));
     // 从背后擦过来的光，弱的地方是蓝的，强的地方才是天色。照原样的橙黄会和蓝头发混成灰褐。每一绺的边上都有，要淡，不然像勾了一道亮线。
     // 头顶和刘海照整个头的弧来找边。照网格的朝向找，两片刘海的接缝也算边，她一转身就冒出一条白印。
     float graze=1.-saturate(abs(dot(sleek,geometryViewDir)));
@@ -61,6 +64,8 @@ const paints={
   // 褶子和针脚也算明暗：凹下去的往暗里走一档，不是盖一层灰。
   woven:[marks.cloth,`${room}
     float t=clamp(smoothstep(.10,1.55,lit)+.95*(fold-.147*welt+tailoring)-.80*canvasShadow,0.,1.);
+    // 头箍顶着光，低头时也别发灰。
+    t=max(t,step(1.5,seamLocal.y)*(1.-indigo)*(.55+.40*t));
     vec3 dye=diffuseColor.rgb*(1.+linen+rib);
     vec3 navy=rampOf(t,vec3(.31,.33,.40),vec3(.61,.66,.71),vec3(1.13,1.18,1.20),vec3(1.89,1.91,1.91));
     vec3 white=rampOf(t,vec3(.36,.30,.40),vec3(.62,.56,.64),vec3(.88,.84,.86),vec3(1.03,1.02,.99));
