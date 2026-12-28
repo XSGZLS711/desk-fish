@@ -18,6 +18,7 @@ import { statusInterval } from '../desktop3d/follow.mjs'
 import { roomSignals, roomActivity } from '../room3d/activity.mjs'
 import { chooseWalkStyle } from '../room3d/walk-style.mjs'
 import * as life from '../lib/life.mjs'
+import { createGardenStore } from '../lib/garden-store.mjs'
 import * as interact from '../room/lib/interact.mjs'
 import * as sound from '../room/lib/sound.mjs'
 
@@ -192,7 +193,7 @@ function translationFiles() {
 }
 
 /** packaged：当成打好的包。models：三维模型在不在，和这份检出还原没还原素材无关。 */
-export function main(ui, argv = ['electron', '.'], { packaged = false, models = true } = {}) {
+export function main(ui, argv = ['electron', '.'], { packaged = false, models = true, gardenHome } = {}) {
   const logs = []
   const handlers = {}
   const onceHandlers = {}
@@ -206,9 +207,11 @@ export function main(ui, argv = ['electron', '.'], { packaged = false, models = 
     URL, path, fileURLToPath, AbortController, ...shares, resolveTranslatorUrl, os: { homedir: () => '/tmp' },
     fs: { ...pdf.fs, readFileSync }, writePdf: pdf.writePdf,
     missingModels: () => models ? [] : ['desktop3d/models/standing/jiujiu-h35.glb'],
+    // 除明确传入临时目录的菜地测试，其余用例都只用内存，不碰真实存档。
+    createGardenStore: options => createGardenStore({ ...options, memory: !gardenHome || options.memory }),
     signalTranslation: () => () => {}, widgetDesk, statusInterval, roomSignals,
     watchPointer: host => watchPointer({ ...host, ...ui.time }),
-    process: { argv, env: {}, platform: 'darwin' },
+    process: { argv, env: gardenHome ? { DESK_FISH_HOME: gardenHome } : {}, platform: 'darwin' },
     app: { isPackaged: packaged, requestSingleInstanceLock: () => true, on(name, fn) { appHandlers[name] = fn }, whenReady: () => ({ then(fn) { appHandlers.ready = fn } }), getAppPath: () => here, exit(code) { exits.push(code) }, quit() { exits.push('quit') } },
     ipcMain: { on(ch, fn) { handlers[ch] = fn }, handle(ch, fn) { handlers[ch] = fn }, once(ch, fn) { onceHandlers[ch] = fn } }, shell: { showItemInFolder() {} },
     screen: { on() {}, getCursorScreenPoint: () => ui.cursor ?? { x: 0, y: 0 } },
@@ -285,6 +288,7 @@ export function lighthouse({ auto = true } = {}) {
     const stage = {
       perform: on('perform', (command) => visit.actions.push({ ...command })),
       setEnvironment: on('environment', (next) => Object.assign(visit.environment, next)),
+      setGarden: on('garden', (next) => { visit.garden = structuredClone(next) }),
       setLamp: on('lamp', (lit) => visit.lamps.push(lit)),
       setSky: on('sky', (name) => visit.skies.push(name)),
       hold: on('hold', (held) => { visit.held = held }),
