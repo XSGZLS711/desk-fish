@@ -73,6 +73,12 @@ test('铺好的每一绺从根到梢是顺的，中间没有台阶；两绺叠�
     }))
     if (!lining(lock)) assert.ok(bend < 8.2, `${side < 0 ? '右' : '左'}${name}中间折了 ${bend}`)
     for (const { lock: over } of lock.under) assert.ok(!over.under.some(({ lock: other }) => other === lock), `${name}和${over.name}互相压着`)
+    // 肩上的梢头露在袖子外面，得顺着往下收尖。往后勾得厉害了，一转头就折成个小爪子。
+    if (name.startsWith('垂肩')) {
+      const tip = rows.slice(-8).map(row => new Vector3().fromArray(row))
+      const hooked = max(...tip.slice(1).map((next, i) => -next.clone().sub(tip[i]).normalize().z))
+      assert.ok(hooked < .4, `${side < 0 ? '右' : '左'}${name}的梢头往后勾了 ${hooked}`)
+    }
   }
 })
 

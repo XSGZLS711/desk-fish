@@ -142,7 +142,7 @@ export function swaying(root, bones, locks) {
   for (const strand of [...moving.filter(({ stem }) => !stem).map(lone), ...whole, ...moving.filter(({ stem }) => stem).map(lone)]) {
     const { kind, lock } = strand, n = chains.length, { from, quick } = kind, knees = Array.from({ length: quick.length + 1 }, (_, k) => from + (1 - from) * k / quick.length)
     // 梢头往回收的时候，每一节的末端各收多少，越往下收得越多。
-    const give = TEMPLE[lock?.name]?.give, back = s => give && new Vector3(lock.side * give[0], -give[1], give[2]).multiplyScalar(max(0, min(1, (s - .4) / .45)) / 200)
+    const give = TEMPLE[lock?.name]?.give, back = s => give && new Vector3(lock.side * give[0], -give[1], give[2]).multiplyScalar(max(0, min(1, (s - .5) / .45)) / 200)
     const host = of.get(lock?.stem?.lock.number), hung = host ? along(host, lock.stem.row / (lock.stem.lock.rows.length - 1)).reduce((a, b) => b[1] > a[1] ? b : a)[0] : skeleton.bones.indexOf(strand.parent)
     const points = knees.map(strand.middle), { first, chain, end } = graft(skeleton, strand.name, skeleton.bones[hung], points, skeleton.boneInverses[hung].clone().invert())
     // 每一绺的快慢差一点，停下来时不会一齐停。lever 是每一节都弯一点点时，发梢挪得有多远。
@@ -286,11 +286,11 @@ export function swaying(root, bones, locks) {
       arm.bend.addVectors(arm.at, arm.along)
       arm.fore.setFromMatrixPosition(arm.wrist.matrixWorld).applyMatrix4(toModel).sub(arm.bend).multiplyScalar(1.4)
     }
-    // 挨着抬起来的大臂的收回原样，它们从哪一绺底下长出来的也跟着收。
+    // 挨着抬起来的大臂的收回原样，它们从哪一绺底下长出来的也跟着收。垂肩的快挨上时就算挨上了，不然只差一点，睡着时梢头会一直抖。
     for (const chain of chains) chain.calm = 0
     for (let n = chains.length; n--;) {
       const chain = chains[n], { joints, lock, host } = chain, arm = arms.find(({ side }) => side === lock?.side)
-      if (arm) for (const { home, back } of joints) chain.calm = max(chain.calm, beside(back ? tip.addVectors(home, back) : home, arm))
+      if (arm) for (const { home, back } of joints) chain.calm = max(chain.calm, back ? min(1, 1.15 * beside(tip.addVectors(home, back), arm)) : beside(home, arm))
       if (host) host.calm = max(host.calm, chain.calm)
       if (chain.gives) chain.want = max(1 - upright, chain.calm, ...joints.map(({ home }) => smooth(2 - apart(home, arm.bend, arm.fore) / NIGH)))
       const { mesh } = lock ?? {}
