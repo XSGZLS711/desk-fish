@@ -8,8 +8,10 @@ import assert from 'node:assert/strict'
 import { BufferGeometry, Euler, Matrix4, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { faceShell } from '../desktop3d/crown.mjs'
 import { driftMap } from '../desktop3d/facelight.mjs'
-import { FRINGE, TEMPLE } from '../desktop3d/haircut.mjs'
+import { shapeHair } from '../desktop3d/hair.mjs'
+import { FRINGE, TEMPLE, lining } from '../desktop3d/haircut.mjs'
 import { idleMotion, seconds } from '../desktop3d/idle.mjs'
+import { spot } from '../desktop3d/measure.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { tresses } from '../desktop3d/tresses.mjs'
 import { smoothBrows } from '../desktop3d/unbrow.mjs'
@@ -54,6 +56,22 @@ const smooth = u => (1 - cos(PI * min(1, max(0, u)))) / 2
 const turned = much => ({ ...still, tiltY: still.tiltY + much })
 // 使劲甩头：左右、点头、歪头一起来，每一样都比她平时的动作快。
 const wild = t => ({ ...still, tiltY: still.tiltY + .5 * sin(7 * t), tiltX: still.tiltX + .3 * sin(9 * t + 1), tiltZ: still.tiltZ + .25 * sin(5.3 * t) })
+
+test('铺好的每一绺从根到梢是顺的，中间没有台阶；两绺叠着，谁压着谁只有一个说法', async () => {
+  const { scene } = await open()
+  scene.traverse(o => { if (o.isSkinnedMesh) { smoothBrows(o); shapeHair(o) } })
+  const locks = tresses(scene)
+  assert.equal(locks.length, 40)
+  for (const lock of locks) {
+    // 深浅是从模型的表面上量的，量到盖在上面的另一绺，这里就会鼓出一截。弯得最厉害的发梢，相邻三排也只折八个单位。
+    const { name, side, rows } = lock, bend = max(...[-1, 0, 1].flatMap(across => {
+      const line = rows.map(row => spot(row, across))
+      return line.slice(2).map((next, i) => hypot(...next.map((v, k) => v - 2 * line[i + 1][k] + line[i][k])))
+    }))
+    if (!lining(lock)) assert.ok(bend < 8.2, `${side < 0 ? '右' : '左'}${name}中间折了 ${bend}`)
+    for (const { lock: over } of lock.under) assert.ok(!over.under.some(({ lock: other }) => other === lock), `${name}和${over.name}互相压着`)
+  }
+})
 
 test('刚出场时每一点都在原来的地方，站着时每一绺都看得出在漂，垫底的几片不动', () => {
   assert.equal(her.ends.length, 34)
@@ -177,7 +195,8 @@ test('时钟跳过一段，从原来的发型重新开始；退回去一点，�
   her.now().forEach((p, k) => assert.ok(p.distanceTo(her.list[k].rest) < 1e-4))
   let step = 0, last = her.swung()
   play(.5, () => turned(.6), () => { const now = her.swung(); step = max(step, ...now.map((p, k) => p.distanceTo(last[k]))); last = now })
-  assert.ok(step < 5, '跳完以后一张动了 ' + step)
+  // 水波推起来的那一下，一张不到六个单位。从别处甩过来的话有几十。
+  assert.ok(step < 8, '跳完以后一张动了 ' + step)
 })
 
 test('睡着以后头发几乎不动，隔几格画好的两张叠起来没有重影', () => {

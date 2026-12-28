@@ -2,7 +2,7 @@
 // 平时像在水里一样漂着，水波从一边走到另一边，一绺接着一绺。桌面挂件和灯塔画室共用这一份，背后的长发另见 flow.mjs。
 // 弹簧骨还是 three-vrm 那一套，骨头在载入时现加。不晃的时候一点不弯，就是 tresses.mjs 铺好的发型。
 // 单位和 portrait.mjs 一样：x 从鼻梁起，往她的左手边，y 从头顶往下，z 往她正前方，200 个单位是模型里的 1。
-import { Matrix4, Vector3 } from '../spike3d/vendor/three.module.js'
+import { Matrix4, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { VRMSpringBoneJoint, VRMSpringBoneManager } from '../spike3d/vendor/three-vrm-springbone.module.js'
 import { bearing, faceShell, lift, shell, spotsOf } from './crown.mjs'
 import { aim, bind, ease, graft, regrow } from './graft.mjs'
@@ -69,7 +69,7 @@ export function swaying(root, bones, locks) {
   const { Head } = bones, { skeleton } = locks[0].mesh, head = skeleton.bones.indexOf(Head), into = skeleton.boneInverses[head], rest = into.clone().invert()
   const manager = new VRMSpringBoneManager(), spot = new Vector3()
   // 一处离脸有多高，连眼睛睫毛一起算；不算眼睛的另有一份。
-  const above = faceShell(root, true, 72), skin = faceShell(root, false, 72)
+  const above = faceShell(root, true, 72), skin = faceShell(root, false, 72), bald = faceShell(root)
   // 头发铺成的那一层，抹平了用。每一绺挪到哪儿都顺着它的弧度走。
   const crown = shell([...new Set(locks.map(({ mesh }) => mesh))].flatMap(spotsOf), { beyond: 72, soft: 6 })
 
@@ -88,11 +88,19 @@ export function swaying(root, bones, locks) {
         return least
       },
       // 贴着皮肤那一面上的几点：from 到 to 这一节的中间和末尾，两边和正中各一点。part 是在这一节的几成处，high 是不晃时离脸多远。
-      // 本来就压在睫毛底下的，只管别陷进皮肤。
+      // 本来就压在睫毛底下的，只管别陷进皮肤。本来就藏在皮肤里、藏在发际后面的边不用管，不然一荡开就当它陷了进去，整节被顶得老高。
       feelers: (from, to) => [.4, .7, 1].flatMap(part => [-1, 0, 1].map(a => {
         const at = model(leaf(rows[round((from + part * (to - from)) * n)], a, true)), over = above(at) < -.02 ? skin : above
         return { at, part, over, high: over(at) }
-      })).filter(({ high }) => high < .3),
+      })).filter(({ at, high }) => high < .3 && (high > 0 || high > -.04 && bald(at) < Infinity)),
+      // 拨到耳后时，正中的这一处挪开多少。左边和刘海不用拨。
+      carried(s) {
+        const bend = mesh.geometry.morphAttributes.position?.find(({ name }) => name === SWEPT), sum = new Vector3()
+        if (!bend) return null
+        let total = 0
+        for (let i = first; i < first + count; i++) if (abs(lockAt.getY(i) - s) < .6 / n) { sum.add(spot.fromBufferAttribute(bend, i)); total++ }
+        return sum.divideScalar(total)
+      },
     }
   }
   // 呆毛整块就是一条：每个顶点在从根到梢的哪里现算，正中取附近那些点的平均。
@@ -100,7 +108,7 @@ export function swaying(root, bones, locks) {
     const { position: p } = mesh.geometry.attributes, spots = Array.from({ length: p.count }, (_, i) => [200 * p.getX(i), 701 - 200 * p.getY(i), 200 * p.getZ(i)])
     const down = spots.map(([x, y]) => max(0, min(1, ((atan2(AHOGE.x - x, y - AHOGE.y) + 2 * PI) % (2 * PI) - AHOGE.from) / (AHOGE.to - AHOGE.from))))
     return {
-      mesh, down, name: '呆毛', parent: bones.Ahoge, kind: KINDS.呆毛, closest: () => Infinity, feelers: () => [],
+      mesh, down, name: '呆毛', parent: bones.Ahoge, kind: KINDS.呆毛, closest: () => Infinity, feelers: () => [], carried: () => null,
       middle(s) {
         const sum = [0, 0, 0]
         let total = 0
@@ -148,10 +156,12 @@ export function swaying(root, bones, locks) {
         // 往里最多还能贴近脸多少。已经挨着脸的只能往外、往两边走。
         high, bare, room: max(.01, strand.closest(knees[k + 1]) - bare), long: tail.distanceTo(points[k]), down: tail.clone().sub(points[k]).normalize(), feelers: strand.feelers(knees[k], knees[k + 1]), unbend: skeleton.boneInverses[first + k],
         was: new Vector3(), speed: new Vector3(), tug: new Vector3(),
+        // 这一节的根在哪，接在上一节的哪里。拨到耳后时，根和末端各挪开多少。turn 是没挪以前一共转了多少，placed 是挪过去以后的。
+        root: points[k], foot: bone.position.clone(), carried: strand.carried(knees[k]), slid: strand.carried(knees[k + 1]), turn: new Quaternion(), placed: new Quaternion(),
       }
     })
     const top = points[0]
-    chains.push({ ...strand, base: hung, first, knees, joints, host, stem: host?.joints[hung - host.first], free: 1, own: 2.4 * n, sway: kind.drift / 200 / lever, at: [200 * top.x, 0, 200 * top.z] })
+    chains.push({ ...strand, base: hung, first, knees, joints, host, stem: host?.joints[hung - host.first], free: 1, tucked: 0, own: 2.4 * n, sway: kind.drift / 200 / lever, at: [200 * top.x, 0, 200 * top.z] })
     if (lock) of.set(lock.number, chains.at(-1))
   }
   // 每一节和附近的几节各带多少，连自己在内加起来是一。
@@ -172,12 +182,12 @@ export function swaying(root, bones, locks) {
     const [a, b] = [-.6, .6].map(across => model(leaf(rows[i], across))), wide = a.distanceTo(b)
     return wide > .01 ? { way: new Vector3().subVectors(b, a).divideScalar(wide), slope: (crown(b) - crown(a)) / wide } : { way: new Vector3(), slope: 0 }
   }
-  // 谁贴着谁：low 压在 high 底下，gap 是不晃时隔着多远，roof 是压在上面的那一绺。
+  // 谁贴着谁：low 压在 high 底下，gap 是不晃时隔着多远，roof 是压在上面的那一绺。两边都在发根上、几乎不动的不算。
   const piles = locks.flatMap(lock => lock.under.map(({ lock: over, row, by, gap }) => ({
     roof: of.get(over.number),
     low: rising(of.get(lock.number), row / (lock.rows.length - 1)), high: rising(of.get(over.number), by / (over.rows.length - 1)),
     own: leaning(lock, round(row)), above: leaning(over, round(by)), gap: gap / 200,
-  }))).filter(({ low, high }) => low.length + high.length)
+  }))).filter(({ low, high }) => hypot(...[...low, ...high].map(({ w }) => w)) > .3)
   for (const mesh of new Set(locks.map(({ mesh }) => mesh))) {
     const { lockAt } = mesh.geometry.attributes
     bind(mesh, i => of.has(lockAt.getX(i)) ? along(of.get(lockAt.getX(i)), lockAt.getY(i)) : null)
@@ -193,6 +203,7 @@ export function swaying(root, bones, locks) {
   const arms = [['L', 1], ['R', -1]].map(([which, side]) => ({ side, shoulder: bones['UpperArm' + which], elbow: bones['Forearm' + which], at: new Vector3(), along: new Vector3(), raised: 0 }))
   const force = new Vector3(), tilt = new Vector3(), aside = new Vector3(), ahead = new Vector3(), upward = new Vector3(), wind = new Vector3()
   const back = new Matrix4(), toModel = new Matrix4(), toWorld = new Matrix4()
+  const shift = new Vector3(), tip = new Vector3(), about = new Quaternion(), spin = new Quaternion()
   let scale = 1, last = STEP, frame = STEP, adrift = 1
   // 头现在朝哪边、多大。屋里的她到摆第一个姿势时才缩小，所以每次现量。
   function look(asleep) {
@@ -266,7 +277,10 @@ export function swaying(root, bones, locks) {
     for (const chain of chains) {
       const { side = 0, mesh } = chain.lock ?? {}
       let swept = 0
-      mesh?.geometry.morphAttributes.position?.forEach(({ name }, k) => { if (name.startsWith(SWEPT)) swept += mesh.morphTargetInfluences[k] })
+      mesh?.geometry.morphAttributes.position?.forEach(({ name }, k) => {
+        if (name.startsWith(SWEPT)) swept += mesh.morphTargetInfluences[k]
+        if (name === SWEPT) chain.tucked = mesh.morphTargetInfluences[k]
+      })
       const free = max(0, 1 - TUCK * swept - (side && HOLD * held)) * (1 - chain.calm)
       chain.free += (free - chain.free) * (1 - exp(-(free < chain.free ? GRIP : EASE) * dt))
       for (const a of chain.joints) a.free = chain.free
@@ -318,16 +332,45 @@ export function swaying(root, bones, locks) {
     // 让皮肤顶出来的，压在它上面的也要跟着让，再摆一遍。
     settle()
     for (const { joints } of chains) for (const a of joints) touch(a)
+    for (const chain of chains) if (chain.tucked) hinge(chain)
+  }
+  // 拨到耳后的头发绕着头挪到了后面。在脸旁边荡开多少，到了那里还荡开多少，方向跟着绕过去，每一节绕着挪过去以后的根转。
+  // 不然弯一点点就甩出去一大截，往两边荡变成往外翘，从挨着的那一绺里穿出来。
+  function hinge({ joints, stem, tucked }) {
+    joints.forEach(({ joint: { bone, _initialLocalRotation: rest }, foot, root, home, go, carried, slid, turn, placed }, k) => {
+      const above = k ? joints[k - 1] : stem, from = shift.copy(carried).multiplyScalar(tucked), end = tip.copy(home).addScaledVector(slid, tucked)
+      turn.copy(rest).invert().multiply(bone.quaternion)
+      if (above) turn.premultiply(above.turn)
+      about.setFromAxisAngle(spot.set(0, 1, 0), bearing(end) - bearing(home))
+      placed.copy(about).multiply(turn).multiply(spin.copy(about).invert())
+      // 末端要去的地方，和照现在这样转会朝哪边。
+      const now = spot.copy(end).sub(root).sub(from).applyQuaternion(placed).normalize()
+      end.add(force.subVectors(go, home).applyQuaternion(about)).sub(force.copy(from).applyQuaternion(rest).add(foot).applyMatrix4(bone.parent.matrixWorld).applyMatrix4(toModel)).normalize()
+      placed.premultiply(spin.setFromUnitVectors(now, end))
+      bone.quaternion.copy(placed)
+      bone.quaternion.premultiply(above ? spin.copy(above.placed).invert() : rest)
+      bone.position.copy(from).applyQuaternion(rest).add(foot).sub(from.applyQuaternion(bone.quaternion))
+      seat(bone)
+    })
+  }
+  function seat(bone) {
+    bone.updateMatrix()
+    bone.matrixWorld.multiplyMatrices(bone.parent.matrixWorld, bone.matrix)
   }
   // 谁压着谁不能乱。底下的荡过头了，两边各让一半，底下的贴着皮肤让不动，就由上面的让。
   function settle() {
-    for (let again = 0; again < 3; again++) for (const { low, high, slack, total } of piles) {
-      let over = -slack
-      for (const { a, w } of low) over += w * a.rise
-      for (const { a, w } of high) over -= w * a.rise
-      if (over <= 0 || !total) continue
-      for (const { a, w } of low) a.rise = max(a.least, a.rise - over * a.free * w / total)
-      for (const { a, w } of high) a.rise += over * a.free * w / total
+    // 让了这一对，旁边的又挤上了，来回让几遍。八遍以后剩下的只有一两个单位，再多也看不出来。
+    for (let again = 0, most = 1; again < 8 && most > .002; again++) {
+      most = 0
+      for (const { low, high, slack, total } of piles) {
+        let over = -slack
+        for (const { a, w } of low) over += w * a.rise
+        for (const { a, w } of high) over -= w * a.rise
+        if (over <= 0 || !total) continue
+        most = max(most, over)
+        for (const { a, w } of low) a.rise = max(a.least, a.rise - over * a.free * w / total)
+        for (const { a, w } of high) a.rise += over * a.free * w / total
+      }
     }
     for (const a of all) {
       lift(a.go, a.rise - a.now)
@@ -353,6 +396,13 @@ export function swaying(root, bones, locks) {
     const short = long - force.copy(bone.position).applyMatrix4(bone.parent.matrixWorld).applyMatrix4(toModel).distanceTo(go)
     return spot.copy(go).addScaledVector(down, max(0, short)).applyMatrix4(toWorld)
   }
+  // 弹簧照没拨开时的地方算，算之前把挪开的根放回去。
+  function loosen() {
+    for (const { joints, tucked } of chains) if (tucked) for (const { joint: { bone }, foot } of joints) {
+      bone.position.copy(foot)
+      seat(bone)
+    }
+  }
   let clock
   const follow = (t, asleep, held = 0) => {
     const dt = t - clock
@@ -363,10 +413,13 @@ export function swaying(root, bones, locks) {
       feel(0)
       // 睡着时会先画好后面几格，醒来时钟退回去一点，头发停在原处等它。
       // 刚出场，或者时钟跳了一段，就从原来的发型重新开始，不从别处甩过来。
-      if (!(dt < 0 && dt > -.6)) manager.reset()
+      if (dt < 0 && dt > -.6) return
+      loosen()
+      manager.reset()
       return
     }
     feel(dt)
+    loosen()
     const steps = max(1, round(dt / STEP))
     for (let i = 1; i <= steps; i++) advance(t - dt + i * dt / steps, dt / steps)
     limit(held, dt)

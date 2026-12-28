@@ -51,8 +51,9 @@ export function shell(spots, { beyond = 0, soft = 0 } = {}) {
   return v => {
     const l = reach(v), [a, d] = cell(v, l), i = floor(a - .5), j = floor(d - .5), u = a - .5 - i, w = d - .5 - j
     let sum = 0, total = 0
-    for (const [m, n, part] of [[0, 0, (1 - u) * (1 - w)], [1, 0, u * (1 - w)], [0, 1, (1 - u) * w], [1, 1, u * w]]) {
-      const there = at(i + m, j + n)
+    // 四周的四格，挨得近的算得重。每一帧要问上千回，不建新数组。
+    for (let k = 0; k < 4; k++) {
+      const there = at(i + k % 2, j + (k >> 1)), part = (k % 2 ? u : 1 - u) * (k > 1 ? w : 1 - w)
       if (there) { sum += part * there; total += part }
     }
     return total > .3 ? l - sum / total : Infinity

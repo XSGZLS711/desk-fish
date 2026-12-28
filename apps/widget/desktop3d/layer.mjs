@@ -75,14 +75,16 @@ export function layer(locks, above, under) {
     })
   }
   // 记下最后谁贴着谁，两排并作一处：底下那一绺的第几排，上面那一绺的第几排，隔着多远。晃起来照着保持先后，见 dangle.mjs。
+  // 发根那里有几处本来就绞着，先后是反的，不记：同一对两头都记，晃起来左右为难，怎么摆也摆不平。
   const touch = new Map()
   for (const { up, low } of stacks) {
-    const gap = up.far - dropped(up) - low.far + dropped(low), [over, own] = gap < 0 ? [low, up] : [up, low], key = [own.n, floor(own.row / 2), over.n].join()
-    const one = touch.get(key) ?? { n: own.n, row: 0, over: over.n, by: 0, gap: Infinity, count: 0 }
-    one.row += own.row
-    one.by += over.row
+    const gap = up.far - dropped(up) - low.far + dropped(low), key = [low.n, floor(low.row / 2), up.n].join()
+    if (gap < 0) continue
+    const one = touch.get(key) ?? { n: low.n, row: 0, over: up.n, by: 0, gap: Infinity, count: 0 }
+    one.row += low.row
+    one.by += up.row
     one.count++
-    one.gap = min(one.gap, abs(gap))
+    one.gap = min(one.gap, gap)
     touch.set(key, one)
   }
   for (const lock of locks) lock.under = []

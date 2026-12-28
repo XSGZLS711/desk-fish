@@ -36,7 +36,9 @@ async function enter(start=layout.start) {
     for(const {skeleton} of front)skeleton.update()
     return some.map(({mesh,i})=>mesh.getVertexPosition(i,V()).applyMatrix4(mesh.matrixWorld).applyMatrix4(back))
   }
-  const skin=faceShell(actor.root,false),over=p=>200*skin(p),ends=[...moving].filter(Boolean).map(name=>spots.find(({lock,along,across})=>lock===name&&along===1&&!across))
+  // 皮肤到发际为止，外面没有皮肤可戳。贴着发际的那一圈要照脑袋圆过去的样子量，不能当成和额头一样高。
+  const edge=faceShell(actor.root,false),skin=faceShell(actor.root,false,2),over=p=>edge(p)===Infinity?Infinity:200*skin(p)
+  const ends=[...moving].filter(Boolean).map(name=>spots.find(({lock,along,across})=>lock===name&&along===1&&!across))
   return {actor,face,spots,ends,now,over}
 }
 const lap=[{x:-.9,z:.6},{x:.65,z:.5},{x:.4,z:-.75},{x:-.9,z:-.6}]
@@ -66,7 +68,7 @@ for(const [name,{start,seconds,input}] of Object.entries(scenes))test(name+'时�
   console.log(name,'刘海的梢最多挪',most.toFixed(0),'动得最少的一绺',min(...far).toFixed(0),'一帧里快慢最多变',kick.toFixed(1),'进皮肤',deep.toFixed(1))
   assert.ok(min(...far)>15&&most<115,`梢头挪了 ${min(...far)} 到 ${most}`)
   assert.ok(kick<28,'忽然弹开 '+kick)
-  assert.ok(deep<9,'戳进皮肤 '+deep)
+  assert.ok(deep<3,'戳进皮肤 '+deep)
 })
 
 test('落在脸上的影子跟着刘海挪',async()=>{
