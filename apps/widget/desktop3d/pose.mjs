@@ -122,17 +122,17 @@ function gatherSleeve(mesh, rest) {
   }
 }
 
-// 那绺鬓发的尖原来压在右脸颊上，脸在它底下留着一道没合上的缝，头发一让开就露出来。
+// 鬓发的尖原来压在脸颊上，脸在它底下留着一道没合上的缝，左右各一道，头发一让开、一荡起来就露出来。
 // 从缝的最深处往外走，把两边的点一对一对连上。
-function mendCheek(mesh) {
+function mendCheek(mesh, side) {
   const { index, attributes: { position } } = mesh.geometry, patch = [], at = i => point().fromBufferAttribute(position, i)
-  const after = border(mesh.geometry, i => position.getX(i) < -.5 && Math.abs(position.getY(i) - .65) < .15)
+  const after = border(mesh.geometry, i => side * position.getX(i) > .5 && Math.abs(position.getY(i) - .65) < .15)
   const before = new Map([...after].map(([a, b]) => [b, a]))
-  const deep = point(-.541, .569, 1.138), far = i => at(i).distanceTo(deep)
+  const deep = point(side * .541, .569, 1.138), far = i => at(i).distanceTo(deep)
   const end = [...after.keys()].reduce((a, b) => far(a) < far(b) ? a : b)
   let a = before.get(end), b = after.get(end)
   patch.push(a, b, end)
-  while (Math.max(at(a).x, at(b).x) > -.72) {
+  while (Math.min(side * at(a).x, side * at(b).x) < .72) {
     const c = before.get(a), d = after.get(b)
     if (at(c).distanceTo(at(b)) < at(d).distanceTo(at(a))) { patch.push(c, b, a); a = c } else { patch.push(a, d, b); b = d }
   }
@@ -178,7 +178,7 @@ export function seated(gltf, models) {
   const sleeve = gatherSleeve(root.getObjectByName('21__右泡袖'), rest)
   const rightLock = root.getObjectByName('07__右鬓角')
   const skin = root.getObjectByName('09__脸和颈部')
-  mendCheek(skin)
+  for (const side of [1, -1]) mendCheek(skin, side)
   lengthen(skin, bones)
   const nest = bedding(root)
   const desk = study(root)
