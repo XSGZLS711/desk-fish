@@ -73,6 +73,8 @@ function eyeball(line) {
   geometry.morphTargetsRelative = true
   return geometry
 }
+// 眼皮带子靠眼尾的一头翘在皮肤外面三毫米，躺下时鬓角贴着脸，它就从头发里戳出来。往皮肤上压下去，压在睫毛的尖底下。
+const pressed = ([x, y, z]) => { const k = step(148, 163, abs(x)); return [x - Math.sign(x) * 10 * k, y, z - 7 * k] }
 // 太阳穴那一小块皮肤往里让，不从睫毛的尖旁边冒出来。
 const temple = ([x, y, z]) => {
   const u = abs(x), k = step(146, 158, u) * (1 - step(172, 182, u)) * step(498, 520, y) * (1 - step(562, 580, y)) * step(140, 160, z)
@@ -203,9 +205,9 @@ export function reshape(root) {
     // 带子最外面一排折到眼珠和皮肤后面去，像缝了个边，从旁边看才不会从带子底下望穿到头发。
     const { points } = bands.flat().find(band => band.name === name), hem = name.startsWith('上') ? 0 : 1820
     shift(geometry, (p, i) => {
-      if (i < hem || i >= hem + 91) return tucked(name, i)(p)
+      if (i < hem || i >= hem + 91) return pressed(tucked(name, i)(p))
       const [x, y, z] = points[910 + i - hem]
-      return [x, y, z - 7]
+      return pressed([x, y, z - 7])
     })
   }
   for (const mesh of eyes) { dress(mesh, eyeball(middle[mesh.name.includes('左') ? 0 : 1])) }
@@ -291,9 +293,14 @@ const curl = [
   gl_Position.z = nearer.z / nearer.w * gl_Position.w;`],
 ]
 
+// 眼珠伸到眼尾外面的那一截，快闭上眼时缩回眼皮底下，不然睫毛一落下来，它就露在睫毛上面。
+const hide = ['#include <morphtarget_vertex>', `#include <morphtarget_vertex>
+  transformed -= vec3(sign(position.x) * .07, 0., .06) * smoothstep(.70, .77, abs(position.x)) * smoothstep(.55, 1., morphTargetInfluences[0]);`]
+
 /** 把 portrait.mjs 里的颜料换成上面这些，三样各接在自己的材质上。bend 改的是形状，睫毛另有自己的弯法。 */
 export const paintEye = text => swap(text, 'vec3 eye() {', eye.trim() + '\n  vec3 former() {')
 export const paintLash = text => swap(text, ...lash)
 export const paintSkin = text => paints.reduce((text, change) => swap(text, ...change), text)
 export const bend = shader => { shader.vertexShader = arch(shader.vertexShader) }
+export const bendEye = shader => { shader.vertexShader = swap(arch(shader.vertexShader), ...hide) }
 export const bendLash = shader => { shader.vertexShader = curl.reduce((text, change) => swap(text, ...change), arch(shader.vertexShader)) }

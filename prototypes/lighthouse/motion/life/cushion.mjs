@@ -328,7 +328,7 @@ export function settle(rig,layout){
  rig.root.traverse(mesh=>{
    if(!mesh.isSkinnedMesh)return
    const name=mesh.name
-   const type=name.startsWith('21__')?4:/^((02|05|06|24)__|围裙_)/.test(name)?2:/^(10|12|20|32)__/.test(name)?3:/^(30|31|35|38)__/.test(name)?4:/^(03|07|16|17|42|43)__/.test(name)?5:/^23__/.test(name)?6:/^(25|33|34)__/.test(name)?7:0
+   const type=name.startsWith('21__')?4:/^((02|05|06|24)__|围裙_)/.test(name)?2:/^(10|12|20|32)__/.test(name)?3:/^(30|31|35|38)__/.test(name)?4:/^(03|07|13|16|17|18|42|43)__/.test(name)?5:/^23__/.test(name)?6:/^(25|33|34)__/.test(name)?7:0
    const p=mesh.geometry.attributes.position
    // 围裙是 9。缝在它上面的小兜和小鲸鱼跟着同一条弧线，各高一点，高多少折进编号的小数里，两厘米合一。
    const loft=mesh.geometry.attributes.loft

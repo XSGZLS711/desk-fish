@@ -7,7 +7,7 @@ import {
 } from '../spike3d/vendor/three.module.js'
 import { driftMap, fringeMap, sculpt } from './facelight.mjs'
 import { browLine, mouth, plain, swap, withMouth } from './features.mjs'
-import { bend, bendLash, paintEye, paintLash, paintSkin } from './likeness.mjs'
+import { bend, bendEye, bendLash, paintEye, paintLash, paintSkin } from './likeness.mjs'
 import { eyelidClosure } from './motion.mjs'
 import { toSkin } from './paint.mjs'
 
@@ -136,7 +136,7 @@ export function liven(root, bones, lamp, drift = lamp && driftMap()) {
   const painted = text => withMouth(paintSkin(text))
   if (lamp) extend(skin, painted, shader => { bend(shader); sculpt(shader) })
   else extend(skin, text => swap(painted(text), 'outgoingLight = pow((pigment + .055) / 1.055, vec3(2.4));', shaded), bend)
-  extend(iris, paintEye, bend)
+  extend(iris, paintEye, bendEye)
   extend(lash, paintLash, bendLash)
   const patch = browPatch(new ShaderMaterial({
     uniforms: { brows, shown }, vertexShader: browVertex, fragmentShader: browFragment,
