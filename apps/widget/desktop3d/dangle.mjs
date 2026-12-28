@@ -28,8 +28,8 @@ const KINDS = {
   垂肩: { from: .15, quick: [10.5, 8.5, 7.5], calm: .22, swing: .6, bend: .95, drift: 80, hang: .1 },
   呆毛: { from: .1, quick: [18, 15, 13], calm: .15, swing: .35, bend: .5, drift: 30, hang: .03 },
 }
-// 呆毛是一整块弯弯的卷，绕着这个圆心从发根数到发梢，按弧度。
-const AHOGE = { part: '15__', x: 17, y: 109, from: .2, to: 4.79 }
+// 呆毛是一弯月牙（怎么弯过来的见 likeness.mjs），绕着这个圆心从发根数到发梢，按弧度，从圆心正下方算起，往她左手边转。
+export const AHOGE = { part: '15__', x: -86, y: 143, from: .873, to: 4.363 }
 // 头动得再急，甩头发的劲也只到这么大，模型单位每秒每秒。
 const TUG = 22
 // 挨着的几绺互相带着走，离这么远以内的算挨着，单位和发型一样。往两边只带这几成，各走各的。
@@ -108,7 +108,7 @@ export function swaying(root, bones, locks) {
   // 呆毛整块就是一条：每个顶点在从根到梢的哪里现算，正中取附近那些点的平均。
   const curl = mesh => {
     const { position: p } = mesh.geometry.attributes, spots = Array.from({ length: p.count }, (_, i) => [200 * p.getX(i), 701 - 200 * p.getY(i), 200 * p.getZ(i)])
-    const down = spots.map(([x, y]) => max(0, min(1, ((atan2(AHOGE.x - x, y - AHOGE.y) + 2 * PI) % (2 * PI) - AHOGE.from) / (AHOGE.to - AHOGE.from))))
+    const down = spots.map(([x, y]) => max(0, min(1, ((atan2(x - AHOGE.x, y - AHOGE.y) + 2 * PI) % (2 * PI) - AHOGE.from) / (AHOGE.to - AHOGE.from))))
     return {
       mesh, down, name: '呆毛', parent: bones.Ahoge, kind: KINDS.呆毛, closest: () => Infinity, feelers: () => [], carried: () => null,
       middle(s) {

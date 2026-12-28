@@ -194,10 +194,10 @@ export function band(mesh) {
 }
 
 // 蝴蝶结用她胸前那一只的形状，换个颜色，扣在头箍的头上。先把它在胸口上的仰角放平，飘带收短，只在底下露一点。
-const KNOT = { at: [0, .077, .868], lean: .31, size: [.86, 1.12, .86], tail: [-.105, .30, .80] }
+const KNOT = { at: [0, .077, .868], lean: .31, size: [.95, 1.24, .95], tail: [-.105, .30, .80] }
 // 左边那只的正中，朝外转多少，外头那半翘起来多少。
-const PIN = { at: [1.41, 1.55, .385], turn: .52, tilt: .25 }
-const BLUE = [92, 137, 199].map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+const PIN = { at: [1.46, 1.52, .405], turn: .52, tilt: .25 }
+const BLUE = [97, 122, 182].map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
 export function ribbons(root) {
   let bow
   root.traverse(mesh => { if (mesh.isSkinnedMesh && /^23__/.test(mesh.name)) bow = mesh })
@@ -263,7 +263,7 @@ const turned = (axis, angle) => new Quaternion().setFromAxisAngle(axis, angle)
 /** 从脸上的样子读出耳朵该抬起几成，负的是垂下。一惊、一生气就竖起来，难过就耷拉着。face 是 face.mjs 的那几个量。 */
 export function moodOf({ browL = 0, browR = 0, knitL = 0, knitR = 0, lidL = 0, lidR = 0, lift = 0, arc = 0 } = {}) {
   const cross = max(0, knitL + knitR) / 2, raised = max(0, browL + browR) / 2, wide = max(0, -lidL - lidR) / 2, low = max(0, -lift)
-  return tanh(.34 * cross * min(1, low / 8 + .4) + 1.1 * wide + .012 * raised + .10 * arc - .052 * low * (1 - min(1, cross)))
+  return tanh(.90 * cross * min(1, low / 8 + .4) + 2.2 * wide + .012 * raised + .16 * arc - .056 * low * (1 - min(1, cross)))
 }
 
 /**

@@ -480,7 +480,7 @@ export function seated(gltf, models) {
     turn(bones.Ahoge, rotate(.044 * soft + .12 * flick + tuftX * loose, 0,
       -.08 * sway - .22 * (wave?.follow ?? 0) + tuftZ * loose).multiply(head).multiply(base.Ahoge))
     // 耳朵跟着心情抬起、垂下，头一转就落后一点。
-    const mood = .5 * moodOf(p.face) + .034 * soft + .18 * flick
+    const mood = .5 * moodOf(p.face) + .30 * (p.start ?? 0) + .034 * soft + .18 * flick
     wag(t, { L: mood + .07 * look + (p.finL ?? 0) * loose, R: mood - .07 * look + (p.finR ?? 0) * loose })
     rightLock.morphTargetInfluences[0] = Math.max(.88 * (script?.clipR ?? 0) * (1 - arms), smooth((reachR - .12) / .63),
       (p.cheerR ?? 0) * (1 - arms), (p.tuckR ?? 0) * (1 - arms))

@@ -13,12 +13,12 @@ import { thread } from './strands.mjs'
 const hair = /* glsl */ `
   vec3 hair = combedHere();
   shadow = max(shadow, insideOf(cloth, normal.z));
-  vec3 color = tressDye(cloth, diffuseColor.rgb);
+  vec3 color = tressDye(cloth, diffuseColor.rgb, tressAt);
   vec3 lamp = directionalLights[0].direction, middle = normalize(lamp + geometryViewDir), arc = normalize(-vViewPosition - headCenter), way = normalize(strandWay.xyz);
   // 明暗八成看整个头怎么鼓，两成看这一绺自己的，大片才是平的，像上了一层颜色。每一绺都亮暗分明，就像一根根塑料管。
   vec3 whole = normalize(mix(normal, normalize(arc*vec3(1.,.8,1.)), .6*smoothstep(-1.2,.8,cloth.y)));
   float light = mix(.53*tone + .30*smoothstep(-.30,.45,key) + .17*smoothstep(.45,.95,key), smoothstep(-.65,1.15,dot(whole,lamp)), .82);
-  vec3 ink = strandInk(color * mix(vec3(.42,.43,.62), vec3(1.96,1.84,1.84), light) + vec3(.002,.003,.010), hair);
+  vec3 ink = strandInk(color * mix(vec3(.56,.57,.72), vec3(1.90,1.82,1.82), light) + vec3(.002,.003,.010), hair);
   // 越往发带底下越深。
   ink *= 1. - vec3(.40,.40,.28) * smoothstep(1.86,2.70,cloth.y) * (1. - smoothstep(2.77,3.,cloth.y));
   ink *= mix(.86,1.,smoothstep(.04,.60,abs(normal.z)));
@@ -28,10 +28,10 @@ const hair = /* glsl */ `
   vec3 facing = normalize(mix(normal, arc, dome));
   way = normalize(way - dome*dot(way,arc)*arc);
   float lit = mix(1., smoothstep(.35,.95,dot(arc,middle)), dome) * smoothstep(-.05,.60,dot(normalize(mix(normal,arc,.5*dome)),lamp)) * smoothstep(0.,.45,normal.z);
-  float over = 1.35*strandGleam(normalize(way + (.17*tilt - .02)*facing), middle) * (1. - .8*shadow) * mix(.35,1.,dome);
+  float over = 1.15*strandGleam(normalize(way + (.17*tilt - .02)*facing), middle) * (1. - .8*shadow) * mix(.35,1.,dome);
   float below = .35*strandShine(normalize(way + .05*tilt*facing), middle, 8.) * (1. - .7*shadow);
-  // 再亮也是头发自己的蓝紫，发白就像塑料。
-  outgoingLight = ink + lit * (over*(.26*color + vec3(.034,.032,.062)) + below*(.20*color + vec3(.003,.003,.008)));
+  // 再亮也是头发自己的蓝，发白就像塑料。
+  outgoingLight = ink + lit * (over*(.26*color + vec3(.025,.036,.066)) + below*(.20*color + vec3(.002,.004,.008)));
 `
 const fins = 'outgoingLight = paintFin(plumeAt, tone, shadow);'
 

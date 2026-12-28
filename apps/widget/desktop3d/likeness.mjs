@@ -3,9 +3,10 @@
 // 单位和 portrait.mjs 一样：x 从鼻梁起，y 从头顶往下，z 往她正前方，200 个单位是模型里的 1。
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from '../spike3d/vendor/three.module.js'
 import { fillCheek } from './cheek.mjs'
+import { AHOGE } from './dangle.mjs'
 import { swap } from './features.mjs'
 
-const { abs, atan2, exp, floor, hypot, max, min, sin, PI } = Math
+const { abs, atan2, cos, exp, floor, hypot, max, min, sin, PI } = Math
 const step = (a, b, x) => { x = min(1, max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x) }
 const mix = (a, b, t) => a + (b - a) * t
 
@@ -73,6 +74,22 @@ function eyeball(line) {
 const temple = ([x, y, z]) => {
   const u = abs(x), k = step(146, 158, u) * (1 - step(172, 182, u)) * step(498, 520, y) * (1 - step(562, 580, y)) * step(140, 160, z)
   return [x - Math.sign(x) * 9 * k, y, z - 16 * k]
+}
+
+// 呆毛照视频里的，是一弯月牙，从发旋起来往她右手边弯，尖朝下。模型上的往左绕了一大圈，绕着圆心翻个面、收短一截就是。
+const LOOP = { x: 17, y: 109, from: .2, to: 4.79, middle: 93 }
+function crescent({ attributes: { position, normal }, index }) {
+  for (let i = 0; i < position.count; i++) {
+    const x = 200 * position.getX(i) - LOOP.x, y = LOOP.y - 701 + 200 * position.getY(i), was = (atan2(-x, -y) + 2 * PI) % (2 * PI)
+    const now = mix(AHOGE.from, AHOGE.to, (was - LOOP.from) / (LOOP.to - LOOP.from)), far = 100 + .85 * (hypot(x, y) - LOOP.middle)
+    position.setXY(i, (AHOGE.x + far * sin(now)) / 200, (701 - AHOGE.y - far * cos(now)) / 200)
+    // 朝外多少、朝梢多少不变，跟着转到新的方向上。
+    const [a, b] = [normal.getX(i), normal.getY(i)], out = -a * sin(was) - b * cos(was), on = -a * cos(was) + b * sin(was)
+    normal.setXY(i, out * sin(now) + on * cos(now), -out * cos(now) + on * sin(now))
+  }
+  // 翻了面，三角的朝向也要翻。
+  for (let t = 0; t < index.count; t += 3) { const [a, b] = [index.getX(t + 1), index.getX(t + 2)]; index.setX(t + 1, b); index.setX(t + 2, a) }
+  for (const changed of [position, normal, index]) changed.needsUpdate = true
 }
 
 // 模型上的睫毛是几根疙疙瘩瘩的粗条，换成照视频里的轮廓剪的一整片。一行是一道肋：外沿的一点、贴着眼珠那边的一点，再六个数是闭上眼时的，
@@ -175,6 +192,7 @@ export function reshape(root) {
     if (spare.test(mesh.name)) mesh.visible = false
     else if (/^[上下]眼睑/.test(mesh.name)) lids.push(mesh)
     else if (/^3[67]__/.test(mesh.name)) eyes.push(mesh)
+    else if (mesh.name.startsWith(AHOGE.part)) crescent(mesh.geometry)
     else if (/^睫毛根部/.test(mesh.name)) dress(mesh, lashes(mesh.name.includes('左') ? 1 : -1))
   })
   // 眼珠铺到带子正中间。脸上眼眶的洞边是碎的，睁大眼、转过头就从眼皮旁边漏出来，所以带子底下的皮肤也都拉到正中间，垫在眼珠后面。

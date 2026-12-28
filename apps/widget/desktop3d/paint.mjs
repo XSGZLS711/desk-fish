@@ -35,11 +35,12 @@ export const tress = /* glsl */ `
   float insideOf(vec3 at, float front) {
     return .85 * smoothstep(.05,.55,front) * (1. - smoothstep(-.35,.25,at.z)) * smoothstep(-.9,.1,at.y) * (1. - smoothstep(1.6,2.1,at.y));
   }
-  // 覆盖底色里的环状反光，保留发梢从夜蓝到浅蓝的渐变。
-  // 头顶是夜蓝，红和绿要压得低，多一点就发灰。发梢越浅越往紫里带，原画是蓝紫色，不是天蓝。
-  vec3 tressDye(vec3 at, vec3 dye) {
-    vec3 ends = dye * vec3(mix(.78,1.04,smoothstep(.05,.30,dye.g)),.96,1.);
-    return mix(ends, vec3(.035,.041,.146), .98 * smoothstep(.33,1.05,at.y));
+  // 照视频里的大肥鱼上色，网格自带的底色只拿来看这一根褪了多少。头顶到脸边是清亮的蓝，往红里多一点就发紫、发灰。
+  // 长发过了肩膀慢慢褪成天蓝。前面分好绺的，梢上也浅一点。lock 是在第几绺上、走了几成（tresses.mjs）。
+  vec3 tressDye(vec3 at, vec3 dye, vec4 lock) {
+    float faded = max(smoothstep(.045,.22,dye.g), .85 * smoothstep(.55,-1.15,at.y)) * (1. - smoothstep(.1,.8,at.y));
+    vec3 color = mix(vec3(.0355,.0605,.166), vec3(.142,.268,.462), faded);
+    return color * mix(vec3(1.), vec3(1.50,1.45,1.22), step(.5,lock.x) * smoothstep(.45,1.,lock.y));
   }
 `
 

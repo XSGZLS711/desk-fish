@@ -38,7 +38,7 @@ const paints={
     float facing=gl_FrontFacing?1.:0.,rise=1.-smoothstep(-.9,.9,inCleft),inside=mix(1.,insideOf(seamLocal,dot(roomNormal,cross(herLeft,vec3(0.,1.,0.)))),facing);
     float fill=smoothstep(-.35,1.,dot(roomNormal,normalize(normalize(cameraPosition-headCenter)+vec3(0.,.75,0.))));
     float t=clamp((.66*smoothstep(.05,1.7,lit)+.40*fill)*mix(.80,1.065,rise)*(1.-.55*inside),0.,1.3);
-    vec3 dye=tressDye(seamLocal,diffuseColor.rgb);
+    vec3 dye=tressDye(seamLocal,diffuseColor.rgb,tressAt);
     vec3 ink=strandInk(dye*mix(vec3(.24,.24,.38),vec3(1.72,1.58,1.60),t)*mix(vec3(.92,.905,.96),vec3(1.),rise),hair);
     // 发带底下、头顶根上深一点。
     ink*=1.-vec3(.35,.35,.25)*smoothstep(1.86,2.70,seamLocal.y)*(1.-smoothstep(2.77,3.,seamLocal.y));
