@@ -137,6 +137,13 @@ function folded(quilt,{bed}){
     }
   }
 }
+// 床单里面的羽绒垫是一整块平板，中间没有点，压不出坑，她一坐就从床单里顶出来。外面看不见它，压薄了沉到坑底以下。
+function sunk(pad){
+  pad.updateWorldMatrix(true,true)
+  const {position}=pad.geometry.attributes,back=pad.matrixWorld.clone().invert(),p=new T.Vector3()
+  const points=Array.from({length:position.count},(_,i)=>new T.Vector3().fromBufferAttribute(position,i).applyMatrix4(pad.matrixWorld)),low=min(...points.map(p=>p.y))
+  points.forEach((at,i)=>position.setXYZ(i,...p.copy(at).setY(low+(at.y-low)*.15).applyMatrix4(back)))
+}
 // 床单原来两厘米半一格，压出来的坑会有棱角。她坐得到、躺得到的地方每个面分成四个，新点按两头的法线补圆。
 // 靠墙那一条和床尾最多跟着矮几毫米，不用分。reach 是分到离屋子多远、离床头多远为止，屋里的坐标。
 function finer(sheet,reach={x:2.22,z:.54}){
@@ -251,6 +258,7 @@ export function dressBed({parts,layout,register,m}){
   sheet.geometry.setAttribute('color',occlusion)
   sheet.material=sheet.material.clone()
   sheet.material.vertexColors=true
+  sunk(node('Feather'))
   // 搭毯跟着床垫一起凹，两只玩偶跟着颠，先各自合成一块。
   for(const k of ['KnittedThrow','Polaris','Dreamer'])batch(node(k))
   const press=upholstery('bed',[['bed',node('FeatherBed')],['throw',node('KnittedThrow')]])

@@ -95,7 +95,7 @@ function body(t,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,{walked}={})
  position.addScaledVector(V(sin(s.yaw),0,cos(s.yaw)),.015*carry)
  position.y+=.012*carry
  // 书脊在封底接近膝前裙褶时先略作托举，再缓缓靠实。
- position.y+=.128*sin(move*PI)+.0037*pulse(t,7.847,7.947,7.997,8.098)
+ position.y+=.116*sin(move*PI)+.0037*pulse(t,7.847,7.947,7.997,8.098)
  position.addScaledVector(V(sin(s.yaw),0,cos(s.yaw)),.059*sin(PI*move)+.051*pulse(t,6.66,7.005,7.21,7.6))
  position.addScaledVector(V(cos(s.yaw),0,-sin(s.yaw)),.064*sin(PI*move)-.031*pulse(t,6.65,7.022,7.42,7.905))
  const quaternion=ramp.slerp(rotate(.195,s.yaw-PI,.014),turn)
@@ -135,7 +135,7 @@ function expression(a,s){
  a.eyes+=3.96*watch+5*hold*fade*sin(clock*12*PI/13.1+.47)
  a.sweep=.51*move
 }
-// 平板比站着时抬高一掌、放平一些，往怀里收一点，下沿刚好在裙子上方，两臂还弯着。
+// 平板比站着时抬高一掌、放平一些，往怀里收一点，下沿刚好在裙子上方，两臂还弯着。起身时上身往前倾，鬓角垂下来，平板拿远一点。
 // 大半时间盯着屏幕，隔半分钟抬头望一眼海，再朝屋里笑笑。
 const cycle=31.4
 function lounge(t,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,{walked}={}){
@@ -143,7 +143,7 @@ function lounge(t,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,{walked}={
  const watch=pulse(clock,1.35,3.19,6.59,8.41)*fade
  const hold=phase(t,5.13,5.91)
  return Object.assign(s,{reach:0,move:0,flip:0,hold,watch,clock,relax:hold*(.12+.05*watch),
-   roomy:t<1.5,spare:t<1.95||t>=(out?5.78:5.16),free:t>=5.36,ahead:Math.max(watch,pulse(clock,6.49,7.37,8.07,8.88)*fade),desk:{tilt:.4,lift:.161,out:-.045,cup:.5,elbows:{L:.6,R:.4}},
+   roomy:t<1.5,spare:t<1.95||t>=(out?5.78:5.16),free:t>=5.36,ahead:Math.max(watch,pulse(clock,6.49,7.37,8.07,8.88)*fade),desk:{tilt:.4,lift:.190,out:mix(-.045,-.01,out),cup:.5,elbows:{L:.6,R:.4}},
    phase:s.sit<1?'approach':t<5.91?'settle':'view'})
 }
 export const windowVisit={landings:route.map(step=>step[0]),enter,stay,leave:release(stay,0).duration,release,body,expression,arms:readArms}

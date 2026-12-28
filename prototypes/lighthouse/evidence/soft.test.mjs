@@ -187,30 +187,38 @@ test('一屁股坐下去先压到底，再弹起来两厘米以上，颠两下�
  console.log('刚坐下就叫起来，相邻两格快慢最多差 m/s',jolt.toFixed(2))
  assert.ok(jolt<.32)
 })
-test('坐画凳时裙子摊在圆垫上，不陷进垫子里；起身时也一样',async()=>{
+test('坐画凳时裙子摊在圆垫上，从垫边搭下去，不陷进垫子里，也不悬着；起身时也一样',async()=>{
  const {createMotion}=await import('../motion/index.mjs'),{floorY,planWalk}=await import('../navigation.mjs')
  const model=await glb('docs/blender/tripo/standing/jiujiu-h35.glb'),actor=createMotion({model,scene:new T.Scene(),layout:{...layout,start:layout.spots.desk},floorY,planWalk,painting:false})
  const [pad]=await cushioned.desk(),press=plump('desk',[pad]),face=meshed(part(pad,'desk_Cushion'),'圆垫'),skirts=[],gesture={name:'desk',at:0,until:7},spot=new T.Vector3(),ray=new T.Ray(),hit=new T.Vector3(),{stool}=layout
- actor.root.traverse(o=>{if(o.isSkinnedMesh&&/^(02|05|06|24)__/.test(o.name))skirts.push(o)})
- let i=0,worst=0,when=0,touched=0
+ actor.root.traverse(o=>{if(o.isSkinnedMesh&&/^(02|05|06|24)__/.test(o.name))skirts.push(meshed(o,o.name))})
+ // 从这一点竖直往上或者往下，碰到的每一层多高。
+ const layers=(s,x,y,z,way)=>{
+  const all=[],seek=n=>{if(!ray.intersectsBox(n.b))return;if(!n.ts){seek(n.l);seek(n.r);return}for(const f of n.ts)if(ray.intersectTriangle(f.a,f.b0,f.c,false,hit))all.push(hit.y)}
+  ray.origin.set(x,y,z);ray.direction.set(0,way,0);seek(s.root)
+  return all
+ }
+ const top=(x,z)=>Math.max(-1,...layers(face,x,.4,z,-1)),resting=[]
+ let i=0,worst=0,when=0
  for(const t of [3.1,3.3,3.5,3.8,5,11.2,11.6,12]){
   let pose
   for(;i<=t*60;i++)pose=actor.update({time:i/60,things:{tablet:'desk',phone:'pocket'},target:layout.spots.desk,gesture})
   press(pose);actor.root.updateMatrixWorld(true);face.refresh()
-  for(const o of skirts)for(let k=0;k<o.geometry.attributes.position.count;k+=3){
+  for(const {mesh:o} of skirts)for(let k=0;k<o.geometry.attributes.position.count;k+=3){
    o.getVertexPosition(k,spot).applyMatrix4(o.matrixWorld)
    if(Math.hypot(spot.x-stool.x,spot.z-stool.z)>round.r-.012||spot.y>.27)continue
    // 从上往下看，圆垫比布高出多少。
-   ray.origin.copy(spot).setY(.4);ray.direction.set(0,-1,0)
-   let top=-1
-   const seek=n=>{if(!ray.intersectsBox(n.b))return;if(!n.ts){seek(n.l);seek(n.r);return}for(const f of n.ts)if(ray.intersectTriangle(f.a,f.b0,f.c,false,hit))top=Math.max(top,hit.y)}
-   seek(face.root)
-   touched+=Math.abs(top-spot.y)<.01
-   if(top-spot.y>worst)[worst,when]=[top-spot.y,t]
+   const high=top(spot.x,spot.z)-spot.y
+   if(high>worst)[worst,when]=[high,t]
   }
+  // 坐稳以后，绕着垫边走一圈，每十五度算一个方向，里头隔三度量一次。褶子有高有低，最低那一处离垫面不到一厘米才算搭在上面。
+  if(t<3.5||t>6)continue
+  for(const s of skirts)s.refresh()
+  const gap=a=>{const x=stool.x+.155*Math.sin(a),z=stool.z+.155*Math.cos(a),y=top(x,z);return Math.min(...skirts.flatMap(s=>layers(s,x,y,z,1)))-y}
+  resting.push(Array.from({length:24},(_,k)=>Math.min(...[0,1,2,3,4].map(n=>gap((5*k+n)*Math.PI/60)))).filter(d=>d<.01).length)
  }
- console.log('裙子陷进圆垫最多 mm',(1000*worst).toFixed(1),'在第',when,'秒，挨着垫面的点',touched)
- assert.ok(touched>500,'裙子没有挨着垫子')
+ console.log('裙子陷进圆垫最多 mm',(1000*worst).toFixed(1),'在第',when,'秒，坐稳后一圈二十四个方向里挨着垫边的',resting.join('、'))
+ assert.ok(Math.min(...resting)>5,'裙子悬在垫边上')
  assert.ok(worst<.004)
 })
 test('垫子只重算她压着的一圈，形状和法线同整块重算逐位相同',async()=>{

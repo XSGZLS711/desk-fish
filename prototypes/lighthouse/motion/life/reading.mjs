@@ -136,11 +136,8 @@ function right(rig,s){
  p.addScaledVector(V(Math.cos(s.yaw),0,-Math.sin(s.yaw)),-.002*sin(PI*take))
  carry(rig,s,'R',p,q.slerp(palm,take),phase(t,1.97,2.75),.83*load+.46*pulse(t,3.42,3.78,3.92,4.26),-.019-.010*ease-.019*pulse(t,6.428,6.88,7.10,7.26))
 }
-function cuff(rig,s){
+function lay(rig,s){
  for(const side of ['L','R'])rig.hands[side].toward('lap',phase(s.at,1.97,2.75))
- // 上臂抬起时保留荷叶边包住上臂，原握笔缩袖幅度仅在窗座减小。
- const sleeve=rig.root.getObjectByName('21__右泡袖')
- sleeve.morphTargetInfluences[0]*=1-.816*phase(s.at,2,2.74)
 }
 // 只撑着软垫挪进去坐稳，不去拿书。
 export function propArms(rig,s){
@@ -148,12 +145,12 @@ export function propArms(rig,s){
    const {p,q}=ground(side,s)
    carry(rig,s,side,at(s,p),q,phase(s.at,1.97,2.75),side==='R'?.46*pulse(s.at,3.42,3.78,3.92,4.26):0,side==='L'?-.029:-.019)
  }
- cuff(rig,s)
+ lay(rig,s)
 }
 export function readArms(rig,s){
  left(rig,s)
  right(rig,s)
- cuff(rig,s)
+ lay(rig,s)
  // 左手先兜着书底搬过来，手往书脊外退的同时手指跟着摊平，一直贴着封底。右手指腹搭在书页上，翻页时食指挑着纸边，其余三指收进掌心。
  rig.hands.L.toward('scoop',phase(s.at,5.26,6.45)).toward('cradle',.7*phase(s.at,7.5,7.7)+.3*phase(s.at,7.8,8.2))
  rig.hands.R.toward('page',phase(s.at,7.231,7.508)).toward('leaf',s.flip)

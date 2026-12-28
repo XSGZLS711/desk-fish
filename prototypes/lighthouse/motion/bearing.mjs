@@ -16,7 +16,7 @@ const parts=[
   {a:'ShinR',b:'FootR',under:[.050,.038],round:.05},
   {a:'HandL',b:'HandL',under:.016,round:.05},
   {a:'HandR',b:'HandR',under:.016,round:.05},
-  // 脚跟比小腿往后凸一截，见 portrait/shoes.mjs 的袜脚。
+  // 脚跟比小腿往后凸一截，见 portrait/foot.mjs。
   {a:'FootL',b:'FootL',middle:[.367,-3.245,.262],under:.037,round:.045},
   {a:'FootR',b:'FootR',middle:[-.367,-3.245,.262],under:.037,round:.045},
   // 头隔着枕头压在床垫上，半径连压扁的枕头一起算。middle 是头心，模型站直时的坐标。

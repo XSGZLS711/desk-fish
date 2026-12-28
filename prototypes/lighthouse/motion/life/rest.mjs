@@ -95,21 +95,30 @@ export function restCycle(layout,actions){
    const {stay,gather}=r,enter=whole(r),comb=gather?gather.at+SLIP:Infinity
    const limit=s.hold?Infinity:enter+stay
    const end=Math.min(cut,limit)
-   // 头发拢起来了、被子还没拉到胸口就叫她：照躺下的动作倒着坐起来，两手从脖子后面收回来，拢头发那一段跳过去。
+   // 头发拢起来了、被子还没拉到胸口就叫她：照躺下的动作倒着坐起来。坐直了先停一下，等两手从头发上、从床上回到被头。拢头发那一段跳过去。
    const undo=t>=end&&end>comb&&end<enter+gather.undo
    const exiting=t>=end&&end>=enter&&!undo?r.release?.(end-enter,t-end,{seed:at,limit:limit-enter,tablet:s.tablet}):null
    const leave=exiting?.duration??r.leave??.83
-   let tick=Math.min(enter,t),rest=Math.max(0,t-enter),fade=1
+   // 没躺稳就叫她的，转身以前先停下把拉过来的被子推回去，sooner 是推了几秒，joined 是接到起床的动作上几成。过了 wait 秒头和身子才往外转，那时两手已经让开了。
+   let tick=Math.min(enter,t),rest=Math.max(0,t-enter),fade=1,ready=0,wait=0,sooner,joined
    if(t>=end){
      const dt=t-end
      if(undo){
        const from=Math.min(end,enter),brake=Math.min(.22,enter-from),back=brake?Math.max(0,dt-brake)-Math.min(dt,brake)*(1-Math.min(1,dt/brake)):dt
-       const combed=comb+gather.long
-       tick=from<combed?comb-Math.max(0,back):from-back-(from-back<combed?gather.long:0)
+       const combed=comb+gather.long,rise=from<combed?0:brake+from-combed,upright=from<combed?dt:back-(from-combed),push=r.push(comb-SLIP)
+       ready=Math.min(1,Math.max(0,upright/gather.ready))
+       const after=soft(upright-gather.ready-CALM)
+       sooner=Math.min(after,push);joined=phase(after,0,r.join)
+       wait=rise+gather.ready+CALM+.3*push
+       tick=upright<0?from-back:comb-(after-sooner)
        rest=Math.max(0,end-enter)*(1-phase(dt,0,.49))
      }else if(end<enter){
-       const brake=Math.min(.22,enter-end)
-       tick=end+Math.min(dt,brake)*(1-Math.min(1,dt/brake))-Math.max(0,dt-brake)
+       // 先收住，再倒着走。被子已经拉过来的，在收住的那一刻停 push 秒，被子照旧倒着推回去。
+       const brake=Math.min(.22,enter-end),push=r.push?.(acted(end))??0,back=q=>Math.min(q,brake)*(1-Math.min(1,q/brake))-Math.max(0,q-brake)
+       const turned=back(dt-Math.min(push,Math.max(0,dt-brake/2)))
+       tick=end+turned
+       sooner=turned-back(dt);joined=phase(dt-brake,0,r.join??1)
+       if(push)wait=brake+.3*push
        rest=0
      }else{
        rest=end-enter+Math.min(dt,leave*.66)
@@ -127,12 +136,12 @@ export function restCycle(layout,actions){
    const nap=s.tablet?t-(s.nap??Infinity):0,doze=phase(nap,...nod)
    const bare=T.MathUtils.clamp((tick-DOFF)/SLIP,0,1),moment=tick+rest,walked=tick
    tick=acted(tick)
-   const pose=r.body(Math.max(tick,0),rest,fade,layout,s.variant,exiting,undo?1-phase(tick,5.3,6.1):t>=end?phase(t-end,0,.49):0,+s.tablet,doze,bare,
-    {seed:at,limit:limit-enter,dozed:nap-nod[1],woken:t>=end?end-enter:Infinity,left:Math.max(0,t-end),cut:undo?end-SLIP:undefined,walked})
+   const pose=r.body(Math.max(tick,0),rest,fade,layout,s.variant,exiting,t>=end?phase(t-end,wait,wait+.49):0,+s.tablet,doze,bare,
+    {seed:at,limit:limit-enter,dozed:nap-nod[1],woken:t>=end?end-enter:Infinity,left:Math.max(0,t-end),cut:t>=end&&(undo||end<enter)?acted(end):undefined,ready,sooner,joined,walked})
    // 存下来的头发照这两个数放。moment 从走过来算起，连脱鞋、躺稳以后一直数下去。
    // rising 是醒神那一刻起过了几秒，还得先翻回仰面时那几秒是负的。没躺稳就叫她的，照身子倒着走到哪换算。
    pose.moment=moment
-   if(t>=end)pose.rising=end>=enter&&!undo?t-end-(leave-(r.leave??0)):r.upright?.(walked)
+   if(t>=end)pose.rising=end>=enter&&!undo?t-end-(leave-(r.leave??0)):r.upright?.(walked,joined)
    pose.routine=r
    pose.enter=tick;pose.restAge=rest;pose.fade=fade
    pose.returning=t>=end;pose.at=Math.max(tick,0)
