@@ -34,7 +34,8 @@ const under=`vec3(.022,.021,.091)*${sky('.68,.73,.89','.92,.95,.99')}`
 const paints={
   hair:[marks.cloth,`${room}
     // 六成多听屋里的光，余下的从镜头这边补，背着光时一绺一绺也看得清。鼓起来的地方亮，缝里深，垂在身后的里层最深。
-    float rise=1.-smoothstep(-.9,.9,inCleft),inside=insideOf(seamLocal,dot(roomNormal,cross(herLeft,vec3(0.,1.,0.))));
+    // 头发的背面只从绺和绺中间的缝里看得见，一律当最里层，也不接擦边的光，不然一走动缝里就透出一粒粒亮点。
+    float facing=gl_FrontFacing?1.:0.,rise=1.-smoothstep(-.9,.9,inCleft),inside=mix(1.,insideOf(seamLocal,dot(roomNormal,cross(herLeft,vec3(0.,1.,0.)))),facing);
     float fill=smoothstep(-.35,1.,dot(roomNormal,normalize(normalize(cameraPosition-headCenter)+vec3(0.,.75,0.))));
     float t=clamp((.66*smoothstep(.05,1.7,lit)+.40*fill)*mix(.80,1.065,rise)*(1.-.55*inside),0.,1.3);
     vec3 dye=tressDye(seamLocal,diffuseColor.rgb);
@@ -51,7 +52,7 @@ const paints={
     // 从背后擦过来的光，弱的地方是紫的，强的地方才是天色。照原样的橙黄会和蓝头发混成灰褐。每一绺的边上都有，要淡，不然像勾了一道亮线。
     // 头顶和刘海照整个头的弧来找边。照网格的朝向找，两片刘海的接缝也算边，她一转身就冒出一条白印。
     float graze=1.-saturate(abs(dot(sleek,geometryViewDir)));
-    float edge=.55*(.66*pow(graze,2.2)*smoothstep(.40,.95,toBay)*(.25+inBay)+.066*luminance(glossEdge)*pow(graze,1.6))*mix(.6,1.,rise)*mix(.3,1.,still)*max(0.,1.+.35*hair.y+.25*hair.z);
+    float edge=.55*(.66*pow(graze,2.2)*smoothstep(.40,.95,toBay)*(.25+inBay)+.066*luminance(glossEdge)*pow(graze,1.6))*mix(.6,1.,rise)*mix(.3,1.,still)*max(0.,1.+.35*hair.y+.25*hair.z)*facing;
     vec3 sun=fromBay/max(fromBay.r,max(fromBay.g,fromBay.b));
     ink=ink*mix(vec3(1.),hue,.12)*dot(dayMix,vec3(1.,.80,.88));
     outgoingLight=ink+edge*mix(vec3(.20,.09,.60),mix(vec3(.95,.66,1.),sun,.35),smoothstep(0.,.35,edge));`],
