@@ -21,7 +21,7 @@ import { open } from './models.mjs'
 
 const { abs, max, min } = Math
 
-// 一张只有脸皮、两只眼睛和左右眼皮的脸。
+// 一张只有脸皮、两只眼睛、睫毛和左右眼皮的脸。
 function head() {
   const root = new Group(), bone = new Bone(), skeleton = new Skeleton([bone])
   bone.name = 'Head'
@@ -41,7 +41,8 @@ function head() {
   }
   const skin = add('09__脸'), iris = add('36__左眼')
   add('37__右眼')
-  return { root, skin, iris, left: add('上眼睑_左', true), right: add('上眼睑_右', true) }
+  add('睫毛根部_·_右', true)
+  return { root, skin, iris, lash: add('睫毛根部_·_左', true), left: add('上眼睑_左', true), right: add('上眼睑_右', true) }
 }
 const compile = mesh => {
   const { uniforms, vertexShader, fragmentShader } = ShaderLib.basic, shader = { uniforms: { ...uniforms }, vertexShader, fragmentShader }
@@ -55,11 +56,11 @@ const reserved = /^(active|asm|cast|class|common|double|enum|extern|external|fil
 test('眉眼和嘴接在原来那张脸的着色程序后面：用到的量都给了，每个只声明一次，括号配得上。原来那份改了就报错提醒', () => {
   // 桌面上不给灯，脸的颜色在这里上好。画室给了灯，脸上多出跟着灯走的影子。
   for (const lamp of [undefined, new Vector3(0, 1, 1)]) {
-    const { root, skin, iris } = head()
+    const { root, skin, iris, lash } = head()
     paintPortrait(root)
-    const keys = [skin, iris].map(({ material }) => material.customProgramCacheKey())
+    const parts = [skin, iris, lash], keys = parts.map(({ material }) => material.customProgramCacheKey())
     liven(root, undefined, lamp)
-    const extra = [compile(skin), compile(iris)].map(({ uniforms, vertexShader, fragmentShader }, i) => {
+    const extra = parts.map(compile).map(({ uniforms, vertexShader, fragmentShader }, i) => {
       const declared = [vertexShader, fragmentShader].flatMap(text => {
         const names = [...text.matchAll(/^\s*uniform (?:float|vec[234]|sampler2D) (\w+);/gm)].map(([, name]) => name).filter(name => !(name in ShaderLib.basic.uniforms))
         assert.equal(new Set(names).size, names.length)
@@ -69,7 +70,7 @@ test('眉眼和嘴接在原来那张脸的着色程序后面：用到的量都�
       })
       for (const name of declared) assert.ok(uniforms[name]?.value !== undefined, name)
       // 程序是按这个名字缓存的，和原来那份重名就会用错。
-      assert.ok(!keys.includes([skin, iris][i].material.customProgramCacheKey()))
+      assert.ok(!keys.includes(parts[i].material.customProgramCacheKey()))
       return declared
     })
     assert.ok(extra[0].includes('lipSize') && extra[1].includes('look'))
@@ -77,7 +78,7 @@ test('眉眼和嘴接在原来那张脸的着色程序后面：用到的量都�
   }
   const other = head()
   liven(other.root)
-  for (const mesh of [other.skin, other.iris]) assert.throws(() => compile(mesh), /接不上/)
+  for (const mesh of [other.skin, other.iris, other.lash]) assert.throws(() => compile(mesh), /接不上/)
 })
 
 test('左右眼皮分开合：眨眼时一起闭，眨一只时另一只不动，瞪大只比平时开一点', () => {

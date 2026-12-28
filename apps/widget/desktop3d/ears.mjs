@@ -148,7 +148,7 @@ const along = (points, x) => {
   const i = min(points.length - 1, max(1, points.findIndex(([at]) => at >= x) < 0 ? points.length - 1 : points.findIndex(([at]) => at >= x))), [a, b] = [points[i - 1], points[i]], t = (x - a[0]) / (b[0] - a[0])
   return a.slice(1).map((v, k) => mix(v, b[k + 1], t))
 }
-const RIM = [[34, 1.074, .592], [57, 1.096, .462], [72, 1.100, .392], [82, 1.140, .345], [92, 1.200, .320]]
+const RIM = [[34, 1.074, .592], [57, 1.096, .462], [72, 1.100, .398], [82, 1.146, .366], [92, 1.206, .345]]
 // 每一片从几度起，长短是原来的几成，头尾各有多宽。
 const PLEATS = [[57.4, .84, 1, .84], [75.4, .70, .84, .60]]
 export function band(mesh) {

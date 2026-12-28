@@ -97,7 +97,8 @@ test('理头发时手先贴到鬓角，再顺着头发往下捋到肩边', () =>
   act('tidy', 3, 6, t => {
     if (t < 1 || t > 2.9) return
     const points = new Float32Array(tips.flatMap(tip => tip.getWorldPosition(v).applyMatrix4(view).toArray()))
-    front(points, hair).forEach((near, i) => assert.ok(near > -Infinity && near < points[3 * i + 2], `第 ${t.toFixed(1)} 秒指尖不在头发上`))
+    // 耳朵就长在鬓角后面，捋过去时指尖有一阵子搭在耳根前面，也算。
+    front(points, [...hair, ...ears]).forEach((near, i) => assert.ok(near > -Infinity && near < points[3 * i + 2], `第 ${t.toFixed(1)} 秒指尖不在头发上`))
     if (t < 1.3) for (const mesh of hair) { const at = project(mesh); for (let i = 0; i < at.length; i += 3) for (let k = 0; k < 9; k += 3) touch = min(touch, Math.hypot(at[i] - points[k], at[i + 1] - points[k + 1], at[i + 2] - points[k + 2])) }
     heights.push(points[4])
   })

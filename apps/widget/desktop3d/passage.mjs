@@ -91,6 +91,8 @@ export function passage(activity, start = motion(0, -Infinity, activity)) {
       'intent', 'parted', 'round', 'laugh']) {
       p[key] *= 1 - attention
     }
+    // 脸上的表情也收回来，耳朵跟着表情抬起垂下，换场的前后两边才接得上。
+    if (p.face) p.face = Object.fromEntries(Object.entries(p.face).map(([key, much]) => [key, much * (1 - attention)]))
     // 小动作抬起的手跟着松开。睡前揉眼、伸懒腰已在上面坐起时放下。
     if (p.bed && !sleep) {
       p.bed = { ...p.bed, hand: p.bed.hand * (1 - arms), yawn: p.bed.yawn * (1 - attention) }

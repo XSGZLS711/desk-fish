@@ -15,6 +15,8 @@ function gap(turn, lift) {
   const y = MIDDLE.y + .9 * sin(lift * STEP), z = MIDDLE.z + .9 * cos(lift * STEP) * sin(turn * STEP)
   return turn > 9 && turn + lift < 20 && y < hairline.base + hairline.slope * z + .06
 }
+// 眼尾外面那一小块，豁口和眼眶在这里连成一片，剩下的皮肤碎成几条，中间望得穿。整块重铺，伸进眼皮底下去。
+const corner = (turn, lift) => turn > 20.5 && turn < 28.5 && lift > -8.5 && lift < -1.5
 // 两层皮肤叠着的地方，底下那层比上面低多少。
 const UNDER = .006
 
@@ -47,7 +49,7 @@ export function fillCheek(face, head, name) {
   }
   // 4 是豁口，3 和 2 是挨着豁口的两圈，那里的皮肤翻着一道棱，和豁口一起重新抹平；1 是再外面一圈，压到原来的皮肤底下。
   const part = new Uint8Array(cells)
-  for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLUMNS; i++) if (!reach[j * COLUMNS + i] && gap(i + FIRST, j + LOWEST)) part[j * COLUMNS + i] = 4
+  for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLUMNS; i++) if (corner(i + FIRST, j + LOWEST) || !reach[j * COLUMNS + i] && gap(i + FIRST, j + LOWEST)) part[j * COLUMNS + i] = 4
   const beside = [1, -1, COLUMNS, -COLUMNS]
   for (const ring of [3, 2, 1]) for (const k of part.keys()) if (part[k] === ring + 1) for (const step of [...beside, COLUMNS + 1, COLUMNS - 1, 1 - COLUMNS, -1 - COLUMNS]) if (!part[k + step] && reach[k + step]) part[k + step] = ring
   // 每一格取四周的平均，来回抹到平顺。豁口里先随便填个数。

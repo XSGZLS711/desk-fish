@@ -2,11 +2,11 @@
 // 两边按眼珠对齐了量：头和脸一样宽，差在眼睛矮了一截、下巴尖了一点、睫毛太碎，还有眼珠、腮红和肤色的颜料。
 // 单位和 portrait.mjs 一样：x 从鼻梁起，y 从头顶往下，z 往她正前方，200 个单位是模型里的 1。
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3 } from '../spike3d/vendor/three.module.js'
+import { AHOGE, crescent } from './ahoge.mjs'
 import { fillCheek } from './cheek.mjs'
-import { AHOGE } from './dangle.mjs'
 import { swap } from './features.mjs'
 
-const { abs, atan2, cos, exp, floor, hypot, max, min, sin, PI } = Math
+const { abs, atan2, exp, floor, hypot, max, min, sin, PI } = Math
 const step = (a, b, x) => { x = min(1, max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x) }
 const mix = (a, b, t) => a + (b - a) * t
 
@@ -53,8 +53,11 @@ function beside(ring, [x, y]) {
 // 眼珠换成光滑的一整片，绷在眼皮带子后面，颜料照着位置画上去。模型上的有前后两层，边也是碎的，侧过脸会看见两道边。
 const ROWS = 12
 function eyeball(line) {
-  // 眼尾那一截反正压在睫毛底下，不伸到带子外面去。
-  const ring = line.map(([x, y, z]) => [Math.sign(x) * min(152, abs(x)), y, z]), n = ring.length, middle = [0, 1].map(k => ring.reduce((sum, p) => sum + p[k], 0) / n), spots = [], faces = []
+  // 眼尾那一截压在睫毛底下。上下两条带子在这里碰不上，所以紧贴着睫毛的背面往外伸：从这边看露不出来，从另一边看过来也望不穿。
+  const ring = line.map(([x, y, z]) => {
+    const far = step(146, 154, abs(x))
+    return [Math.sign(x) * min(158, abs(x)), mix(y, mix(518, 527, step(508, 522, y)), far), mix(z, 209.5, far)]
+  }), n = ring.length, middle = [0, 1].map(k => ring.reduce((sum, p) => sum + p[k], 0) / n), spots = [], faces = []
   for (let i = 0; i <= ROWS; i++) ring.forEach((edge, j) => {
     const [x, y] = middle.map((c, k) => mix(c, edge[k], i / ROWS)), here = i * n + j, next = i * n + (j + 1) % n
     // 深浅照着这一圈匀，离哪边近就更像哪边。
@@ -76,20 +79,10 @@ const temple = ([x, y, z]) => {
   return [x - Math.sign(x) * 9 * k, y, z - 16 * k]
 }
 
-// 呆毛照视频里的，是一弯月牙，从发旋起来往她右手边弯，尖朝下。模型上的往左绕了一大圈，绕着圆心翻个面、收短一截就是。
-const LOOP = { x: 17, y: 109, from: .2, to: 4.79, middle: 93 }
-function crescent({ attributes: { position, normal }, index }) {
-  for (let i = 0; i < position.count; i++) {
-    const x = 200 * position.getX(i) - LOOP.x, y = LOOP.y - 701 + 200 * position.getY(i), was = (atan2(-x, -y) + 2 * PI) % (2 * PI)
-    const now = mix(AHOGE.from, AHOGE.to, (was - LOOP.from) / (LOOP.to - LOOP.from)), far = 100 + .85 * (hypot(x, y) - LOOP.middle)
-    position.setXY(i, (AHOGE.x + far * sin(now)) / 200, (701 - AHOGE.y - far * cos(now)) / 200)
-    // 朝外多少、朝梢多少不变，跟着转到新的方向上。
-    const [a, b] = [normal.getX(i), normal.getY(i)], out = -a * sin(was) - b * cos(was), on = -a * cos(was) + b * sin(was)
-    normal.setXY(i, out * sin(now) + on * cos(now), -out * cos(now) + on * sin(now))
-  }
-  // 翻了面，三角的朝向也要翻。
-  for (let t = 0; t < index.count; t += 3) { const [a, b] = [index.getX(t + 1), index.getX(t + 2)]; index.setX(t + 1, b); index.setX(t + 2, a) }
-  for (const changed of [position, normal, index]) changed.needsUpdate = true
+// 眼尾上面模型鼓着一小粒，和脸是脱开的。正面看不出来，侧过脸就戳到脸外面去，按回脸上。
+const level = ([x, y, z]) => {
+  const t = abs(x) - 100, flat = 242 - .62 * t - .0026 * t * t
+  return [x, y, t > 4 && t < 42 && y > 482 && y < 505 && z > flat + 3.5 ? flat - 1 : z]
 }
 
 // 模型上的睫毛是几根疙疙瘩瘩的粗条，换成照视频里的轮廓剪的一整片。一行是一道肋：外沿的一点、贴着眼珠那边的一点，再六个数是闭上眼时的，
@@ -216,7 +209,7 @@ export function reshape(root) {
     })
   }
   for (const mesh of eyes) { dress(mesh, eyeball(middle[mesh.name.includes('左') ? 0 : 1])) }
-  shift(face.geometry, p => temple(open(p)))
+  shift(face.geometry, p => temple(level(open(p))))
   // 脸颊上缺的那两块照新的脸补，挨着眼尾的边也压到带子后面。
   const head = face.skeleton.bones.findIndex(({ name }) => name === 'Head')
   for (const side of ['右', '左']) fillCheek(face, head, side)

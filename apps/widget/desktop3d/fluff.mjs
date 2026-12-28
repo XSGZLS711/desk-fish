@@ -63,16 +63,17 @@ export function fluff(root) {
   root.traverse(mesh => {
     if (mesh.skeleton && mesh.geometry.attributes.deep && mesh.name !== '发辫') hair.push(mesh)
     // 桌面上几块布并成了一块，名字也连在一起。
-    if (/(^|、)(13|18)__|^发辫|蝴蝶结/.test(mesh.name)) worn.push(mesh)
-    if (/鳍耳/.test(mesh.name)) fins.push(mesh)
+    // 耳根上那两只蝴蝶结是别在头箍上的，没有勒着头发，和鳍耳一样算。
+    if (/鳍耳|耳蝴蝶结/.test(mesh.name)) fins.push(mesh)
+    else if (/(^|、)(13|18)__|^发辫|蝴蝶结/.test(mesh.name)) worn.push(mesh)
   })
   // 发带、发辫、蝴蝶结勒在头发上，离它还有一截就慢慢伏下去，伏得急了，边上会裂开一道缝，露出底下的白布。鳍耳是从旁边伸出来的，碰着它的才不动。
   const packed = cloud(hair, 1), tied = cloud(worn, 12), beside = cloud(fins, 4)
   for (const { geometry: { attributes: { position, deep, lockAt } } } of hair) {
     for (let i = 0; i < position.count; i++) {
       const p = [position.getX(i), position.getY(i), position.getZ(i)], from = centred(p), way = unit(from), near = tied(...p), lock = lockAt.getX(i)
-      // 挨着发带的那几绺，两边往里掖一点，绺和绺中间才不漏出发带的白。
-      const tuck = lock && .1 * lockAt.getZ(i) ** 4 * ease(12 * near)
+      // 挨着发带的那几绺，两边往里掖一点，绺和绺中间才不漏出发带的白。两侧接长的那一截发带贴得近，再多掖一点。
+      const deeper = .1 * ease((2.1 - p[1]) / .25) * ease((p[1] - 1.3) / .2), tuck = lock && (.1 + deeper) * lockAt.getZ(i) ** 4 * ease(12 * near)
       const out = (BEHIND.has(lock) ? 0 : puff(p, from) * (1 - ease(3 * max(near, beside(...p))))) - tuck
       deep.setX(i, min(UNDER.has(lock) ? .35 : 1, buried(packed, p, way)))
       position.setXYZ(i, ...p.map((x, k) => x + out * way[k]))
