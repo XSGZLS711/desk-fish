@@ -20,24 +20,32 @@ const rgb = c => `vec3(${c.map(v => v.toFixed(3)).join()})`
 const lips = ({ ink = 1.35, taper = .35, lines = [[.42, .22, .23], [.70, .40, .39]], deep = [[.80, .43, .43], [.93, .60, .57]] } = {}) => /* glsl */ `
   uniform vec4 lipSize; // 半宽、嘴角翘多高、张开多高、多圆
   uniform vec4 lipShape; // 猫嘴、波浪、歪、往旁边偏
-  uniform vec2 lipMore; // 往下移、露出上牙
+  uniform vec2 lipMore; // 往下移、几成像一只小碗
   uniform float flush;
 
   float lipTop(float x) {
-    float line = lipSize.y * (.38 - x * x) + lipShape.x * (sqrt(abs(sin(3.14159 * x)) + .004) - .56);
+    float u = x * x, line = lipSize.y * (.38 - u) + lipShape.x * (sqrt(abs(sin(3.14159 * x)) + .004) - .56);
+    // 小碗的沿是平的，正中略略拱起，两个嘴角尖尖地翘着。
+    line += lipMore.y * lipSize.z * (-.05 + .27 * u - .28 * u * u);
     return line + lipShape.y * sin(7.2 * x) - lipShape.z * x;
   }
-  float lipLow(float x) { return lipTop(x) + lipSize.z * pow(max(0., 1. - x * x), .46); }
+  // 下唇从两个嘴角往下兜成一个弯，次方越小兜得越方，像碗底。
+  float lipBend() { return .46 - .10 * lipMore.y; }
+  float lipLow(float x) { return lipTop(x) + lipSize.z * pow(max(0., 1. - x * x), lipBend()); }
   vec3 mouthOn(vec3 skin) {
     vec2 q = vec2(portrait.x - lipShape.w, portrait.y - 625. - lipMore.x);
     if (abs(q.x) > 64. || abs(q.y) > 64. || portrait.z < 200.) return skin;
     float w = lipSize.x, x = clamp(q.x / w, -1., 1.), top = lipTop(x), low = lipLow(x), aa = max(.7, .6 * fwidth(portrait.y));
     // 离嘴唇多远，嘴里面是负数。线斜着走时按斜率折算，猫嘴和笑脸的粗细才一样。
-    float a = max(-1., x - .03), b = min(1., x + .03), run = w * (b - a);
-    float over = (top - q.y) / sqrt(1. + pow((lipTop(b) - lipTop(a)) / run, 2.));
+    float a = max(-1., x - .03), b = min(1., x + .03), run = w * (b - a), tilt = (lipTop(b) - lipTop(a)) / run;
+    float over = (top - q.y) / sqrt(1. + tilt * tilt);
     float under = (q.y - low) / sqrt(1. + pow((lipLow(b) - lipLow(a)) / run, 2.));
     float past = max(0., abs(q.x) - w), d = max(over, under);
     d = past > 0. ? length(vec2(past, max(0., d))) : d;
+    // 张大了，两边的下唇差不多是直着往下的，按斜率折算会拖出一道毛边，改照弯成的那个圈量。
+    float sink = 1. / lipBend(), deep = max(0., q.y - top) / max(1., lipSize.z), steep = sink * pow(deep + 1e-4, sink - 1.) / max(1., lipSize.z);
+    float bowl = (pow(deep + 1e-4, sink) + q.x * q.x / (w * w) - 1.) / max(1e-3, length(vec2(2. * q.x / (w * w) - steep * tilt, steep)));
+    d = mix(d, past > 0. ? length(max(vec2(0.), vec2(bowl, over))) : max(over, bowl), smoothstep(4., 9., lipSize.z));
     vec2 r = vec2(w, max(2., .5 * lipSize.z));
     float k = length(q / r), ring = k < .001 ? -min(r.x, r.y) : k * (k - 1.) / length(q / (r * r));
     d = mix(d, ring, lipSize.w);
@@ -45,15 +53,16 @@ const lips = ({ ink = 1.35, taper = .35, lines = [[.42, .22, .23], [.70, .40, .3
     low = mix(low, r.y * sqrt(max(0., 1. - x * x)), lipSize.w);
     float gap = low - top;
     vec3 cave = mix(${deep.map(rgb).join()}, (q.y - top) / max(1., gap));
-    // 舌头从下面拱起来一块，上牙只露窄窄一条。
+    // 舌头从下面拱起来一块。
     float hump = lipLow(0.) * (1. - lipSize.w) + r.y * lipSize.w - lipSize.z * .46 * max(0., 1. - pow(q.x / (.74 * w), 2.));
     vec3 tongue = mix(vec3(.975, .690, .660), vec3(.945, .600, .575), smoothstep(0., .5 * lipSize.z, q.y - hump));
     cave = mix(cave, tongue, smoothstep(-aa, aa, q.y - hump) * smoothstep(9., 17., lipSize.z));
-    float bite = top + min(8., .2 * lipSize.z);
-    cave = mix(cave, vec3(1., .975, .955), lipMore.y * smoothstep(aa, -aa, q.y - bite) * smoothstep(12., 20., lipSize.z) * smoothstep(.93, .85, abs(x)));
+    // 小碗里粉粉的一片，只有两个嘴角底下各有一小角是深的。
+    float nook = (abs(x) - .60) / .40 - (q.y - top) / max(1., .40 * lipSize.z);
+    cave = mix(cave, mix(vec3(.955, .650, .618), vec3(.520, .240, .250), smoothstep(-.12, .12, nook)), .9 * lipMore.y);
     skin = mix(skin, cave, smoothstep(aa, -aa, d) * smoothstep(1., 4., lipSize.z));
     float body = ${ink.toFixed(3)} * (1. - ${taper.toFixed(3)} * smoothstep(.45, 1., abs(x)) * (1. - lipSize.w)), ink = 1. - smoothstep(body - aa, body + aa, abs(d));
-    skin = mix(skin, mix(${lines.map(rgb).join()}, smoothstep(8., 24., lipSize.z) * smoothstep(top, low, q.y)), ink);
+    skin = mix(skin, mix(${lines.map(rgb).join()}, smoothstep(8., 24., lipSize.z) * mix(smoothstep(top, low, q.y), smoothstep(.6, 1.05, deep), lipMore.y)), ink);
     return skin;
   }
 `
@@ -75,16 +84,20 @@ export function withMouth(text, style) {
 // 嘴此刻画成什么样，写进 lips 用的那几个量。p 是动作里的，f 是脸上另外加的，见 plain。
 export function mouth({ lipSize, lipShape, lipMore }, p, f) {
   const { smile = 0, laugh = 0, parted = 0, round = 0, start = 0, intent = 0, yawn = 0 } = p
-  const circle = clamp(max(round, yawn, f.round), 0, 1), gape = 25 * parted + 17 * laugh
+  const circle = clamp(max(round, yawn, f.round), 0, 1), lift = 2.6 + 4.6 * smile + 2.4 * laugh - 8 * intent + .6 * f.lift
+  const part = 25 * parted + 17 * laugh + f.open
+  // 笑着张开嘴时照视频里的，张得圆圆的像一只小碗。吓一跳、打哈欠是圆的，皱着眉张嘴是撇着的，都不算。
+  const bowl = clamp((lift - 3) / 4, 0, 1) * (1 - circle) * clamp((part - 3) / 9, 0, 1)
+  const gape = part + bowl * min(1.2 * part, max(0, 43 - part))
   // 她的嘴很小，闭着只有一点点弯，张开、笑出声时才跟着变宽。
-  const wide = 10 + 5 * smile + 6 * laugh - 2 * intent + .32 * (gape + f.open)
+  const wide = 10 + 5 * smile + 6 * laugh - 2 * intent + .32 * gape
   lipSize.value.set(
-    max(6, mix(mix(wide, 10.5 + 4.5 * start, round), 19, yawn) + .6 * f.wide),
-    (2.6 + 4.6 * smile + 2.4 * laugh - 8 * intent + .6 * f.lift) * (1 - .7 * clamp((gape + f.open) / 40, 0, 1)),
-    clamp(mix(gape + 10 * start * round, 45, yawn) + f.open, 0, 46),
+    max(6, min(29, mix(mix(wide, 10.5 + 4.5 * start, round), 19, yawn) + .6 * f.wide)),
+    lift * (1 - mix(.7 * clamp(gape / 40, 0, 1), 1, bowl)),
+    clamp(mix(gape + 10 * start * round, 45, yawn), 0, 46),
     circle)
   lipShape.value.set(f.cat, f.wave, f.skew, f.side)
-  lipMore.value.set(5 * yawn - .34 * (gape + f.open) * (1 - circle), laugh)
+  lipMore.value.set(5 * yawn - (.34 + .36 * bowl) * gape * (1 - circle), bowl)
 }
 
 // 一道眉毛。at 是脸上的一点，rest 是平时多高，bold 是最粗的地方多粗。返回离眉毛的中线多远、那里有多粗。

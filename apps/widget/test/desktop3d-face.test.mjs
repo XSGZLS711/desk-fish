@@ -8,6 +8,7 @@ import {
   Bone, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, MathUtils, Mesh, MeshBasicMaterial, Raycaster, ShaderLib, Skeleton, SkinnedMesh,
   Uint16BufferAttribute, Vector3,
 } from '../spike3d/vendor/three.module.js'
+import { faceOf, recipes } from '../desktop3d/express.mjs'
 import { liven } from '../desktop3d/face.mjs'
 import { fringeMap, fringeOver } from '../desktop3d/facelight.mjs'
 import { plain } from '../desktop3d/features.mjs'
@@ -123,6 +124,33 @@ test('每段活动、每个小动作里，嘴和眉毛都画得下，瞳仁大�
   delete bare.face
   check(bare, '没有表情')
   assert.ok(Object.values(plain).every(v => v === 0))
+})
+
+test('笑着张开嘴像一只小碗：上沿平平的，底下兜得圆，碰不到下巴；抿着嘴笑、委屈时不张开，吓一跳是圆的', () => {
+  const { root, skin } = head()
+  paintPortrait(root)
+  const face = liven(root), { fragmentShader, uniforms } = compile(skin), still = idleMotion(3)
+  // 着色程序里画上唇、下唇的那几条式子，直接拿来算。
+  const lines = [...fragmentShader.matchAll(/float (lip\w+)\((?:float (\w+))?\) \{([^}]*)\}/g)]
+    .map(([, name, x = '', body]) => `const ${name} = (${x}) => {${body.replaceAll('float ', 'let ')}}`).join('\n')
+  const lips = new Function('lipSize', 'lipShape', 'lipMore', 'abs', 'max', 'pow', 'sin', 'sqrt', lines + '\nreturn [lipTop, lipLow]')
+  const drawn = p => {
+    face(p)
+    const [size, shape, more] = ['lipSize', 'lipShape', 'lipMore'].map(name => uniforms[name].value.clone())
+    const [top, low] = lips(size, shape, more, abs, max, Math.pow, Math.sin, Math.sqrt)
+    const edge = Array.from({ length: 37 }, (_, i) => top((i - 18) / 20))
+    return { wide: 2 * size.x, high: size.z, round: size.w, sag: (max(...edge) - min(...edge)) / max(1, size.z), foot: 625 + more.x + low(0) }
+  }
+  const made = name => drawn({ ...still, face: faceOf(recipes[name].shapes) })
+  for (const [name, one] of [...['laugh', 'bright', 'grin'].map(name => [name, made(name)]), ['笑出声', drawn({ ...still, smile: 1, laugh: 1, parted: 1 })]]) {
+    assert.ok(one.wide > 1.2 * one.high && one.wide < 1.8 * one.high, `${name} 宽 ${one.wide}、高 ${one.high}，不像小碗`)
+    assert.ok(one.sag < .15, `${name} 上沿高低差到 ${one.sag}，像一弯月牙`)
+    // 下巴在正中 660 上下，底下要留出一截。
+    assert.ok(one.foot < 642, `${name} 的下唇到了 ${one.foot}`)
+  }
+  for (const name of ['smile', 'sweet', 'think', 'plead', 'cross']) assert.ok(made(name).high < 1, `${name} 张开了 ${made(name).high}`)
+  const gasp = made('scream')
+  assert.ok(gasp.round > .5 && gasp.high > 30, `吓一跳时 ${gasp.round} 圆、高 ${gasp.high}`)
 })
 
 // 模型里的一片三角，位置照脸上的单位写：x 往她的左手边，y 从头顶往下，z 往前。
