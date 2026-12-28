@@ -39,8 +39,12 @@ export function attachHair(rig,part,layout){
     mesh.renderOrder=.5
     temple.parent.add(mesh)
   }
+  // 坐在飘窗上往后靠，右耳会扎进身后的靠垫里，跟着头发一起让。左右两只原来合用一份材料，要各改各的，就各用各的。
+  const ears=[]
+  rig.root.traverse(o=>{if(/^(16|17)__/.test(o.name))ears.push(o)})
+  for(const ear of ears)ear.material=same(ear.material,ear.material.name)
   const sway=springs(rig,skeleton,long.userData,layout,drift)
-  const lean=byWindow(rig,[long,braids,bow],part.getObjectByName('让开·窗面')),bed=lying(rig,long,bow)
+  const lean=byWindow(rig,[long,braids,bow,...ears],part.getObjectByName('让开·窗面')),bed=lying(rig,long,bow)
   let clock,laid=false
   return {follow(time,seat){
     const near=lean(time-clock)

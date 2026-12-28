@@ -73,7 +73,7 @@ function expression(pose,time,gesture,lookAt,cameraPosition,floorY) {
     shoulders:(.165+.05*happy-.075*sleepy-.12*amble-.057*run)*beat-.013*sway+pose.shoulders,
     yaw:.89*pose.look-.025*beat+.043*rest*Math.sin(.96*time),
     pitch:.286*down+.014*breath-.030*Math.cos(2*cycle-1.1)*stroll, roll:(.075-.046*run)*sway+.163*peek+.051*happy*beat+.022*rest*Math.sin(time*1.31),
-    eyes:5*(pose.eyes-pose.look), twitch:0, reach:0, bow:0, wave:0, hello:0, stretch:0,
+    eyes:5*(pose.eyes-pose.look), twitch:0, tuft:null, reach:0, bow:0, wave:0, hello:0, stretch:0,
   }
   // 走路时耳朵跟着每一步扇一下。
   a.twitch+=.085*stroll*Math.sin(2*cycle-1.3)
@@ -164,6 +164,11 @@ function poseBody(rig,hair,pose,time,a) {
   rig.orient('Head',head.clone())
   const flick=Math.sin(8.4*time-.39)*(.025+.047*active)+.12*pose.look+a.twitch
   hair(1+5.4*pose.sit+1.2*pose.sit**2,{head,headYaw:yaw,breath,flick,seconds:time,strands:pose.strands})
+  // 呆毛绕着发根往后仰 back，尖往身后转 aside，弧度，给脸前面的东西让开。
+  if(a.tuft){
+    const {Ahoge:tuft}=rig.bones,world=o=>o.getWorldQuaternion(new T.Quaternion()),now=world(tuft),own=world(rig.root)
+    tuft.quaternion.copy(world(tuft.parent).invert()).multiply(own).multiply(rotate(-a.tuft.back,-a.tuft.aside,0)).multiply(own.invert()).multiply(now)
+  }
   // 裙摆随转胯甩开，比胯慢半拍。走路和招手点步时，大腿抬到身前就把这一侧往前顶，膝盖不会从裙边里钻出来。
   const stroll=active*(1-run),swish=.13*Math.cos(cycle-.55)*stroll,lean=.06*Math.sin(cycle-.35)*stroll
   const place=name=>rig.root.worldToLocal(rig.bones[name].getWorldPosition(vec()))

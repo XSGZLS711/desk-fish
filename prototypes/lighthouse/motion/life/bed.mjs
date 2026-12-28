@@ -131,11 +131,13 @@ function expression(a,s){
  const waking=sin(awake*PI)
  a.hipTilt=-1.47*r;a.lay=r
  a.chestRoll=.086*lean+.075*s.pull-.146*(s.exitLean??0)
+ // 探身去拉、去推被子时，床尾的帘子就在额头跟前：头少低一点，呆毛落在后面，都不戳进去。
+ a.tuft={back:.5*s.pull,aside:.6*s.pull}
  a.tilt=mix(a.tilt+.84*s.pull+.28*s.reachDown+.279*bow+.157*(s.exitLean??0)+.098*lean-.172*settle,of('chest',q=>q.tilt)+.014*breath,r)
  a.side=r*(of('chest',q=>q.chest)-spin)
  a.shoulders+=.194*lean-.094*r-.28*(s.exitTwist??0)
  // 头枕着就不晃了，只跟着呼吸轻轻动一点，不然会在枕头的窝里来回蹭。
- a.pitch=mix(a.pitch+.27*s.pull+.183*bow+.121*sit-.174*sigh,of('head',q=>q.pitch)+.010*slow+.163*waking,lie)
+ a.pitch=mix(a.pitch+.14*s.pull+.183*bow+.121*sit-.174*sigh,of('head',q=>q.pitch)+.010*slow+.163*waking,lie)
  a.yaw=mix(a.yaw-.19*s.pull+.206*lean-.41*(s.exitTwist??0),of('head',q=>q.yaw)+.010*slow,lie)
  a.nod=lie*(of('head',q=>q.head)-spin+.10*roll-.145*waking)*(.14+.86*sleep)
  a.roll*=1-.85*lie
