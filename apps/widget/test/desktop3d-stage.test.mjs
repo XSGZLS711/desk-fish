@@ -51,7 +51,7 @@ function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({
         track(tablet.geometry, '几何体')
         track(tablet.material, '材质')
         track(map, '贴图')
-        scene.add(tablet, tablet.clone())
+        scene.add(tablet, tablet.clone(), Object.assign(new three.Bone(), { name: 'Head' }))
       }
       return { scene }
     }

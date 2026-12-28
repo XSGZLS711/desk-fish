@@ -75,6 +75,10 @@ const moved=/* glsl */`
       #ifdef FLIP_SIDED
         vNormal=-vNormal;
       #endif
+      // 发丝也一样，顺着它走一小步。
+      #ifdef HAIR_STRANDS
+        strandWay.xyz=mat3(viewMatrix)*normalize(giveWay(p+.004*normalize(mat3(modelMatrix)*strandTo))-q);
+      #endif
     #endif
     transformed=(bindMatrixInverse*vec4(q,1.)).xyz;
   }

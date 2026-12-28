@@ -16,7 +16,7 @@ const compile=material=>{
 }
 const times=(text,part)=>text.split(part).length-1
 
-test('头发的反光由每盏灯照出来，头转到哪发旋就跟到哪',()=>{
+test('头发的反光由每盏灯照出来，头转到哪都跟着，发丝只量在头发上',()=>{
   const root=new T.Group(),bones={Head:new T.Bone(),Hair:new T.Bone()},wear=name=>{
     const mesh=new T.SkinnedMesh(new T.BoxGeometry(),new T.MeshPhysicalMaterial({name}))
     mesh.name=name;root.add(mesh)
@@ -25,16 +25,17 @@ test('头发的反光由每盏灯照出来，头转到哪发旋就跟到哪',()=
   root.scale.setScalar(.2)
   root.add(bones.Head,bones.Hair)
   bones.Head.position.set(0,.39,.555)
-  const hair=wear('夜蓝 · 长发'),shoe=wear('漆皮 · 蓝紫'),follow=shadeActor({root,bones}),lit=compile(hair.material),{whorl,headCenter}=lit.uniforms
+  const hair=wear('夜蓝 · 长发'),shoe=wear('漆皮 · 蓝紫'),follow=shadeActor({root,bones}),lit=compile(hair.material),{headCenter}=lit.uniforms
   // 引擎自己的灯光循环还在，只换掉每盏灯照到头发上那一步，换在引擎定下来以后才算数。
   assert.equal(times(lit.fragmentShader,'#include <lights_fragment_begin>'),1)
   assert.equal(times(lit.fragmentShader,'#define RE_Direct '),1)
   assert.ok(lit.fragmentShader.indexOf('#include <lights_physical_pars_fragment>')<lit.fragmentShader.indexOf('#define RE_Direct strandLight'))
   assert.equal(times(compile(shoe.material).fragmentShader,'strandLight'),0)
-  const at=()=>{root.updateMatrixWorld(true);follow();return whorl.value.clone().sub(headCenter.value)}
-  // 发旋在后脑勺偏上，离头的中心二十几厘米。
+  assert.ok(hair.geometry.attributes.strand&&!shoe.geometry.attributes.strand)
+  const at=()=>{root.updateMatrixWorld(true);follow();return headCenter.value.clone().sub(bones.Head.getWorldPosition(new T.Vector3()))}
+  // 头的正中在头骨上方二十来厘米。
   const was=at()
-  assert.ok(was.y>.2&&was.z<-.1&&was.length()<.3)
+  assert.ok(was.y>.15&&was.length()<.25)
   bones.Head.rotation.set(.3,1.2,-.4)
   assert.ok(at().distanceTo(was.applyQuaternion(bones.Head.quaternion))<1e-9)
 })
