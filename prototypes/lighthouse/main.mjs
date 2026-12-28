@@ -658,7 +658,7 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     frame=requestAnimationFrame(tick)
     if(document.hidden || lost) return
     const d=(now-last)/1000
-    if(!due(d,garden.pouring||!paused&&(pose.moving||errand||gesture&&!calm()))) return
+    if(!due(d,garden.moving||!paused&&(pose.moving||errand||gesture&&!calm()))) return
     last=now
     try{render(Math.min(.10,d))}
     catch(error){

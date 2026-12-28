@@ -36,7 +36,9 @@
 
 ## 调整画面
 
-[layout.mjs](../prototypes/lighthouse/layout.mjs) 的 `garden` 记录各箱的方位角、半径与木箱竖向缩放。[terrain.mjs](../prototypes/lighthouse/garden/terrain.mjs) 从岛岩网格向下投射取高度，按箱子本地范围修剪三类灌木的交叠三角面，原件保持不变。换岛面或改落点后要复查 [view.mjs](../prototypes/lighthouse/garden/view.mjs) 的投影边界、土面和叶尖。每箱株数和间距在 [crops.mjs](../prototypes/lighthouse/garden/crops.mjs)，水壶的原位、飞行和水珠分别见 [scene.mjs](../prototypes/lighthouse/garden/scene.mjs) 与 [watering.mjs](../prototypes/lighthouse/garden/watering.mjs)。
+[layout.mjs](../prototypes/lighthouse/layout.mjs) 的 `garden` 记录各箱的方位角、半径与木箱竖向缩放。[terrain.mjs](../prototypes/lighthouse/garden/terrain.mjs) 从岛岩网格向下投射取高度，把碰到箱子的灌木整块拿掉，原件保持不变。换岛面或改落点后要复查 [view.mjs](../prototypes/lighthouse/garden/view.mjs) 的投影边界、土面和叶尖。每箱株数和间距在 [crops.mjs](../prototypes/lighthouse/garden/crops.mjs)，水壶的原位、飞行和水珠分别见 [scene.mjs](../prototypes/lighthouse/garden/scene.mjs) 与 [watering.mjs](../prototypes/lighthouse/garden/watering.mjs)。
+
+收下的菜飞进收菜篮、铲掉的沉进土里，在 [leaving.mjs](../prototypes/lighthouse/garden/leaving.mjs)，篮里只摆最近一次收的三棵，重开就空。番茄和草莓的植株不拔，另用小红果飞出去。干土、湿土的深浅和没熟果子的青色在 `crops.mjs` 的着色里调。碰到菜箱的灌木按整块拿掉，只切一半会露出空心的断面。
 
 ## 在仓库根目录检查
 

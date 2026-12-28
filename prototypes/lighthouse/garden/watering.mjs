@@ -11,7 +11,7 @@ export function watering(group, can, plots) {
   const positions = new T.BufferAttribute(new Float32Array(count * 3), 3)
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', positions)
-  const water = new T.PointsMaterial({ size: .017, transparent: true, opacity: .85, depthWrite: false })
+  const water = new T.PointsMaterial({ size: .042, transparent: true, opacity: .95, depthWrite: false })
   water.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
       diffuseColor.a*=1.-smoothstep(.26,.5,length(gl_PointCoord-.5));
@@ -24,13 +24,13 @@ export function watering(group, can, plots) {
   const queue = []
   let flight
   function start(index) {
-    const { center, bed } = plots[index]
-    const target = new T.Vector3(.245, .91, .11).applyQuaternion(bed.quaternion).add(center)
+    const { center, bed, height } = plots[index]
+    const target = new T.Vector3(.245, Math.max(.5, height() + .17), .11).applyQuaternion(bed.quaternion).add(center)
     const travel = .75 + .16 * Math.hypot(rest.x - target.x, rest.z - target.z)
     const pour = travel + .32, end = pour + .79
     const yaw = bed.rotation.y
     const origin = lip.clone().applyEuler(new T.Euler(0, yaw, 1.1, 'YXZ')).add(target)
-    flight = { target, center, origin, yaw, travel, pour, end, duration: end + .43 + travel, age: 0 }
+    flight = { index, target, center, origin, yaw, travel, pour, end, duration: end + .43 + travel, age: 0 }
   }
   function lift(index) {
     if (flight) queue.push(index)
@@ -40,6 +40,7 @@ export function watering(group, can, plots) {
     if (!flight) return
     const { target, center, origin, yaw, travel, pour, end, duration } = flight
     const t = flight.age += dt
+    if (t >= pour + .3) plots[flight.index].soak()
     if (t >= duration) {
       can.position.copy(rest)
       can.rotation.set(0, angle, 0)
@@ -52,7 +53,7 @@ export function watering(group, can, plots) {
     const reach = smooth(phase, .26, 1)
     can.position.lerpVectors(rest, target, reach)
     can.position.y = T.MathUtils.lerp(rest.y, -.78, smooth(phase, 0, .53))
-      + (target.y + .78) * smooth(phase, .62, 1)
+      + (target.y + .78) * smooth(phase, .74, 1)
     can.rotation.y = T.MathUtils.lerp(angle, yaw, reach)
     can.rotation.z = 1.1 * smooth(t, travel, pour) * (1 - smooth(t, end, end + .36))
     const x = Math.cos(yaw), z = -Math.sin(yaw)

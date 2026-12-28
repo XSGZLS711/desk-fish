@@ -115,7 +115,7 @@ test('无宿主的样屋在内存播种、浇水、采收、记账，点两次�
   frame(2)
   assert.equal(g.state().beds[1].grown, 0)
   await click('primary')
-  assert.ok(garden.pouring)
+  assert.ok(garden.moving)
   frame(4)
   assert.match(root.innerHTML, /半大.*土湿润.*2 小时/)
   frame(6)

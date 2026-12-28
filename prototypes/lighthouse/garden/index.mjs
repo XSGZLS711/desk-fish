@@ -55,8 +55,11 @@ export function createGarden({ scene, hud, host, signal, assets, loader, island,
   async function act(action) {
     if (pending || !inGarden || !view || !state) return
     const bed = state.beds[action.index]
+    const watering = action.type === 'water' && view.plots[action.index]
+    let poured = false
     pending = true
     refresh()
+    if (watering) watering.expect()
     try {
       if (remote) {
         const result = await remote(action)
@@ -67,7 +70,10 @@ export function createGarden({ scene, hud, host, signal, assets, loader, island,
         if (!next) return tell('菜箱已变化，请再点一次。')
         sync(next)
       }
-      if (action.type === 'water') view.pour.lift(action.index)
+      if (watering) {
+        view.pour.lift(action.index)
+        poured = true
+      }
       if (action.type === 'clear' || action.type === 'harvest') {
         panel.choose(-1)
         if (action.type === 'harvest') {
@@ -79,6 +85,7 @@ export function createGarden({ scene, hud, host, signal, assets, loader, island,
       tell('菜地暂时没接上，请再试一次。')
     } finally {
       pending = false
+      if (watering && !poured) watering.forget()
       if (!signal.aborted) refresh()
     }
   }
@@ -115,7 +122,7 @@ export function createGarden({ scene, hud, host, signal, assets, loader, island,
   const api = {
     open, frame, select, sync, dismiss: panel.dismiss,
     pick: ray => inGarden && view?.group.visible ? view.pick(ray) : null,
-    get pouring() { return inGarden && !!view?.pour.busy },
+    get moving() { return inGarden && !!view?.busy },
     dispose() { view?.dispose(); view = null },
   }
   // 测量区开始
@@ -133,6 +140,7 @@ export function createGarden({ scene, hud, host, signal, assets, loader, island,
       async ready() { await load(); return !!view },
       water(index) {
         if (!view?.plots[index]) throw Error('请先等菜地载入')
+        view.plots[index].expect()
         sync(gardenAction(state, { type: 'water', index }, now()) ?? state)
         view.pour.lift(index)
       },

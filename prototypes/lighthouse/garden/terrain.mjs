@@ -38,7 +38,8 @@ export function terrain(island) {
   return { place, box }
 }
 
-// 只删三类灌木里与箱体相交的三角面。按原顺序保留其余索引，不改顶点、岛岩或磁盘上的模型。
+// 一丛灌木由几块互不相连的石头样叶团拼成。碰到箱子的整块拿掉，只切一半会露出空心的断面。
+// 按原顺序保留其余索引，不改顶点、岛岩或磁盘上的模型。
 export function weed(island, beds) {
   const box = new T.Box3(new T.Vector3(-.45, 0, -.34), new T.Vector3(.45, 1, .34))
   const inverse = beds.map(bed => {
@@ -53,18 +54,33 @@ export function weed(island, beds) {
     const local = inverse.map(m => m.clone().multiply(o.matrixWorld))
     const count = g.index?.count ?? p.count
     const vertex = i => g.index ? g.index.getX(i) : i
-    const keep = []
-    for (let i = 0; i < count; i += 3) {
-      const a = vertex(i), b = vertex(i + 1), c = vertex(i + 2)
-      const inside = local.some(matrix => {
-        tri.a.fromBufferAttribute(p, a).applyMatrix4(matrix)
-        tri.b.fromBufferAttribute(p, b).applyMatrix4(matrix)
-        tri.c.fromBufferAttribute(p, c).applyMatrix4(matrix)
-        return box.intersectsTriangle(tri)
-      })
-      if (!inside) keep.push(a, b, c)
+    // 位置相同的顶点算同一点，连在一起的三角面归成一块。
+    const parent = Int32Array.from({ length: p.count }, (_, i) => i), same = new Map()
+    const find = i => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i }
+    for (let i = 0; i < p.count; i++) {
+      const key = [p.getX(i), p.getY(i), p.getZ(i)].map(n => Math.round(n * 1e4)).join()
+      if (same.has(key)) parent[find(i)] = find(same.get(key))
+      else same.set(key, i)
     }
-    if (keep.length < count) cuts.push({ g, keep })
+    for (let i = 0; i < count; i += 3) {
+      parent[find(vertex(i + 1))] = find(vertex(i))
+      parent[find(vertex(i + 2))] = find(vertex(i))
+    }
+    const hit = new Set()
+    for (let i = 0; i < count; i += 3) {
+      const a = vertex(i), root = find(a)
+      if (hit.has(root)) continue
+      if (local.some(matrix => {
+        tri.a.fromBufferAttribute(p, a).applyMatrix4(matrix)
+        tri.b.fromBufferAttribute(p, vertex(i + 1)).applyMatrix4(matrix)
+        tri.c.fromBufferAttribute(p, vertex(i + 2)).applyMatrix4(matrix)
+        return box.intersectsTriangle(tri)
+      })) hit.add(root)
+    }
+    if (!hit.size) return
+    const keep = []
+    for (let i = 0; i < count; i += 3) if (!hit.has(find(vertex(i)))) keep.push(vertex(i), vertex(i + 1), vertex(i + 2))
+    cuts.push({ g, keep })
   })
   for (const { g, keep } of cuts) {
     // 这块岸坡在进屋时已画过，先归还旧的显存缓冲。

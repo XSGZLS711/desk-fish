@@ -4,15 +4,18 @@ import { BED_COUNT, GARDEN_MODELS } from '@desk/lib/garden.mjs'
 import { release } from '@desk/room3d/release.mjs'
 import { coastalLight } from '../art/coastal-light.mjs'
 import { terrain, weed } from './terrain.mjs'
-import { plot } from './crops.mjs'
+import { plot, tintUnripe, unripe } from './crops.mjs'
+import { leaving } from './leaving.mjs'
 import { watering } from './watering.mjs'
 
 export async function loadGarden({ assets, loader, island, signal }) {
   const group = new T.Group(), models = {}
   group.name = '灯塔菜地'
   group.visible = false
+  let leave
   function dispose() {
     group.removeFromParent()
+    leave?.dispose()
     release(group, ...Object.values(models))
   }
   try {
@@ -36,13 +39,16 @@ export async function loadGarden({ assets, loader, island, signal }) {
     if (broken) throw broken.reason
     if (signal.aborted) { dispose(); return null }
 
+    const fruit = ['tomato', 'strawberry', 'pumpkin'].map(id => models[id + '-unripe'] = unripe(models[id]))
     const land = terrain(island)
     const weather = { value: new T.Vector3() }
     for (const model of Object.values(models)) coastalLight(model, weather)
+    fruit.forEach(tintUnripe)
+    leave = leaving(group, models['harvest-basket'], weather)
     const plots = Array.from({ length: BED_COUNT }, (_, i) => {
       const slot = land.box(i)
       group.add(slot.bed)
-      return plot(slot, models, weather)
+      return plot(slot, models, weather, leave)
     })
     const can = land.place(models['watering-can'], 231.6, 4.22, .019)
     const hoe = land.place(models.hoe, 266, 3.53, .042)
@@ -64,6 +70,7 @@ export async function loadGarden({ assets, loader, island, signal }) {
       weather.value.set(sky.sunset, sky.night, sky.rain)
       for (const p of plots) p.animate(dt)
       pour.animate(dt, sky)
+      leave.animate(dt)
     }
     function pick(ray) {
       for (const hit of ray.intersectObjects(plots.map(p => p.bed), true)) {
@@ -71,7 +78,7 @@ export async function loadGarden({ assets, loader, island, signal }) {
       }
       return null
     }
-    return { group, plots, show, frame, pick, pour, dispose }
+    return { group, plots, show, frame, pick, pour, dispose, get busy() { return pour.busy || leave.busy || plots.some(p => p.settling) } }
   } catch (error) {
     dispose()
     throw error

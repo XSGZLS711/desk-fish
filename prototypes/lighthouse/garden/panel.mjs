@@ -5,7 +5,7 @@ const stageText = { seed: '刚播种', seedling: '菜苗', growing: '半大', ri
 function left(ms) {
   const total = Math.ceil(ms / 60000)
   const hours = Math.floor(total / 60), minutes = total % 60
-  return (hours ? hours + ' 小时' : '') + (minutes ? minutes + ' 分钟' : '')
+  return [hours && hours + ' 小时', minutes && minutes + ' 分钟'].filter(Boolean).join(' ')
 }
 function button(cmd, label, text, active = false) {
   return `<button type="button" data-cmd="${cmd}" aria-label="${label}"${active ? ' aria-pressed="true"' : ''}>${text}</button>`

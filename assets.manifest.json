@@ -710,6 +710,136 @@
     "sha256": "130eadd92bbbe6431520009c30005916a1cbad930989599bbac9b3295104ceb1"
   },
   {
+    "path": "prototypes/lighthouse/studio/models/garden-cabbage.glb",
+    "bytes": 649744,
+    "sha256": "d70c2335045dec6b8b2bfdcab9b4ead2f13de98e085c9fbb73188dfc9c806643"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-cabbage.json",
+    "bytes": 105,
+    "sha256": "f5353ab01669104359f1c8e10ce7902349da74f4d65b036f75e756082b722cb4"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-carrot.glb",
+    "bytes": 666460,
+    "sha256": "cbd250990566d277467aba9cc7352da2870d411805c3fcab1ea7d3cda71f0594"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-carrot.json",
+    "bytes": 105,
+    "sha256": "d1bcea1e2f40f7c7e725ed4da33046c94265602c2158f2e66928ca4a0965e3ed"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-corn.glb",
+    "bytes": 801416,
+    "sha256": "19e8a42073d92dcaa8e2622b89c28492d538675a2b320ad2b9dee3e35d4a817b"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-corn.json",
+    "bytes": 105,
+    "sha256": "b122ae0d6f10dab8964c21e45e26a11f095bfef19e6b8a657e1c838056e8ebb2"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-daikon.glb",
+    "bytes": 615288,
+    "sha256": "a98e53536790b207ce9c0e6eb3374780e736292048698af078dbed194bef1f75"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-daikon.json",
+    "bytes": 105,
+    "sha256": "91384b7df44d85134582054a1ca252e570faac4f754996ccb5f94e11c7543e3f"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-harvest-basket.glb",
+    "bytes": 1395928,
+    "sha256": "b5bd85a1d217742edecfecb5d34b9aa3e63bce73845d08e21569daef8e497f54"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-harvest-basket.json",
+    "bytes": 106,
+    "sha256": "a453945f3f55abd8630a3d380e753112ba61a164443db7abcd37edaef56017bc"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-hoe.glb",
+    "bytes": 761684,
+    "sha256": "fc797e3f2829796fbf03b93255bb083a1f28d1e90ceb41ec74bd756ac91df660"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-hoe.json",
+    "bytes": 105,
+    "sha256": "1dc26c06b57e76f9ffa6ebf79c9e09670704a3f3c0a2a0746b9ee123861c957a"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-pumpkin.glb",
+    "bytes": 558896,
+    "sha256": "f95d29f38713405ca3dce71a5b53180d4892e4e08310a22d2c6bce9004ef89d0"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-pumpkin.json",
+    "bytes": 105,
+    "sha256": "b7aa470dfe6cb58212cb56b047318f159d5a029a50236410c5a15403b184e57c"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-raised-bed.glb",
+    "bytes": 888112,
+    "sha256": "0ec20891d0b115d37fa2ad55e221cef42ed3c767cdffe46563482a7fc6954acc"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-raised-bed.json",
+    "bytes": 105,
+    "sha256": "f739a585805732085af1656e0c5dbeb706e52b1453cbf1e0811248711add4cbd"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-scarecrow.glb",
+    "bytes": 1385868,
+    "sha256": "30d325a0d8ba01b9713359a4651a6a820f423c5535c205348ef2c365b4b637b4"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-scarecrow.json",
+    "bytes": 106,
+    "sha256": "c1bc2cae226dfb58558d07c6d789cbfcf5821827d21dabaf1126fee40b25e8ba"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-seedling.glb",
+    "bytes": 563720,
+    "sha256": "4dbf59b4fd9ce81a292aab5d973b26094b0533b27db845c2c7d935e7aeceaad5"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-seedling.json",
+    "bytes": 105,
+    "sha256": "423743ab11c2bfdb0f9cbd3d0f254672e38737f56979ca28d81ae26bef55472a"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-strawberry.glb",
+    "bytes": 928420,
+    "sha256": "8e3ebee5a7e90a599c9d1ab26e5ff8d0869eaec3b75dbaf525aa4f0a030e5b76"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-strawberry.json",
+    "bytes": 105,
+    "sha256": "df7f06a5381fe9cb9a8fc38f99758416e20b53df2ab984121315afa501c30c25"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-tomato.glb",
+    "bytes": 1141828,
+    "sha256": "4bec5a9060d2c6cc4e22cbe95ebe954ee79aabbc09aba4857da19754733e5231"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-tomato.json",
+    "bytes": 106,
+    "sha256": "6428d0f1415d825b2e305a281b6798130d91ab3483aba0871c8f9af97df9edc2"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-watering-can.glb",
+    "bytes": 795120,
+    "sha256": "524df06b2c78f8d354e19572068464f742d00bc3e05ed4ecff5545914fb8d4aa"
+  },
+  {
+    "path": "prototypes/lighthouse/studio/models/garden-watering-can.json",
+    "bytes": 105,
+    "sha256": "b29677a79f392bf4f4a190e31275e4ff054cb03f678b5f6e19495e44f5e583cf"
+  },
+  {
     "path": "prototypes/lighthouse/studio/models/hair.glb",
     "bytes": 2752724,
     "sha256": "7c69d196277a5dc4581aee9988c590749e7be40eca7f968fcb46007f99066b7c"

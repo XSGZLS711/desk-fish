@@ -53,7 +53,7 @@ test('三箱朝外，沿整圈和四角取岛面，木底埋入而箱中土垄�
   }
 })
 
-test('连同最高作物的外包围盒避开塔身、台基、楼梯和栈桥，只移除伸进箱子的指定灌木三角面', () => {
+test('连同最高作物的外包围盒避开塔身、台基、楼梯和栈桥，碰到箱子的灌木整块拿掉，别的不动', () => {
   const crop = new T.Box3(v(-.45, 0, -.34), v(.45, 1.2, .34))
   const boxes = plots.map(bedSpace)
   const inBed = (t, volume) => boxes.some(m => volume.intersectsTriangle(new T.Triangle(
@@ -63,12 +63,20 @@ test('连同最高作物的外包围盒避开塔身、台基、楼梯和栈桥�
   for (const [o, old] of original) {
     const name = o.material.name
     if (['coast_Moss', 'coast_Sage', 'coast_Bay'].includes(name)) {
-      const kept = []
-      triangles(o, old, (t, i) => {
-        if (inBed(t, bush)) pruned++
-        else kept.push(old[i], old[i + 1], old[i + 2])
-      })
-      assert.deepEqual([...o.geometry.index.array], kept, name)
+      // 剩下的保持原来的顺序，没有一面伸进箱子，也没有哪一块只切掉一半。
+      const kept = [...o.geometry.index.array], p = o.geometry.attributes.position
+      const spot = i => [p.getX(i), p.getY(i), p.getZ(i)].map(n => n.toFixed(4)).join()
+      const left = new Set(kept.map(spot))
+      triangles(o, kept, t => assert.ok(!inBed(t, bush), name + ' 还伸在箱子里'))
+      let at = 0
+      for (let i = 0; i < old.length; i += 3) {
+        if (old[i] === kept[at] && old[i + 1] === kept[at + 1] && old[i + 2] === kept[at + 2]) at += 3
+        else {
+          pruned++
+          for (const j of [0, 1, 2]) assert.ok(!left.has(spot(old[i + j])), name + ' 剩下半块')
+        }
+      }
+      assert.equal(at, kept.length, name)
     } else {
       assert.deepEqual(o.geometry.index?.array, old, name)
       if (o === rock || name === 'coast_Hay') continue
@@ -213,4 +221,66 @@ test('三次连续浇水都从原处提同一把壶，出水从壶嘴到土面�
   assert.equal(count, 3)
   assert.equal(garden.pour.busy, false)
   assert.ok(!drops.visible && can.position.equals(start) && can.quaternion.angleTo(angle) < 1e-6)
+})
+
+test('点了浇水，水落下来土才变深。没存上就照旧是干的', () => {
+  const crop = wetUntil => normalizeGarden({ beds: [{ crop: 'carrot', grown: 5 * HOUR, wetUntil }] })
+  const shader = { ...T.ShaderLib.standard, uniforms: {} }
+  plots[0].box.getObjectByProperty('isMesh', true).material.onBeforeCompile(shader)
+  const wet = shader.uniforms.soilWet
+  garden.show(crop(0))
+  plots[0].expect()
+  garden.show(crop(HOUR))
+  garden.frame(.1, sky)
+  assert.equal(wet.value, 0)
+  garden.pour.lift(0)
+  let last = 0
+  while (garden.pour.busy) {
+    garden.frame(1 / 60, sky)
+    if (wet.value > 0) assert.ok(group.getObjectByName('壶嘴下的水珠').visible || last > 0)
+    assert.ok(wet.value >= last)
+    last = wet.value
+  }
+  assert.equal(wet.value, 1)
+  garden.show(crop(0))
+  plots[0].expect()
+  plots[0].forget()
+  assert.equal(wet.value, 0)
+})
+
+test('收下的菜从箱里一路飞进篮子，铲掉的沉进土里，都不跳位。篮里只留最近一次收的', () => {
+  const basket = group.getObjectByName('garden-harvest-basket')
+  const settle = () => { for (let i = 0; i < 300 && garden.busy; i++) garden.frame(1 / 60, sky) }
+  garden.show(normalizeGarden({}))
+  settle()
+  const before = new Set(group.children)
+  for (const [crop, { hours, again }] of Object.entries(CROPS)) for (const progress of [1, .7]) {
+    if (progress < 1 && again) continue
+    garden.show(normalizeGarden({ beds: plots.map(() => ({ crop, grown: progress * hours * HOUR })) }))
+    garden.frame(0, sky)
+    garden.show(normalizeGarden({ beds: progress === 1 && again ? plots.map(() => ({ crop, grown: (hours - again) * HOUR })) : [] }))
+    const loose = group.children.filter(o => !before.has(o) && o.parent === group)
+    const last = new Map(loose.map(o => [o, o.position.clone()]))
+    for (let i = 0; i < 300 && garden.busy; i++) {
+      garden.frame(1 / 60, sky)
+      for (const [o, p] of last) {
+        assert.ok(o.position.distanceTo(p) < .14, crop + ' 跳位')
+        p.copy(o.position)
+      }
+    }
+    assert.equal(garden.busy, false)
+    const kept = group.children.filter(o => !before.has(o))
+    assert.ok(kept.length > 0 && kept.length <= 9, crop + ' 篮里 ' + kept.length)
+    for (const o of kept) assert.ok(o.position.distanceTo(basket.position) < .2, crop + ' 在篮里')
+  }
+})
+
+test('漏看了收完的空箱，直接见到重新种下的同一种菜，画面照常更新', () => {
+  for (const [crop, { hours }] of Object.entries(CROPS)) {
+    garden.show(normalizeGarden({ beds: [{ crop, grown: hours * HOUR }] }))
+    garden.show(normalizeGarden({ beds: [{ crop, grown: 0 }] }))
+    garden.frame(1 / 60, sky)
+    assert.equal(plots[0].plants.children.length, 0, crop)
+    group.traverse(o => { if (o.isMesh) assert.ok(o.material, crop) })
+  }
 })
