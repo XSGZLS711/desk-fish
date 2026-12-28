@@ -272,7 +272,8 @@ export function settle(rig,layout){
    return v.y-w*(sink-above)
  }
  const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.BackSide})
- function install(m){
+ // 裙子的网只接到布上。一个顶点最多带十六样数，头发自己的走向、绺号就占了一大半，再带上网里的两样就放不下，整块头发都画不出来。
+ function install(m,cloth=true){
    if(touched.has(m))return
    touched.add(m)
    const hook=m.onBeforeCompile,key=m.customProgramCacheKey()
@@ -281,8 +282,8 @@ export function settle(rig,layout){
      hook.call(m,shader,r)
      Object.assign(shader.uniforms,{seatLift,seatGrid,pillowTop,whaleCore,whaleAxes,facing,seated,ankleL,ankleR,pressA,pressB,brim,seatShape,kneeL,kneeR,pelvis,haunch,backToActor,stoolPad})
      Object.assign(shader.uniforms,dress.uniforms)
-     shader.vertexShader=support+gownGLSL+shader.vertexShader.replace('#include <skinning_vertex>','#include <skinning_vertex>\n'+bend+worn.replace('NORMAL',!m.isMeshStandardMaterial?'':'vNormal=normalize(mix(vNormal,normalize(normalMatrix*tilt),gownOn*gownAt.w));'))
-     if(m!==depth)shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n'+lined)
+     shader.vertexShader=support+(cloth?gownGLSL:'')+shader.vertexShader.replace('#include <skinning_vertex>','#include <skinning_vertex>\n'+bend+(cloth?worn.replace('NORMAL',!m.isMeshStandardMaterial?'':'vNormal=normalize(mix(vNormal,normalize(normalMatrix*tilt),gownOn*gownAt.w));'):''))
+     if(cloth&&m!==depth)shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n'+lined)
    }
  }
  install(depth)
@@ -310,11 +311,11 @@ export function settle(rig,layout){
    }
    mesh.geometry.setAttribute('hemPart',new T.Float32BufferAttribute(zones,1))
    mesh.geometry.setAttribute('supportKind',new T.Float32BufferAttribute(holds,1))
-   install(mesh.material)
+   install(mesh.material,!mesh.geometry.attributes.strand)
    // 长发碰到鲸背时让开，影子跟着让。靠垫、窗子由 portrait/hair/nook.mjs 管。
    if(tail){
      const sample=mesh.getVertexPosition
-     install(mesh.customDepthMaterial)
+     install(mesh.customDepthMaterial,false)
      mesh.getVertexPosition=(i,target)=>{
        sample.call(mesh,i,target)
        if(core.w>0)overWhale(target,mesh.matrixWorld)
