@@ -18,7 +18,7 @@ const hair = /* glsl */ `
   // 明暗七成看整个头怎么鼓，三成看这一绺自己的。每一绺都亮暗分明，就像一根根塑料管。
   vec3 whole = normalize(mix(normal, normalize(arc*vec3(1.,.8,1.)), .6*smoothstep(-1.2,.8,cloth.y)));
   float light = mix(.53*tone + .30*smoothstep(-.30,.45,key) + .17*smoothstep(.45,.95,key), smoothstep(-.75,1.05,dot(whole,lamp)), .7);
-  vec3 ink = strandInk(color * mix(vec3(.31,.33,.52), vec3(1.76,1.70,1.66), light) + vec3(.002,.003,.010), hair);
+  vec3 ink = strandInk(color * mix(vec3(.46,.48,.66), vec3(2.02,1.95,1.86), light) + vec3(.002,.003,.010), hair);
   // 越往发带底下越深。
   ink *= 1. - vec3(.40,.40,.28) * smoothstep(1.86,2.70,cloth.y) * (1. - smoothstep(2.77,3.,cloth.y));
   ink *= mix(.86,1.,smoothstep(.04,.60,abs(normal.z)));
@@ -28,10 +28,10 @@ const hair = /* glsl */ `
   vec3 facing = normalize(mix(normal, arc, dome));
   way = normalize(way - dome*dot(way,arc)*arc);
   float lit = mix(1., smoothstep(.35,.95,dot(arc,middle)), dome) * smoothstep(-.05,.60,dot(normalize(mix(normal,arc,.5*dome)),lamp)) * smoothstep(0.,.45,normal.z);
-  float over = strandShine(normalize(way + (.12*tilt - .02)*facing), middle, 60.) * strandCatch(tilt) * (1. - .8*shadow) * mix(.35,1.,dome);
+  float over = strandShine(normalize(way + (.12*tilt - .02)*facing), middle, 24.) * strandCatch(tilt) * (1. - .8*shadow) * mix(.35,1.,dome);
   float below = strandShine(normalize(way + .05*tilt*facing), middle, 8.) * (1. - .7*shadow);
   // 再亮也是头发自己的蓝紫，发白就像塑料。
-  outgoingLight = ink + lit * (over*(.57*color + vec3(.117,.109,.210)) + below*(.24*color + vec3(.003,.003,.008)));
+  outgoingLight = ink + lit * (over*(.26*color + vec3(.034,.032,.062)) + below*(.20*color + vec3(.003,.003,.008)));
 `
 const fins = /* glsl */ `
   // 小光点来自立绘，也是画上去的。

@@ -38,17 +38,17 @@ const paints={
     float fill=smoothstep(-.35,1.,dot(roomNormal,normalize(normalize(cameraPosition-headCenter)+vec3(0.,.75,0.))));
     float t=clamp((.66*smoothstep(.05,1.7,lit)+.40*fill)*mix(.80,1.065,rise)*(1.-.55*inside),0.,1.3);
     vec3 dye=tressDye(seamLocal,diffuseColor.rgb);
-    vec3 ink=strandInk(dye*mix(vec3(.17,.17,.30),vec3(1.62,1.47,1.52),t)*mix(vec3(.92,.905,.96),vec3(1.),rise),hair);
+    vec3 ink=strandInk(dye*mix(vec3(.24,.24,.38),vec3(1.72,1.58,1.60),t)*mix(vec3(.92,.905,.96),vec3(1.),rise),hair);
     // 发带底下、头顶根上深一点。
     ink*=1.-vec3(.35,.35,.25)*smoothstep(1.86,2.70,seamLocal.y)*(1.-smoothstep(2.77,3.,seamLocal.y));
     // 反光见 portrait/gloss.mjs，缝里和里层收一收。亮的一片只在头顶，垂下来的弱一半多，不然一绺绺像塑料、像缎带。
     // 底下那一层朝向乱，碎的地方收得狠，薄发束本来就细，少收一点。
     float still=${calm},crown=smoothstep(.9,1.7,seamLocal.y),clean=mix(.79,1.,smoothstep(0.,.85,rise))*(1.-.85*inside)*mix(mix(.25,.8,step(.5,wispAt.x)),1.,still);
-    float over=mix(1.08,2.88,crown)*luminance(glossOver)*clean*strandCatch(strandTilt(hair)),below=.4*luminance(glossUnder)*clean;
+    float over=mix(.36,.85,crown)*luminance(glossOver)*clean*strandCatch(strandTilt(hair)),below=.32*luminance(glossUnder)*clean;
     over/=1.+.8*over;below/=1.+.8*below;
     // 再亮也是头发自己的蓝紫，不往白里走，一发白就像塑料。灯的颜色只染一点点，夕阳照着不会发黄发灰。
     vec3 lamp=mix(vec3(1.),clamp(glossOver/max(1e-4,luminance(glossOver)),.4,1.7),.15*min(1.,1.5*over));
-    ink+=below*(1.6*dye+vec3(.010,.009,.030))*mix(vec3(1.),lamp,.4)+over*(1.05*dye+vec3(.160,.148,.300))*lamp;
+    ink+=below*(1.6*dye+vec3(.010,.009,.030))*mix(vec3(1.),lamp,.4)+over*(1.05*dye+vec3(.110,.102,.210))*lamp;
     // 从背后擦过来的光，弱的地方是紫的，强的地方才是天色。照原样的橙黄会和蓝头发混成灰褐。每一绺的边上都有，要淡，不然像勾了一道亮线。
     // 头顶和刘海照整个头的弧来找边。照网格的朝向找，两片刘海的接缝也算边，她一转身就冒出一条白印。
     float graze=1.-saturate(abs(dot(sleek,geometryViewDir)));

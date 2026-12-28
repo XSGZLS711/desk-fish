@@ -42,7 +42,7 @@ export function comb(geometry) {
   if (geometry.attributes.lockAt) part(geometry, strand, even, odd)
   for (const [name, list] of Object.entries({ strand, postEven: even, postOdd: odd })) geometry.setAttribute(name, new BufferAttribute(list, 4))
   // 外面有没有盖薄发束，长出来以后由 wisps.mjs 改。
-  geometry.setAttribute('wisp', new BufferAttribute(new Float32Array(3 * n), 3))
+  geometry.setAttribute('wisp', new BufferAttribute(new Float32Array(4 * n), 4))
 }
 
 // 刘海和两鬓已经分好了绺（tresses.mjs），每一点记着自己离发根多远、横着在哪，发丝就是横着不变的那条线，不用量。

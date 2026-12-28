@@ -21,7 +21,7 @@ const lamps=/* glsl */`
     // 头顶只亮在正对着灯的那一片，两头淡掉，不然像箍了一条带子。
     faces*=mix(1.,smoothstep(.60,.97,dot(arc,middle)),dome);
     vec3 beam=color*faces/(1.+1.3*max(color.r,max(color.g,color.b)));
-    glossOver+=beam*strandShine(overWay,middle,60.);
+    glossOver+=beam*strandShine(overWay,middle,24.);
     glossUnder+=beam*strandShine(underWay,middle,10.);
     glossEdge+=color*lit*pow(saturate(dot(-from,geometryViewDir)),6.);
   }
