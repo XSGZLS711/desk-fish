@@ -120,7 +120,7 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 | 位置 | 管什么 |
 | --- | --- |
 | [prototypes/lighthouse/](../prototypes/lighthouse/README.md) | 画室本身。模型、走动、动作、镜头、点选和按钮。[main.mjs](../prototypes/lighthouse/main.mjs) 的 `start(assets, host)` 同时给单页样屋和挂件用，不传 `host` 就是单页的行为 |
-| [depth-first.mjs](../prototypes/lighthouse/depth-first.mjs) | 每帧先画一遍远近，再算颜色，被挡住的地方不白算光。往屋里加的东西如果在顶点着色器里挪位置，又不带骨骼，要设 `customDepthMaterial`，影子和这一遍才不会画错 |
+| [depth-first.mjs](../apps/widget/desktop3d/depth-first.mjs) | 每帧先画一遍远近，再算颜色，被挡住的地方不白算光，桌面挂件也用它。往屋里加的东西如果在顶点着色器里挪位置，又不带骨骼，要设 `customDepthMaterial`，影子和这一遍才不会画错 |
 | [room3d/controller.mjs](../apps/widget/room3d/controller.mjs) | 什么时候载入、停住、释放和重试，把活动、作息、灯和天色递进去 |
 | [room3d/activity.mjs](../apps/widget/room3d/activity.mjs)、[social.mjs](../apps/widget/room3d/social.mjs)、[walk-style.mjs](../apps/widget/room3d/walk-style.mjs) | 当下该做哪件事，手机和平板的姿势，闲逛时用哪种走姿 |
 | [room/](../apps/widget/room/room.js) | 房间页。气泡、成长条、笔记本、音效和分享列表 |

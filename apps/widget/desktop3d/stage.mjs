@@ -1,6 +1,7 @@
 import * as T from '../spike3d/vendor/three.module.js'
 import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
 import { company } from './attention.mjs'
+import { depthFirst } from './depth-first.mjs'
 import { liven } from './face.mjs'
 import { lightDesk } from './lighting.mjs'
 import { paintPortrait } from './portrait.mjs'
@@ -46,6 +47,8 @@ export async function createStage(canvas, {
   three.localClippingEnabled = true
   three.setClearColor(0x000000, 0)
   const scene = new T.Scene(), camera = deskView()
+  // 描边是翻过来的壳，只露一圈边，不挡别的。
+  const render = depthFirst(three, scene, camera, mesh => mesh.material.side !== T.BackSide)
   function size() {
     const width = canvas.clientWidth, height = canvas.clientHeight
     three.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -64,7 +67,7 @@ export async function createStage(canvas, {
     pose(show.clock + ahead, state)
     face(state)
     lighting(camera)
-    three.render(scene, camera)
+    render()
   }
   function paint() {
     if (needsSize) {

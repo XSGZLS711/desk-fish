@@ -1,9 +1,9 @@
 // 全部画面来自同一场景。先存线性光和真实深度，再由附近表面的距离、朝向估算间接光遮蔽。
 // 半分辨率计算遮蔽与亮源，显示时按深度重新采样，避免把桌沿的影子拖到窗外。
 import * as T from 'three'
+import {depthFirst} from '@desk/desktop3d/depth-first.mjs'
 import {palette} from '@desk/desktop3d/paint.mjs'
 import {SMAAPass} from '@desk/spike3d/vendor/SMAAPass.js'
-import {depthFirst} from './depth-first.mjs'
 // 她身上的颜色照挂件那套画好就不再改，不过房间的色调曲线，只在贴近的地方收一点影子。画她的材质把透明度写成这几个数，
 // 这里就认得出来，也分得清是哪一样，见 living-light.mjs。
 export const marks={cloth:'.3',skin:'.15',line:'.05'}
