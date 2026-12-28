@@ -5,7 +5,7 @@ import {
   BufferGeometry, CustomBlending, DoubleSide, Float32BufferAttribute, Mesh, OneFactor, OneMinusSrcAlphaFactor,
   ShaderMaterial, SrcAlphaFactor, Vector2, Vector4, ZeroFactor,
 } from '../spike3d/vendor/three.module.js'
-import { fringeMap, sculpt, underLid } from './facelight.mjs'
+import { driftMap, fringeMap, sculpt, underLid } from './facelight.mjs'
 import { browLine, mouth, plain, swap, withMouth } from './features.mjs'
 import { eyelidClosure } from './motion.mjs'
 import { toSkin } from './paint.mjs'
@@ -94,7 +94,8 @@ function browPatch(material) {
 
 // 在 paintPortrait 之后、第一次绘制之前调用。返回的函数排在 pose 之后，每画一张调一次。
 // lamp 是照到她脸上的灯在哪个方向，只有画室给，每帧自己改。给了它，脸上的影子照 facelight.mjs 来，颜色由画室照屋里的光来定。
-export function liven(root, bones, lamp) {
+// drift 是刘海挪开了多少，也由画室每帧填。
+export function liven(root, bones, lamp, drift = lamp && driftMap()) {
   const value = {
     lipSize: { value: new Vector4(24, 8, 0, 0) }, lipShape: { value: new Vector4() }, lipMore: { value: new Vector2() },
     flush: { value: 0 }, look: { value: new Vector2() }, pupil: { value: 1 }, shine: { value: 1 },
@@ -112,7 +113,8 @@ export function liven(root, bones, lamp) {
   if (lamp) {
     // 挂在材质上，收起窗口时一起回收。
     skin.fringe = fringeMap(bangs)
-    Object.assign(value, { lamp: { value: lamp }, fringe: { value: skin.fringe } })
+    skin.drift = drift
+    Object.assign(value, { lamp: { value: lamp }, fringe: { value: skin.fringe }, drift: { value: drift } })
   }
   const extend = (material, edit, more) => {
     const before = material.onBeforeCompile
