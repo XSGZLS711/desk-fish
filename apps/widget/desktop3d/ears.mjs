@@ -9,14 +9,14 @@ const mix = (a, b, t) => a + (b - a) * t
 const ease = x => { x = min(1, max(0, x)); return x * x * (3 - 2 * x) }
 
 // 先在摊平的一张图上描左耳：横着从耳根往尖上数，竖着就是模型里的高度。照视频里正对着镜头的六格，按两只眼珠对齐了量的，左右耳取中间。
-// 皮的上沿，从蝴蝶结底下斜着往外落，到尖上绕一个小圆头。
-const TOP = [[-.21, 1.60], [0, 1.535], [.137, 1.462], [.256, 1.385], [.375, 1.297], [.495, 1.203], [.614, 1.110], [.733, 1.022], [.828, .960], [.905, .913], [.948, .888], [.957, .873], [.944, .864]]
+// 皮的上沿，从蝴蝶结底下斜着往外落，到尖上绕一个小圆头。根上多往上长一截，藏在蝴蝶结后面，低头、抬耳朵时中间才不会漏一块。
+const TOP = [[-.21, 1.61], [0, 1.575], [.137, 1.495], [.256, 1.392], [.375, 1.297], [.495, 1.203], [.614, 1.110], [.733, 1.022], [.828, .960], [.905, .913], [.948, .888], [.957, .873], [.944, .864]]
 // 皮和白绒的交界，也往下斜，缓一点。
 const SEAM = [[-.21, 1.145], [0, 1.112], [.137, 1.070], [.256, 1.032], [.375, 1.000], [.495, .975], [.614, .953], [.733, .930], [.828, .908], [.905, .884], [.944, .864]]
 // 白绒的下沿，差不多是平的，所以白绒在耳根最宽，到尖上收没了。
 const HEM = [[-.21, .888], [0, .872], [.137, .842], [.256, .820], [.375, .806], [.495, .800], [.614, .805], [.733, .821], [.828, .839], [.905, .856], [.944, .864]]
 // 下沿的波浪：两片之间的缺口横着在哪，一片比一片宽窄不一样才自然。皮的下沿也有几道，更浅。
-const WAVES = [-.21, -.09, .05, .17, .30, .47, .62, .78, .944], FOLDS = [-.21, .03, .20, .40, .58, .76, .944]
+const WAVES = [-.09, .05, .17, .30, .47, .62, .78, .944], FOLDS = [-.21, .03, .20, .40, .58, .76, .944]
 // 皮有多厚，从耳根到尖上。
 const THICK = [.080, .022]
 
@@ -148,7 +148,7 @@ const along = (points, x) => {
   const i = min(points.length - 1, max(1, points.findIndex(([at]) => at >= x) < 0 ? points.length - 1 : points.findIndex(([at]) => at >= x))), [a, b] = [points[i - 1], points[i]], t = (x - a[0]) / (b[0] - a[0])
   return a.slice(1).map((v, k) => mix(v, b[k + 1], t))
 }
-const RIM = [[34, 1.074, .592], [57, 1.096, .462], [72, 1.100, .392], [82, 1.140, .325], [92, 1.200, .270]]
+const RIM = [[34, 1.074, .592], [57, 1.096, .462], [72, 1.100, .392], [82, 1.140, .345], [92, 1.200, .320]]
 // 每一片从几度起，长短是原来的几成，头尾各有多宽。
 const PLEATS = [[57.4, .84, 1, .84], [75.4, .70, .84, .60]]
 export function band(mesh) {
@@ -167,10 +167,12 @@ export function band(mesh) {
   const used = [...new Set(piece)], order = new Map(used.map((k, i) => [k, i])), source = used
   const spots = [], ways = []
   PLEATS.forEach(([start, scale, from, to], k) => {
-    const first = count + k * used.length
+    const first = count + k * used.length, last = k === PLEATS.length - 1
     for (const i of used) {
-      const [turn, r, z] = polar[i], t = (turn - SCALLOP[0]) / (SCALLOP[1] - SCALLOP[0]), there = start + (turn - SCALLOP[0]) * scale
-      const [low, front] = along(RIM, turn), [low2, front2] = along(RIM, there), wide = mix(from, to, t), out = low2 + (r - low) * wide, a = there * PI / 180
+      // 最后一片到头收圆，不留下剪断的毛边。
+      const [, r, z] = polar[i], turn = last ? min(polar[i][0], SCALLOP[1]) : polar[i][0], t = (turn - SCALLOP[0]) / (SCALLOP[1] - SCALLOP[0]), there = start + (turn - SCALLOP[0]) * scale
+      const round = last ? sqrt(1 - max(0, (t - .6) / .4) ** 2) : 1
+      const [low, front] = along(RIM, polar[i][0]), [low2, front2] = along(RIM, there), wide = mix(from, to, t) * round, out = low2 + (r - low) * wide, a = there * PI / 180
       spots.push(side * out * sin(a), HOOP + out * cos(a), front2 + (z - front) * wide)
       const by = (there - turn) * PI / 180, nx = side * n.getX(i), ny = n.getY(i)
       ways.push(side * (nx * cos(by) + ny * sin(by)), ny * cos(by) - nx * sin(by), n.getZ(i))
@@ -196,7 +198,7 @@ export function band(mesh) {
 // 蝴蝶结用她胸前那一只的形状，换个颜色，扣在头箍的头上。先把它在胸口上的仰角放平，飘带收短，只在底下露一点。
 const KNOT = { at: [0, .077, .868], lean: .31, size: [.95, 1.24, .95], tail: [-.105, .30, .80] }
 // 左边那只的正中，朝外转多少，外头那半翘起来多少。
-const PIN = { at: [1.46, 1.52, .405], turn: .52, tilt: .25 }
+const PIN = { at: [1.455, 1.475, .345], turn: .52, tilt: .25 }
 const BLUE = [97, 122, 182].map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
 export function ribbons(root) {
   let bow
@@ -254,6 +256,8 @@ export function growEars(root) {
 const KNEES = [[0, 1.20], [.34, 1.06], [.64, .955], [LONG, .873]]
 // 抬起、垂下时每一节各转几成。抬起来是往上翘着弯的，垂下去整只从根上落。
 const RAISE = [.62, .62, .56], DROOP = [.98, .30, .08]
+// 心情、动作、甩头加在一起，最多抬起、垂下这么多，再多就竖到蝴蝶结后面、贴到脖子上去了。
+const MOST = [.62, .80]
 // 头一转，耳朵落在后面，越到尖上落得越多。
 const TRAIL = [.22, .34, .50]
 // 耳朵自己一秒荡几个来回、多快停下来，落后最多这么多弧度。
@@ -322,7 +326,8 @@ export function wagging(root, bones) {
     // 头骨在建模姿势里不一定是正的，换到模型的方向上再转。
     const far = follow(t).applyQuaternion(upright).length()
     for (const { side, chain, rest, face, way } of chains) {
-      const raise = side > 0 ? L : R, shut = fold[side > 0 ? 'L' : 'R'] ?? 0, share = raise > 0 ? RAISE : DROOP
+      const asked = side > 0 ? L : R, end = MOST[asked > 0 ? 0 : 1], raise = end * tanh(asked / end), share = raise > 0 ? RAISE : DROOP
+      const shut = fold[side > 0 ? 'L' : 'R'] ?? 0
       chain.forEach((bone, k) => {
         q.copy(rest[k])
         // 收起来时绕着头往后折，贴着头发。

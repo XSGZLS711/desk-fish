@@ -55,7 +55,10 @@ export const fin = /* glsl */ `
     skin = mix(skin, ${ink(122, 116, 158)}, .62 * glint * plume.w) * (.78 + .34 * tone);
     float fold = smoothstep(.0, .5, plume.z) * (1. - smoothstep(.5, 1., plume.z));
     vec3 plush = mix(${ink(168, 171, 205)}, ${ink(211, 214, 234)}, smoothstep(.02, .48, down) * (.62 + .38 * fold)) * (.86 + .16 * tone);
-    return (across > 1. ? plush : skin) * (1. - .18 * shadow);
+    // 耳根压在头发底下，挨着头发的那一截暗一些，再往里和头发一个颜色，才像是从里面长出来的，发丝缝里也不会露白。
+    float rooted = 1. - smoothstep(.04, .25, far);
+    plush = mix(plush * mix(vec3(1.), vec3(.44,.47,.62), rooted), ${ink(48, 56, 108)}, 1. - smoothstep(-.005, .06, far));
+    return (across > 1. ? plush : skin * (1. - .26 * rooted)) * (1. - .18 * shadow);
   }
 `
 
