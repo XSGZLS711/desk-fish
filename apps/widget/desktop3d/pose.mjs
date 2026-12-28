@@ -13,10 +13,11 @@ import { quietArms } from './quiet.mjs'
 import { nip, standing } from './stand.mjs'
 import { devices } from './devices.mjs'
 import { flowing } from './flow.mjs'
-import { swaying } from './bangs.mjs'
+import { swaying } from './dangle.mjs'
 import { foam } from './foam.mjs'
 import { marks } from './marks.mjs'
 import { border, lengthen } from './neck.mjs'
+import { tresses } from './tresses.mjs'
 import { smoothBrows } from './unbrow.mjs'
 import { aim, rigHands } from '../hands/rig.mjs'
 
@@ -182,7 +183,8 @@ export function seated(gltf, models) {
     bones[o.name] = o
     rest[o.name] = { q: orientation(o), p: position(o) }
   })
-  const flow = flowing(root, bones), bangs = swaying(root, bones)
+  // 刘海和两鬓换成一绺一绺的发片，再给头发和裙子接上骨头。
+  const locks = tresses(root), flow = flowing(root, bones), dangle = swaying(root, bones, locks)
   const tablet = root.getObjectByName('Tablet')
   const sleeve = gatherSleeve(root.getObjectByName('21__右泡袖'), rest)
   const rightLock = root.getObjectByName('07__右鬓角')
@@ -576,7 +578,7 @@ export function seated(gltf, models) {
     }
     root.updateMatrixWorld(true)
     flow(t, upright, { L: p.pinchL ?? 0, R: p.pinchR ?? 0 })
-    bangs(t, p.sleep)
+    dangle(t, p.sleep)
     froth(p)
     emblems(p)
   }

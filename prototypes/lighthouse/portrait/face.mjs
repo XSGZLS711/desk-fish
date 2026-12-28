@@ -3,6 +3,7 @@
 import * as T from 'three'
 import {liven} from '@desk/desktop3d/face.mjs'
 import {driftMap} from '@desk/desktop3d/facelight.mjs'
+import {tresses} from '@desk/desktop3d/tresses.mjs'
 import {smoothBrows} from '@desk/desktop3d/unbrow.mjs'
 import {fillCheek} from './cheek.mjs'
 
@@ -27,6 +28,8 @@ export function fitFace(rig) {
   })
   mend(skin.geometry)
   for(const side of ['右','左'])fillCheek(skin,skin.skeleton.bones.indexOf(rig.bones.Head),side)
+  // 刘海和两鬓换成一绺一绺的发片，和桌面挂件是同一份。脸上的影子照它们画，要赶在前面。
+  rig.locks=tresses(rig.root)
   // 灯在哪一边，每帧由 lamp.mjs 填进来。
   rig.lamp=new T.Vector3(-.57,.78,.48)
   // 刘海挪开了多少，每帧由 bangs.mjs 填进来，影子跟着它走。

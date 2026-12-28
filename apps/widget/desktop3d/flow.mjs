@@ -19,12 +19,11 @@ const GLASS = { left: { from: 1.75, to: 2.2 }, right: { from: 2.05, to: 2.5 } }
 // 每一束从上到下几节。stiffness 是往回弹的力气，drag 是拖在空气里的阻力，每一步是六十分之一秒。
 // sway 是像在水里那样慢慢漂的幅度。bend 是一节最多弯多少弧度，头猛地一转时头发跟着甩，不会整把飞起来。
 const BACK = { knots: [1, .3, -.4, -1.1], tip: -1.85, gap: .7, stiffness: [2.1, 1.75, 1.45, 1.25], drag: [.17, .155, .14, .13], sway: .009, bend: .17 }
-const TEMPLE = { knots: [.8, .35], tip: -.1, gap: .45, stiffness: [2.6, 2.1], drag: [.17, .15], sway: .009, bend: .22 }
 const SKIRT = { knots: [-.62, -1.2], tip: -1.95, stiffness: [1.15, 1.1], drag: [.11, .1], sway: .004, bend: .17 }
 // 大腿有 THIGH 这么粗。裙子每一节的正中离它不到 CLEAR 就被顶开，迈步、抬脚时腿不会从裙褶里穿出来。
 // 站直时本来就更近的那几片，等腿再靠近 SPARE 才顶，站着不动的裙子还是模型原来的样子。
 const THIGH = .28, CLEAR = .25, SPARE = .03
-// 后发绕着后脑勺分成七绺，角度从正后方算起，朝她左边为正。两鬓各一绺，挂在头上。
+// 后发绕着后脑勺分成七绺，角度从正后方算起，朝她左边为正。前面的刘海和两鬓见 dangle.mjs。
 const SECTOR = 26, LOCKS = 7, NAPE = .35
 // 裙子绕着身子分成八片，第零片在正前方，往她左边数。
 const PANELS = 8, WAIST = .53
@@ -39,7 +38,7 @@ export function flowing(root, bones) {
   const hair = [], cloth = []
   root.traverse(o => {
     if (!o.isSkinnedMesh) return
-    if (/^(00|01|03|04|07|11|14|22)__/.test(o.name)) hair.push(o)
+    if (/^(00|01|04|11|14|22)__/.test(o.name)) hair.push(o)
     if (/^(02__|05__|06__|24__|围裙_)/.test(o.name)) cloth.push(o)
   })
   if (!hair.length || !cloth.length) return () => {}
@@ -71,29 +70,27 @@ export function flowing(root, bones) {
   // 头发。每个点归哪一绺，和它原来跟着头发走几成。
   const long = new Set(['Hair', 'HairEnd', 'CurlL', 'CurlR'].map(index)), head = index('Head')
   const strands = hair.map(mesh => {
-    const { position, skinIndex, skinWeight } = mesh.geometry.attributes, temple = /^(03|07)__/.test(mesh.name)
+    const { position, skinIndex, skinWeight } = mesh.geometry.attributes
     return Array.from({ length: position.count }, (_, i) => {
       const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
-      if (temple) return { x, y, z, lock: x > 0 ? LOCKS : LOCKS + 1, loose: smooth((abs(x) - .51) / .33) * smooth((.97 - y) / .5) }
       let loose = 0
       for (let k = 0; k < 4; k++) if (long.has(skinIndex.getComponent(i, k))) loose += skinWeight.getComponent(i, k)
       return { x, y, z, lock: clamp(atan2(x, NAPE - z) * 180 / PI / SECTOR + (LOCKS - 1) / 2, 0, LOCKS - 1), loose }
     })
   })
-  const roots = Array.from({ length: LOCKS + 2 }, (_, lock) => {
-    const kind = lock < LOCKS ? BACK : TEMPLE, all = strands.flat()
+  const all = strands.flat(), roots = Array.from({ length: LOCKS }, (_, lock) => {
     const near = at => at.loose > .3 && abs(at.lock - lock) < .5
-    return hang('发绺' + lock, lock < LOCKS ? bones.Hair : bones.Head, [...kind.knots, kind.tip].map(y => middle(all, near, y)), kind, { phase: lock })
+    return hang('发绺' + lock, bones.Hair, [...BACK.knots, BACK.tip].map(y => middle(all, near, y)), BACK, { phase: lock })
   })
   // 原来挂在四根大骨头上的份量，分给左右两绺、上下两节。跟着头走的那一份不动。
   hair.forEach((mesh, m) => bind(mesh, i => {
     const { y, lock, loose } = strands[m][i]
     if (loose < .004) return null
-    const { knots, gap } = lock < LOCKS ? BACK : TEMPLE
+    const { knots, gap } = BACK
     const row = clamp((knots[0] - y) / gap - .5, 0, knots.length - 1), r = min(knots.length - 2, floor(row)), v = row - r
-    const c = lock < LOCKS ? min(LOCKS - 2, floor(lock)) : lock, u = lock - c
+    const c = min(LOCKS - 2, floor(lock)), u = lock - c
     const shares = [[head, 1 - loose]]
-    for (const [strand, a] of lock < LOCKS ? [[c, 1 - u], [c + 1, u]] : [[c, 1]]) shares.push([roots[strand] + r, loose * a * (1 - v)], [roots[strand] + r + 1, loose * a * v])
+    for (const [strand, a] of [[c, 1 - u], [c + 1, u]]) shares.push([roots[strand] + r, loose * a * (1 - v)], [roots[strand] + r + 1, loose * a * v])
     return shares
   }))
 
