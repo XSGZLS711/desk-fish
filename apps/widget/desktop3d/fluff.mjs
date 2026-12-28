@@ -54,7 +54,8 @@ const puff = ([, y, z], from) => {
 const numbers = fits => new Set([FRINGE, TEMPLE, TEMPLE].flatMap(Object.keys).flatMap((name, i) => fits(name) ? i + 1 : []))
 // 垫底的几片藏得最深，可是前面的头发一晃开就露出来，画得太暗，眼角边上会像破了个洞。
 const UNDER = numbers(name => lining({ name }))
-// 耳后的两绺，还有从那底下长出来的耳下二，贴着耳根，不蓬。躺下以前她两手伸到脖子后面拢头发，都从它们边上擦过去，蓬起来指尖就插进去了。
+// 耳后的两绺，还有从那底下长出来的耳下二，贴着耳根，垂下来的那一截不蓬。躺下以前她两手伸到脖子后面拢头发，都从它们边上擦过去，蓬起来指尖就插进去了。
+// 发根那一截照样蓬。不然比前面的几绺矮下去，头一转，中间就漏出发带的白。
 const BEHIND = numbers(name => /^耳后|^耳下二$/.test(name))
 
 /** root 是她整个人，头发要先过 comb.mjs 的 comb()，带好骨头。每个顶点往外挪一点，deep 记下它藏得多深。发辫是编紧的，不动。 */
@@ -73,8 +74,11 @@ export function fluff(root) {
     for (let i = 0; i < position.count; i++) {
       const p = [position.getX(i), position.getY(i), position.getZ(i)], from = centred(p), way = unit(from), near = tied(...p), lock = lockAt.getX(i)
       // 挨着发带的那几绺，两边往里掖一点，绺和绺中间才不漏出发带的白。两侧接长的那一截发带贴得近，再多掖一点。
-      const deeper = .1 * ease((2.1 - p[1]) / .25) * ease((p[1] - 1.3) / .2), tuck = lock && (.1 + deeper) * lockAt.getZ(i) ** 4 * ease(12 * near)
-      const out = (BEHIND.has(lock) ? 0 : puff(p, from) * (1 - ease(3 * max(near, beside(...p))))) - tuck
+      // 耳后几绺朝前的那条边也多掖一点，不然她仰头伸懒腰时，从那条边和脸旁边的头发中间，看得见发带的头。
+      const across = lockAt.getZ(i), deeper = .1 * ease((2.1 - p[1]) / .25) * ease((p[1] - 1.3) / .2)
+      const tuck = lock && ((BEHIND.has(lock) && across * p[0] < 0 ? .12 : .1) + deeper) * across ** 4 * ease(12 * near)
+      const rise = BEHIND.has(lock) ? ease((p[1] - 1.3) / .4) : 1
+      const out = rise * puff(p, from) * (1 - ease(3 * max(near, beside(...p)))) - tuck
       deep.setX(i, min(UNDER.has(lock) ? .35 : 1, buried(packed, p, way)))
       position.setXYZ(i, ...p.map((x, k) => x + out * way[k]))
     }

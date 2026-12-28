@@ -19,6 +19,7 @@ import { foam } from './foam.mjs'
 import { marks } from './marks.mjs'
 import { reshape } from './likeness.mjs'
 import { lengthen } from './neck.mjs'
+import { closePinholes } from './pinholes.mjs'
 import { tresses } from './tresses.mjs'
 import { smoothBrows } from './unbrow.mjs'
 import { aim, rigHands } from '../hands/rig.mjs'
@@ -158,13 +159,16 @@ export function seated(gltf, models) {
     rest[o.name] = { q: orientation(o), p: position(o) }
   })
   // 先把脸和耳朵改成视频里的样子，刘海和两鬓再照着新的脸换成一绺一绺的发片，给头发、裙子和耳朵接上骨头。
+  // 针眼是按模型上的位置找的，合上以后再改脸型。
+  const skin = root.getObjectByName('09__脸和颈部')
+  closePinholes(skin.geometry)
   reshape(root)
   growEars(root)
   const locks = tresses(root), flow = flowing(root, bones), dangle = swaying(root, bones, locks), wag = wagging(root, bones)
   const tablet = root.getObjectByName('Tablet')
   const sleeve = gatherSleeve(root.getObjectByName('21__右泡袖'), rest)
   const rightLock = root.getObjectByName('07__右鬓角')
-  lengthen(root.getObjectByName('09__脸和颈部'), bones)
+  lengthen(skin, bones)
   const nest = bedding(root)
   const desk = study(root)
   const useDevice = devices(root, models)

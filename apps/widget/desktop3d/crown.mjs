@@ -27,9 +27,10 @@ const cell = (v, l) => {
 /**
  * 一层壳。从头里面往四面八方量，spots 里最靠外的有多远。中间没有点的小洞照四周补上，要三面有数才补。
  * beyond 是从边上再往外接几格，一格比一格低 SLOPE，像圆过去的脑袋，头发从边上滑过来才不会忽然顶一下。soft 是再抹平几遍。
+ * even 是接出来的那一截先匀几遍。额头和脸颊两头接过来的高低不一样，不匀开就在耳朵后面碰出一道台阶，头发荡过去会一下顶出老远。
  * 返回的函数给出 v 比壳高出多少，没有壳的方向是无穷远。
  */
-export function shell(spots, { beyond = 0, soft = 0 } = {}) {
+export function shell(spots, { beyond = 0, even = 0, soft = 0 } = {}) {
   let far = new Float32Array(AROUND * DOWN)
   for (const v of spots) {
     const l = reach(v), [a, d] = cell(v, l), k = floor(d) * AROUND + floor(a) % AROUND
@@ -41,12 +42,14 @@ export function shell(spots, { beyond = 0, soft = 0 } = {}) {
     for (let d = 0, k = 0; d < DOWN; d++) for (let a = 0; a < AROUND; a++, k++) {
       let sum = 0, sides = 0
       for (const l of [at(a - 1, d), at(a + 1, d), at(a, d - 1), at(a, d + 1)]) if (l) { sum += l; sides++ }
-      next[k] = sides ? change(far[k], sum / sides, sides) : far[k]
+      next[k] = sides ? change(far[k], sum / sides, sides, k) : far[k]
     }
     far = next
   }
   for (let again = 0; again < 2; again++) pass((l, mean, sides) => l || (sides > 2 ? mean : 0))
+  const own = far
   for (let again = 0; again < beyond; again++) pass((l, mean) => l || mean - SLOPE)
+  for (let again = 0; again < even; again++) pass((l, mean, sides, k) => own[k] || mean)
   for (let again = 0; again < soft; again++) pass((l, mean) => l && (l + mean) / 2)
   return v => {
     const l = reach(v), [a, d] = cell(v, l), i = floor(a - .5), j = floor(d - .5), u = a - .5 - i, w = d - .5 - j
@@ -62,9 +65,13 @@ export function shell(spots, { beyond = 0, soft = 0 } = {}) {
 
 /** 网格上每个点在建模姿势里的位置。 */
 export const spotsOf = ({ geometry: { attributes: { position: p } } }) => Array.from({ length: p.count }, (_, i) => new Vector3().fromBufferAttribute(p, i))
-/** 脸的表面：皮肤里最靠外的那一层，lashes 为真时连眼珠、睫毛一起算。 */
-export function faceShell(root, lashes, beyond) {
+const faceSpots = (root, lashes) => {
   const spots = []
   root.traverse(o => { if (o.isSkinnedMesh && (/^09__/.test(o.name) || lashes && /^3[67]__|^睫|^眼|^外眼角|^[上下]眼睑/.test(o.name))) for (const v of spotsOf(o)) spots.push(v) })
-  return shell(spots, { beyond, soft: 3 })
+  return spots
 }
+/** 脸的表面：皮肤里最靠外的那一层，lashes 为真时连眼珠、睫毛一起算。 */
+export const faceShell = (root, lashes, beyond) => shell(faceSpots(root, lashes), { beyond, soft: 3 })
+/** 四面八方都接上。她的脑袋是空的，耳朵后面、后脑和脖子两边没有皮肤，头发荡到那里也要量得出离头多远。 */
+export const WHOLE = { beyond: 72, even: 60 }
+export const headShell = (root, lashes) => shell(faceSpots(root, lashes), { ...WHOLE, soft: 3 })

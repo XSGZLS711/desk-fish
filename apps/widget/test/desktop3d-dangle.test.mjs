@@ -6,7 +6,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BufferGeometry, Euler, Matrix4, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
-import { faceShell } from '../desktop3d/crown.mjs'
+import { faceShell, headShell } from '../desktop3d/crown.mjs'
 import { driftMap } from '../desktop3d/facelight.mjs'
 import { shapeHair } from '../desktop3d/hair.mjs'
 import { FRINGE, TEMPLE, lining } from '../desktop3d/haircut.mjs'
@@ -172,6 +172,16 @@ test('一绺中间让皮肤、让别的头发顶出去，发梢跟着出去，�
   play(6, wild, (_, i) => { if (i % 3 === 0) folds.push(...last.map(({ bone, rest }) => bone.quaternion.angleTo(rest) * 180 / PI)) })
   const most = max(...folds), sharp = folds.filter(fold => fold > 60).length / folds.length
   assert.ok(most > 30 && most < 75 && sharp < .003, `最多折了 ${most} 度，折过六十度的占 ${sharp}`)
+})
+
+test('耳朵后面、脖子两边没有皮肤，量头发离头多高时也是顺的，荡过去不会忽然被顶开一截', () => {
+  const over = headShell(model.scene, true)
+  // 两鬓每一绺的正中，往上下、前后各挪十个单位，离头多高也差不了多少。
+  const steps = her.list.filter(({ lock, across }) => !across && /^[左右]/.test(lock)).flatMap(({ rest }) => {
+    const here = over(rest)
+    return [[0, .05, 0], [0, -.05, 0], [0, 0, .05], [0, 0, -.05]].map(way => 200 * abs(over(new Vector3(...way).add(rest)) - here))
+  })
+  assert.ok(steps.length > 1000 && max(...steps) < 16, '挪十个单位差出 ' + max(...steps))
 })
 
 test('猛地看过来、画着画忽然改去接稿，发梢不会一格里跳一下', () => {
