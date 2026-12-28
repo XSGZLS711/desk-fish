@@ -270,7 +270,9 @@ function arms(rig,s){
      const on=again*(1-(early?up:sat)),top=on*(1-phase(lain,...RESTED.down)),inward=phase(lain,...RESTED.in)
      hold.add(V(RESTED.out,Math.max(0,RESTED.y-hold.y),-RESTED.back*(1-inward)).multiplyScalar(top))
      hold.z+=on*Math.max(inward,up)*Math.max(0,s.p.z+RESTED.z-hold.z)
-     elbow.to=RESTED.elbow;elbow.k=atop=top
+     // 放下以后肘尖交回被子底下那个朝向。睡着翻身时从这里起步、也回到这里，留着朝上的，胳膊肘会从被子里立起来。
+     atop=top
+     if(top){elbow.to=RESTED.elbow;elbow.k=top}
      wrist.lerp(hold.lerp(beside,lay),tuck)
      // 还没拉到被子就叫的，左手抬一抬再跟着身子退出去，不从摊开的裙边里拖过去。
      wrist.x+=.09*aside;wrist.y+=.04*aside*(1-phase(t,4.2,4.8))
