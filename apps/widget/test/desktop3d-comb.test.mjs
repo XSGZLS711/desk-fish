@@ -49,6 +49,35 @@ test('同一根发丝上查到的是同一处，隔几根就是另一处，桩�
   assert.ok(pairs > 1000)
 })
 
+test('分好绺的发片照自己记的那几条线走：从根朝着梢，横着不变的是同一根，旁边那一绺的认得出不是一根', () => {
+  // 一片往旁边弯的叶子，越往梢头越窄。place 是走了几成、横着在哪的那一点。
+  const place = (lock, down, across) => new Vector3(.5 * lock + .6 * down ** 2 + .1 * (1 - .8 * down) * across, 1.5 - 1.6 * down, .3 - .1 * across ** 2)
+  const spots = [], faces = [], marks = [], ROWS = 24, WIDE = 9, find = (lock, row, column) => ((lock - 1) * (ROWS + 1) + row) * WIDE + column
+  for (const lock of [1, 2]) for (let row = 0; row <= ROWS; row++) for (let column = 0; column < WIDE; column++) {
+    const down = row / ROWS, across = column / 4 - 1, i = find(lock, row, column)
+    spots.push(...place(lock, down, across))
+    marks.push(lock, down, across, .1 * (1 - .8 * down))
+    if (row < ROWS && column < WIDE - 1) faces.push(i, i + WIDE, i + 1, i + 1, i + WIDE, i + WIDE + 1)
+  }
+  const hair = new BufferGeometry().setIndex(faces)
+  hair.setAttribute('position', new Float32BufferAttribute(spots, 3))
+  hair.setAttribute('lockAt', new Float32BufferAttribute(marks, 4))
+  hair.computeVertexNormals()
+  comb(hair)
+  const { strand, postEven, postOdd } = hair.attributes, way = new Vector3()
+  for (const lock of [1, 2]) for (let row = 1; row < ROWS; row++) for (let column = 0; column < WIDE; column++) {
+    const i = find(lock, row, column), across = column / 4 - 1
+    const down = place(lock, (row + 1) / ROWS, across).sub(place(lock, (row - 1) / ROWS, across)).normalize()
+    assert.ok(way.fromBufferAttribute(strand, i).dot(down) > .98, `第 ${row} 排第 ${column} 根走歪了`)
+    for (const list of [postEven, postOdd]) {
+      assert.ok(list.getW(i) > .9)
+      assert.ok(apart(list, i, find(lock, row - 1, column)) < 1e-6)
+      if (column) assert.ok(apart(list, i, i - 1) > .01)
+      assert.ok(apart(list, i, find(3 - lock, row, column)) > .5)
+    }
+  }
+})
+
 test('抹平过的旧眉毛自己量不准，照补它的那几处来。空的网格不用量', () => {
   const hair = lock(), { position, normal } = hair.attributes, n = position.count, near = at(34, 3), above = at(33, 3)
   // 一小片贴在头发上，朝向是乱的。

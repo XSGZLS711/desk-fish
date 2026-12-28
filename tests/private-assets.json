@@ -29,6 +29,9 @@
     ],
     "apps/widget/test/desktop3d-weld.test.mjs": [
       "真模型接好以后一个顶点不少，没有两块还能再接"
+    ],
+    "apps/widget/test/desktop3d-wisps.test.mjs": [
+      "真的头发上，使劲甩着头，薄发束也一直贴着头发"
     ]
   }
 }
