@@ -5,6 +5,7 @@ import * as T from 'three'
 import {springs} from './springs.mjs'
 import {byWindow} from './nook.mjs'
 import {lying} from './lying.mjs'
+import {plait} from './plait.mjs'
 // 人物模型里原来的那几块：左右长发、内层、耳下两绺和中央细束。
 const former=/^(00|01|04|11|14|22)__/
 export function attachHair(rig,part,layout){
@@ -16,6 +17,7 @@ export function attachHair(rig,part,layout){
   const away=[]
   rig.root.traverse(o=>{if(former.test(o.name))away.push(o)})
   for(const o of away)o.removeFromParent()
+  plait(braids.geometry)
   // 头发和刘海同一种颜料，蝴蝶结和胸前的领结同一种料子。坐在飘窗上时要另外改，所以各用各的。
   const same=(from,name)=>Object.assign(from.clone(),{name,onBeforeCompile:from.onBeforeCompile}),dye=name=>same(temple.material,'夜蓝 · '+name)
   part.updateMatrixWorld(true)
