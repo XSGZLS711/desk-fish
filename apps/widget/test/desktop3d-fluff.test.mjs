@@ -125,6 +125,20 @@ test('压在里面的头发记得比外面的深，越往里越深', () => {
   assert.ok(layers[0] > layers[1] + .1 && layers[1] > layers[2] + .1 && layers[2] < .1, layers.join('、'))
 })
 
+test('耳后的几绺贴着耳根，旁边的蓬起来它们也不动，她拢头发时指尖才从边上过得去', () => {
+  // 头侧面垂下来的一绺，除了名字全都一样。
+  const names = [FRINGE, TEMPLE, TEMPLE].flatMap(Object.keys), hang = (down, across) => [1.1, 1.9 - down, .1 + .2 * across]
+  for (const [name, still] of [['耳后一', true], ['耳后二', true], ['耳下二', true], ['耳前一', false], ['耳下一', false], ['贴脸', false]]) {
+    const both = names.flatMap((other, i) => other === name ? i + 1 : [])
+    assert.equal(both.length, 2, name + '左右各一绺')
+    for (const number of both) {
+      const [{ mesh, was }] = dress([leaf(hang, number)]), off = spots(mesh).map((p, i) => p.distanceTo(was[i]))
+      if (still) assert.ok(max(...off) < 1e-6, `${name}动了 ${max(...off)}`)
+      else assert.ok(mean(off) > .08, `${name}只蓬了 ${mean(off)}`)
+    }
+  }
+})
+
 test('垫底的几片藏得再深也不太暗：前面的头发晃开，露出来的不像破了个洞', () => {
   const names = [FRINGE, TEMPLE, TEMPLE].flatMap(Object.keys)
   // 同一处，两层头发底下，放第 number 绺。

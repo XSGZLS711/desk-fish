@@ -50,8 +50,12 @@ const puff = ([, y, z], from) => {
   return .10 * ease((y - .25) / .6) * (1 - front) * (1 - ease((y - 2.2) / .6)) * ease((hypot(...from) - .4) / .4)
 }
 
-// 垫底的几片是第几绺，数法和 tresses.mjs 一样。它们藏得最深，可是前面的头发一晃开就露出来，画得太暗，眼角边上会像破了个洞。
-const UNDER = new Set([FRINGE, TEMPLE, TEMPLE].flatMap(Object.keys).flatMap((name, i) => lining({ name }) ? i + 1 : []))
+// 名字对得上的是第几绺，数法和 tresses.mjs 一样。
+const numbers = fits => new Set([FRINGE, TEMPLE, TEMPLE].flatMap(Object.keys).flatMap((name, i) => fits(name) ? i + 1 : []))
+// 垫底的几片藏得最深，可是前面的头发一晃开就露出来，画得太暗，眼角边上会像破了个洞。
+const UNDER = numbers(name => lining({ name }))
+// 耳后的两绺，还有从那底下长出来的耳下二，贴着耳根，不蓬。躺下以前她两手伸到脖子后面拢头发，都从它们边上擦过去，蓬起来指尖就插进去了。
+const BEHIND = numbers(name => /^耳后|^耳下二$/.test(name))
 
 /** root 是她整个人，头发要先过 comb.mjs 的 comb()，带好骨头。每个顶点往外挪一点，deep 记下它藏得多深。发辫是编紧的，不动。 */
 export function fluff(root) {
@@ -66,11 +70,11 @@ export function fluff(root) {
   const packed = cloud(hair, 1), tied = cloud(worn, 12), beside = cloud(fins, 4)
   for (const { geometry: { attributes: { position, deep, lockAt } } } of hair) {
     for (let i = 0; i < position.count; i++) {
-      const p = [position.getX(i), position.getY(i), position.getZ(i)], from = centred(p), way = unit(from), near = tied(...p)
+      const p = [position.getX(i), position.getY(i), position.getZ(i)], from = centred(p), way = unit(from), near = tied(...p), lock = lockAt.getX(i)
       // 挨着发带的那几绺，两边往里掖一点，绺和绺中间才不漏出发带的白。
-      const tuck = lockAt.getX(i) && .1 * lockAt.getZ(i) ** 4 * ease(12 * near)
-      const out = puff(p, from) * (1 - ease(3 * max(near, beside(...p)))) - tuck
-      deep.setX(i, min(UNDER.has(lockAt.getX(i)) ? .35 : 1, buried(packed, p, way)))
+      const tuck = lock && .1 * lockAt.getZ(i) ** 4 * ease(12 * near)
+      const out = (BEHIND.has(lock) ? 0 : puff(p, from) * (1 - ease(3 * max(near, beside(...p))))) - tuck
+      deep.setX(i, min(UNDER.has(lock) ? .35 : 1, buried(packed, p, way)))
       position.setXYZ(i, ...p.map((x, k) => x + out * way[k]))
     }
     position.needsUpdate = true
