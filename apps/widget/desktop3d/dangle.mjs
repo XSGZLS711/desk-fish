@@ -141,8 +141,8 @@ export function swaying(root, bones, locks) {
   const moving = locks.filter(lock => !lining(lock)), of = new Map(), chains = []
   for (const strand of [...moving.filter(({ stem }) => !stem).map(lone), ...whole, ...moving.filter(({ stem }) => stem).map(lone)]) {
     const { kind, lock } = strand, n = chains.length, { from, quick } = kind, knees = Array.from({ length: quick.length + 1 }, (_, k) => from + (1 - from) * k / quick.length)
-    // 梢头往回收的时候，每一节的末端各收多少，越往下收得越多。
-    const give = TEMPLE[lock?.name]?.give, back = s => give && new Vector3(lock.side * give[0], -give[1], give[2]).multiplyScalar(max(0, min(1, (s - .5) / .45)) / 200)
+    // 梢头往回收的时候，每一节的末端各收多少，越往下收得越多。头上三成多藏在弯梢底下，不收。
+    const give = TEMPLE[lock?.name]?.give, back = s => give && new Vector3(lock.side * give[0], -give[1], give[2]).multiplyScalar(max(0, min(1, (s - .36) / .58)) / 200)
     const host = of.get(lock?.stem?.lock.number), hung = host ? along(host, lock.stem.row / (lock.stem.lock.rows.length - 1)).reduce((a, b) => b[1] > a[1] ? b : a)[0] : skeleton.bones.indexOf(strand.parent)
     const points = knees.map(strand.middle), { first, chain, end } = graft(skeleton, strand.name, skeleton.bones[hung], points, skeleton.boneInverses[hung].clone().invert())
     // 每一绺的快慢差一点，停下来时不会一齐停。lever 是每一节都弯一点点时，发梢挪得有多远。

@@ -152,6 +152,8 @@ test('使劲甩头，头发不裂开，不戳进皮肤，也不从别的头发�
   }
   pose(clock += 100, still)
   const usual = tangled(her.now()), more = []
+  // 站着不动时，发根挨着的地方理得开：同一头刘海，原来的分法有一百四十几处。
+  assert.ok(usual < 100, '不动时就插着 ' + usual)
   let torn = 0, deep = 0, neck = 0, far = 0
   play(4, wild, (_, i) => {
     if (i % 12) return
@@ -166,7 +168,7 @@ test('使劲甩头，头发不裂开，不戳进皮肤，也不从别的头发�
     })
     more.push(tangled(now) - usual)
   })
-  assert.ok(edges.length > 10000 && usual > 50 && usual < 250, `${edges.length} ${usual}`)
+  assert.ok(edges.length > 10000 && usual > 0, `${edges.length} ${usual}`)
   assert.ok(far > 100 && far < 220, '最多挪了 ' + far)
   assert.ok(torn < 12, '拉长了 ' + torn)
   assert.ok(deep < 6 && neck < 16, `戳进皮肤 ${deep} ${neck}`)
