@@ -12,6 +12,8 @@ const NEAR=[.95,1.15],INSIDE=[1.60,1.68]
 const HOVER=.02,FLAT=.215
 // 发根那一层在头上多高，往下这么多米以内贴着头，不动。最底下这么高的一截是发梢的卷，整个抬起来。
 const ROOT=[0,1.45,.2],TIGHT=.04,CURL=.16
+// 再往上这么多米开始肯让，往下这么多米让足。后脑勺的头发离着头皮，往后一靠就压下去一点。
+const YIELD=[-.04,.10]
 // 离靠垫、离窗这么近就开始让，越近让得越多，不会一下子顶上去。
 const PAD=.08,GLASS=.05,GAP=.0135
 // 靠垫四周的坡，横着每走一米退多少米。头发从靠垫旁边到靠垫前面是慢慢过去的。
@@ -51,7 +53,7 @@ const glsl=/* glsl */`
   uniform vec4 hanging;
   float soften(float d,float m){return d<m?m*exp((d-m)/m):d;}
   vec3 giveWay(vec3 p){
-    float down=hanging.x-p.y,loose=smoothstep(-.02,.10,down);
+    float down=hanging.x-p.y,loose=smoothstep(${f(YIELD[0])},${f(YIELD[1])},down);
     #ifdef HAIR_OUTSIDE
       loose=1.;
     #endif
@@ -111,7 +113,7 @@ export function byWindow(rig,meshes,faces){
   const bound=T.SkinnedMesh.prototype.getVertexPosition,root=new T.Vector3(),p=new T.Vector3(),crown=new T.Matrix4()
   const soften=(d,m)=>d<m?m*exp((d-m)/m):d
   function giveWay(p,outside){
-    const down=hanging.x-p.y,loose=outside?1:smooth(down,-.02,.10),y=p.y+hanging.y*smooth(down*hanging.z,0,1)
+    const down=hanging.x-p.y,loose=outside?1:smooth(down,...YIELD),y=p.y+hanging.y*smooth(down*hanging.z,0,1)
     const wall=cushions(y,p.z),x=p.x+loose*(wall+soften(p.x-wall,PAD)-p.x)
     const far=hypot(x,p.z),pane=2.50+.12*smooth(y,.27,.66),k=1-loose*(far-pane+soften(pane-far,GLASS))/far
     return p.lerp(root.set(x*k,y,p.z*k),hanging.w)

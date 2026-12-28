@@ -1,5 +1,5 @@
 // 头发的一张地图。长薄发束（wisps.mjs）时一边走一边问它：这一处头发朝哪边、往哪走，上头压着什么，藏得多深，能往外蓬多少。
-const { floor, max, min, round, sqrt } = Math
+const { floor, hypot, max, min, round, sqrt } = Math
 export const ease = x => { x = min(1, max(0, x)); return x * x * (3 - 2 * x) }
 export const unit = ([x, y, z]) => { const l = sqrt(x * x + y * y + z * z) || 1; return [x / l, y / l, z / l] }
 
@@ -118,11 +118,13 @@ export function cloud(meshes, again) {
   }
 }
 
-/** 每一处往外是哪边。头上从头的正中往外，垂下来的从身子往外。 */
-export function outward([x, y, z]) {
+// 从正中到这一处：头上从头的正中量，垂下来的从身子量。
+const centred = ([x, y, z]) => {
   const top = ease((y - .5) / 1.2)
-  return unit([x, top * (y - 1.38), z - .1 - .22 * top])
+  return [x, top * (y - 1.38), z - .1 - .22 * top]
 }
+/** 每一处往外是哪边。 */
+export const outward = p => unit(centred(p))
 // 藏得多深：往外、往斜上方看，前面挡着的头发越多越深，0 是最外面，1 是最里头。照每一处自己的朝向看，挨着的几点差得太多，会看出一块块三角。
 const GAZE = [[.15, .48], [.24, .48], [.35, .40], [.50, .24]]
 export const buried = packed => p => {
@@ -132,9 +134,10 @@ export const buried = packed => p => {
   return min(1, sum)
 }
 // 蓬起来多少：整头往外鼓一点，头顶、两侧和后脑勺都不贴着头皮。发带、鳍耳、发辫压着的地方不动，刘海的梢和搭在肩上往下的也不动。
+// 挨着脖子的那几层也不动，不然躺下、低头时会从脖子前面戳出来。
 const PUFF = .10
 export const lifted = held => p => {
-  const [x, y, z] = p, [a, b, c] = outward(p), front = ease((z - .55) / .45) * (1 - ease((y - 1.45) / .8))
-  const much = PUFF * ease((y - .25) / .6) * (1 - front) * (1 - ease((y - 2.62) / .2)) * (1 - min(1, 5 * held(x, y, z)))
+  const [x, y, z] = p, from = centred(p), [a, b, c] = unit(from), front = ease((z - .55) / .45) * (1 - ease((y - 1.45) / .8))
+  const much = PUFF * ease((y - .25) / .6) * (1 - front) * (1 - ease((y - 2.62) / .2)) * ease((hypot(...from) - .4) / .4) * (1 - min(1, 5 * held(x, y, z)))
   return [x + much * a, y + much * b, z + much * c]
 }

@@ -111,6 +111,12 @@ test('薄发束贴着头发从发根走到发梢，两头收成尖的，把头�
   }
 })
 
+test('贴着脖子的那一绺不往外蓬，低头、躺下时不会从脖子前面戳出来', () => {
+  const { root, mesh } = wear(tube([[.1, 1.1, .15], [.12, .6, .12], [.1, 0, .12]])), was = mesh.geometry.attributes.position.array.slice()
+  sprout(root)
+  assert.deepEqual(mesh.geometry.attributes.position.array, was)
+})
+
 test('头发甩起来、被枕头挤开，薄发束都还贴在原来那一处上', () => {
   const geometry = tube(falling), { position } = geometry.attributes
   // 让开枕头的形变：越往下挪得越多。
@@ -192,19 +198,24 @@ test('两绺交叉着叠在一起，薄发束各走各的，底下那一绺的�
 })
 
 test('压在里面的头发记得比外面的深，被别的一绺压着的地方也深', () => {
-  // 第 lock 绺上，中间一条、高低在 low 和 high 之间的那几点，平均藏得多深。
-  const deep = ({ geometry: { attributes: { wisp, color, position } } }, lock, low, high) => {
-    const list = Array.from({ length: wisp.count }, (_, i) => i).filter(i => color.getX(i) === lock && abs(position.getX(i)) < .1 && position.getY(i) > low && position.getY(i) < high)
-    assert.ok(list.length)
-    return list.reduce((sum, i) => sum + wisp.getW(i), 0) / list.length
-  }
+  const mean = list => { assert.ok(list.length > 5); return list.reduce((sum, x) => sum + x, 0) / list.length }
+  // 第 lock 绺上，中间一条、高低在 .2 和 1.2 之间的那几点，平均藏得多深。
+  const deep = ({ geometry: { attributes: { wisp, color, position } } }, lock) => mean(Array.from({ length: wisp.count }, (_, i) => i).filter(i => color.getX(i) === lock && abs(position.getX(i)) < .1 && position.getY(i) > .2 && position.getY(i) < 1.2).map(i => wisp.getW(i)))
   // 一片在里、一片在外，隔着五厘米。里面那一片外头看不见，不长薄发束。
   const { mesh, grown } = pair(leaf(1, 0, 0, .3), leaf(2, 0, 0, .55))
-  assert.ok(deep(mesh, 1, .2, 1.2) > .4)
-  for (const layer of [mesh, grown]) assert.ok(deep(layer, 2, .2, 1.2) < .1)
-  // 两片贴着交叉，底下那一片在交叉的地方深。同一片放到上面，同一处就浅。
-  const [under, over] = [0, .05].map(z => deep(pair(leaf(1, -.35, .35, z), leaf(2, .35, -.35, .05 - z)).grown, 1, .5, .7))
-  assert.ok(under > over + .12, `压在底下 ${under}，在上面 ${over}`)
+  assert.ok(deep(mesh, 1) > .4)
+  for (const layer of [mesh, grown]) assert.ok(deep(layer, 2) < .1)
+  // 两片贴着交叉，正中在 y 是 .6 的地方。第 1 片的每一根走到那里时有多深，前后两排之间的照远近匀。
+  const crossing = ({ grown }) => {
+    const { wisp, color } = grown.geometry.attributes
+    return mean(blades(grown).filter(([{ pair }]) => color.getX(pair[0]) === 1).flatMap(blade => blade.slice(1).flatMap((after, k) => {
+      const before = blade[k], t = (before.middle.y - .6) / (before.middle.y - after.middle.y)
+      return t >= 0 && t < 1 ? (1 - t) * wisp.getW(before.pair[0]) + t * wisp.getW(after.pair[0]) : []
+    })))
+  }
+  // 压在底下的那一片在交叉的地方深。同一片放到上面，同一处就浅。
+  const [under, over] = [.5, .55].map(z => crossing(pair(leaf(1, -.35, .35, z), leaf(2, .35, -.35, 1.05 - z))))
+  assert.ok(under > over + .3, `压在底下 ${under}，在上面 ${over}`)
 })
 
 test('刘海的梢收窄，尖由薄发束一根根散开；鬓角的梢盖着脸的边，不收', () => {
