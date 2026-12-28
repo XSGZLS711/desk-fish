@@ -17,7 +17,8 @@ import { flowing } from './flow.mjs'
 import { swaying } from './dangle.mjs'
 import { foam } from './foam.mjs'
 import { marks } from './marks.mjs'
-import { border, lengthen } from './neck.mjs'
+import { reshape } from './likeness.mjs'
+import { lengthen } from './neck.mjs'
 import { tresses } from './tresses.mjs'
 import { smoothBrows } from './unbrow.mjs'
 import { aim, rigHands } from '../hands/rig.mjs'
@@ -123,23 +124,6 @@ function gatherSleeve(mesh, rest) {
   }
 }
 
-// 那绺鬓发的尖原来压在右脸颊上，脸在它底下留着一道没合上的缝，头发一让开就露出来。
-// 从缝的最深处往外走，把两边的点一对一对连上。
-function mendCheek(mesh) {
-  const { index, attributes: { position } } = mesh.geometry, patch = [], at = i => point().fromBufferAttribute(position, i)
-  const after = border(mesh.geometry, i => position.getX(i) < -.5 && Math.abs(position.getY(i) - .65) < .15)
-  const before = new Map([...after].map(([a, b]) => [b, a]))
-  const deep = point(-.541, .569, 1.138), far = i => at(i).distanceTo(deep)
-  const end = [...after.keys()].reduce((a, b) => far(a) < far(b) ? a : b)
-  let a = before.get(end), b = after.get(end)
-  patch.push(a, b, end)
-  while (Math.max(at(a).x, at(b).x) > -.72) {
-    const c = before.get(a), d = after.get(b)
-    if (at(c).distanceTo(at(b)) < at(d).distanceTo(at(a))) { patch.push(c, b, a); a = c } else { patch.push(a, d, b); b = d }
-  }
-  mesh.geometry.setIndex([...index.array, ...patch])
-}
-
 // 举高手臂时，泡袖会从衣身的袖窿上抬开，腋下露出一道缝。垫一小块同色衬布，平时藏在泡袖里。
 function lining(root, spine) {
   const ball = new SphereGeometry(1, 24, 16)
@@ -173,15 +157,14 @@ export function seated(gltf, models) {
     bones[o.name] = o
     rest[o.name] = { q: orientation(o), p: position(o) }
   })
-  // 换上照视频做的耳朵，刘海和两鬓换成一绺一绺的发片，再给头发、裙子和耳朵接上骨头。
+  // 先把脸和耳朵改成视频里的样子，刘海和两鬓再照着新的脸换成一绺一绺的发片，给头发、裙子和耳朵接上骨头。
+  reshape(root)
   growEars(root)
   const locks = tresses(root), flow = flowing(root, bones), dangle = swaying(root, bones, locks), wag = wagging(root, bones)
   const tablet = root.getObjectByName('Tablet')
   const sleeve = gatherSleeve(root.getObjectByName('21__右泡袖'), rest)
   const rightLock = root.getObjectByName('07__右鬓角')
-  const skin = root.getObjectByName('09__脸和颈部')
-  mendCheek(skin)
-  lengthen(skin, bones)
+  lengthen(root.getObjectByName('09__脸和颈部'), bones)
   const nest = bedding(root)
   const desk = study(root)
   const useDevice = devices(root, models)

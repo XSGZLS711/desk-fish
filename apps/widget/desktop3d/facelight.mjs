@@ -128,16 +128,9 @@ const shading = /* glsl */ `
 export function sculpt(shader) {
   let text = swap(shader.fragmentShader, '#include <common>', '#include <common>\n' + shading)
   text = swap(text, 'float shade = (1. - smoothstep(457., 539.,p.y)) * .90 + smoothstep(613.,689.,p.y)*.59;', 'float shade = 0.;')
-  text = swap(text, 'smoothstep(64.,184.,p.x) * .75);', 'smoothstep(64.,184.,p.x) * .25);')
-  shader.fragmentShader = swap(text, 'skin *= 1. + min(1.,side) * (soft - .68) * vec3(.069,.128,.105);', '')
+  shader.fragmentShader = swap(text, 'smoothstep(64.,184.,p.x) * .75);', 'smoothstep(64.,184.,p.x) * .25);')
   // 从背后、从脚底下照来的，也当成从前面高处来，脸上不会出现倒着的影子。
   shader.vertexShader = 'uniform vec3 lamp;\nvarying vec3 lampHer;\n' + swap(shader.vertexShader, '#include <skinnormal_vertex>', `#include <skinnormal_vertex>
     lampHer = normalize(lamp * mat3(modelMatrix) * mat3(skinMatrix));
     lampHer = vec3(lampHer.x, max(lampHer.y, .30), max(lampHer.z, .38));`)
 }
-
-// 上眼皮在眼白上落一道影子，两边的眼角也收一收，眼珠才像嵌在里面，不是贴上去的。
-export const underLid = text => swap(text, 'vec3 white = mix(vec3(.776,.674,.724),vec3(1.,.971,.948),smoothstep(508.,548.,portrait.y));', `
-    float across = abs(portrait.x) - 88., under = portrait.y - 509. - .0165 * across * across;
-    float shut = max(1. - smoothstep(1.,31.,under), .45 * smoothstep(27.,47.,abs(across)));
-    vec3 white = mix(vec3(1.,.971,.948), vec3(.77,.68,.735), .92 * shut);`)

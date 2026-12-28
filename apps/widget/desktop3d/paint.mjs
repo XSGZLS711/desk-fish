@@ -3,7 +3,7 @@
 
 const linear = c => c.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
 // 受光时的肤色。两边原来亮到的颜色不一样，按各自的比例落到这一个上。
-const complexion = linear([246, 205, 188])
+const complexion = linear([248, 216, 203])
 export const toSkin = (...from) => {
   const base = linear(from)
   return `vec3(${complexion.map((v, i) => (v / base[i]).toFixed(3)).join()})`

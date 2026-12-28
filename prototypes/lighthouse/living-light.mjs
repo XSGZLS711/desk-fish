@@ -1,7 +1,7 @@
 // 她在屋里的颜色。颜料和桌面挂件是同一套（desktop3d/paint.mjs），明暗、反光和冷暖全由屋里的灯和天色来，照不到的地方就暗下去，和家具在同一个屋子里。要用的量由 motion/finish.mjs 备好。
+import {hairline} from '@desk/desktop3d/cheek.mjs'
 import {fin,palette,shoe,toSkin,tress} from '@desk/desktop3d/paint.mjs'
 import {marks} from './optics.mjs'
-import {hairline} from './portrait/cheek.mjs'
 
 const room=`
   // 照到这里的光有多亮、什么颜色，不算她自己的颜色。三种天气亮得不一样，各按平常的亮度算，1 是平常的受光面。
@@ -80,7 +80,7 @@ const paints={
     outgoingLight*=${settled('outgoingLight','.62')};`],
   // 影子落在哪、暗到几成见 desktop3d/facelight.mjs。屋里的光一起算进去，灯在哪边由 portrait/lamp.mjs 找。
   // 脸的网格到太阳穴那里边是碎的，画一条顺的发际，往后都算头发底下。
-  // 右脸颊补过皮肤（portrait/cheek.mjs），发际从耳朵前面斜着往上到太阳穴，鬓角甩开时看到的还是脸。
+  // 右脸颊补过皮肤（desktop3d/cheek.mjs），发际从耳朵前面斜着往上到太阳穴，鬓角甩开时看到的还是脸。
   face:[marks.line,`${room}
     vec3 dye=pow((pigment+.055)/1.055,vec3(2.4));
     float t=faceLight(portrait,smoothstep(.05,1.10,lit));
