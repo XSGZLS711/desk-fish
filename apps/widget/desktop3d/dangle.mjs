@@ -4,7 +4,7 @@
 // 单位和 portrait.mjs 一样：x 从鼻梁起，往她的左手边，y 从头顶往下，z 往她正前方，200 个单位是模型里的 1。
 import { Matrix4, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { VRMSpringBoneJoint, VRMSpringBoneManager } from '../spike3d/vendor/three-vrm-springbone.module.js'
-import { WHOLE, bearing, faceShell, headShell, lift, shell, spotsOf } from './crown.mjs'
+import { WHOLE, bearing, lift, plot, shell, surfaces } from './crown.mjs'
 import { aim, bind, ease, graft, regrow } from './graft.mjs'
 import { lining } from './haircut.mjs'
 import { smooth } from './motion.mjs'
@@ -71,9 +71,9 @@ export function swaying(root, bones, locks) {
   const { Head } = bones, { skeleton } = locks[0].mesh, head = skeleton.bones.indexOf(Head), into = skeleton.boneInverses[head], rest = into.clone().invert()
   const manager = new VRMSpringBoneManager(), spot = new Vector3()
   // 一处离脸有多高，连眼睛睫毛一起算；不算眼睛的另有一份。
-  const above = headShell(root, true), skin = headShell(root, false), bald = faceShell(root)
+  const { face, head: around } = surfaces(root), above = around(true), skin = around(false), bald = face()
   // 头发铺成的那一层，抹平了用。每一绺挪到哪儿都顺着它的弧度走。
-  const crown = shell([...new Set(locks.map(({ mesh }) => mesh))].flatMap(spotsOf), { ...WHOLE, soft: 6 })
+  const crown = shell(plot(new Set(locks.map(({ mesh }) => mesh))), { ...WHOLE, soft: 6 })
 
   // 分好绺的：正中照骨架，closest 是离脸最近的一点离脸有多远。
   const lone = lock => {
@@ -192,7 +192,14 @@ export function swaying(root, bones, locks) {
   }))).filter(({ low, high }) => hypot(...[...low, ...high].map(({ w }) => w)) > .3)
   for (const mesh of new Set(locks.map(({ mesh }) => mesh))) {
     const { lockAt } = mesh.geometry.attributes
-    bind(mesh, i => of.has(lockAt.getX(i)) ? along(of.get(lockAt.getX(i)), lockAt.getY(i)) : null)
+    let lock, down, shares
+    // 一排十几个点跟着同样的几节走，算一次就够。
+    bind(mesh, i => {
+      if (lockAt.getX(i) === lock && lockAt.getY(i) === down) return shares
+      lock = lockAt.getX(i)
+      down = lockAt.getY(i)
+      return shares = of.has(lock) ? along(of.get(lock), down) : null
+    })
   }
   // 发根本来跟着谁还跟着谁。
   for (const chain of chains) if (chain.mesh) bind(chain.mesh, i => {

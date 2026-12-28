@@ -3,7 +3,7 @@
 // 深浅从模型的表面上量（measure.mjs），底下的给上面的让一点空（layer.mjs），铺成前后两层、边上合拢的一片长叶子。
 // 站着不动时和原来的发型一样，动起来各走各的，见 dangle.mjs。桌面挂件和灯塔画室共用这一份，模型文件不用改。
 import { BufferAttribute, BufferGeometry, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
-import { faceShell } from './crown.mjs'
+import { surfaces } from './crown.mjs'
 import { FRINGE, TEMPLE, lining } from './haircut.mjs'
 import { layer } from './layer.mjs'
 import { smooth } from './motion.mjs'
@@ -13,34 +13,38 @@ const { abs, floor, hypot, max, min, round } = Math
 // 一排横着分几格。整绺挪开时，一截最多转过多少弧度。
 const ACROSS = 8, MOST = 1.2
 
-// 原来的网格上，离某处最近的几点匀一匀：read(第几个点) 给出几个数，返回这一处的。
+// 原来的网格上，离 (x, y, z) 最近的几点匀一匀，那里是什么颜色，写进 to 里从第 from 格起的四格。
 const CELL = 14
-function around({ geometry: { attributes: { position: p } } }) {
-  const cells = new Map(), key = (x, y, z) => (floor(x / CELL) + 500) * 1e6 + (floor(y / CELL) + 500) * 1e3 + floor(z / CELL) + 500
+function around({ geometry: { attributes: { position: p, color: dye } } }) {
+  const cells = new Map(), at = new Float64Array(3 * p.count), key = (x, y, z) => (floor(x / CELL) + 500) * 1e6 + (floor(y / CELL) + 500) * 1e3 + floor(z / CELL) + 500
   for (let i = 0; i < p.count; i++) {
-    const at = [i, 200 * p.getX(i), 701 - 200 * p.getY(i), 200 * p.getZ(i)], cell = key(at[1], at[2], at[3])
-    cells.has(cell) ? cells.get(cell).push(at) : cells.set(cell, [at])
+    const cell = key(at[3 * i] = 200 * p.getX(i), at[3 * i + 1] = 701 - 200 * p.getY(i), at[3 * i + 2] = 200 * p.getZ(i)), list = cells.get(cell)
+    list ? list.push(i) : cells.set(cell, [i])
   }
-  return ([x, y, z], read) => {
-    let sum, total = 0
+  return ([x, y, z], to, from) => {
+    let total = 0
+    for (let k = 0; k < 4; k++) to[from + k] = 0
     for (let far = CELL; !total; far *= 2) for (let i = -far; i <= far; i += CELL) for (let j = -far; j <= far; j += CELL) for (let k = -far; k <= far; k += CELL) {
-      for (const [n, a, b, c] of cells.get(key(x + i, y + j, z + k)) ?? []) {
-        const w = 1 / (4 + (a - x) ** 2 + (b - y) ** 2 + (c - z) ** 2) ** 2, own = read(n)
-        sum = own.map((v, k) => w * v + (sum?.[k] ?? 0))
+      const list = cells.get(key(x + i, y + j, z + k))
+      if (list) for (const n of list) {
+        const w = 1 / (4 + (at[3 * n] - x) ** 2 + (at[3 * n + 1] - y) ** 2 + (at[3 * n + 2] - z) ** 2) ** 2
+        to[from] += w * dye.getX(n); to[from + 1] += w * dye.getY(n); to[from + 2] += w * dye.getZ(n); to[from + 3] += w * dye.getW(n)
         total += w
       }
     }
-    return sum.map(v => v / total)
+    for (let k = 0; k < 4; k++) to[from + k] /= total
   }
 }
 
-// 叶子上这一点朝哪边。到了边上慢慢转向两旁，前后两层接得圆，一绺才像有厚度。发梢缩成一点，照上一排。
-function upright(grid, i, j, across, back) {
-  const r = min(i, grid.length - 2), [a, b] = [grid[max(0, r - 1)][j], grid[r + 1][j]], [c, d] = [grid[r][max(0, j - 1)], grid[r][min(ACROSS, j + 1)]]
-  const p = b.map((v, k) => v - a[k]), q = d.map((v, k) => v - c[k]), up = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]
-  const rim = across ** 4, face = (back ? 1 : -1) * (1 - rim) / (hypot(...up) || 1), side = (across > 0 ? rim : -rim) / (hypot(...q) || 1)
-  const [x, y, z] = up.map((v, k) => face * v + side * q[k]), l = hypot(x, y, z) || 1
-  return [x / l, -y / l, z / l]
+// 叶子上第 i 排第 j 格朝哪边，写进 to 里从第 from 格起的三格。grid 是一排一排的点，三个数一组。
+// 到了边上慢慢转向两旁，前后两层接得圆，一绺才像有厚度。发梢缩成一点，照上一排。
+function upright(grid, i, j, across, back, to, from) {
+  const row = 3 * (ACROSS + 1), r = min(i, grid.length / row - 2), a = max(0, r - 1) * row + 3 * j, b = (r + 1) * row + 3 * j, c = r * row + 3 * max(0, j - 1), d = r * row + 3 * min(ACROSS, j + 1)
+  const px = grid[b] - grid[a], py = grid[b + 1] - grid[a + 1], pz = grid[b + 2] - grid[a + 2], qx = grid[d] - grid[c], qy = grid[d + 1] - grid[c + 1], qz = grid[d + 2] - grid[c + 2]
+  const ux = py * qz - pz * qy, uy = pz * qx - px * qz, uz = px * qy - py * qx
+  const rim = across ** 4, face = (back ? 1 : -1) * (1 - rim) / (hypot(ux, uy, uz) || 1), side = (across > 0 ? rim : -rim) / (hypot(qx, qy, qz) || 1)
+  const x = face * ux + side * qx, y = face * uy + side * qy, z = face * uz + side * qz, l = hypot(x, y, z) || 1
+  to[from] = x / l; to[from + 1] = -y / l; to[from + 2] = z / l
 }
 
 /**
@@ -111,30 +115,28 @@ function behind({ x, y }) {
 
 // 几绺并成一块网格。每个顶点的 lockAt 记着它是哪一绺（从 1 数）、离发根多远（0 到 1）、横着在哪（-1 到 1）、这里有多宽（模型里的长度）。
 function weave(locks, source, head) {
-  const { color: dye } = source.geometry.attributes
   const count = locks.reduce((sum, { rows }) => sum + 2 * rows.length * (ACROSS + 1), 0)
   const position = new Float32Array(3 * count), normal = new Float32Array(3 * count), color = new Uint16Array(4 * count), lockAt = new Float32Array(4 * count)
   const faces = [], near = around(source)
   let next = 0
   for (const lock of locks) {
-    const { rows, number } = lock, n = rows.length - 1, w = ACROSS + 1
+    const { rows, number } = lock, n = rows.length - 1, w = ACROSS + 1, grid = new Float64Array(3 * w * (n + 1)), paint = new Float64Array(4 * 5 * (n + 1))
     // 颜色每排取五处，中间的匀过去，背面和正面一样。
-    const paint = rows.map(row => [-1, -.5, 0, .5, 1].map(a => near(spot(row, a), i => [0, 1, 2, 3].map(k => dye.getComponent(i, k)))))
+    rows.forEach((row, i) => { for (let k = 0; k < 5; k++) near(spot(row, k / 2 - 1), paint, 4 * (5 * i + k)) })
     lock.first = next
     for (const back of [0, 1]) {
-      const grid = rows.map(row => Array.from({ length: w }, (_, j) => spot(row, 2 * j / ACROSS - 1, back)))
-      grid.forEach((line, i) => line.forEach((at, j) => {
-        const across = 2 * j / ACROSS - 1, q = min(3, floor(j / 2)), f = j / 2 - q
-        position.set([at[0] / 200, (701 - at[1]) / 200, at[2] / 200], 3 * next)
-        normal.set(upright(grid, i, j, across, back), 3 * next)
-        color.set(paint[i][q].map((v, k) => round(65535 * (v + f * (paint[i][q + 1][k] - v)))), 4 * next)
-        lockAt.set([number, i / n, across, hypot(rows[i][3], rows[i][4], rows[i][5]) / 100], 4 * next)
-        if (i < n && j < ACROSS) {
-          const [a, b, c, d] = [next, next + 1, next + w, next + w + 1]
-          faces.push(...back ? [a, b, c, b, d, c] : [a, c, b, b, c, d])
-        }
-        next++
-      }))
+      rows.forEach((row, i) => { for (let j = 0; j < w; j++) spot(row, 2 * j / ACROSS - 1, back, grid, 3 * (i * w + j)) })
+      for (let i = 0, at = 0; i <= n; i++) for (let j = 0; j < w; j++, at += 3, next++) {
+        const across = 2 * j / ACROSS - 1, q = min(3, floor(j / 2)), f = j / 2 - q, dab = 4 * (5 * i + q)
+        position[3 * next] = grid[at] / 200; position[3 * next + 1] = (701 - grid[at + 1]) / 200; position[3 * next + 2] = grid[at + 2] / 200
+        upright(grid, i, j, across, back, normal, 3 * next)
+        for (let k = 0; k < 4; k++) color[4 * next + k] = round(65535 * (paint[dab + k] + f * (paint[dab + 4 + k] - paint[dab + k])))
+        lockAt[4 * next] = number; lockAt[4 * next + 1] = i / n; lockAt[4 * next + 2] = across; lockAt[4 * next + 3] = hypot(rows[i][3], rows[i][4], rows[i][5]) / 100
+        if (i === n || j === ACROSS) continue
+        const a = next, b = next + 1, c = next + w, d = next + w + 1
+        if (back) faces.push(a, b, c, b, d, c)
+        else faces.push(a, c, b, b, c, d)
+      }
     }
     lock.count = next - lock.first
   }
@@ -150,6 +152,13 @@ function weave(locks, source, head) {
   return geometry
 }
 
+// 从这个角度要量的只是画面上的一块，返回它的左、上、右、下，两侧都算进去。两条边连成顺滑的曲线，会比记下的几处再往外一点。
+function framed(from) {
+  const rows = [FRINGE, TEMPLE].flatMap(cuts => Object.values(cuts).flatMap(({ rows }) => rows)).filter(row => row[0] === from)
+  const side = max(...rows.flatMap(([, a, , b]) => [abs(a), abs(b)])) + 20, down = rows.flatMap(([, , a, , b]) => [a, b])
+  return [-side, min(...down) - 20, side, max(...down) + 20]
+}
+
 /**
  * 把模型上的刘海和两鬓换成一绺一绺的发片。要在头发梳好、旧眉毛抹平以后，接成整块之前调用。
  * 部件的名字、材质和骨架都不变，只换网格。返回每一绺：叫什么、在哪一侧（左 1，右 -1，刘海 0）、骨架、在哪块网格上从第几个点起有几个点。
@@ -163,14 +172,14 @@ export function tresses(root) {
   // 左右两鬓在头顶正中交界，那里两块一起量。
   const deepest = names => (from, turn, lift) => {
     const some = from === 'T' && names === 'temple' ? ['03', '07'] : [names === 'temple' ? turn < 0 ? '07' : '03' : names], key = some + turn + ',' + lift
-    if (!seen.has(key)) seen.set(key, depths(some.map(name => parts[name]), facing([turn, lift])))
+    if (!seen.has(key)) seen.set(key, depths(some.map(name => parts[name]), facing([turn, lift]), framed(from)))
     return seen.get(key)
   }
   const locks = [
     ...Object.entries(FRINGE).map(([name, cut]) => ({ name, side: 0, on: cut.on ?? '03', rows: measure(cut, false, deepest(cut.on ?? '03')) })),
     ...[1, -1].flatMap(side => Object.entries(TEMPLE).map(([name, cut]) => ({ name, side, on: side > 0 ? '03' : '07', rows: measure(cut, side < 0, deepest('temple')) }))),
   ]
-  const skins = [faceShell(root, true), faceShell(root, false, 5)]
+  const { face } = surfaces(root), skins = [face(true), face(false, 5)]
   layer(locks, ...skins)
   locks.forEach((lock, i) => {
     lock.number = i + 1
