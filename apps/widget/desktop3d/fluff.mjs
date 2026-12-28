@@ -1,5 +1,7 @@
 // 头发往外蓬一点，再记下哪里藏在里头。头发原来贴着头皮扣成一整块，像塑料帽子，里外几层也分不开。
 // 桌面挂件和灯塔画室用同一份，换了发型会自己重新算。
+import { FRINGE, TEMPLE, lining } from './haircut.mjs'
+
 const { floor, hypot, max, min } = Math
 const ease = x => { x = min(1, max(0, x)); return x * x * (3 - 2 * x) }
 const unit = p => { const l = hypot(...p) || 1; return p.map(x => x / l) }
@@ -48,6 +50,9 @@ const puff = ([, y, z], from) => {
   return .10 * ease((y - .25) / .6) * (1 - front) * (1 - ease((y - 2.2) / .6)) * ease((hypot(...from) - .4) / .4)
 }
 
+// 垫底的几片是第几绺，数法和 tresses.mjs 一样。它们藏得最深，可是前面的头发一晃开就露出来，画得太暗，眼角边上会像破了个洞。
+const UNDER = new Set([FRINGE, TEMPLE, TEMPLE].flatMap(Object.keys).flatMap((name, i) => lining({ name }) ? i + 1 : []))
+
 /** root 是她整个人，头发要先过 comb.mjs 的 comb()，带好骨头。每个顶点往外挪一点，deep 记下它藏得多深。发辫是编紧的，不动。 */
 export function fluff(root) {
   const hair = [], worn = [], fins = []
@@ -65,7 +70,7 @@ export function fluff(root) {
       // 挨着发带的那几绺，两边往里掖一点，绺和绺中间才不漏出发带的白。
       const tuck = lockAt.getX(i) && .1 * lockAt.getZ(i) ** 4 * ease(12 * near)
       const out = puff(p, from) * (1 - ease(3 * max(near, beside(...p)))) - tuck
-      deep.setX(i, buried(packed, p, way))
+      deep.setX(i, min(UNDER.has(lockAt.getX(i)) ? .35 : 1, buried(packed, p, way)))
       position.setXYZ(i, ...p.map((x, k) => x + out * way[k]))
     }
     position.needsUpdate = true

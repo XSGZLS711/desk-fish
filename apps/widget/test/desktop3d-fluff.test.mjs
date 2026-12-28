@@ -7,6 +7,7 @@ import {
 } from '../spike3d/vendor/three.module.js'
 import { comb } from '../desktop3d/comb.mjs'
 import { fluff } from '../desktop3d/fluff.mjs'
+import { FRINGE, TEMPLE } from '../desktop3d/haircut.mjs'
 
 const { abs, max } = Math
 // 头的正中，圆壳照它来。
@@ -46,11 +47,11 @@ function steepest(hair) {
 }
 /** 从上往下的一片叶子，照 tresses.mjs 记着是第几绺、走了几成、横着在哪、多宽。一排 9 点，正中是第 5 点。 */
 const ROWS = 40, WIDE = 9
-function leaf(place) {
+function leaf(place, number = 1) {
   const sheet = new PlaneGeometry(1, 1, WIDE - 1, ROWS), { position } = sheet.attributes, lockAt = new Float32Array(4 * position.count)
   for (let i = 0; i < position.count; i++) {
     const across = 2 * position.getX(i), down = .5 - position.getY(i)
-    lockAt.set([1, down, across, .2], 4 * i)
+    lockAt.set([number, down, across, .2], 4 * i)
     position.setXYZ(i, ...place(down, across))
   }
   sheet.setAttribute('lockAt', new BufferAttribute(lockAt, 4))
@@ -122,6 +123,18 @@ test('压在里面的头发记得比外面的深，越往里越深', () => {
     return mean(was.map((p, i) => [p, deep.getX(i)]).filter(([p]) => p.y > 1 && p.y < 1.8).map(([, x]) => x))
   })
   assert.ok(layers[0] > layers[1] + .1 && layers[1] > layers[2] + .1 && layers[2] < .1, layers.join('、'))
+})
+
+test('垫底的几片藏得再深也不太暗：前面的头发晃开，露出来的不像破了个洞', () => {
+  const names = [FRINGE, TEMPLE, TEMPLE].flatMap(Object.keys)
+  // 同一处，两层头发底下，放第 number 绺。
+  const depth = number => {
+    const [, , { mesh }] = dress([shell(1.1), shell(.95), leaf((down, across) => [.2 * across, 1.7 - .5 * down, MIDDLE.z + .8], number)])
+    return mean([...mesh.geometry.attributes.deep.array])
+  }
+  const plain = depth(1 + names.indexOf('贴脸'))
+  assert.ok(plain > .5, '普通的一绺只有 ' + plain)
+  for (const [i, name] of names.entries()) if (/底$/.test(name)) assert.ok(depth(i + 1) < plain - .15 && depth(i + 1) > .2, `第 ${i + 1} 绺${name} ${depth(i + 1)}，普通的 ${plain}`)
 })
 
 test('发辫是编紧的，不动。没带骨头的、空的也不动', () => {
