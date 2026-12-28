@@ -23,6 +23,8 @@ const DOWN=8.33
 const enter=DOWN+GATHER.long,stay=14.32,leave=1.95
 // 躺稳了起来的，坐起来从动作的这一秒倒着走到这一秒。推被子比躺下时拉被子早这么多，推完才转身。
 const RISE=[6.72,8.32],SOONER=.48
+// 屁股几时碰着床沿，坐在床沿上比躺着多陷多少。
+const TOUCHDOWN=3.10,EDGE=.018
 // 看平板时往后靠是从第几秒到第几秒。
 const RECLINE=[6.19,7.92]
 const route=[
@@ -45,7 +47,7 @@ const acting=(clock,view)=>view||clock<GATHER.at?clock:Math.max(GATHER.at,clock-
  * clock 是动作的钟，连拢头发那一段。nap 里 cut 是躺到一半就叫她时动作走到第几秒，躺稳了才叫的没有，left 是叫了几秒了。
  */
 function body(clock,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,nap={}){
- const {cut,left}=nap,half=cut!==undefined
+ const {cut,left,walked=clock+SLIP*bare}=nap,half=cut!==undefined
  // gather 是从开始拢头发算起过了几秒，躺稳以后接着数。
  const t=acting(clock,view),gather=view?0:half?cut-GATHER.at:clock-GATHER.at+idle
  // 两手还托着头发几成。叫她起来就收回来。
@@ -59,7 +61,7 @@ function body(clock,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,nap={}){
  const up=idle>0&&!half?out:0,woke=up?exit?exit.since-(exit.duration-leave):left:0
  // 拉被子、推被子的钟。
  const haul=t-SOONER*up,wide=view*(1-up)
- const s=sitStart(l.spots.bed,route,t,V(1.499,0,.118),.322,true,out,bare)
+ const s=sitStart(l.spots.bed,route,t,V(1.499,0,.118),.322,true,out,bare),short=s.p.y-.394
  const brace=phase(t,3.39,4.28),pivot=phase(t,3.98,5.32),settle=phase(t,5.12,5.94)
  const recline=mix(view?phase(t,...RECLINE):phase(t,6.42,8.28),phase(t,...RISE),up)
  // 被子先拉到腿上，躺稳以后再拉到胸口。看平板时一趟拉到腰。
@@ -100,8 +102,9 @@ function body(clock,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,nap={}){
 
  turnOut(s,t,true,out)
  if(idle>0&&night)lieDown(s,night)
- // 一坐上去床垫颠两下才停，脱鞋那一段动作里的时间不走，要另外算上。躺下去再轻轻沉一下。
- loadSeat(s,'bed',{recline,bob:(bounce(t-3.02+SLIP*bare,.036)+bounce(t-(view?7.28:8.05),.015))*(1-out)})
+ // 一坐上去床垫先压下去再把她弹起来，颠两下才停，连着四周一大片床沿跟着塌。往里挪就不塌那么一大片了，躺下去再轻轻沉一下。
+ const slump=1-phase(s.p.x,1.50,1.70)
+ loadSeat(s,'bed',{recline,plopped:{at:walked-TOUCHDOWN,short},bob:bounce(t-(view?7.28:8.05),.015)*(1-out),out,slump,deep:EDGE*slump})
  s.look=-.17*pulse(t,.18,.74,1.6,2.4)+.22*pulse(t,3.55,4.39,5.62,6.09)
  // 平板收好以前两手放在被头上，起身前先回到被头，把被子推开。
  const rest=view*mix(phase(t,7.18,7.66),phase(t,6.65,7.55),out)*phase(fade,.02,.46)
@@ -133,7 +136,7 @@ function expression(a,s){
  a.side=r*(of('chest',q=>q.chest)-spin)
  a.shoulders+=.194*lean-.094*r-.28*(s.exitTwist??0)
  // 头枕着就不晃了，只跟着呼吸轻轻动一点，不然会在枕头的窝里来回蹭。
- a.pitch=mix(a.pitch+.27*s.pull+.183*bow+.121*sit-.174*sigh,of('head',q=>q.pitch)+.010*slow+.163*waking,lie)
+ a.pitch=mix(a.pitch+.27*s.pull+.183*bow+.121*sit-.174*sigh+s.jolt,of('head',q=>q.pitch)+.010*slow+.163*waking,lie)
  a.yaw=mix(a.yaw-.19*s.pull+.206*lean-.41*(s.exitTwist??0),of('head',q=>q.yaw)+.010*slow,lie)
  a.nod=lie*(of('head',q=>q.head)-spin+.10*roll-.145*waking)*(.14+.86*sleep)
  a.roll*=1-.85*lie

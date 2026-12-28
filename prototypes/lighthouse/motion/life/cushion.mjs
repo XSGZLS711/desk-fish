@@ -5,10 +5,15 @@ import {tailor} from '../../portrait/skirt.mjs'
 import {brimGLSL,brimmed,dent,dentGLSL,pads} from '../support.mjs'
 import {pillowFree,plot,topAt,topGLSL} from '../studio/pillow.mjs'
 import {bearings} from '../bearing.mjs'
+import {liftGLSL,plots,round,springs} from '../springy.mjs'
 const {sin,cos,hypot,max,min,exp}=Math
 const smooth=T.MathUtils.smoothstep
 // 右鬓角搭在枕头上最多往外铺开多远，单位米。
 const SPILL=.2
+// 坐在床沿时裙子怎么垂，是照陷下去这么深配的。
+const SEATED=.055
+// 裙子一层一层摊在画凳上，每一层比垫面高多少：围裙、蓝裙、花边，最底下是内衬。编号见下面的 hemPart。
+const ply=part=>part>8.5?.0085:part===7?.005:part===5?.0025:.001
 const support=`
 attribute float supportKind;
 attribute float hemPart;
@@ -24,14 +29,20 @@ uniform vec3 kneeL;
 uniform vec3 kneeR;
 uniform vec3 pelvis;
 uniform vec3 haunch;
-uniform vec2 sag;
+uniform vec3 sag;
 uniform vec2 facing;
 uniform mat4 backToActor;
-${dentGLSL(bearings)}${brimGLSL}${topGLSL}// 床单的起伏，她坐着、躺着的地方压下去。
+uniform vec4 stoolPad;
+${dentGLSL(bearings)}${brimGLSL}${topGLSL}${liftGLSL}// 床单的起伏，她坐着、躺着的地方压下去。
 float bedding(vec2 pt){
  float a=pt.y+.055,t=2.03-pt.x;
- float y=.325+.006*sin(12.*a+6.*t)+.006*cos(8.*a-2.*t)+.004*sin(22.*a+4.*t);
+ float y=.325+.006*sin(12.*a+6.*t)+.006*cos(8.*a-2.*t)+.004*sin(22.*a+4.*t)+liftAt(pt);
  return y-dent(vec3(pt.x,y,pt.y),${pads.bed.far.toFixed(3)});
+}
+// 飘窗的垫面此刻连同塌下去的一大片有多高，挨着身子的一圈再凹进去。
+float nook(vec2 pt){
+ float y=.2+liftAt(pt);
+ return y-brimmed(dent(vec3(pt.x,y,pt.y),${pads.window.far.toFixed(3)}),brim);
 }
 // 小腿斜立时，裙边只能沿着袜口外弧下垂。在膝间离开这两条承托带，布面便顺重力回落。
 float shinCloth(vec2 pt,vec3 a,vec3 b){
@@ -71,11 +82,20 @@ if(whaleCore.w>0. && hemPart<0.){
    transformed=(backToActor*vec4(pt,1.)).xyz;
  }
 }
+// 坐画凳时裙子摊在圆垫上，过了垫子的边再垂下去。垫子被压得往外鼓，跟着放宽。
+if(stoolPad.w>0.&&supportKind==2.){
+ vec3 pt=(modelMatrix*vec4(transformed,1.)).xyz;
+ vec2 off=(pt.xz-stoolPad.xy)*stoolPad.z;
+ float face=${round.waist.toFixed(3)}+liftAt(stoolPad.xy+off);
+ float gap=pt.y-face+dent(vec3(pt.x,face,pt.z),${pads.desk.far.toFixed(3)})-(hemPart>8.5?${ply(9)}:hemPart==7.?${ply(7)}:hemPart==5.?${ply(5)}:${ply(8)});
+ if(gap<.012)pt.y+=(1.-smoothstep(${round.r.toFixed(3)},${(round.r+.035).toFixed(3)},length(off)))*(.012*exp((gap-.012)/.012)-gap);
+ transformed=(backToActor*vec4(pt,1.)).xyz;
+}
 if(seatShape.x>.00001&&supportKind>.1){
  vec3 pt=(modelMatrix*vec4(transformed,1.)).xyz;
  float x=pt.x,y=pt.y,z=pt.z;
  bool windowSeat=seatShape.y<.25;
- float height=windowSeat?seatShape.y-brimmed(dent(vec3(pt.x,seatShape.y,pt.z),${pads.window.far.toFixed(3)}),brim):bedding(pt.xz);
+ float height=windowSeat?nook(pt.xz):bedding(pt.xz);
  float d=windowSeat?length(pt.xz)-1.62:x-1.45;
  float edge=smoothstep(-.024,.002,d);
  if(supportKind<2.5){
@@ -138,10 +158,10 @@ if(seatShape.x>.00001&&supportKind>.1){
      h+=max(0.,support-h)*smoothstep(.091,.18,n);
      h+=.0048*sin(d*126.+n*8.)*smoothstep(.0,.114,d);
      h+=.012*smoothstep(.05,.128,n)*(1.-smoothstep(.183,.239,n));
-     // 围裙的格子比小鲸鱼粗，折弯处小鲸鱼多垫半毫米。
-     h+=hemPart>8.5?.008+.0222*(hemPart-9.):hemPart==5.?-.009:hemPart==8.?-.012:0.;
+     // 围裙的格子比小鲸鱼粗，折弯处小鲸鱼多垫半毫米。两边膝盖一高一低，布斜得陡，再多垫一点。
+     h+=hemPart>8.5?.008+(.0222+.15*abs(a-b))*(hemPart-9.):hemPart==5.?-.009:hemPart==8.?-.012:0.;
      float fallEdge=max(calfEdge(pt.xz,kneeL,ankleL),calfEdge(pt.xz,kneeR,ankleR));
-     float trimDrop=(.045+.012*high)*(1.-smoothstep(.02,.08,-slope));
+     float trimDrop=(.045+.012*high)*(1.-smoothstep(.02,.08,sag.z-slope));
      float drop=trimDrop*(1.-smoothstep(.012,.048,d))*(hemPart>8.5?.38:1.);
      h-=min(max(0.,h-fallEdge),drop*(hemPart>8.5?crease:smoothstep(.169,.283,n)));
      float gap=pt.y-h;
@@ -213,6 +233,8 @@ if(seatShape.x>.00001&&supportKind>.1){
      pt.xz-=side*across*.114*turned;
      pt.xz+=dir*.026*turned;
      pt.y+=.021*turned;
+     // 往里收到了坑的更深处，贴着那里的垫子，夹在垫子和蓝裙中间，不从蓝裙上面翻出来。
+     if(turned>0.){height=nook(pt.xz);pt.y-=edge*turned*max(0.,pt.y-height);}
      // 转腿时围裙随膝间弧线垂落，前摆略向前翻，逐层露出水蓝裙褶与白边。
      // 鞋尖离开坐垫后再收褶。每条小腿的斜弧单独限制下垂深度。
      // 小兜里揣着手机，撑着围裙这一截不往膝间掉，过了兜底才垂下去。
@@ -224,10 +246,10 @@ if(seatShape.x>.00001&&supportKind>.1){
      float supportR=calfEdge(pt.xz,kneeR,ankleR);
      float ankle=max(shinCloth(pt.xz,kneeL,ankleL),shinCloth(pt.xz,kneeR,ankleR));
      float toe=mix(max(supportL,supportR)-.036,ankle+.006,smoothstep(.004,.032,d));
-     float edge=max(.204,toe)+.009*top-.005*trim-.013*lining;
+     float rim=max(.204,toe)+.009*top-.005*trim-.013*lining;
      float depth=fall*(.036+.127*skirt-.035*top);
      float lip=pelvis.y+.008+.023*top-.01*trim+.014*sin(21.*n+4.*d);
-     pt.y-=min(depth,max(.0,pt.y-max(lip,edge)));
+     pt.y-=min(depth,max(.0,pt.y-max(lip,rim)));
    }
  }
  // 上面这些只管腰带往下。腰带、裙腰和肩带照旧跟着身子，不然膝盖拱起来时腰带会掀到胸口，往后靠时肩带会陷进衣身里，断成一截一截的。
@@ -252,14 +274,24 @@ if(seatShape.x>.00001&&supportKind>.1){
  float gap=pt.y-bound;
  // 发梢一层叠一层，压得慢一点，还分得出上下。
  if(gap<soft)pt.y+=edge*((supportKind==5.?soft/(2.-gap/soft):soft*exp((gap-soft)/soft))-gap);
- if(windowSeat&&hemPart==7.)pt.y+=.0047*seated*(1.-smoothstep(.213,.248,pt.y));
+ if(windowSeat&&hemPart==7.)pt.y+=.0047*seated*(1.-smoothstep(.013,.048,pt.y-.2-liftAt(pt.xz)));
  transformed=mix(transformed,(backToActor*vec4(pt,1.)).xyz,seatShape.x);
 }
 `
 const V=()=>new T.Vector3()
-function bedding(v,press){
- const a=v.z+.055,t=2.03-v.x,y=.325+.006*sin(12*a+6*t)+.006*cos(8*a-2*t)+.004*sin(22*a+4*t)
+function overStool(v,part,pad,press,swell){
+ const x=(v.x-pad.x)*pad.z,z=(v.z-pad.y)*pad.z,face=round.waist+swell.at(pad.x+x,pad.y+z)
+ const gap=v.y-face+dent(press,v.x,face,v.z,pads.desk.far)-ply(part)
+ if(gap<.012)v.y+=(1-smooth(hypot(x,z),round.r,round.r+.035))*(.012*exp((gap-.012)/.012)-gap)
+ return v
+}
+function bedding(v,press,swell){
+ const a=v.z+.055,t=2.03-v.x,y=.325+.006*sin(12*a+6*t)+.006*cos(8*a-2*t)+.004*sin(22*a+4*t)+swell.at(v.x,v.z)
  return y-dent(press,v.x,y,v.z,pads.bed.far)
+}
+function nook(v,press,swell,load){
+ const y=.2+swell.at(v.x,v.z)
+ return y-brimmed(dent(press,v.x,y,v.z,pads.window.far),load)
 }
 function shinCloth(v,a,b){
  const x=b.x-a.x,z=b.z-a.z
@@ -302,9 +334,20 @@ export function settle(rig,layout){
  }
  const facing={value:new T.Vector2(0,1)}
  const brim={value:0},seatShape={value:new T.Vector4(0,0,0,0)},kneeL={value:V()},kneeR={value:V()},pelvis={value:V()},haunch={value:V()},backToActor={value:new T.Matrix4()}
- const pleat={value:0},seated={value:0},sag={value:new T.Vector2(0,0)},ankleL={value:V()},ankleR={value:V()}
+ // 画凳在哪、垫子此刻往外鼓了几成，坐着时最后一个数是 1。
+ const stoolPad={value:new T.Vector4(0,0,1,0)}
+ const pleat={value:0},seated={value:0},sag={value:V()},ankleL={value:V()},ankleR={value:V()}
  const pressA={value:Array.from({length:bearings},()=>new T.Vector4())},pressB={value:Array.from({length:bearings},V)}
- let press=[],pillow=pillowFree
+ let press=[],pillow=pillowFree,swell
+ // 飘窗、床各一张图，坐在哪就换成哪张。
+ const seatLift={value:null},seatGrid={value:V()},lifts={}
+ function rest(on){
+   const {columns,rows,x,z,step}=plots[on.site],now=lifts[on.site]??={picture:new T.DataTexture(on.lift.slice(),columns,rows,T.RedFormat,T.FloatType),version:-1}
+   swell=on
+   if(now.version!==on.version){now.version=on.version;now.picture.image.data.set(on.lift);now.picture.needsUpdate=true}
+   seatLift.value=now.picture;seatGrid.value.set(x,z,step)
+ }
+ rest(springs('window'))
  const pillowTop={value:new T.DataTexture(pillowFree.top.slice(),plot.columns,plot.rows,T.RedFormat,T.FloatType)}
  pillowTop.value.needsUpdate=true
  const world=o=>o.getWorldPosition(V())
@@ -317,7 +360,7 @@ export function settle(rig,layout){
    m.customProgramCacheKey=()=>key
    m.onBeforeCompile=(shader,r)=>{
      hook.call(m,shader,r)
-     Object.assign(shader.uniforms,{pillowTop,whaleCore,whaleAxes,facing,pleat,seated,ankleL,ankleR,pressA,pressB,brim,seatShape,kneeL,kneeR,pelvis,haunch,sag,backToActor})
+     Object.assign(shader.uniforms,{seatLift,seatGrid,pillowTop,whaleCore,whaleAxes,facing,pleat,seated,ankleL,ankleR,pressA,pressB,brim,seatShape,kneeL,kneeR,pelvis,haunch,sag,backToActor,stoolPad})
      shader.vertexShader=support+shader.vertexShader.replace('#include <skinning_vertex>','#include <skinning_vertex>\n'+bend)
    }
  }
@@ -357,11 +400,12 @@ export function settle(rig,layout){
    const sample=mesh.getVertexPosition
    mesh.getVertexPosition=function(i,target){
      sample.call(this,i,target)
+     if(type===2&&stoolPad.value.w)return overStool(target.applyMatrix4(this.matrixWorld),part,stoolPad.value,press,swell).applyMatrix4(backToActor.value)
      const mix=seatShape.value.x
      if(!mix)return target
      const v=target.clone().applyMatrix4(this.matrixWorld)
      const {x,y,z}=v,t=seatShape.value.z,window=seatShape.value.y<.25,above=loft?.getX(i)??0
-     let h=window?.20-brimmed(dent(press,x,.20,z,pads.window.far),brim.value):bedding(v,press)
+     let h=window?nook(v,press,swell,brim.value):bedding(v,press,swell)
      const edge=smooth(window?hypot(x,z)-1.62:x-1.45,-.024,.002)
      if(type===2){
        const dist=p=>hypot(x-p.value.x,z-p.value.z)
@@ -411,9 +455,9 @@ export function settle(rig,layout){
          h+=max(0,support-h)*smooth(n,.091,.18)
          h+=.0048*sin(d*126+n*8)*smooth(d,0,.114)
          h+=.012*smooth(n,.05,.128)*(1-smooth(n,.183,.239))
-         h+=part===9?.008+above*1.11:part===5?-.009:part===8?-.012:0
+         h+=part===9?.008+above*(1.11+7.5*Math.abs(a-b)):part===5?-.009:part===8?-.012:0
          const fallEdge=max(calfEdge(v,L,ankleL.value),calfEdge(v,R,ankleR.value))
-         const trimDrop=(.045+.012*high)*(1-smooth(-slope,.02,.08))
+         const trimDrop=(.045+.012*high)*(1-smooth(sag.value.z-slope,.02,.08))
          const drop=trimDrop*(1-smooth(d,.012,.048))*(part===9?.38:1)
          h-=min(max(0,h-fallEdge),drop*(part===9?crease:smooth(n,.169,.283)))
          const gap=v.y-h
@@ -458,24 +502,25 @@ export function settle(rig,layout){
          v.x-=az*pinch;v.z+=ax*pinch
          v.x+=ax*shift;v.z+=az*shift
          const n=ax*(v.x-P.x)+az*(v.z-P.z),d=Math.abs(az*(v.x-P.x)-ax*(v.z-P.z))
-         let h=P.y+.1266-.039*smooth(n,.203,.339)-.167*smooth(d,.107,.241)
+         let crown=P.y+.1266-.039*smooth(n,.203,.339)-.167*smooth(d,.107,.241)
          const raiseL=max(0,L.y-P.y-.071)*(1-smooth(hypot(v.x-L.x,v.z-L.z),.068,.192))
          const raiseR=max(0,R.y-P.y-.069)*(1-smooth(hypot(v.x-R.x,v.z-R.z),.068,.192))
-         h+=1.29*max(raiseL,raiseR)
-         h+=.0037*Math.sin(d*121+n*7)*smooth(d,0,.113)
+         crown+=1.29*max(raiseL,raiseR)
+         crown+=.0037*Math.sin(d*121+n*7)*smooth(d,0,.113)
          const steep=smooth(max(raiseL,raiseR),0,.045)
          const flank=Math.abs(p.getX(i))/max(.001,hypot(p.getX(i),p.getZ(i))),under=trim*smooth(p.getY(i)+1.86-.12*flank**3,0,.06)
-         h+=(.007+.006*steep)*top+above-(.0055+.010*steep)*trim-(.012+.040*(1-fold))*under-(.011+.012*steep)*lining
-         const gap=v.y-h
+         crown+=(.007+.006*steep)*top+above-(.0055+.010*steep)*trim-(.012+.040*(1-fold))*under-(.011+.012*steep)*lining
+         const gap=v.y-crown
          v.y+=fold*(.0032*gap/Math.sqrt(gap*gap+.00052)-gap)
          const wide=max(0,Math.abs(az*(v.x-P.x)-ax*(v.z-P.z))-.158)
          const ease=seated.value*(1-smooth(along,.133,.224))*(1-smooth(v.y-P.y,.118,.187))
-         const press=Math.sign(across)*ease*(wide-.035*(1-Math.exp(-wide/.035)))
-         v.x-=az*press;v.z+=ax*press
+         const inward=Math.sign(across)*ease*(wide-.035*(1-Math.exp(-wide/.035)))
+         v.x-=az*inward;v.z+=ax*inward
          const turned=trim*seated.value*(1-smooth(along,.062,.142))
          v.x+=(-az*across*.114+ax*.026)*turned
          v.z+=(ax*across*.114+az*.026)*turned
          v.y+=.021*turned
+         if(turned){h=nook(v,press,swell,brim.value);v.y-=edge*turned*max(0,v.y-h)}
          const fall=pleat.value*smooth(n,.139+.082*top,.272+.045*top)
          const skirt=1-smooth(d,.005,.086)
          const over=fall*(.006+.025*skirt)
@@ -485,10 +530,10 @@ export function settle(rig,layout){
          const ankle=max(shinCloth(v,L,ankleL.value),shinCloth(v,R,ankleR.value))
          const gapTop=max(supportL,supportR)-.036
          const toe=gapTop+(ankle+.006-gapTop)*smooth(d,.004,.032)
-         const edge=max(.204,toe)+.009*top-.005*trim-.013*lining
+         const rim=max(.204,toe)+.009*top-.005*trim-.013*lining
          const depth=fall*(.036+.127*skirt-.035*top)
          const lip=P.y+.008+.023*top-.01*trim+.014*sin(21*n+4*d)
-         v.y-=min(depth,max(0,v.y-max(lip,edge)))
+         v.y-=min(depth,max(0,v.y-max(lip,rim)))
        }
      }
      if(part>6){
@@ -507,30 +552,40 @@ export function settle(rig,layout){
      }
      const soft=type===5?.021:type===2?.015:.0055,gap=v.y-h-.001+(part===5?.004*seated.value*(1-seatShape.value.w):0)
      if(gap<soft)v.y+=edge*((type===5?soft/(2-gap/soft):soft*exp((gap-soft)/soft))-gap)
-     if(window&&part===7)v.y+=.0047*seated.value*(1-smooth(v.y,.213,.248))
+     if(window&&part===7)v.y+=.0047*seated.value*(1-smooth(v.y-.2-swell.at(v.x,v.z),.013,.048))
      return target.lerp(v.applyMatrix4(backToActor.value),mix)
    }
  })
  const trim=tailor(T,rig.root,layout?.plush)
+ const knees={x:0,y:0}
  let last=-Infinity
  return (s,pose,walk)=>{
    // 离开座位的窄道仍由导航接管，界面先留在“返回”。抬腿已开始，裙摆同时跟随。
    trim(walk.moving||walk.returning||walk.site==='plush',pose.lifeTime,!!pose.visit,pose.retreat)
    const anchor=rig.bones.Hips.getWorldPosition(pelvis.value)
    core.w=halfHeight>0&&!s&&!pose.visit&&hypot(anchor.x-core.x,anchor.z-core.z)<.83+max(axes.z,axes.w)?halfHeight:0
+   const pushed=on=>{
+     press=on.press;rest(on.swell)
+     press.forEach((c,i)=>{pressA.value[i].set(c.ax,c.ay,c.az,c.round);pressB.value[i].set(c.bx,c.by,c.bz)})
+   }
+   stoolPad.value.w=0
    if(!s){
      seatShape.value.set(0,.20,0,0)
      seated.value=brim.value=0
-     if(core.w>0)backToActor.value.copy(rig.root.matrixWorld).invert()
+     const on=walk.support
+     if(pose.visit&&on?.site==='desk'){
+       pushed(on)
+       stoolPad.value.set(layout.stool.x,layout.stool.z,round.r/(round.r+round.squeeze*on.swell.mean()),1)
+     }
+     if(core.w>0||stoolPad.value.w)backToActor.value.copy(rig.root.matrixWorld).invert()
      return
    }
    const w=smooth(s.at,s.site==='window'?.63:1.51,2.48)
    seated.value=smooth(s.at,2.34,3.025)
    pleat.value=s.site==='window'?smooth(s.at,2.82,3.3)*(1-smooth(s.at,5.65,6.31)):0
-   press=s.support.press
+   pushed(s.support)
    if(walk.pillow!==pillow){pillow=walk.pillow;pillowTop.value.image.data.set(pillow.top);pillowTop.value.needsUpdate=true}
    brim.value=s.site==='window'?s.support.load:0
-   press.forEach((c,i)=>{pressA.value[i].set(c.ax,c.ay,c.az,c.round);pressB.value[i].set(c.bx,c.by,c.bz)})
    seatShape.value.set(w,s.site==='window'?.20:.322,smooth(s.at,3.21,4.34)*(1-(s.recline??0)),s.recline??0)
    ankleL.value.copy(world(rig.bones.FootL));ankleR.value.copy(world(rig.bones.FootR))
    kneeL.value.copy(world(rig.bones.ShinL));kneeR.value.copy(world(rig.bones.ShinR))
@@ -539,12 +594,17 @@ export function settle(rig,layout){
    const [L,R,P]=[kneeL,kneeR,pelvis].map(k=>k.value),ax=L.x+R.x-2*P.x,az=L.z+R.z-2*P.z,wide=.068*cos(s.spin??0)/hypot(ax,az)
    haunch.value.set(az*wide,.068*sin(s.spin??0),-ax*wide)
    facing.value.set(sin(s.yaw),cos(s.yaw))
-   // 两边膝盖各比胯低多少。腿蹬直又弯起来时膝盖一格能跳一厘米多，布慢一点跟，裙边才不抖。
+   // 两边膝盖各比胯低多少。腿蹬直又弯起来时膝盖一格能跳一厘米多，布慢一点跟，裙边才不抖。胯颠起来膝盖没动，搭在膝盖上的布也不动。
    const dt=pose.lifeTime-last,ease=dt>=0&&dt<.2?1-exp(-dt/.05):1
    last=pose.lifeTime
-   for(const [axis,knee] of [['x',kneeL],['y',kneeR]])sag.value[axis]+=(min(0,knee.value.y-pelvis.value.y)-sag.value[axis])*ease
+   for(const [axis,knee] of [['x',kneeL],['y',kneeR]]){
+     knees[axis]+=(knee.value.y-knees[axis])*ease
+     sag.value[axis]=min(0,knees[axis]-pelvis.value.y)
+   }
+   // 坐得深、颠到底的时候大腿没那么斜，两腿中间的布不跟着往下掉，照平常坐着的深浅算。
+   sag.value.z=max(0,s.support.sink-SEATED)
    // 坐姿的裙形是照大腿放平做的。床高，坐在床沿腿还斜着，这时多留几分站着的垂势。
-   if(s.site==='bed')for(const o of skirts)o.morphTargetInfluences[0]*=1-.8*smooth(-(sag.value.x+sag.value.y)/2,.06,.138)
+   if(s.site==='bed')for(const o of skirts)o.morphTargetInfluences[0]*=1-.8*smooth(sag.value.z-(sag.value.x+sag.value.y)/2,.06,.138)
    backToActor.value.copy(rig.root.matrixWorld).invert()
  }
 }

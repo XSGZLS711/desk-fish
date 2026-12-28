@@ -5,8 +5,9 @@ import {T,glb} from '../motion/model-test.mjs'
 import {layout} from '../layout.mjs'
 const {dressBed}=await import('../motion/studio/linens.mjs')
 const {AFTER,lasts,quiltAt,rolls}=await import('../motion/studio/quilt.mjs')
-const {loadSeat,deformSupport,dent,pads,presser}=await import('../motion/support.mjs')
+const {loadSeat,deformSupport,dent,pads,presser,settled:soaked}=await import('../motion/support.mjs')
 const {upholstery}=await import('../motion/upholstery.mjs')
+const {plump,puff}=await import('../motion/plump.mjs'),{plots,round,springs}=await import('../motion/springy.mjs'),{padded}=await import('../studio/desk.mjs')
 const {surface:meshed}=await import('../motion/life/readproof/mesh.mjs')
 const {apart}=await import('./probe.mjs')
 const {pillowFree,pillowIn,pillowNow}=await import('../motion/studio/pillow.mjs')
@@ -79,26 +80,144 @@ test('坐在床沿时床沿跟着塌下去，坑往外缓缓收，远处不动',
  assert.ok(deep(.5,.6)[1]<.003,'离得那么远也跟着陷')
  update({})
 })
-test('画凳有支撑面，翻身移重时垫面随之偏移，椅脚固定',async()=>{
- const desk=await get('desk'),m=desk.getObjectByName('desk_Cushion'),leg=desk.getObjectByName('desk_Foot_008').getObjectsByProperty('isMesh',true)[0]
- const a=xyz(m),b=xyz(leg),press=upholstery('desk',[['desk',m]])
- const {x,z}=layout.stool
- press(settled('desk',x,z))
- assert.ok(min(m,a)<-.0058)
- const initial=xyz(m)
- press(settled('desk',x+.027,z))
- assert.notDeepEqual(xyz(m).array,initial.array)
- assert.deepEqual(xyz(leg).array,b.array)
+// 飘窗靠左的一块垫子和搭毯、画凳上的圆垫，照屋里的做法做鼓。
+const {part,staticSet}=await import('../art/studio/index.mjs')
+const cushioned={
+ async window(){const bay=await get('bay');return ['Pad05','Pad06','StripedThrow'].map(name=>staticSet(puff(part(bay,'bay_'+name))))},
+ async desk(){return [padded((await get('desk')).getObjectByName('desk_Stool'))]},
+}
+// 她坐在 (x,z) 压稳了的样子，连四周塌下去的一大片。
+function sunken(site,x,z,much={}){
+ const {support}=settled(site,x,z,much),swell=springs(site).settle(support.press)
+ return {support:{...support,swell}}
+}
+// 底下的木板多高，离塔心多远才算在垫子上面：搭毯有一截垂在垫子前面。
+const seats={window:{at:[-.64,-1.72],deck:.133,from:1.62},desk:{at:[layout.stool.x,layout.stool.z],deck:.178,from:0}}
+for(const site of ['window','desk'])test({window:'飘窗的垫子',desk:'画凳的圆垫'}[site]+'在网上算的，和一个点一个点老实算的看不出差别；翻身移重时垫面跟着偏，压不穿底下的木板，凳脚不动，人走了逐位还原',async()=>{
+ const groups=await cushioned[site](),press=plump(site,groups),cloth=groups.flatMap(g=>g.getObjectsByProperty('isMesh',true)).map(m=>({m,world:xyz(m),still:m.geometry.attributes.position.array.slice()}))
+ const {at:[cx,cz],deck,from}=seats[site],{level,rest}=plots[site],a=new T.Vector3(),b=new T.Vector3()
+ const legs=site==='desk'?groups[0].parent.getObjectsByProperty('isMesh',true).filter(m=>!cloth.some(c=>c.m===m)).map(m=>[m,xyz(m).array]):[]
+ let worst=0,off=0,many=0,deepest=0,floor=Infinity,before
+ for(const [dx,dz,load] of [[0,0,1],[.03,-.02,.6]]){
+  const pose=sunken(site,cx+dx,cz+dz,{load}),{support:s}=pose,{swell}=s
+  press(pose)
+  const first=xyz(cloth[0].m).array
+  assert.notDeepEqual(first,before,'挪了地方垫面没有跟着变')
+  before=first
+  for(const {m,world} of cloth){
+   const now=xyz(m)
+   for(let i=0;i<world.count;i++){
+    const {x,y,z}=a.fromBufferAttribute(world,i),moved=b.fromBufferAttribute(now,i)
+    if(y>deck)floor=Math.min(floor,moved.y)
+    // 只看朝上的那一面，侧面还会往外鼓。
+    if(Math.abs(y-level-rest(x,z))>.004||Math.hypot(x,z)<from)continue
+    const lid=level+swell.at(x,z),low=swell.sag(x,z)+soaked(site,x,z,dent(s.press,x,lid,z,pads[site].far),s),d=Math.abs(y-low-moved.y)
+    worst=Math.max(worst,d);off+=d>.002;many++;deepest=Math.max(deepest,low)
+   }
+  }
+ }
+ console.log(site,'最多差 mm',(1000*worst).toFixed(2),'差过两毫米的点',(100*off/many).toFixed(2)+'%','最深陷 mm',(1000*deepest).toFixed(1),'最低 mm',(1000*floor).toFixed(1))
+ assert.ok(deepest>.05,'垫子几乎没有陷')
+ assert.ok(floor>=deck-1e-6,'压穿了木板')
+ // 差得多的几个点都在她身子底下的坑里，看不见。
+ assert.ok(worst<.006&&off/many<.005)
+ for(const [m,was] of legs)assert.deepEqual(xyz(m).array,was)
  press()
- assert.deepEqual(xyz(m).array,a.array)
+ for(const {m,still} of cloth)assert.deepEqual(m.geometry.attributes.position.array,still)
+})
+test('垫子自己有弹性：她一坐四周跟着塌，起身先弹回一大半，再慢慢鼓满，最后和没人坐过一样；画面快慢不同，走出来的差不多',()=>{
+ // 看她身子外面二十多厘米的一处。画凳小，看凳心。
+ for(const [site,x,z,dx,dz] of [['window',-.64,-1.72,.25,.05],['bed',1.50,.12,0,.27],['desk',layout.stool.x,layout.stool.z,0,0]]){
+  const {support:{press}}=settled(site,x,z),run=hz=>{
+   // 身子头 0.2 秒从七厘米高的地方落到位。
+   const falling=t=>press.map(c=>{const up=.07*Math.max(0,1-t/.2)**2;return {...c,ay:c.ay+up,by:c.by+up}})
+   const field=springs(site),log=[]
+   for(let i=1;i<=10*hz;i++){field.step(1/hz,i<=2*hz?falling(i/hz):[]);log.push(field.sag(x+dx,z+dz))}
+   return {field,at:t=>log[Math.round(t*hz)-1],most:Math.max(...log)}
+  }
+  const {field,at,most}=run(60),slow=run(30),mm=[.3,2,2.2,2.6,4].map(t=>(1000*at(t)).toFixed(1))
+  console.log(site,'坐下 0.3 秒、坐稳、起身 0.2、0.6、2 秒矮多少 mm',mm.join(' / '),'最多',(1000*most).toFixed(1))
+  assert.ok(at(2)>.015,site+' 四周几乎没有动')
+  assert.ok(most<1.8*at(2),site+' 弹得太过')
+  assert.ok(at(2.6)<.62*at(2),site+' 起身以后弹得太慢')
+  assert.ok(at(2.6)>.08*at(2),site+' 一下就鼓满了，不像软的')
+  assert.ok(at(4)<.25*at(2),site+' 半天鼓不起来')
+  assert.ok(field.still&&field.sunk.every(d=>d===0),site+' 没有还原')
+  for(const t of [.2,.4,1,2,2.2,2.4,3])assert.ok(Math.abs(at(t)-slow.at(t))<.003,[site,t,at(t),slow.at(t)].join(' '))
+ }
+})
+test('从一张垫子起来就坐到另一张上，前一张不留着没鼓完的坑',async()=>{
+ const {createMotion}=await import('../motion/index.mjs'),{bearing}=await import('../motion/bearing.mjs'),{floorY,planWalk}=await import('../navigation.mjs')
+ const {window:from}=layout.spots,{root,update}=createMotion({model:await glb('docs/blender/tripo/standing/jiujiu-h35.glb'),scene:new T.Scene(),layout:{...layout,start:from},floorY,planWalk,painting:false})
+ for(let i=0;i<=200;i++)update({time:i/60,things:{tablet:'desk',phone:'pocket'},target:from,gesture:{name:'window',at:0,hold:true}})
+ // 她刚在飘窗上坐下。照这个样子整个挪到画凳上。
+ const bones={};root.traverse(o=>{if(o.isBone)bones[o.name]=o})
+ const weigh=bearing({root,bones}),deepest=({sunk})=>Math.max(...sunk),hips=bones.Hips.getWorldPosition(new T.Vector3())
+ let i=0,bay,stool
+ for(;i<30;i++)bay=weigh({site:'window'},i/60).swell
+ assert.ok(deepest(bay)>.03,'飘窗的垫子没有塌下去')
+ root.position.add(new T.Vector3(layout.stool.x-hips.x,0,layout.stool.z-hips.z));root.updateMatrixWorld(true)
+ for(;i<45;i++)stool=weigh({site:'desk'},i/60).swell
+ assert.ok(deepest(stool)>.01,'画凳的圆垫没有塌下去')
+ assert.ok(bay.still&&deepest(bay)===0,'飘窗上还留着 '+deepest(bay))
+})
+test('一屁股坐下去先压到底，再弹起来两厘米以上，颠两下停住；最深的时候也碰不到底下的硬框，刚坐下就叫她起来也不顿',async()=>{
+ const {restCycle}=await import('../motion/life/rest.mjs'),{windowView,windowVisit}=await import('../motion/life/window.mjs'),{seatFrame}=await import('../motion/seat/move.mjs')
+ const act={window:{...windowVisit,view:windowView},bed:{...bedVisit,view:bedView}}
+ const visit=(site,cut=Infinity,to=6)=>{
+  const cycle=restCycle(layout,act),g={name:site,at:0,until:Infinity,hold:true},walk={...layout.spots[site],moving:false},ys=[]
+  for(let i=0;i<=to*60;i++){const t=i/60;if(t>=cut)g.until=cut;const s=cycle.update(t,g,{},walk);if(!s)break;ys.push(s.p.y)}
+  return ys
+ }
+ const seated=site=>site==='desk'?Array.from({length:349},(_,i)=>seatFrame(i/60,layout).p.y):visit(site)
+ // frame 是垫子底下的硬框多高，屁股比髋骨低七厘米多。
+ for(const [site,touch,frame] of [['window',3.10,.133],['bed',3.10,.230],['desk',3.27,.178]]){
+  const ys=seated(site),part=(a,b)=>ys.slice(Math.round((touch+a)*60),Math.round((touch+b)*60)),low=Math.min(...part(0,.45)),bottom=ys.lastIndexOf(low,Math.round((touch+.45)*60)),high=Math.max(...ys.slice(bottom,bottom+24)),rest=part(1.3,1.7)
+  console.log(site,'最低',low.toFixed(4),'弹到',high.toFixed(4),'停在',rest.at(-1).toFixed(4),'屁股离硬框 mm',(1000*(low-.073-frame)).toFixed(1))
+  assert.ok(high-low>.02,site+' 没有弹起来')
+  assert.ok(low<rest.at(-1)-.008&&high>rest.at(-1)+.004,site+' 没有压过头再弹回')
+  assert.ok(Math.max(...rest)-Math.min(...rest)<.004,site+' 颠个没完')
+  assert.ok(low-.073>frame,site+' 坐到了硬框上')
+ }
+ let jolt=0
+ for(const [site,cuts] of [['window',[3.05,3.22,3.4,3.7]],['bed',[3.1,3.25,3.45,3.8]]])for(const cut of cuts){
+  const ys=visit(site,cut,cut+3)
+  for(let i=Math.round(cut*60);i<ys.length-1;i++)jolt=Math.max(jolt,Math.abs(ys[i+1]-2*ys[i]+ys[i-1])*60)
+ }
+ console.log('刚坐下就叫起来，相邻两格快慢最多差 m/s',jolt.toFixed(2))
+ assert.ok(jolt<.32)
+})
+test('坐画凳时裙子摊在圆垫上，不陷进垫子里；起身时也一样',async()=>{
+ const {createMotion}=await import('../motion/index.mjs'),{floorY,planWalk}=await import('../navigation.mjs')
+ const model=await glb('docs/blender/tripo/standing/jiujiu-h35.glb'),actor=createMotion({model,scene:new T.Scene(),layout:{...layout,start:layout.spots.desk},floorY,planWalk,painting:false})
+ const [pad]=await cushioned.desk(),press=plump('desk',[pad]),face=meshed(part(pad,'desk_Cushion'),'圆垫'),skirts=[],gesture={name:'desk',at:0,until:7},spot=new T.Vector3(),ray=new T.Ray(),hit=new T.Vector3(),{stool}=layout
+ actor.root.traverse(o=>{if(o.isSkinnedMesh&&/^(02|05|06|24)__/.test(o.name))skirts.push(o)})
+ let i=0,worst=0,when=0,touched=0
+ for(const t of [3.1,3.3,3.5,3.8,5,11.2,11.6,12]){
+  let pose
+  for(;i<=t*60;i++)pose=actor.update({time:i/60,things:{tablet:'desk',phone:'pocket'},target:layout.spots.desk,gesture})
+  press(pose);actor.root.updateMatrixWorld(true);face.refresh()
+  for(const o of skirts)for(let k=0;k<o.geometry.attributes.position.count;k+=3){
+   o.getVertexPosition(k,spot).applyMatrix4(o.matrixWorld)
+   if(Math.hypot(spot.x-stool.x,spot.z-stool.z)>round.r-.012||spot.y>.27)continue
+   // 从上往下看，圆垫比布高出多少。
+   ray.origin.copy(spot).setY(.4);ray.direction.set(0,-1,0)
+   let top=-1
+   const seek=n=>{if(!ray.intersectsBox(n.b))return;if(!n.ts){seek(n.l);seek(n.r);return}for(const f of n.ts)if(ray.intersectTriangle(f.a,f.b0,f.c,false,hit))top=Math.max(top,hit.y)}
+   seek(face.root)
+   touched+=Math.abs(top-spot.y)<.01
+   if(top-spot.y>worst)[worst,when]=[top-spot.y,t]
+  }
+ }
+ console.log('裙子陷进圆垫最多 mm',(1000*worst).toFixed(1),'在第',when,'秒，挨着垫面的点',touched)
+ assert.ok(touched>500,'裙子没有挨着垫子')
+ assert.ok(worst<.004)
 })
 test('垫子只重算她压着的一圈，形状和法线同整块重算逐位相同',async()=>{
- const {part,staticSet}=await import('../art/studio/index.mjs')
- const bay=await get('bay'),desk=await get('desk'),bed=await get('bed')
- const seat=name=>staticSet(part(bay,'bay_'+name)),{x,z}=layout.stool
+ const bay=await get('bay'),bed=await get('bed')
+ const seat=name=>staticSet(part(bay,'bay_'+name))
  for(const [site,cx,cz,groups] of [
-   ['window',-.64,-1.65,[['window',seat('Pad05')],['window',seat('Pad06')],['window',seat('StripedThrow')],['indigo',seat('IndigoRest')],['sailor',seat('SailorRest')]]],
-   ['desk',x,z,[['desk',desk.getObjectByName('desk_Cushion')]]],
+   ['window',-.64,-1.65,[['indigo',seat('IndigoRest')],['sailor',seat('SailorRest')]]],
    ['bed',1.893,berth,[['bed',bed.getObjectByName('bed_FeatherBed')]]],
  ]){
    for(const [,group] of groups)group.updateWorldMatrix(true,true)
@@ -249,10 +368,11 @@ test('背绒墨线、内芯和墩顶分层压缩，手指解算点与实物面�
    }
  }
  assert.ok(worst<.00034,worst)
- assert.ok(Math.abs(min(back,backStart)+.016)<.0001)
- assert.ok(min(pad,padStart)<-.0033)
+ const deep=layout.contact.plush.press
+ assert.ok(Math.abs(min(back,backStart)+deep)<.0005,min(back,backStart))
+ assert.ok(min(pad,padStart)<-.010,'墩顶没有跟着陷')
  assert.ok(tail.rotation.z<-.13)
- assert.ok(Math.abs(sample(0,0).y-(top[1]-.016))<.00018)
+ assert.ok(Math.abs(sample(0,0).y-(top[1]-deep))<.0003)
  press(0)
  assert.ok(Math.abs(tail.rotation.z)>.08)
  for(let i=0;i<180;i++)press(0)

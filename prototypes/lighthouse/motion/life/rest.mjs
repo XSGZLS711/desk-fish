@@ -128,7 +128,7 @@ export function restCycle(layout,actions){
    const bare=T.MathUtils.clamp((tick-DOFF)/SLIP,0,1),moment=tick+rest,walked=tick
    tick=acted(tick)
    const pose=r.body(Math.max(tick,0),rest,fade,layout,s.variant,exiting,undo?1-phase(tick,5.3,6.1):t>=end?phase(t-end,0,.49):0,+s.tablet,doze,bare,
-    {seed:at,limit:limit-enter,dozed:nap-nod[1],woken:t>=end?end-enter:Infinity,left:Math.max(0,t-end),cut:undo?end-SLIP:undefined})
+    {seed:at,limit:limit-enter,dozed:nap-nod[1],woken:t>=end?end-enter:Infinity,left:Math.max(0,t-end),cut:undo?end-SLIP:undefined,walked})
    // 存下来的头发照这两个数放。moment 从走过来算起，连脱鞋、躺稳以后一直数下去。
    // rising 是醒神那一刻起过了几秒，还得先翻回仰面时那几秒是负的。没躺稳就叫她的，照身子倒着走到哪换算。
    pose.moment=moment

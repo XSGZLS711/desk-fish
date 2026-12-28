@@ -168,7 +168,8 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 - **脖子**在 [neck.mjs](../apps/widget/desktop3d/neck.mjs)，头抬高多少是开头的 `RISE`，挂件和画室一样多。模型里的脖子只到领口，所以往下接了一圈，插进衣服里。改了以后看看低头、仰头和躺下时露不露缝，手还够不够得着脸和鬓角。
 - **脱鞋和穿鞋**的快慢和脚怎么抽出来在 [life/shoes.mjs](../prototypes/lighthouse/motion/life/shoes.mjs)，起身时倒着放一遍。原模型的鞋和脚长在一起，[portrait/shoes.mjs](../prototypes/lighthouse/portrait/shoes.mjs) 给每只鞋另接一根骨头，鞋里补一只穿袜子的脚。脱下的鞋留在她坐下时的两个脚印上。改完跑 [rest.test.mjs](../prototypes/lighthouse/evidence/rest.test.mjs)，它查鞋在地上有没有自己挪、穿回去时跳不跳，还有躺稳了身子离床单多远。
 - **枕头**有多软另外算。头枕下去哪里凹、两边怎么鼓起来托着脸，是照她的动作用软填充离线算好的，在 [pillow.mjs](../prototypes/lighthouse/motion/studio/pillow.mjs) 里照动作的进度放出来。改了床、枕头，或者躺下、翻身、起床的动作，要[重算一遍](../prototypes/lighthouse/motion/studio/pillow/build/README.md)，排在被子后面、头发前面，云端一分多钟。忘了 [pillow.test.mjs](../prototypes/lighthouse/evidence/pillow.test.mjs) 会报，它查脸和手有没有穿过枕头，枕头凹没凹、鼓没鼓，人走了有没有还原。右鬓角搭在枕头上最多铺开多远，是 [cushion.mjs](../prototypes/lighthouse/motion/life/cushion.mjs) 开头的 `SPILL`。
-- **床垫和坐垫有多软**分三处。她身上哪几截压着垫子在 [bearing.mjs](../prototypes/lighthouse/motion/bearing.mjs)，照真实骨架取，翻身、呼吸时坑会跟着变，不用另外写压多深。一截身子压出多大的坑、坑边鼓多高在 [support.mjs](../prototypes/lighthouse/motion/support.mjs)，着色器里也有同一份，要一起改。[upholstery.mjs](../prototypes/lighthouse/motion/upholstery.mjs) 照它改布面、画坑里的暗影。坐下时的那一颠是 `window.mjs` 和 `bed.mjs` 里的 `bounce`，床上的玩偶和窗边的靠垫跟着晃在 [nudge.mjs](../prototypes/lighthouse/motion/nudge.mjs)。改完跑 [soft.test.mjs](../prototypes/lighthouse/evidence/soft.test.mjs)。
+- **床垫和坐垫有多软**分四处。她身上哪几截压着垫子在 [bearing.mjs](../prototypes/lighthouse/motion/bearing.mjs)，照真实骨架取，翻身、呼吸时坑会跟着变，不用另外写压多深。紧挨着身子的坑有多大、坑边鼓多高在 [support.mjs](../prototypes/lighthouse/motion/support.mjs)，着色器里也有同一份，要一起改。四周跟着塌、跟着颠的一大片在 [springy.mjs](../prototypes/lighthouse/motion/springy.mjs)：垫面上铺一张两厘米一格的网，照 [Ten Minute Physics](https://github.com/matthias-research/pages/tree/master/tenMinutePhysics) 第 20 课的高度场水面每一帧现算（[MIT 许可](../prototypes/lighthouse/motion/studio/quilt/build/LICENSE)），衣服的着色器读的是同一张。软硬是它的 `plots`，飘窗、床、画凳各一行：`sway` 颠得多快，`calm` 几下停住，`wide` 往外牵多远，`keep` 是人走了以后慢慢才回来的占几成、回来要几秒。布面怎么动，床单、毯子和靠垫在 [upholstery.mjs](../prototypes/lighthouse/motion/upholstery.mjs)，飘窗的垫子和画凳的圆垫在 [plump.mjs](../prototypes/lighthouse/motion/plump.mjs)，坑里的暗影也在这两处。没人坐时鼓多高是 `springy.mjs` 的 `PUFF` 和 `round`。
+- **坐下时那一颠**是她身上的，不是垫子推的。`support.mjs` 的 `plop` 让她碰着垫子以后像坐在弹簧上，先压到底，再弹起来，颠两下停住，头晚一点跟着点一下；弹多高、颠多快是同一处的 `spring`，几时碰着写在 `window.mjs`、`bed.mjs` 和 `seat/move.mjs` 的 `touchdown`。垫子照她真正压到哪里跟着起伏。底下的硬板有多高量过，改了弹的高低要看看胯有没有碰着它。搁在垫子上的靠垫、画册、枕头用 `plump.mjs` 的 `ride` 跟着沉、跟着歪，床上的玩偶跟着晃在 [nudge.mjs](../prototypes/lighthouse/motion/nudge.mjs)。小鲸鱼按下去压多扁在 [plush.mjs](../prototypes/lighthouse/art/plush.mjs) 开头。改完跑 [soft.test.mjs](../prototypes/lighthouse/evidence/soft.test.mjs)，它查坐下去有没有压到底再弹起来、四周跟没跟着塌、会不会碰着硬板、人走了鼓不鼓得回来；裙边另跑 `hem.test.mjs`。只动了床沿的坐法，头发也要重算一遍，被子和枕头不用。
 - **镜头**在 [camera.mjs](../prototypes/lighthouse/camera.mjs) 的 `presets`，`device` 是看手机和平板时的近景，`closeUps` 是看明信片、碰灯时的近景，跟着她手上的事走。
 - **陈设和鲸鱼**用 Blender 分区重建，见[样屋说明](../prototypes/lighthouse/README.md#blender-建模)。软墩上的鲸鱼是[蓝鲸版](../prototypes/lighthouse/blue-whale/README.md)。
 
@@ -217,4 +218,17 @@ node --test "prototypes/lighthouse/**/*.test.mjs"
 | 坐上飘窗、挪腿 | 7 | 11 到 15 |
 | 在飘窗上坐稳以后 | 1.0 | 1.2 |
 
-最贵的是坐上飘窗、挪腿的那五秒，有一两帧会到 20 到 30。垫子软了以后，她一挪身子就要重算几万个点，所以[改布面的地方](../prototypes/lighthouse/motion/upholstery.mjs)有几处省法：碰不到垫子的手脚怎么动都不重算；针织毯和两只靠垫的线很密，先在两厘米一格的网上算，再照着插值；床单只在她坐得到、躺得到的地方细分。头发每一帧只算一张四百格的小图，两万八千多个点怎么弯由显卡算。再改这里，先在云端量一遍，中间那一帧别超过 16.6。Mac 上还没有量过。
+垫子软了以后，她一挪身子就要重算几万个点，所以[改布面的地方](../prototypes/lighthouse/motion/upholstery.mjs)有几处省法：碰不到垫子的手脚怎么动都不重算；针织毯和两只靠垫的线很密，先在两厘米一格的网上算，再照着插值；床单只在她坐得到、躺得到的地方细分。头发每一帧只算一张四百格的小图，两万八千多个点怎么弯由显卡算。再改这里，先在云端量一遍，中间那一帧别超过 16.6。
+
+2026-12-28 垫子有了弹性，四周一大片都跟着动，再量了一遍，新旧两版接连跑，单位是毫秒：
+
+| 她在做什么 | 原来 | 现在 |
+| --- | --- | --- |
+| 坐到床沿 | 7 | 8 |
+| 把腿挪上床 | 7 | 9 |
+| 坐上飘窗 | 14 | 10 |
+| 在飘窗上往里挪 | 15 | 10 |
+| 在飘窗上坐稳以后 | 0.5 | 0.7 |
+| 睡着 | 9 | 10 |
+
+飘窗反而省了：十一万个点不再一个一个问身子在哪，先在两厘米一格的网上算好每处矮多少、朝哪边斜，每个点照四个角插值，布的朝向也从坡度直接转过来（[plump.mjs](../prototypes/lighthouse/motion/plump.mjs)）。屁股碰着床的那一帧新旧都要六七十毫秒，因为要重新圈一遍哪些点会动。Mac 上还没有量过。
