@@ -234,7 +234,8 @@ if(seatShape.x>.00001&&supportKind>.1){
      pt.xz+=dir*.026*turned;
      pt.y+=.021*turned;
      // 往里收到了坑的更深处，贴着那里的垫子，夹在垫子和蓝裙中间，不从蓝裙上面翻出来。
-     if(turned>0.){height=nook(pt.xz);pt.y-=edge*turned*max(0.,pt.y-height);}
+     // 坐下去、站起来那一阵离垫子还远，就不去够它，免得把花边扯长。
+     if(turned>0.){height=nook(pt.xz);float apart=max(0.,pt.y-height);pt.y-=edge*turned*apart*(1.-smoothstep(.03,.07,apart));}
      // 转腿时围裙随膝间弧线垂落，前摆略向前翻，逐层露出水蓝裙褶与白边。
      // 鞋尖离开坐垫后再收褶。每条小腿的斜弧单独限制下垂深度。
      // 小兜里揣着手机，撑着围裙这一截不往膝间掉，过了兜底才垂下去。
@@ -520,7 +521,7 @@ export function settle(rig,layout){
          v.x+=(-az*across*.114+ax*.026)*turned
          v.z+=(ax*across*.114+az*.026)*turned
          v.y+=.021*turned
-         if(turned){h=nook(v,press,swell,brim.value);v.y-=edge*turned*max(0,v.y-h)}
+         if(turned){h=nook(v,press,swell,brim.value);const apart=max(0,v.y-h);v.y-=edge*turned*apart*(1-smooth(apart,.03,.07))}
          const fall=pleat.value*smooth(n,.139+.082*top,.272+.045*top)
          const skirt=1-smooth(d,.005,.086)
          const over=fall*(.006+.025*skirt)
