@@ -202,12 +202,13 @@ export function reshape(root) {
     return [x, y, z - 6]
   }
   for (const { name, geometry } of lids) {
-    // 带子最外面一排折到眼珠和皮肤后面去，像缝了个边，从旁边看才不会从带子底下望穿到头发。
-    const { points } = bands.flat().find(band => band.name === name), hem = name.startsWith('上') ? 0 : 1820
+    // 带子最外面一排像缝个边：下眼皮的折到眼珠和皮肤后面去，从旁边看才不会从带子底下望穿到头发。
+    // 上眼皮的贴着皮肤背面再往上铺一截，合上眼时带子往下走，边上才不会裂开一道细缝。
+    const { points } = bands.flat().find(band => band.name === name), upper = name.startsWith('上'), hem = upper ? 0 : 1820
     shift(geometry, (p, i) => {
       if (i < hem || i >= hem + 91) return pressed(tucked(name, i)(p))
-      const [x, y, z] = points[910 + i - hem]
-      return pressed([x, y, z - 7])
+      const [x, y, z] = points[(upper ? 91 : 910) + i - hem]
+      return pressed([x, upper ? y - 10 : y, z - 7])
     })
   }
   for (const mesh of eyes) { dress(mesh, eyeball(middle[mesh.name.includes('左') ? 0 : 1])) }
