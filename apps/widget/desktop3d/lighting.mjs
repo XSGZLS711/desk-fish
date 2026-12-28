@@ -6,6 +6,7 @@ import {
 import { comb } from './comb.mjs'
 import { fin, palette, shoe, toSkin, tress } from './paint.mjs'
 import { thread } from './strands.mjs'
+import { sprout } from './wisps.mjs'
 
 // 头发。一根根的深浅和反光顺着发丝走，见 strands.mjs。画室里的由屋里的灯照，见 prototypes/lighthouse/portrait/gloss.mjs。
 // 桌面上的灯和镜头都不动，她一转头，亮的那一圈就在头发上挪。
@@ -13,25 +14,24 @@ const hair = /* glsl */ `
   vec3 hair = combedHere();
   shadow = max(shadow, insideOf(cloth, normal.z));
   vec3 color = tressDye(cloth, diffuseColor.rgb);
-  float light = .53*tone + .30*smoothstep(-.30,.45,key) + .17*smoothstep(.45,.95,key);
-  light = clamp(light + dot(hair, vec3(.05,.07,.05)), 0., 1.2);
-  vec3 ink = strandInk(color * mix(vec3(.31,.33,.52), vec3(1.76,1.70,1.66), light), hair) + vec3(.002,.003,.010);
+  vec3 lamp = directionalLights[0].direction, middle = normalize(lamp + geometryViewDir), arc = normalize(-vViewPosition - headCenter), way = normalize(strandWay.xyz);
+  // 明暗七成看整个头怎么鼓，三成看这一绺自己的。每一绺都亮暗分明，就像一根根塑料管。
+  vec3 whole = normalize(mix(normal, normalize(arc*vec3(1.,.8,1.)), .6*smoothstep(-1.2,.8,cloth.y)));
+  float light = mix(.53*tone + .30*smoothstep(-.30,.45,key) + .17*smoothstep(.45,.95,key), smoothstep(-.75,1.05,dot(whole,lamp)), .7);
+  vec3 ink = strandInk(color * mix(vec3(.31,.33,.52), vec3(1.76,1.70,1.66), light) + vec3(.002,.003,.010), hair);
   // 越往发带底下越深。
-  ink *= 1. - vec3(.30,.30,.21) * smoothstep(1.86,2.70,cloth.y) * (1. - smoothstep(2.77,3.,cloth.y));
-  ink *= mix(.80,1.,smoothstep(.04,.60,abs(normal.z)));
+  ink *= 1. - vec3(.40,.40,.28) * smoothstep(1.86,2.70,cloth.y) * (1. - smoothstep(2.77,3.,cloth.y));
+  ink *= mix(.86,1.,smoothstep(.04,.60,abs(normal.z)));
   ink *= 1. - shadow * vec3(.42,.40,.24);
-  // 头顶和刘海照整个头的弧找反光，一绺一绺的才连成一圈，只亮在正对着灯的那一片。垂下来的照自己的弯。
-  vec3 fromHead = -vViewPosition - headCenter, lamp = directionalLights[0].direction, middle = normalize(lamp + geometryViewDir);
-  vec3 arc = normalize(fromHead), way = normalize(strandWay.xyz);
-  float dome = smoothstep(.75,1.25,cloth.y) * strandClose(cloth, dot(way,arc));
+  // 头顶和刘海照整个头的弧找反光，一片片的才连得起来，只亮在正对着灯的那一处。垂下来的照自己的弯。
+  float dome = smoothstep(.75,1.25,cloth.y) * strandClose(cloth, dot(way,arc)), tilt = strandTilt(hair);
   vec3 facing = normalize(mix(normal, arc, dome));
   way = normalize(way - dome*dot(way,arc)*arc);
-  float lit = mix(1., smoothstep(.60,.97,dot(arc,middle)), dome) * smoothstep(-.05,.60,dot(normalize(mix(normal,arc,.5*dome)),lamp)) * smoothstep(0.,.45,normal.z);
-  float tilt = dot(hair, vec3(.5,.7,.4));
-  float over = strandShine(normalize(way + (.22*tilt - .06)*facing), middle, 80.) * strandCatch(hair) * (1. - .8*shadow) * mix(.55,1.,smoothstep(.55,1.5,cloth.y));
-  float below = strandShine(normalize(way + (.10*tilt - .02)*facing), middle, 16.) * (.65 + .25*hair.y + .18*hair.z) * (1. - .7*shadow);
+  float lit = mix(1., smoothstep(.35,.95,dot(arc,middle)), dome) * smoothstep(-.05,.60,dot(normalize(mix(normal,arc,.5*dome)),lamp)) * smoothstep(0.,.45,normal.z);
+  float over = strandShine(normalize(way + (.12*tilt - .02)*facing), middle, 60.) * strandCatch(tilt) * (1. - .8*shadow) * mix(.35,1.,dome);
+  float below = strandShine(normalize(way + .05*tilt*facing), middle, 8.) * (1. - .7*shadow);
   // 再亮也是头发自己的蓝紫，发白就像塑料。
-  outgoingLight = ink + lit * (over*(1.3*color + vec3(.20,.17,.36)) + below*(.46*color + vec3(.005,.005,.020)));
+  outgoingLight = ink + lit * (over*(.57*color + vec3(.117,.109,.210)) + below*(.24*color + vec3(.003,.003,.008)));
 `
 const fins = /* glsl */ `
   // 小光点来自立绘，也是画上去的。
@@ -215,7 +215,7 @@ function shadeMaterial(material, pad, key, depth) {
   }
 }
 
-// 用原骨架的背面勾出极细的彩色边沿。共享网格数据，不再导入第二份模型。
+// 用原骨架的背面勾出极细的彩色边沿。共享网格数据，不再导入第二份模型。头发不勾，边上散着的一根根才看得见，勾了就又像一整块。
 function trace(root) {
   const outlines = new Map()
   const parts = []
@@ -223,9 +223,10 @@ function trace(root) {
     if (!mesh.isSkinnedMesh || !/^\d\d__/.test(mesh.name) || mesh.material.isMeshBasicMaterial) return
     // 手指挨在一起时颜色一样，全靠线分开，手臂和手的线比脸上的深一点。
     const arm = /^3[01]__/.test(mesh.name), kind = arm ? 'arm' : category(mesh.material)
+    if (kind === 'hair') return
     const skin = kind === 'skin', light = kind === 'fabric'
     const width = skin || arm ? .008 : light ? .009 : .0132
-    const color = arm ? 0xa4645a : skin ? 0xbd7c70 : light ? 0xa99bb5 : kind === 'hair' ? 0x1e2143 : 0x29264e
+    const color = arm ? 0xa4645a : skin ? 0xbd7c70 : light ? 0xa99bb5 : 0x29264e
     if (!outlines.has(kind)) {
       const line = new MeshBasicMaterial({ color, side: BackSide })
       line.customProgramCacheKey = () => 'line-' + kind
@@ -332,6 +333,7 @@ export function lightDesk(renderer, scene, model) {
     seen.add(mesh.material)
     shadeMaterial(mesh.material, pad, kind, contactPass.uniforms)
   })
+  sprout(model)
   trace(model)
   // 同一种材质，有没有形变要用两个着色程序。形变一样的挨着画，每帧少换近一半。投影照部件在骨架下的先后画，也这样排。
   const kind = ({ isMesh, isSkinnedMesh, geometry }) => {

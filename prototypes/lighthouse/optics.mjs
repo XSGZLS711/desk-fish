@@ -115,6 +115,8 @@ export function optics(renderer,scene,camera) {
   }
   const make=(depthBuffer=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer,generateMipmaps:false})
   const main=make(true),near=make(),h=make(),v=make()
+  // 头发丝、窗棂都比一个像素细，每个像素多看几处才不会断成一截一截、一动就闪。
+  main.samples=4
   main.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
   const quad=new T.OrthographicCamera(-1,1,1,-1,0,1)
   const plane=new T.PlaneGeometry(2,2)

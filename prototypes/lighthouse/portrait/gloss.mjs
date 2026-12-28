@@ -21,8 +21,8 @@ const lamps=/* glsl */`
     // 头顶只亮在正对着灯的那一片，两头淡掉，不然像箍了一条带子。
     faces*=mix(1.,smoothstep(.60,.97,dot(arc,middle)),dome);
     vec3 beam=color*faces/(1.+1.3*max(color.r,max(color.g,color.b)));
-    glossOver+=beam*strandShine(overWay,middle,80.);
-    glossUnder+=beam*strandShine(underWay,middle,18.);
+    glossOver+=beam*strandShine(overWay,middle,60.);
+    glossUnder+=beam*strandShine(underWay,middle,10.);
     glossEdge+=color*lit*pow(saturate(dot(-from,geometryViewDir)),6.);
   }
   #undef RE_Direct
@@ -32,7 +32,7 @@ const lay=/* glsl */`
   {
     hair=combedHere();
     // 头顶和刘海往一颗圆球上靠，亮的地方连得成片。垂下来的长发照每一绺自己的弧。
-    float top=smoothstep(.9,1.7,seamLocal.y),tilt=dot(hair,vec3(.5,.7,.4));
+    float top=smoothstep(.9,1.7,seamLocal.y),tilt=strandTilt(hair);
     arc=(viewMatrix*vec4(roomPoint-mix(nape,headCenter,smoothstep(.30,1.24,seamLocal.y)),0.)).xyz;
     arc*=inversesqrt(.0001+dot(arc,arc));
     vec3 way=normalize(strandWay.xyz);
@@ -40,8 +40,10 @@ const lay=/* glsl */`
     sleek=normalize(mix(normal,arc,mix(.2,.8,top)));
     way=normalize(way-dome*dot(way,arc)*arc);
     vec3 facing=normalize(mix(normal,arc,dome));
-    overWay=normalize(way+(.22*tilt-.06)*facing);
-    underWay=normalize(way+(.10*tilt+mix(.05,0.,top))*facing);
+    overWay=normalize(way+(.12*tilt-.02)*facing);
+    underWay=normalize(way+.05*tilt*facing);
+    // 灯照上来，一半看整个头怎么鼓。每一绺都亮暗分明，就像一根根塑料管。
+    normal=normalize(mix(normal,arc,.55*smoothstep(-1.2,.8,seamLocal.y)));
   }
   #include <lights_fragment_begin>
 `
