@@ -122,17 +122,6 @@ function gatherSleeve(mesh, rest) {
   }
 }
 
-// 右边的鬓发往耳后让时，hair.mjs 按离中线多远决定让多少，贴在脸颊上的尖和垂到胸前的梢会留在原处，像断在脸上。
-// 眼角以下改成整束一起走。脸颊上的尖走得更快，一动就收到脸颊后面去，不在皮肤上露一截。
-function sweepWhole(mesh) {
-  const { position } = mesh.geometry.attributes, swept = mesh.geometry.morphAttributes.position[0]
-  for (let i = 0; i < position.count; i++) {
-    const x = Math.abs(position.getX(i)), y = position.getY(i), over = smooth((1.33 - y) / .49)
-    const outer = smooth((x - .56) / .225), whole = over * Math.max(outer, smooth((.95 - y) / .2))
-    swept.setXYZ(i, -.127 * whole, 0, -whole * (.675 + (1 - outer) * smooth((y - .38) / .1)))
-  }
-}
-
 // 那绺鬓发的尖原来压在右脸颊上，脸在它底下留着一道没合上的缝，头发一让开就露出来。
 // 从缝的最深处往外走，把两边的点一对一对连上。
 function mendCheek(mesh) {
@@ -188,7 +177,6 @@ export function seated(gltf, models) {
   const tablet = root.getObjectByName('Tablet')
   const sleeve = gatherSleeve(root.getObjectByName('21__右泡袖'), rest)
   const rightLock = root.getObjectByName('07__右鬓角')
-  sweepWhole(rightLock)
   const skin = root.getObjectByName('09__脸和颈部')
   mendCheek(skin)
   lengthen(skin, bones)
@@ -578,7 +566,8 @@ export function seated(gltf, models) {
     }
     root.updateMatrixWorld(true)
     flow(t, upright, { L: p.pinchL ?? 0, R: p.pinchR ?? 0 })
-    dangle(t, p.sleep)
+    // 理头发时鬓角等着手过来。写日记时笔尾就竖在右边的鬓角前面，鬓发少晃一些，回头时发梢才不会扫到笔上。
+    dangle(t, p.sleep, Math.max(p.steady ?? 0, .5 * (script?.diary ?? 0)))
     froth(p)
     emblems(p)
   }

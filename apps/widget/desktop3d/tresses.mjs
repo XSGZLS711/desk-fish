@@ -1,167 +1,36 @@
 // 她前面的头发：刘海和两鬓，一绺一绺分开的发片。
 // 模型上这几块各是连成一整张的面，怎么晃都是一块板。载入时照着它重新铺一遍：每一绺的左右两条边记在 haircut.mjs 里，
-// 深浅从模型的表面上量，铺成前后两层、边上合拢的一片长叶子。站着不动时和原来的发型一样，动起来各走各的，见 dangle.mjs。
-// 桌面挂件和灯塔画室共用这一份，模型文件不用改。单位和 portrait.mjs 一样，200 个单位是模型里的 1。
-import { BufferAttribute, BufferGeometry } from '../spike3d/vendor/three.module.js'
-import { ANGLES, FRINGE, TEMPLE } from './haircut.mjs'
+// 深浅从模型的表面上量（strand.mjs），底下的给上面的让一点空（layer.mjs），铺成前后两层、边上合拢的一片长叶子。
+// 站着不动时和原来的发型一样，动起来各走各的，见 dangle.mjs。桌面挂件和灯塔画室共用这一份，模型文件不用改。
+import { BufferAttribute, BufferGeometry, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
+import { faceShell } from './crown.mjs'
+import { FRINGE, TEMPLE, lining } from './haircut.mjs'
+import { layer } from './layer.mjs'
 import { smooth } from './motion.mjs'
+import { depths, facing, measure, model, spot } from './strand.mjs'
 
-const { abs, ceil, cos, floor, hypot, max, min, round, sin, sqrt, PI } = Math
+const { abs, floor, hypot, max, min, round } = Math
+// 一排横着分几格。整绺挪开时，一截最多转过多少弧度。
+const ACROSS = 8, MOST = 1.2
 
-// 顺着头发每隔多远一排点，横着分几格。
-const EVERY = 13, ACROSS = 8
-// 叶子的边往里卷多深、中间多厚，按半边的宽算，最多这么多个单位。
-const CURL = [.22, 8], THICK = [.3, 8]
-// 发根那一段铺宽一点，和旁边的叠着，头顶才不露缝。
-const SPREAD = .16
-
-// 从某个角度平着看：画面往右、往下、朝着看的人，各是哪个方向。
-function facing([turn, lift]) {
-  const a = turn * PI / 180, e = lift * PI / 180
-  const right = [cos(a), 0, -sin(a)], down = [sin(a) * sin(e), cos(e), cos(a) * sin(e)], out = [sin(a) * cos(e), -sin(e), cos(a) * cos(e)]
-  return {
-    out,
-    flat: (x, y, z) => [right, down, out].map(([a, b, c], k) => x * a + (y - 701) * b + z * c + (k === 1 ? 701 : 0)),
-    solid: (u, v, d) => [0, 1, 2].map(k => u * right[k] + (v - 701) * down[k] + d * out[k] + (k === 1 ? 701 : 0)),
-  }
-}
-
-// 从这个角度看，画面上每一处最靠前的那一面有多近。一个单位一格。
-function depths(meshes, { flat }) {
-  const soup = []
-  let box = [Infinity, Infinity, -Infinity, -Infinity]
-  for (const { geometry: { index, attributes: { position: p } } } of meshes) {
-    const spots = Array.from({ length: p.count }, (_, i) => flat(200 * p.getX(i), 701 - 200 * p.getY(i), 200 * p.getZ(i)))
-    for (const [u, v] of spots) box = [min(box[0], u), min(box[1], v), max(box[2], u), max(box[3], v)]
-    for (let t = 0; t < index.count; t += 3) soup.push(spots[index.getX(t)], spots[index.getX(t + 1)], spots[index.getX(t + 2)])
-  }
-  const [left, top] = [floor(box[0]), floor(box[1])], wide = ceil(box[2]) - left + 1, high = ceil(box[3]) - top + 1
-  const near = new Float32Array(wide * high).fill(-Infinity)
-  for (let t = 0; t < soup.length; t += 3) {
-    const [[au, av, ad], [bu, bv, bd], [cu, cv, cd]] = [soup[t], soup[t + 1], soup[t + 2]]
-    const area = (bu - au) * (cv - av) - (cu - au) * (bv - av)
-    if (abs(area) < 1e-6) continue
-    for (let v = max(top, floor(min(av, bv, cv))); v <= ceil(max(av, bv, cv)); v++) for (let u = floor(min(au, bu, cu)); u <= ceil(max(au, bu, cu)); u++) {
-      const b = ((u - au) * (cv - av) - (cu - au) * (v - av)) / area, c = ((bu - au) * (v - av) - (u - au) * (bv - av)) / area
-      if (b < -.02 || c < -.02 || b + c > 1.02) continue
-      const k = (v - top) * wide + u - left, d = ad + b * (bd - ad) + c * (cd - ad)
-      if (d > near[k]) near[k] = d
-    }
-  }
-  return (u, v) => {
-    const i = round(u) - left, j = round(v) - top
-    return i < 0 || j < 0 || i >= wide || j >= high ? -Infinity : near[j * wide + i]
-  }
-}
-
-// 过每一行的光滑曲线（Catmull–Rom，按行与行离多远分配），dims 是拿前几个数算远近。
-function curve(rows, dims) {
-  const n = rows.length, t = [0]
-  for (let i = 1; i < n; i++) t.push(t[i - 1] + max(.03, sqrt(hypot(...rows[i].slice(0, dims).map((v, k) => v - rows[i - 1][k])))))
-  const slope = rows.map((row, i) => {
-    const a = max(0, i - 1), b = min(n - 1, i + 1)
-    return row.map((_, k) => (rows[b][k] - rows[a][k]) / (t[b] - t[a]))
-  })
-  return q => {
-    const i = max(0, min(n - 2, floor(q))), f = q - i, h = t[i + 1] - t[i], f2 = f * f, f3 = f2 * f
-    return rows[i].map((v, k) => (2 * f3 - 3 * f2 + 1) * v + (f3 - 2 * f2 + f) * h * slope[i][k] + (3 * f2 - 2 * f3) * rows[i + 1][k] + (f3 - f2) * h * slope[i + 1][k])
-  }
-}
-
-const solve = (m, b) => {
-  const det = ([[a, b, c], [d, e, f], [g, h, i]]) => a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g), whole = det(m)
-  return [0, 1, 2].map(k => det(m.map((row, i) => row.map((v, j) => j === k ? b[i] : v))) / whole)
-}
-
-// 横着量十七处，配一条往后弯的弧：深浅 = p + q·a + r·a²，a 从左边的 -1 到右边的 1。落在缝里的、量到后面那一层的点不算数。
-function bow(deep, [ua, va, ub, vb], [from, to]) {
-  let spots = []
-  for (let k = -8; k <= 8; k++) {
-    const a = k / 8, d = deep(ua + (ub - ua) * (a + 1) / 2, va + (vb - va) * (a + 1) / 2)
-    if (a >= from && a <= to && d > -Infinity) spots.push([a, d])
-  }
-  const middle = spots.map(([, d]) => d).sort((a, b) => b - a)[floor(.35 * spots.length)]
-  spots = spots.filter(([, d]) => abs(d - middle) < 26)
-  if (spots.length < 4) return
-  let arc
-  for (let again = 0; again < 4; again++) {
-    const m = [0, 0, 0, 0, 0], b = [0, 0, 0]
-    for (const [a, d] of spots) {
-      const low = arc ? max(0, arc[0] + arc[1] * a + arc[2] * a * a - d) : 0
-      let w = (1 - .8 * a * a) / (1 + low * low / 9)
-      for (let k = 0; k < 5; k++, w *= a) { m[k] += w; if (k < 3) b[k] += w * d }
-    }
-    arc = solve([[m[0], m[1], m[2]], [m[1], m[2] + .01 * m[0], m[3]], [m[2], m[3], m[4] + .03 * m[0]]], b)
-  }
-  return [arc[0], arc[1], max(-30, min(1, arc[2]))]
-}
-
-/**
- * 量一绺，返回从发根到发梢一排一排的骨架，排和排隔得一样远。
- * 一排十二个数：正中在哪，从正中到右边，往后弯多少，哪边是外面，各三个数。
- */
-function measure({ rows, end, tuck = [0, 0], sink = [], skip = [0, 0], span = [-1, 1] }, right, deepest) {
-  // 右边的照左边翻过来：左右对调，转的方向也反过来。
-  if (right) {
-    rows = rows.map(([from, a, b, c, d, l, r]) => [from, -c, d, -a, b, r, l])
-    tuck = [tuck[1], tuck[0]]
-    span = [-span[1], -span[0]]
-    end = [-end[0], end[1], end[2]]
-  }
-  const found = []
-  for (let i = 0, j; i < rows.length; i = j) {
-    // 同一个角度的几行先连成顺滑的两条边，再在行与行之间多量几处。
-    const from = rows[i][0]
-    for (j = i; j < rows.length && rows[j][0] === from; j++);
-    const [turn, lift] = ANGLES[from], { out, solid } = facing([right ? -turn : turn, lift]), deep = deepest(from, right ? -turn : turn, lift)
-    const part = rows.slice(i, j).map(([, ua, va, ub, vb], k) => [ua, va, ub, vb, sink[i + k] ?? 0]), path = part.length > 1 ? curve(part, 4) : () => part[0]
-    for (let k = 0; k <= 3 * (part.length - 1); k++) {
-      const [ua, va, ub, vb, low] = path(k / 3), [[, , , , , l, r], after] = [floor, ceil].map(to => rows[i + to(k / 3)])
-      // 写明了多近的照写的来，它和下一行之间不量。
-      const arc = k % 3 === 0 && l ? [(l + r) / 2, (r - l) / 2, -2] : !l && !after[5] && !(va > skip[0] && va < skip[1]) && bow(deep, [ua, va, ub, vb], span)
-      if (!arc) continue
-      const a = solid(ua, va, arc[0] - arc[1] + low + tuck[0]), b = solid(ub, vb, arc[0] + arc[1] + low + tuck[1])
-      found.push([...a.map((v, k) => (v + b[k]) / 2), ...a.map((v, k) => (b[k] - v) / 2), ...out.map(v => arc[2] * v), ...out])
-    }
-  }
-  found.push([...end, 0, 0, 0, 0, 0, 0, ...found.at(-1).slice(9)])
-  // 按走过的长度重新分排，再顺着抹几遍。发根和发梢不动。
-  const path = curve(found, 3), fine = Array.from({ length: 241 }, (_, i) => path(i / 240 * (found.length - 1))), gone = [0]
-  for (let i = 1; i < fine.length; i++) gone.push(gone[i - 1] + hypot(...[0, 1, 2].map(k => fine[i][k] - fine[i - 1][k])))
-  const long = gone.at(-1), n = round(long / EVERY)
-  let even = Array.from({ length: n + 1 }, (_, k) => {
-    const want = long * k / n, i = max(1, gone.findIndex(l => l >= want - 1e-6)), f = (want - gone[i - 1]) / (gone[i] - gone[i - 1])
-    return fine[i].map((v, k) => fine[i - 1][k] + f * (v - fine[i - 1][k]))
-  })
-  for (let again = 0; again < 3; again++) even = even.map((row, i) => i && i < n ? row.map((v, k) => .5 * v + .25 * (even[i - 1][k] + even[i + 1][k])) : row)
-  return even.map((row, i) => {
-    const wider = 1 + SPREAD * (1 - smooth((i / n - .15) / .3))
-    return row.map((v, k) => k > 2 && k < 6 ? wider * v : v)
-  })
-}
-
-// 叶子上的一点。a 是横着的位置，back 是背面。
-const spot = (row, a, back) => {
-  const wide = hypot(row[3], row[4], row[5])
-  const deep = min(CURL[1], CURL[0] * wide) * a ** 4 + (back ? min(THICK[1], THICK[0] * wide) * (1 - a * a) : 0)
-  return [0, 1, 2].map(k => row[k] + a * row[3 + k] + a * a * row[6 + k] - deep * row[9 + k])
-}
-
-// 原来的网格上，离某处最近的几点各占多少：[[第几个点, 份量], …]，份量加起来是一。颜色和形变都照它们匀。
+// 原来的网格上，离某处最近的几点匀一匀：read(第几个点) 给出几个数，返回这一处的。
+const CELL = 14
 function around({ geometry: { attributes: { position: p } } }) {
-  const cells = new Map(), key = (x, y, z) => [x, y, z].map(v => floor(v / 24)).join()
+  const cells = new Map(), key = (x, y, z) => (floor(x / CELL) + 500) * 1e6 + (floor(y / CELL) + 500) * 1e3 + floor(z / CELL) + 500
   for (let i = 0; i < p.count; i++) {
-    const at = [200 * p.getX(i), 701 - 200 * p.getY(i), 200 * p.getZ(i)], cell = key(...at)
-    if (!cells.has(cell)) cells.set(cell, [])
-    cells.get(cell).push([i, at])
+    const at = [i, 200 * p.getX(i), 701 - 200 * p.getY(i), 200 * p.getZ(i)], cell = key(at[1], at[2], at[3])
+    cells.has(cell) ? cells.get(cell).push(at) : cells.set(cell, [at])
   }
-  return ([x, y, z]) => {
-    const near = []
-    for (let far = 24; !near.length; far *= 2) for (let i = -far; i <= far; i += 24) for (let j = -far; j <= far; j += 24) for (let k = -far; k <= far; k += 24) {
-      for (const [n, at] of cells.get(key(x + i, y + j, z + k)) ?? []) near.push([n, 1 / (4 + (at[0] - x) ** 2 + (at[1] - y) ** 2 + (at[2] - z) ** 2) ** 2])
+  return ([x, y, z], read) => {
+    let sum, total = 0
+    for (let far = CELL; !total; far *= 2) for (let i = -far; i <= far; i += CELL) for (let j = -far; j <= far; j += CELL) for (let k = -far; k <= far; k += CELL) {
+      for (const [n, a, b, c] of cells.get(key(x + i, y + j, z + k)) ?? []) {
+        const w = 1 / (4 + (a - x) ** 2 + (b - y) ** 2 + (c - z) ** 2) ** 2, own = read(n)
+        sum = own.map((v, k) => w * v + (sum?.[k] ?? 0))
+        total += w
+      }
     }
-    const total = near.reduce((sum, [, w]) => sum + w, 0)
-    return near.map(([n, w]) => [n, w / total])
+    return sum.map(v => v / total)
   }
 }
 
@@ -174,25 +43,68 @@ function upright(grid, i, j, across, back) {
   return [x / l, -y / l, z / l]
 }
 
+/**
+ * 整绺挪到别处去，像鬓角拨到耳后。to 说正中的某一处挪开多少，收和给都是模型里的 Vector3。
+ * 一排一排地挪，发片跟着头发的走向转，长短不变：逐点去挪，梢上那几排会皱成一团。从别的头发底下长出来的，发根跟着那一绺走，垫底的不挪。
+ * 返回网格上每个点挪开多少，接在形变里用。count 是网格一共有几个点。
+ */
+export function carry(locks, count, to) {
+  const moved = new Float32Array(3 * count), v = new Vector3(), done = new Map()
+  // 这一排带着的一点，挪过去以后在哪。
+  const taken = ({ from, there, turns }, i, at) => at.clone().sub(from[i]).applyQuaternion(turns[i]).add(there[i])
+  for (const lock of locks.filter(lock => !lining(lock)).sort((a, b) => !!a.stem - !!b.stem)) {
+    const { rows, stem, first, count, mesh: { geometry: { attributes: { position, lockAt } } } } = lock
+    const from = rows.map(row => model(row)), n = rows.length - 1
+    let gone = from.map(at => to(at))
+    if (stem) {
+      const off = taken(done.get(stem.lock), stem.row, from[0]).sub(from[0]).sub(gone[0])
+      gone = gone.map((d, i) => d.addScaledVector(off, 1 - smooth(i / n)))
+    }
+    for (let again = 0; again < 6; again++) gone = gone.map((d, i) => d.clone().multiplyScalar(.5).addScaledVector(gone[max(0, i - 1)], .25).addScaledVector(gone[min(n, i + 1)], .25))
+    // 每一截转过去多少。挪得快慢差得多的地方会折回来，所以转角封了顶，再顺着抹匀，照原来的弯度一截一截接下去。
+    const part = i => v.copy(from[i]).sub(from[i - 1]).normalize()
+    let turns = from.map((_, i) => {
+      const k = max(1, i), a = part(k).clone(), turn = new Quaternion().setFromUnitVectors(a, v.copy(from[k]).add(gone[k]).sub(from[k - 1]).sub(gone[k - 1]).normalize()), angle = turn.angleTo(new Quaternion())
+      return angle > MOST ? turn.slerp(new Quaternion(), 1 - MOST / angle) : turn
+    })
+    for (let again = 0; again < 10; again++) turns = turns.map((turn, i) => turn.clone().slerp(turns[max(0, i - 1)].clone().slerp(turns[min(n, i + 1)], .5), .5))
+    const there = [from[0].clone().add(gone[0])]
+    for (let i = 1; i <= n; i++) there.push(v.copy(from[i]).sub(from[i - 1]).applyQuaternion(turns[i]).add(there[i - 1]).clone())
+    done.set(lock, { from, there, turns })
+    for (let k = first; k < first + count; k++) {
+      v.fromBufferAttribute(position, k)
+      taken(done.get(lock), round(lockAt.getY(k) * n), v).sub(v).toArray(moved, 3 * k)
+    }
+  }
+  return moved
+}
+/** 往耳后拨的那个形变叫什么。画室躺下时用的另一个，名字也以它开头。这时头发掖着、压着，不自己动，见 dangle.mjs。 */
+export const SWEPT = '拨到耳后'
+// 右边的鬓角拨到耳后，举起右手、躺下时用。眼角以下整束一起往后走，贴在脸颊上的尖走得更快，一动就收到脸颊后面去，不在皮肤上露一截。
+function behind({ x, y }) {
+  const outer = smooth((abs(x) - .56) / .225), whole = smooth((1.33 - y) / .49) * max(outer, smooth((.95 - y) / .2))
+  return new Vector3(-.127 * whole, 0, -whole * (.675 + (1 - outer) * smooth((y - .38) / .1)))
+}
+
 // 几绺并成一块网格。每个顶点的 lockAt 记着它是哪一绺（从 1 数）、离发根多远（0 到 1）、横着在哪（-1 到 1）、这里有多宽（模型里的长度）。
 function weave(locks, source, head) {
-  const { attributes: { color: dye }, morphAttributes: { position: bends = [] } } = source.geometry
-  const spots = locks.reduce((sum, { rows }) => sum + 2 * rows.length * (ACROSS + 1), 0)
-  const position = new Float32Array(3 * spots), normal = new Float32Array(3 * spots), color = new Uint16Array(4 * spots), lockAt = new Float32Array(4 * spots)
-  const faces = [], near = around(source), moves = bends.map(() => new Float32Array(3 * spots))
+  const { color: dye } = source.geometry.attributes
+  const count = locks.reduce((sum, { rows }) => sum + 2 * rows.length * (ACROSS + 1), 0)
+  const position = new Float32Array(3 * count), normal = new Float32Array(3 * count), color = new Uint16Array(4 * count), lockAt = new Float32Array(4 * count)
+  const faces = [], near = around(source)
   let next = 0
   for (const lock of locks) {
     const { rows, number } = lock, n = rows.length - 1, w = ACROSS + 1
+    // 颜色每排取五处，中间的匀过去，背面和正面一样。
+    const paint = rows.map(row => [-1, -.5, 0, .5, 1].map(a => near(spot(row, a), i => [0, 1, 2, 3].map(k => dye.getComponent(i, k)))))
     lock.first = next
     for (const back of [0, 1]) {
       const grid = rows.map(row => Array.from({ length: w }, (_, j) => spot(row, 2 * j / ACROSS - 1, back)))
       grid.forEach((line, i) => line.forEach((at, j) => {
-        const across = 2 * j / ACROSS - 1
+        const across = 2 * j / ACROSS - 1, q = min(3, floor(j / 2)), f = j / 2 - q
         position.set([at[0] / 200, (701 - at[1]) / 200, at[2] / 200], 3 * next)
         normal.set(upright(grid, i, j, across, back), 3 * next)
-        const some = near(at), mean = (from, k) => some.reduce((sum, [n, w]) => sum + w * from.getComponent(n, k), 0)
-        color.set([0, 1, 2, 3].map(k => round(65535 * mean(dye, k))), 4 * next)
-        moves.forEach((move, m) => move.set([0, 1, 2].map(k => mean(bends[m], k)), 3 * next))
+        color.set(paint[i][q].map((v, k) => round(65535 * (v + f * (paint[i][q + 1][k] - v)))), 4 * next)
         lockAt.set([number, i / n, across, hypot(rows[i][3], rows[i][4], rows[i][5]) / 100], 4 * next)
         if (i < n && j < ACROSS) {
           const [a, b, c, d] = [next, next + 1, next + w, next + w + 1]
@@ -208,14 +120,9 @@ function weave(locks, source, head) {
   geometry.setAttribute('normal', new BufferAttribute(normal, 3))
   geometry.setAttribute('color', new BufferAttribute(color, 4, true))
   geometry.setAttribute('lockAt', new BufferAttribute(lockAt, 4))
-  geometry.setAttribute('skinIndex', new BufferAttribute(new Uint16Array(4 * spots).map((_, i) => i % 4 ? 0 : head), 4))
-  geometry.setAttribute('skinWeight', new BufferAttribute(new Float32Array(4 * spots).map((_, i) => i % 4 ? 0 : 1), 4))
+  geometry.setAttribute('skinIndex', new BufferAttribute(new Uint16Array(4 * count).map((_, i) => i % 4 ? 0 : head), 4))
+  geometry.setAttribute('skinWeight', new BufferAttribute(new Float32Array(4 * count).map((_, i) => i % 4 ? 0 : 1), 4))
   geometry.setIndex(faces)
-  // 右边的鬓角有一个往耳后让的形变，跟着搬过来。
-  if (moves.length) {
-    geometry.morphTargetsRelative = true
-    geometry.morphAttributes.position = moves.map(move => new BufferAttribute(move, 3))
-  }
   geometry.computeBoundingSphere()
   return geometry
 }
@@ -223,6 +130,7 @@ function weave(locks, source, head) {
 /**
  * 把模型上的刘海和两鬓换成一绺一绺的发片。要在头发梳好、旧眉毛抹平以后，接成整块之前调用。
  * 部件的名字、材质和骨架都不变，只换网格。返回每一绺：叫什么、在哪一侧（左 1，右 -1，刘海 0）、骨架、在哪块网格上从第几个点起有几个点。
+ * 从别的头发底下长出来的还有 stem：是哪一绺，挨着它的第几排。
  */
 export function tresses(root) {
   const parts = {}
@@ -239,12 +147,28 @@ export function tresses(root) {
     ...Object.entries(FRINGE).map(([name, cut]) => ({ name, side: 0, on: cut.on ?? '03', rows: measure(cut, false, deepest(cut.on ?? '03')) })),
     ...[1, -1].flatMap(side => Object.entries(TEMPLE).map(([name, cut]) => ({ name, side, on: side > 0 ? '03' : '07', rows: measure(cut, side < 0, deepest('temple')) }))),
   ]
-  locks.forEach((lock, i) => { lock.number = i + 1; lock.long = EVERY * (lock.rows.length - 1); lock.mesh = parts[lock.on] })
+  layer(locks, faceShell(root, true), faceShell(root, false, 5))
+  locks.forEach((lock, i) => {
+    lock.number = i + 1
+    lock.mesh = parts[lock.on]
+    const above = lock.side && locks.find(({ name, side }) => side === lock.side && name === TEMPLE[lock.name].root)
+    if (above) {
+      const far = above.rows.map(row => hypot(...[0, 1, 2].map(k => row[k] - lock.rows[0][k])))
+      lock.stem = { lock: above, row: far.indexOf(min(...far)) }
+    }
+  })
   for (const [name, mesh] of Object.entries(parts)) {
-    const { geometry, skeleton } = mesh, whole = weave(locks.filter(({ on }) => on === name), mesh, skeleton.bones.findIndex(bone => bone.name === 'Head'))
-    geometry.dispose()
-    mesh.geometry = whole
+    const own = locks.filter(({ on }) => on === name), { geometry: old, skeleton } = mesh
+    const whole = mesh.geometry = weave(own, mesh, skeleton.bones.findIndex(bone => bone.name === 'Head'))
+    // 右边这一块带着往耳后拨的形变，换成一绺一绺照着走的。画室另外加过几个，头发自己不会动的时候用来晃它，留着位置，不再起作用。
+    const { morphAttributes: { position: bends } } = old, { count } = whole.attributes.position
+    if (bends) {
+      whole.morphTargetsRelative = true
+      whole.morphAttributes.position = bends.map((_, k) => new BufferAttribute(name === '07' && !k ? carry(own, count, behind) : new Float32Array(3 * count), 3))
+      if (name === '07') whole.morphAttributes.position[0].name = SWEPT
+    }
     mesh.updateMorphTargets()
+    old.dispose()
   }
   // 后面的长发和呆毛是同一种颜料，要和刘海接成一整块画（见 weld.mjs），每个顶点上记的东西得一样。
   root.traverse(({ isSkinnedMesh, name, geometry }) => {

@@ -7,6 +7,8 @@ import {byWindow} from './nook.mjs'
 import {lying} from './lying.mjs'
 // 人物模型里原来的那几块：左右长发、内层、耳下两绺和中央细束。
 const former=/^(00|01|04|11|14|22)__/
+// 站着不动时，发尾自己漂开这么多米。
+const drift=.055
 export function attachHair(rig,part,layout){
   if(!part)return
   const {Head}=rig.bones
@@ -32,7 +34,7 @@ export function attachHair(rig,part,layout){
     mesh.renderOrder=.5
     temple.parent.add(mesh)
   }
-  const sway=springs(rig,skeleton,long.userData,layout)
+  const sway=springs(rig,skeleton,long.userData,layout,drift)
   const lean=byWindow(rig,[long,braids,bow],part.getObjectByName('让开·窗面')),bed=lying(rig,long,bow)
   let clock,laid=false
   return {follow(time,seat){

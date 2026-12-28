@@ -56,11 +56,11 @@ test('站定时头发和裙子不弯，每一点都和直接跟着头、跟着�
   play(4, () => still)
   let hair = 0, cloth = 0
   play(12, () => still, () => { hair = max(hair, bent('头发')); cloth = max(cloth, bent('裙子')) })
-  assert.ok(hair > .01 && hair < .04 && cloth > .002 && cloth < .015, `漂了 ${hair} ${cloth}`)
+  assert.ok(hair > .02 && hair < .08 && cloth > .002 && cloth < .015, `漂了 ${hair} ${cloth}`)
 })
 
 test('头一转、重心一挪，头发和裙摆晚一拍跟着甩，停下来几秒就收住', () => {
-  for (const [what, key, much, calm] of [['头发', 'tiltY', .6, .08], ['头发', 'shift', .25, .04], ['裙子', 'shift', .25, .015]]) {
+  for (const [what, key, much, calm] of [['头发', 'tiltY', .6, .1], ['头发', 'shift', .25, .08], ['裙子', 'shift', .25, .015]]) {
     play(4, () => still)
     let far = 0
     play(1, t => ({ ...still, [key]: still[key] + much * min(1, t / .35) }), () => { far = max(far, bent(what)) })

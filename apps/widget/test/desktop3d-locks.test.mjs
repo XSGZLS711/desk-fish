@@ -5,6 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from '../spike3d/vendor/three.module.js'
+import { FRINGE, TEMPLE } from '../desktop3d/haircut.mjs'
 import { idleMotion, seconds } from '../desktop3d/idle.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { SETTLED, turnAt } from '../desktop3d/sway.mjs'
@@ -17,6 +18,8 @@ const meshes = names => { const found = []; model.scene.traverse(o => { if (o.is
 const hair = meshes(/^(00|01|03|04|07|11|14|22|27)__/), [face] = meshes(/^09__/), [arm] = meshes(/^30__/), [sleeve] = meshes(/^21__/), [lock] = meshes(/^07__/)
 const [armL] = meshes(/^31__/), sleeveL = meshes(/^19__/), clothes = meshes(/^(02|05|06|08|23|24|25|26|33|34)__/)
 const { abs, max, min } = Math
+// 垫在脸边最里面的那几片，头发让开以后看着就是皮肤，不算头发。
+const names = Object.keys(TEMPLE), pads = new Set([0, names.length].flatMap(from => names.flatMap((name, i) => name.endsWith('底') ? [Object.keys(FRINGE).length + from + i + 1] : [])))
 
 // 几个点此刻在镜头里的左右、上下、远近，三个数一组。不给 list 就是整块网格。
 const v = new Vector3()
@@ -31,8 +34,9 @@ function front(points, meshes) {
   const near = new Float32Array(points.length / 3).fill(-Infinity), xs = points.filter((_, i) => i % 3 === 0), ys = points.filter((_, i) => i % 3 === 1)
   const [left, right, low, high] = [min(...xs), max(...xs), min(...ys), max(...ys)]
   for (const mesh of meshes) {
-    const at = project(mesh), index = mesh.geometry.index.array
+    const at = project(mesh), index = mesh.geometry.index.array, { lockAt } = mesh.geometry.attributes
     for (let f = 0; f < index.length; f += 3) {
+      if (pads.has(lockAt?.getX(index[f]))) continue
       const [a, b, c] = [3 * index[f], 3 * index[f + 1], 3 * index[f + 2]], ax = at[a], ay = at[a + 1], bx = at[b] - ax, by = at[b + 1] - ay, cx = at[c] - ax, cy = at[c + 1] - ay
       const x0 = ax + min(0, bx, cx), x1 = ax + max(0, bx, cx), y0 = ay + min(0, by, cy), y1 = ay + max(0, by, cy), area = bx * cy - cx * by
       if (x1 < left || x0 > right || y1 < low || y0 > high || !area) continue
@@ -97,7 +101,8 @@ test('理头发时手先贴到鬓角，再顺着头发往下捋到肩边', () =>
     if (t < 1.3) for (const mesh of hair) { const at = project(mesh); for (let i = 0; i < at.length; i += 3) for (let k = 0; k < 9; k += 3) touch = min(touch, Math.hypot(at[i] - points[k], at[i + 1] - points[k + 1], at[i + 2] - points[k + 2])) }
     heights.push(points[4])
   })
-  assert.ok(touch < .13, '手没有碰到鬓角 ' + touch)
+  // 量的是最末一节指骨到头发上最近的一个顶点，指头的皮肤还要往外近一截。
+  assert.ok(touch < .15, '手没有碰到鬓角 ' + touch)
   assert.ok(heights[0] - heights.at(-1) > .5 && heights.every((y, i) => !i || y < heights[i - 1] + .03), '没有顺着往下 ' + heights.map(y => y.toFixed(2)))
 })
 

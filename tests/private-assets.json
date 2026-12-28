@@ -1,6 +1,6 @@
 {
   "files": [
-    "apps/widget/test/desktop3d-bangs.test.mjs",
+    "apps/widget/test/desktop3d-dangle.test.mjs",
     "apps/widget/test/desktop3d-contact.test.mjs",
     "apps/widget/test/desktop3d-devices.test.mjs",
     "apps/widget/test/desktop3d-flow.test.mjs",

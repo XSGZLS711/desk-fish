@@ -6,8 +6,9 @@ import {swaying} from '@desk/desktop3d/dangle.mjs'
 export function swingBangs({root,bones,locks,drift}){
   const sway=swaying(root,bones,locks),shade=sway.moved(drift.places),{data}=drift.image
   const byte=d=>MathUtils.clamp(Math.round(128+2*d),0,255)
-  return time=>{
-    sway(time)
+  // steady 是鬓角稳住几成：躺下前两只手伸到它后面拢头发，或者脸边就是柜门。
+  return (time,steady)=>{
+    sway(time,false,steady)
     shade((i,across,down)=>{data[2*i]=byte(across);data[2*i+1]=byte(down)})
     drift.needsUpdate=true
   }

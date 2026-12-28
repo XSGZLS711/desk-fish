@@ -10,7 +10,6 @@ export function attentive(){
  return function attend(a,seat,pose,time,gesture){
   const {p,yaw,active,sit}=pose
   const sprint=pose.run??0
-  a.stream={p,yaw,time,seat:sit,activity:active,run:sprint}
   a.parted+=sprint*(.214+.083*sin(pose.cycle-.51))
   a.smile+=.27*sprint
   a.laugh+=.344*sprint

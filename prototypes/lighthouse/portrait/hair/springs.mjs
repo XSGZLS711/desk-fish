@@ -16,10 +16,13 @@ const wind=.14,power=1.9,swirl=.5,lag=.17
 const bob=.9
 // 挨着的几列往一处走，整片头发一起摆，不会各甩各的把中间扯长。
 const link=.3
+// 坐下以后发尾挨着家具，平时那点漂只留这几成，用这么多秒收放。
+const seated=.3,calm=.8
 // 搭在家具上的卷束压到原来的一半厚，用这么多秒压下去。
 const flat=.55,press=.25
 // skeleton 的第一根骨头是头，后面按列排，每列从发根到发梢。tips 是最末一节骨头到发尾的位移。
-export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},{columns,rows,tips},layout){
+// drift 是站着不动时发尾自己漂开多少米，像在水里一样，水波从一边走到另一边。
+export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},{columns,rows,tips},layout,drift=0){
   const n=bones.length,solid=solids(rig,layout)
   // 惯性只算身子以内的晃动。整个人往前走、转身时的风另外加，走得稳就飘得稳，不会一步一甩。
   const pace=new T.Object3D(),down=new T.Vector3(0,-1,0)
@@ -32,6 +35,8 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
     return tip
   })
   const axes=ends.map(end=>end.position.clone().normalize())
+  // 每一节都弯同样多时，发尾挪开的总长，按米算。
+  const levers=columns.map((_,c)=>rig.root.scale.x*Array.from({length:rows},(_,k)=>(rows-k)*ends[c*rows+k].position.length()).reduce((a,b)=>a+b))
   const manager=new Manager()
   const joints=bones.map((bone,i)=>{
     const c=(i-i%rows)/rows,k=i%rows,spring=stiffness[k]*(abs(columns[c])>80?1.15:1)
@@ -52,7 +57,7 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
   manager.setInitState()
   const lay=drape(joints,{columns,rows,center:pace,head,colliders:solid.body,faces:furniture(layout)})
   // away 是整头头发由 lying.mjs 或 nook.mjs 摆着，这里不用躲家具，lying 是躺下了几成。
-  let clock,last=step,spin=0,facing=0,away=false,lying=0
+  let clock,last=step,spin=0,facing=0,away=false,lying=0,loose=1
   const at=new T.Vector3(),was=new T.Vector3(),air=new T.Vector3()
   // 每一节指着哪边，和左右两列的平均差多少。捏好的样子里本来就有的差别按头的朝向记下来，不算在内。
   const heading=new Float32Array(3*n),apart=new Float32Array(3*n),usual=new Float32Array(3*n)
@@ -67,8 +72,17 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
   })
   compare()
   usual.set(apart)
+  // 第 c 列第 k 节此刻被水波往哪边带：顺着后脑勺往两边的多，朝外朝里的少。按弹力的几成写进 wave。
+  const wave=[0,0]
+  function current(t,c,k){
+    const q=T.MathUtils.degToRad(columns[c]),a=1.25*t-1.1*q-.42*k,power=loose*drift/levers[c],yaw=rig.root.rotation.y
+    const side=power*(.62*sin(a)+.38*sin(1.7*a+2.3*c)),out=.45*power*sin(.8*a+1.9*c)
+    // 在她身上的方向，再转到屋里。
+    const x=side*cos(q)+out*sin(q),z=side*sin(q)-out*cos(q)
+    wave[0]=x*cos(yaw)+z*sin(yaw);wave[1]=z*cos(yaw)-x*sin(yaw)
+  }
   // 一帧一步，步长跟着帧间隔走：力按时间平方缩放，速度按前后两步的比例换算。
-  function advance(dt){
+  function advance(dt,t=0){
     const u=dt/step,v=dt/last
     solid.ease(dt,lying)
     for(let i=0;i<n;i++){
@@ -83,11 +97,12 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
       // 每一节自己的风：往前走的速度，加上转身时绕着身子扫过去的速度。
       const x=air.x+swirl*spin*(e[14]-at.z),z=air.z-swirl*spin*(e[12]-at.x),flow=hypot(x,z)
       const gust=flow>1e-4?wind*flow**(power-1):0
+      current(t,(i-i%rows)/rows,i%rows)
       const p=usual[j]*keep,q=usual[j+1]*keep,w=usual[j+2]*keep
       const force=settings.gravityDir.set(
-        link/2*(apart[j]-h[0]*p-h[4]*q-h[8]*w)-x*gust,
+        link/2*(apart[j]-h[0]*p-h[4]*q-h[8]*w)-x*gust+spring*wave[0],
         link/2*(apart[j+1]-h[1]*p-h[5]*q-h[9]*w)-gravity,
-        link/2*(apart[j+2]-h[2]*p-h[6]*q-h[10]*w)-z*gust)
+        link/2*(apart[j+2]-h[2]*p-h[6]*q-h[10]*w)-z*gust+spring*wave[1])
       settings.gravityPower=force.length()*u
       force.normalize()
       settings.stiffness=spring*u
@@ -121,15 +136,16 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
     anchor()
     was.copy(at);air.set(0,0,0);last=step;spin=0;facing=rig.root.rotation.y
     manager.reset();lay.reset()
-    for(let i=0;i<150;i++)advance(step)
+    for(let i=0;i<150;i++)advance(step,clock)
     flatten(1)
   }
   function follow(time,seat,taken=false){
     away=taken;lying=seat?.recline||0
     const dt=time-clock
     clock=time
-    if(!(dt>=0&&dt<=.6)){settle();return}
+    if(!(dt>=0&&dt<=.6)){loose=seat?seated:1;settle();return}
     if(dt<1e-6)return
+    loose+=((seat?seated:1)-loose)*(1-exp(-dt/calm))
     anchor()
     // 每秒两米封顶，换场时位置跳一下不会变成一阵大风。
     const x=(at.x-was.x)/dt,z=(at.z-was.z)/dt,fast=max(1,hypot(x,z)/2),k=1-exp(-dt/lag)
@@ -139,7 +155,7 @@ export function springs(rig,{bones:[head,...bones],boneInverses:[,...inverses]},
     spin+=((turned-2*PI*round(turned/(2*PI)))/dt-spin)*k
     was.copy(at);facing=rig.root.rotation.y
     const parts=ceil(dt/.034)
-    for(let i=0;i<parts;i++)advance(dt/parts)
+    for(let i=1;i<=parts;i++)advance(dt/parts,time-dt+i*dt/parts)
     flatten(1-exp(-dt/press))
   }
   return {follow}

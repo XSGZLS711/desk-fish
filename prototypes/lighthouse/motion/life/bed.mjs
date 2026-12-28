@@ -14,7 +14,7 @@ import {V,mix,pulse,local,sitStart,landing} from './rest.mjs'
 import {restOnFold} from './fold.mjs'
 import {guideArm,easeBend,pointElbow,putHand} from './arms.mjs'
 import {SETTLE,lieDown,lying,passes,placeHand,rouse,sleeper,snore,turns} from './asleep.mjs'
-import {GATHER,cradle} from './cradle.mjs'
+import {GATHER,cradle,steadied} from './cradle.mjs'
 import {brace} from './brace.mjs'
 import {AFTER,quiltAt} from '../studio/quilt.mjs'
 const {PI,sin,cos}=Math
@@ -169,6 +169,7 @@ function expression(a,s){
  // 头快落枕时右鬓角才拨到耳后，梢头跟着落向枕头。坐着的时候照旧垂在脸边。
  const fall=mix(phase(r,.45,1),phase(t,6.30,7.30),up)
  a.sweep=.64*fall
+ a.steady=view?0:kept*steadied(gather)
  a.droop=fall
 }
 // 右手捏着被头近侧，左手在里面托着远侧，跟着被子走：先拉到腿上，腾出两手拢头发，躺稳了再回来拉到胸口才松开。然后右手搭到肚子上，左手在被子里放下。

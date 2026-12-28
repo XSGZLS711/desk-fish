@@ -333,10 +333,10 @@ export function settle(rig,layout){
    const tail=name==='长发'
    const zones=new Float32Array(p.count).fill(tail?-1:part)
    if(loft)for(let i=0;i<p.count;i++)zones[i]+=loft.getX(i)/.02
-   // 右鬓角记的是搭在枕头上时每一点垫多高，单位米：朝外的一面高，贴着脸的一面低。
+   // 右鬓角记的是搭在枕头上时每一点垫多高，单位米：原来在上面的一绺还在上面，朝外的一面高，贴着脸的一面低，梢头收成一点。
    if(name.startsWith('07__')){
-     const n=mesh.geometry.attributes.normal
-     for(let i=0;i<p.count;i++){const a=p.getX(i),b=p.getZ(i)-.2;zones[i]=.005+.004*(n.getX(i)*a+n.getZ(i)*b)/hypot(a,b)}
+     const {normal:n,lockAt:at}=mesh.geometry.attributes,tier=new Map(rig.locks.map(({number,tier})=>[number,tier]))
+     for(let i=0;i<p.count;i++){const a=p.getX(i),b=p.getZ(i)-.2;zones[i]=.004+.002*tier.get(at.getX(i))+.003*(n.getX(i)*a+n.getZ(i)*b)/hypot(a,b)*(1-smooth(at.getY(i),.8,1))}
    }
    mesh.geometry.setAttribute('hemPart',new T.Float32BufferAttribute(zones,1))
    mesh.geometry.setAttribute('supportKind',new T.Float32BufferAttribute(new Float32Array(p.count).fill(type),1))
