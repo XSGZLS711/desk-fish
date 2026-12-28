@@ -3,7 +3,7 @@
 // 这里照动画的画法来：把脸当成一颗圆球，眼窝、鼻子、脸颊、嘴唇底下各垫一点起伏，朝着灯的亮，背着灯的暗。
 // 刘海的影子照刘海自己的轮廓，往灯的对面落，做法见 https://github.com/NoiRC256/URPSimpleGenshinShaders 。
 // 单位和 portrait.mjs 一样：x 从鼻梁起，往她的左手边，y 从头顶往下，200 个单位是模型里的 1。
-// 看得见的脸在 x ±135、y 400 到 636 之间，眼睛在 500 到 570，嘴在 606。
+// 看得见的脸在 x ±148、y 400 到 648 之间，眼睛在 500 到 585，嘴在 606。
 import { DataTexture, LinearFilter, RedFormat, RGFormat } from '../spike3d/vendor/three.module.js'
 import { swap } from './features.mjs'
 import { fromSkin } from './paint.mjs'
@@ -104,10 +104,10 @@ const shading = /* glsl */ `
     float t = mix(lit, mix(1., form, .75), .72);
     // 挨着头发的地方暗一圈，影子再往灯的对面错开一截，落到眼睛上就停，再往下像一块脏。额头整个在刘海底下，越往上越暗。
     float falls = hairOver(at + 20. * vec2(from.x,-from.y) / max(.45, from.z)) * (1. - smoothstep(500.,545.,at.y));
-    t *= (1. - .34 * hairOver(at)) * (1. - .60 * falls) * (1. - .92 * (1. - smoothstep(440.,560.,at.y)));
+    t *= (1. - .26 * hairOver(at)) * (1. - .44 * falls) * (1. - .66 * (1. - smoothstep(420.,540.,at.y)));
     // 腮边和下巴顺着脸的弧收进去。脸侧到耳朵那一段不再往上收，从旁边看才不黑。
-    float v = min(u, 118.), jaw = 636. - .003 * v * v - at.y;
-    t *= 1. - .56 * (1. - smoothstep(-6.,54.,jaw));
+    float v = min(u, 132.), jaw = 648. - .0028 * v * v - at.y;
+    t *= 1. - .34 * (1. - smoothstep(-6.,48.,jaw));
     // 下巴的影子整个落在脖子上，紧挨着下巴最深，头才像在脖子前面。往下慢慢亮起来，背着灯的一边暗一点。
     float neck = (1. - smoothstep(130.,180.,spotAt.z)) * (1. - smoothstep(60.,76.,u)) * smoothstep(618.,632.,at.y);
     t = mix(t, .56 * smoothstep(636.,694.,at.y) + .002 * at.x * sign(from.x), neck);
@@ -115,8 +115,8 @@ const shading = /* glsl */ `
   }
   // 从暗到亮四档，最亮就是受光的肤色，暗处是暖的珊瑚色，不发灰也不发黄。dye 是颜料。
   vec3 faceInk(vec3 dye, float t) {
-    vec3 tone = mix(${fromSkin(196, 114, 102)}, ${fromSkin(224, 151, 136)}, smoothstep(0.,.30,t));
-    tone = mix(mix(tone, ${fromSkin(241, 188, 171)}, smoothstep(.24,.66,t)), vec3(1.), smoothstep(.58,.94,t));
+    vec3 tone = mix(${fromSkin(210, 140, 130)}, ${fromSkin(231, 172, 160)}, smoothstep(0.,.30,t));
+    tone = mix(mix(tone, ${fromSkin(244, 203, 190)}, smoothstep(.24,.62,t)), vec3(1.), smoothstep(.54,.86,t));
     // 腮红已经是红的，那里只变暗，不再往红里走。
     tone = mix(tone, luminance(tone) * vec3(1.05,.985,.97), .45 * spot(vec2(abs(portrait.x), portrait.y) - vec2(96.,587.), vec2(52.,26.)));
     // 嘴里、嘴边的深色线条不跟着变。

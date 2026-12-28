@@ -16,13 +16,16 @@ const carried={
     if(abs(cutID-${backBow})<.05)seamLocal=vec3(-position.x,position.y-1.478,-1.328-position.z)/2.05+vec3(0.,.03,.92);`],
   neck:['varying float collarHeight;','collarHeight=uv.y;'],
   hair:['varying float inCleft;','inCleft=cleft;'],
+  fin:['varying vec4 plumeAt;','plumeAt=plume;'],
 }
 // 每个顶点上另外记着的数，这里读进来。
-const noted={woven:'tailoringPiece',hair:'cleft'}
+const noted={woven:'float tailoringPiece',hair:'float cleft',fin:'vec4 plume'}
 // 脸不按一粒一粒的面受光，换成一个光滑的蛋形，眼皮的褶、眼角的小碎片就不会脏。两侧往里收一点，藏在鬓发底下。
 const egg=`
   #include <morphnormal_vertex>
   objectNormal=normalize((position-vec3(0.,.98,.22))/vec3(1.08,1.16,1.));`
+// 脸上有几小片是背面朝外的，引擎会把它们的朝向反过来，边上就冒出几个亮点。蛋形没有背面。
+const eggshell='normal=normalize(vNormal);\n'
 const tuck=`
   transformed.z-=.055*smoothstep(.735,.80,abs(position.x))*(1.-smoothstep(1.105,1.305,position.y))*smoothstep(.505,.705,position.y);
   #include <skinning_vertex>`
@@ -38,7 +41,7 @@ function finish(material,kind,uniforms) {
   material.onBeforeCompile=(shader,renderer)=>{
     draw(shader,renderer)
     Object.assign(shader.uniforms,uniforms)
-    shader.vertexShader=varyings+(noted[kind]?`attribute float ${noted[kind]};\n`:'')+shader.vertexShader
+    shader.vertexShader=varyings+(noted[kind]?`attribute ${noted[kind]};\n`:'')+shader.vertexShader
       .replace('#include <project_vertex>',`
         roomPoint=(modelMatrix*vec4(transformed,1.)).xyz;
         seamLocal=position;
@@ -51,7 +54,7 @@ function finish(material,kind,uniforms) {
     }
     shader.fragmentShader=varyings+shader.fragmentShader
       .replace('#include <color_fragment>','#include <color_fragment>\n'+(kind==='woven'?weave:''))
-      .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+(kind==='woven'?pleatedNormal:''))
+      .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+(kind==='woven'?pleatedNormal:kind==='face'?eggshell:''))
       .replace('#include <opaque_fragment>',`
         vec3 roomNormal=inverseTransformDirection(normal,viewMatrix);
         #include <opaque_fragment>`)

@@ -2,6 +2,7 @@
 // 刘海、鬓角和呆毛是人物原来的，跟着头走。桌面挂件不经过这里。
 // 平时由弹簧骨推着摆，坐在飘窗上怎么让开靠垫见 nook.mjs，上了床怎么铺、怎么跟着翻身见 lying.mjs。
 import * as T from 'three'
+import {tuck} from '@desk/desktop3d/ears.mjs'
 import {springs} from './springs.mjs'
 import {byWindow} from './nook.mjs'
 import {lying} from './lying.mjs'
@@ -19,6 +20,8 @@ export function attachHair(rig,part,layout){
   const away=[]
   rig.root.traverse(o=>{if(former.test(o.name))away.push(o)})
   for(const o of away)o.removeFromParent()
+  // 耳朵旁边的头发收到耳朵后面去，和桌面挂件一样。
+  tuck(long.geometry)
   plait(braids.geometry)
   // 头发和刘海同一种颜料，蝴蝶结和胸前的领结同一种料子。坐在飘窗上时要另外改，所以各用各的。
   const same=(from,name)=>Object.assign(from.clone(),{name,onBeforeCompile:from.onBeforeCompile}),dye=name=>same(temple.material,'夜蓝 · '+name)

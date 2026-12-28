@@ -1,5 +1,5 @@
-// 两边脸颊靠下，鬓角贴着脸的那一条，模型底下没有做皮肤，从腮边往耳朵豁开一道，站着时头发正好挡住。
-// 头发一甩开、一躺下，豁口就露出来，看穿到后面去了。这里照着豁口两边的脸，顺着补上中间这一块。桌面挂件和灯塔画室用同一份。
+// 两边脸颊靠下，鬓角贴着脸的那一条，模型底下没有做皮肤，从腮边往耳朵豁开一道，站着时头发正好挡住。太阳穴的皮肤也只做到发梢底下，边是碎的。
+// 头发一甩开、一躺下，豁口和碎边就露出来，看穿到后面去了。这里照着旁边的脸，顺着补上缺的这一块。桌面挂件和灯塔画室用同一份。
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, SkinnedMesh, Vector3 } from '../spike3d/vendor/three.module.js'
 
 const { PI, asin, atan2, ceil, cos, floor, max, min, sin } = Math
@@ -7,14 +7,16 @@ const lerp = (a, b, t) => a + (b - a) * t
 // 从头里面这一点往外量，每个方向上皮肤离它多远。单位是模型里的 1。
 const MIDDLE = new Vector3(0, 1, .4)
 // 方向分成格子，一格一度半。横着从她的耳朵往脸前面数，竖着从下往上数。
-const STEP = PI / 120, COLUMNS = 32, ROWS = 24, FIRST = 7, LOWEST = -22
-// 发际从耳朵前面斜着往上到太阳穴，往脸前面走 1 升高 slope。再往上是头发底下，画室的 living-light.mjs 照这条线涂深。
-export const hairline = { base: .369, slope: .72 }
+const STEP = PI / 120, COLUMNS = 32, ROWS = 36, FIRST = 7, LOWEST = -22
+// 发际从耳朵前面斜着往上到太阳穴，往脸前面走 1 升高 slope。再往上是头发底下，画室的 living-light.mjs 照这条线涂深，到了太阳穴再陡着往上折，折线是 z 的 steep 倍加 from。
+export const hairline = { base: .369, slope: .72, steep: 2.04, from: -.291 }
 // 豁口在哪几格。往上过了发际再多补一点，参差的边藏在涂深的那一截里；往前到眼眶，眼眶本来就是空的。
 function gap(turn, lift) {
   const y = MIDDLE.y + .9 * sin(lift * STEP), z = MIDDLE.z + .9 * cos(lift * STEP) * sin(turn * STEP)
-  return turn > 9 && turn + lift < 20 && y < hairline.base + hairline.slope * z + .06
+  return turn > 9 && turn + lift < 20 && y < hairline.base + hairline.slope * z + .06 || temple(turn, lift)
 }
+// 太阳穴上，从皮肤的碎边再往头发底下接九度。
+const temple = (turn, lift) => lift >= 0 && lift < 13 && turn > 18 + .6 * lift && turn < 38
 // 眼尾外面那一小块，豁口和眼眶在这里连成一片，剩下的皮肤碎成几条，中间望得穿。整块重铺，伸进眼皮底下去。
 const corner = (turn, lift) => turn > 20.5 && turn < 28.5 && lift > -8.5 && lift < -1.5
 // 两层皮肤叠着的地方，底下那层比上面低多少。

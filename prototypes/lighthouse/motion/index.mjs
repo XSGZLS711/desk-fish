@@ -27,11 +27,12 @@ import { carry } from './device.mjs'
 import { flinch } from './life/poke.mjs'
 import { acted,lasting,leaving,release } from './life/spans.mjs'
 import { expressive } from './life/mien.mjs'
-import { attentive,foldFin } from './life/attend.mjs'
+import { attentive } from './life/attend.mjs'
 import { fitFace } from '../portrait/face.mjs'
 import { followLamp } from '../portrait/lamp.mjs'
 import { swingTemples } from '../portrait/temples.mjs'
 import { swingBangs } from '../portrait/bangs.mjs'
+import { swingEars } from '../portrait/ears.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
 import { closeArmholes } from '../portrait/armholes.mjs'
@@ -169,10 +170,6 @@ function poseBody(rig,hair,pose,time,a) {
   let hem=0
   for (const side of ['L','R']) {
     const sign=side==='L'?1:-1
-    const fin=rotate(0,0,sign*flick).multiply(head)
-    // 朝屋里侧着睡时，右边那只压在枕头上，往后折平。
-    if(side==='R'&&pose.tuckFin)fin.multiply(rotate(0,-1.25*pose.tuckFin,0))
-    rig.orient('Fin'+side,fin)
     rig.poseLeg(side,pose[side])
     const thigh=place('Shin'+side).sub(place('Thigh'+side)),raise=Math.atan2(thigh.z,-thigh.y)-.33
     const push=-.36*(raise*stroll+Math.max(0,raise)*(a.pointing??0))
@@ -183,7 +180,6 @@ function poseBody(rig,hair,pose,time,a) {
   // 平时围裙跟着髋。弯腰时下半截不跟着往后贴，和蓝裙一样垂着、一样被大腿往前顶。
   rig.orient('Apron',pose.hips.clone().multiply(rotate(a.apron?hem-a.apron:0,0,0)))
   rig.expression({...a,bed:a,gaze:clamp(7*yaw+a.eyes,-11,11),sit:pose.sit*(1-(a.lay??0))})
-  if(a.foldFin)foldFin(rig,a.foldFin)
 }
 
 function poseArms(rig,pose,a) {
@@ -244,7 +240,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const hair=createHair(rig,()=>({p:vec(0,.475,0),yaw:0,active:0,sway:0,beat:0}))
   fitFace(rig)
   swingTemples(rig)
-  const bangs=swingBangs(rig)
+  const bangs=swingBangs(rig),ears=swingEars(rig)
   const mane=attachHair(rig,parts?.hair,layout)
   addScalp(rig)
   const light=shadeActor(rig),faceLamp=followLamp(rig,scene)
@@ -357,6 +353,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     walk.pillow=pillow(time,activity)
     cloth(pose)
     mane?.follow(time,activity)
+    ears(time,a,pose)
     bangs(time,a.steady)
     cushion(activity,pose,walk)
     // 手指按本帧床面与身体坐标测量，早一帧的逆矩阵会把上一帧的速度再叠给指尖。

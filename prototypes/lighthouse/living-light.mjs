@@ -29,7 +29,7 @@ const calm='(1.-smoothstep(.06,.50,length(fwidth(roomNormal))))'
 // 不算灯光的那几样，只跟着天色暗一点。
 const sky=(night,rain)=>`(dayMix.x*vec3(1.,.985,.965)+dayMix.y*vec3(${night})+dayMix.z*vec3(${rain}))`
 // 头发底下最暗的那一档，头皮和鬓角后面露出来的那一片都是它。
-const under=`vec3(.022,.021,.091)*${sky('.68,.73,.89','.92,.95,.99')}`
+const under=`vec3(.017,.024,.086)*${sky('.68,.73,.89','.92,.95,.99')}`
 
 const paints={
   hair:[marks.cloth,`${room}
@@ -39,23 +39,23 @@ const paints={
     float fill=smoothstep(-.35,1.,dot(roomNormal,normalize(normalize(cameraPosition-headCenter)+vec3(0.,.75,0.))));
     float t=clamp((.66*smoothstep(.05,1.7,lit)+.40*fill)*mix(.80,1.065,rise)*(1.-.55*inside),0.,1.3);
     vec3 dye=tressDye(seamLocal,diffuseColor.rgb,tressAt);
-    vec3 ink=strandInk(dye*mix(vec3(.24,.24,.38),vec3(1.72,1.58,1.60),t)*mix(vec3(.92,.905,.96),vec3(1.),rise),hair);
+    vec3 ink=strandInk(dye*mix(vec3(.24,.26,.40),vec3(1.70,1.86,1.90),t)*mix(vec3(.90,.915,.96),vec3(1.),rise),hair);
     // 发带底下、头顶根上深一点。
     ink*=1.-vec3(.35,.35,.25)*smoothstep(1.86,2.70,seamLocal.y)*(1.-smoothstep(2.77,3.,seamLocal.y));
     // 反光见 portrait/gloss.mjs，缝里和里层收一收。亮的一片只在头顶，垂下来的弱一半多，不然一绺绺像塑料、像缎带。
     float still=${calm},crown=smoothstep(.9,1.7,seamLocal.y),clean=mix(.79,1.,smoothstep(0.,.85,rise))*(1.-.85*inside)*mix(.25,1.,still);
     float over=mix(.36,.85,crown)*luminance(glossOver)*clean,below=.14*luminance(glossUnder)*clean;
     over/=1.+.8*over;below/=1.+.8*below;
-    // 再亮也是头发自己的蓝紫，不往白里走，一发白就像塑料。灯的颜色只染一点点，夕阳照着不会发黄发灰。
+    // 再亮也是头发自己的蓝，不往白里走，一发白就像塑料。灯的颜色只染一点点，夕阳照着不会发黄发灰。
     vec3 lamp=mix(vec3(1.),clamp(glossOver/max(1e-4,luminance(glossOver)),.4,1.7),.15*min(1.,1.5*over));
-    ink+=below*(1.6*dye+vec3(.010,.009,.030))*mix(vec3(1.),lamp,.4)+over*(1.05*dye+vec3(.110,.102,.210))*lamp;
-    // 从背后擦过来的光，弱的地方是紫的，强的地方才是天色。照原样的橙黄会和蓝头发混成灰褐。每一绺的边上都有，要淡，不然像勾了一道亮线。
+    ink+=below*(1.6*dye+vec3(.007,.011,.030))*mix(vec3(1.),lamp,.4)+over*(1.05*dye+vec3(.080,.110,.215))*lamp;
+    // 从背后擦过来的光，弱的地方是蓝的，强的地方才是天色。照原样的橙黄会和蓝头发混成灰褐。每一绺的边上都有，要淡，不然像勾了一道亮线。
     // 头顶和刘海照整个头的弧来找边。照网格的朝向找，两片刘海的接缝也算边，她一转身就冒出一条白印。
     float graze=1.-saturate(abs(dot(sleek,geometryViewDir)));
     float edge=.55*(.66*pow(graze,2.2)*smoothstep(.40,.95,toBay)*(.25+inBay)+.066*luminance(glossEdge)*pow(graze,1.6))*mix(.6,1.,rise)*mix(.3,1.,still)*max(0.,1.+.35*hair.y+.25*hair.z)*facing;
     vec3 sun=fromBay/max(fromBay.r,max(fromBay.g,fromBay.b));
     ink=ink*mix(vec3(1.),hue,.12)*dot(dayMix,vec3(1.,.80,.88));
-    outgoingLight=ink+edge*mix(vec3(.20,.09,.60),mix(vec3(.95,.66,1.),sun,.35),smoothstep(0.,.35,edge));`],
+    outgoingLight=ink+edge*mix(vec3(.10,.17,.60),mix(vec3(.80,.78,1.),sun,.35),smoothstep(0.,.35,edge));`],
   // 褶子和针脚也算明暗：凹下去的往暗里走一档，不是盖一层灰。
   woven:[marks.cloth,`${room}
     float t=clamp(smoothstep(.10,1.55,lit)+.95*(fold-.147*welt+tailoring)-.80*canvasShadow,0.,1.);
@@ -79,21 +79,20 @@ const paints={
     outgoingLight=ink*${onSkin}+glow;
     outgoingLight*=${settled('outgoingLight','.62')};`],
   // 影子落在哪、暗到几成见 desktop3d/facelight.mjs。屋里的光一起算进去，灯在哪边由 portrait/lamp.mjs 找。
-  // 脸的网格到太阳穴那里边是碎的，画一条顺的发际，往后都算头发底下。
-  // 右脸颊补过皮肤（desktop3d/cheek.mjs），发际从耳朵前面斜着往上到太阳穴，鬓角甩开时看到的还是脸。
+  // 两边脸颊和太阳穴都补过皮肤（desktop3d/cheek.mjs），画一条顺的发际，从耳朵前面斜着往上到太阳穴，往后都算头发底下。鬓角甩开时看到的还是脸。
   face:[marks.line,`${room}
     vec3 dye=pow((pigment+.055)/1.055,vec3(2.4));
     float t=faceLight(portrait,smoothstep(.05,1.10,lit));
     // 台灯凑得再近，刘海和下巴底下也照不进去，那里不跟着变亮，不然坐到桌前脸又平了。
     bright=min(bright,day*mix(.62,1.,smoothstep(.10,.75,t)));
     outgoingLight=(faceInk(dye,t)*${onSkin}+glow)*${settled('dye','.55')};
-    float temple=max(.66+.12*max(0.,.80-seamLocal.z),step(seamLocal.x,0.)*(${hairline.base}+${hairline.slope}*seamLocal.z));
+    float temple=max(${hairline.base}+${hairline.slope}*seamLocal.z,${hairline.steep}*seamLocal.z${hairline.from});
     float hairline=seamLocal.y-temple,crisp=max(.002,fwidth(hairline));
-    outgoingLight=mix(outgoingLight,${under},smoothstep(-crisp,crisp,hairline)*step(seamLocal.z,.86)*step(.5,abs(seamLocal.x)));`],
+    outgoingLight=mix(outgoingLight,${under},smoothstep(-crisp,crisp,hairline)*step(.5,abs(seamLocal.x)));`],
   // 光点是屋里的灯照出来的，不是画的。
   fin:[marks.cloth,`${room}
     float t=smoothstep(.05,1.5,lit);
-    outgoingLight=paintFin(seamLocal,.15+.85*t,1.-t)*${air('.22','.42','.74')}+totalSpecular*${calm}+glow*vec3(.35,.5,.8);`],
+    outgoingLight=paintFin(plumeAt,.15+.85*t,1.-t)*${air('.22','.42','.74')}+totalSpecular*${calm}+glow*vec3(.35,.5,.8);`],
   shoe:[marks.cloth,`${room}
     float t=smoothstep(.05,1.5,lit);
     outgoingLight=paintShoe(seamLocal,.15+.85*t,1.-t)*${air('.22','.42','.74')}+totalSpecular*${calm}+glow*vec3(.35,.5,.8);`],
