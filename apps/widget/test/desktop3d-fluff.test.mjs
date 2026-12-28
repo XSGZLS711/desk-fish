@@ -125,16 +125,17 @@ test('压在里面的头发记得比外面的深，越往里越深', () => {
   assert.ok(layers[0] > layers[1] + .1 && layers[1] > layers[2] + .1 && layers[2] < .1, layers.join('、'))
 })
 
-test('耳后的几绺贴着耳根，旁边的蓬起来它们也不动，她拢头发时指尖才从边上过得去', () => {
+test('耳后的几绺，发根跟着旁边的一起蓬，垂下来的那一截贴着耳根不动，她拢头发时指尖才从边上过得去', () => {
   // 头侧面垂下来的一绺，除了名字全都一样。
-  const names = [FRINGE, TEMPLE, TEMPLE].flatMap(Object.keys), hang = (down, across) => [1.1, 1.9 - down, .1 + .2 * across]
+  const names = [FRINGE, TEMPLE, TEMPLE].flatMap(Object.keys), hang = (down, across) => [1.1, 2 - 1.1 * down, .1 + .2 * across]
   for (const [name, still] of [['耳后一', true], ['耳后二', true], ['耳下二', true], ['耳前一', false], ['耳下一', false], ['贴脸', false]]) {
     const both = names.flatMap((other, i) => other === name ? i + 1 : [])
     assert.equal(both.length, 2, name + '左右各一绺')
     for (const number of both) {
-      const [{ mesh, was }] = dress([leaf(hang, number)]), off = spots(mesh).map((p, i) => p.distanceTo(was[i]))
-      if (still) assert.ok(max(...off) < 1e-6, `${name}动了 ${max(...off)}`)
-      else assert.ok(mean(off) > .08, `${name}只蓬了 ${mean(off)}`)
+      const [{ mesh, was }] = dress([leaf(hang, number)]), off = (from, to) => spots(mesh).flatMap((p, i) => was[i].y >= from && was[i].y <= to ? p.distanceTo(was[i]) : [])
+      assert.ok(mean(off(1.7, 2)) > .08, `${name}的发根只蓬了 ${mean(off(1.7, 2))}`)
+      if (still) assert.ok(max(...off(0, 1.3)) < 1e-6, `${name}垂下来的动了 ${max(...off(0, 1.3))}`)
+      else assert.ok(mean(off(1.1, 1.3)) > .08, `${name}只蓬了 ${mean(off(1.1, 1.3))}`)
     }
   }
 })
@@ -163,11 +164,10 @@ test('发辫是编紧的，不动。没带骨头的、空的也不动', () => {
   ;[braid, still].forEach((mesh, k) => spots(mesh).forEach((p, i) => assert.ok(p.distanceTo(was[k][i]) < 1e-9)))
 })
 
-/** 真的她：头发梳好、分好绺、蓬起来，站着建模姿势。返回每块头发和它原来在哪，还有带着发带的那几块布。 */
+/** 真的她：头发梳好、分好绺、蓬起来，站着建模姿势。返回每块头发和它原来在哪，带着发带的那几块布，还有怎么摆她。 */
 async function real() {
   const { open, seated } = await import('./models.mjs'), { paintPortrait } = await import('../desktop3d/portrait.mjs'), { weld } = await import('../desktop3d/weld.mjs')
-  const model = await open(), hair = [], bands = []
-  seated(model)
+  const model = await open(), hair = [], bands = [], pose = seated(model)
   paintPortrait(model.scene)
   weld(model.scene)
   model.scene.traverse(mesh => {
@@ -176,7 +176,7 @@ async function real() {
     else if (/(^|、)(13|18)__/.test(mesh.name)) bands.push(mesh)
   })
   fluff(model.scene)
-  return { hair, bands }
+  return { hair, bands, pose, scene: model.scene }
 }
 
 test('真的头发上，头顶到两侧都蓬起来，接缝不裂开，发带还露在外面', async () => {
@@ -203,25 +203,50 @@ test('真的头发上，头顶到两侧都蓬起来，接缝不裂开，发带�
   assert.ok(covered.length < .5 * band.length, `${band.length} 点里盖住了 ${covered.length}`)
 })
 
-test('真的头发上，从前面和两边看，绺和绺中间都不漏出发带的白', async () => {
-  const { depths, facing } = await import('../desktop3d/measure.mjs'), { hair, bands } = await real()
-  for (const angle of [[-35, 5], [-20, -5], [-8, 12], [8, -5], [8, 12], [20, -5], [35, 5], [20, 30]]) {
-    const view = facing(angle), dark = depths(hair.map(({ mesh }) => mesh), view), white = depths(bands, view)
-    // 看得见发带的一片片，四周都是头发的就是缝。只看头，围裙也在这几块布里。
-    const seen = new Set(), key = (u, v) => 1e4 * v + u, shown = (u, v) => white(u, v) > dark(u, v)
-    let leak = 0
-    for (let v = 100; v < 420; v++) for (let u = -300; u < 300; u++) {
-      if (seen.has(key(u, v)) || !shown(u, v)) continue
-      const patch = [[u, v]]
-      let open = false
-      seen.add(key(u, v))
-      for (const [a, b] of patch) for (const [x, y] of [[a - 1, b], [a + 1, b], [a, b - 1], [a, b + 1]]) {
-        if (seen.has(key(x, y))) continue
-        if (shown(x, y)) { seen.add(key(x, y)); patch.push([x, y]) }
-        else if (dark(x, y) === -Infinity) open = true
-      }
-      if (!open && patch.length < 900) leak += patch.length
+/** 从 view 看过去，头发缝里漏出发带的有多少格。看得见发带的一片片，四周都是头发的就是缝。只看头，围裙也在这几块布里。 */
+async function leaks(hair, bands, view) {
+  const { depths } = await import('../desktop3d/measure.mjs'), dark = depths(hair, view), white = depths(bands, view)
+  const seen = new Set(), key = (u, v) => 1e4 * v + u, shown = (u, v) => white(u, v) > dark(u, v)
+  let leak = 0
+  for (let v = 100; v < 420; v++) for (let u = -300; u < 300; u++) {
+    if (seen.has(key(u, v)) || !shown(u, v)) continue
+    const patch = [[u, v]]
+    let open = false
+    seen.add(key(u, v))
+    for (const [a, b] of patch) for (const [x, y] of [[a - 1, b], [a + 1, b], [a, b - 1], [a, b + 1]]) {
+      if (seen.has(key(x, y))) continue
+      if (shown(x, y)) { seen.add(key(x, y)); patch.push([x, y]) }
+      else if (dark(x, y) === -Infinity) open = true
     }
+    if (!open && patch.length < 900) leak += patch.length
+  }
+  return leak
+}
+
+test('真的头发上，从前面和两边看，绺和绺中间都不漏出发带的白', async () => {
+  const { facing } = await import('../desktop3d/measure.mjs'), { hair, bands } = await real()
+  for (const angle of [[-35, 5], [-20, -5], [-8, 12], [8, -5], [8, 12], [20, -5], [35, 5], [20, 30]]) {
+    const leak = await leaks(hair.map(({ mesh }) => mesh), bands, facing(angle))
     assert.ok(leak < 6, `转 ${angle[0]} 度、抬 ${angle[1]} 度，漏了 ${leak} 格`)
+  }
+})
+
+test('她左右看看时，头发荡开了也不漏：照桌面的镜头，绺和绺中间看不见发带的白', async () => {
+  const { facing } = await import('../desktop3d/measure.mjs'), { idleMotion } = await import('../desktop3d/idle.mjs')
+  const { hair, bands, pose, scene } = await real(), view = facing([20, 6]), spot = new Vector3()
+  // 这一刻她每一块网格摆在哪，照原样抄一份。
+  const now = mesh => {
+    const at = new Float32Array(3 * mesh.geometry.attributes.position.count)
+    for (let i = 0; i < at.length / 3; i++) mesh.getVertexPosition(i, spot).applyMatrix4(mesh.matrixWorld).toArray(at, 3 * i)
+    return new Mesh(new BufferGeometry().setAttribute('position', new BufferAttribute(at, 3)).setIndex(mesh.geometry.index))
+  }
+  for (let i = -24; i <= 84; i++) {
+    const t = i / 24
+    pose(5000 + t, { face: {}, ...idleMotion(5000 + t, -Infinity, { act: t < 0 ? null : { name: 'glance', t }, since: t < 0 ? 20 + t : t, stand: 20 + t, seed: 14 }) })
+    if (i < 0 || i % 14) continue
+    scene.updateMatrixWorld(true)
+    for (const mesh of [...hair.map(({ mesh }) => mesh), ...bands]) mesh.skeleton.update()
+    const leak = await leaks(hair.map(({ mesh }) => now(mesh)), bands.map(now), view)
+    assert.ok(leak < 6, `第 ${t.toFixed(2)} 秒漏了 ${leak} 格`)
   }
 })
