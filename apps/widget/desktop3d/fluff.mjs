@@ -1,6 +1,7 @@
 // 头发往外蓬一点，再记下哪里藏在里头。头发原来贴着头皮扣成一整块，像塑料帽子，里外几层也分不开。
 // 桌面挂件和灯塔画室用同一份，换了发型会自己重新算。
 import { FRINGE, TEMPLE, lining } from './haircut.mjs'
+import { settle } from './headband.mjs'
 
 const { floor, hypot, max, min } = Math
 const ease = x => { x = min(1, max(0, x)); return x * x * (3 - 2 * x) }
@@ -68,19 +69,22 @@ export function fluff(root) {
   })
   // 发带、发辫、蝴蝶结勒在头发上，离它还有一截就慢慢伏下去，伏得急了，边上会裂开一道缝，露出底下的白布。鳍耳是从旁边伸出来的，碰着它的才不动。
   const packed = cloud(hair, 1), tied = cloud(worn, 12), beside = cloud(fins, 4)
-  for (const { geometry: { attributes: { position, deep, lockAt } } } of hair) {
+  for (const { skeleton, geometry: { attributes: { position, deep, lockAt, skinIndex } } } of hair) {
+    // 呆毛是翘出来的，不压到头箍底下。桌面上它和别的头发并成了一块，只能照挂在哪根骨头上认。
+    const tuft = new Set((skeleton.bones ?? []).flatMap(({ name }, i) => /^(Ahoge|呆毛)/.test(name) ? i : []))
     for (let i = 0; i < position.count; i++) {
       const x = position.getX(i), y = position.getY(i), z = position.getZ(i), near = tied(x, y, z), lock = lockAt.getX(i)
       // 从正中到这一处：头上从头的正中量，垂下来的从身子量。
       const top = ease((y - .5) / 1.2), dy = top * (y - 1.38), dz = z - .1 - .22 * top, far = hypot(x, dy, dz), l = far || 1, a = x / l, b = dy / l, c = dz / l
-      // 挨着发带的那几绺，两边往里掖一点，绺和绺中间才不漏出发带的白。两侧接长的那一截发带贴得近，再多掖一点。
+      // 挨着头箍的那几绺，两边往里掖一点，绺和绺中间才不漏出头箍的白。耳朵旁边箍贴得近，再多掖一点。
       // 耳后几绺朝前的那条边也多掖一点，不然她仰头伸懒腰时，从那条边和脸旁边的头发中间，看得见发带的头。
-      const across = lockAt.getZ(i), deeper = .1 * ease((2.1 - y) / .25) * ease((y - 1.3) / .2)
+      const across = lockAt.getZ(i), deeper = .07 * ease((2.1 - y) / .25) * ease((y - 1.3) / .2)
       const tuck = lock && ((BEHIND.has(lock) && across * x < 0 ? .12 : .1) + deeper) * across ** 4 * ease(12 * near)
       const rise = BEHIND.has(lock) ? ease((y - 1.3) / .4) : 1
       const out = rise * puff(y, z, far) * (1 - ease(3 * max(near, beside(x, y, z)))) - tuck
       deep.setX(i, min(UNDER.has(lock) ? .35 : 1, buried(packed, x, y, z, a, b, c)))
-      position.setXYZ(i, x + out * a, y + out * b, z + out * c)
+      const at = [x + out * a, y + out * b, z + out * c]
+      position.setXYZ(i, ...tuft.size && tuft.has(skinIndex.getX(i)) ? at : settle(at))
     }
     position.needsUpdate = true
   }

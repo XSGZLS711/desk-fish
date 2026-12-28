@@ -3,8 +3,9 @@
 // 桌面挂件和灯塔画室用同一份，模型文件不用改。单位是模型里的 1，合二十厘米。
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Matrix4, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { bind, graft, regrow } from './graft.mjs'
+import { wear } from './headband.mjs'
 
-const { abs, ceil, cos, exp, hypot, max, min, sin, sqrt, tanh, PI } = Math
+const { abs, ceil, exp, hypot, max, min, sin, sqrt, tanh, PI } = Math
 const mix = (a, b, t) => a + (b - a) * t
 const ease = x => { x = min(1, max(0, x)); return x * x * (3 - 2 * x) }
 
@@ -141,60 +142,6 @@ export function tuck(geometry) {
   p.needsUpdate = n.needsUpdate = true
 }
 
-// 头箍原来到旧耳朵跟前就断了。把它最完整的一片花边照样接下去，一片比一片窄，顺着鬓角后面一直垂到蝴蝶结底下。
-// 花边绕着头箍的圆心量：turn 是从头顶往旁边转了几度，low 是贴着头的那条边离圆心多远，front 是那条边在前后哪里。
-const HOOP = 1.55, SCALLOP = [36, 57.4]
-const along = (points, x) => {
-  const i = min(points.length - 1, max(1, points.findIndex(([at]) => at >= x) < 0 ? points.length - 1 : points.findIndex(([at]) => at >= x))), [a, b] = [points[i - 1], points[i]], t = (x - a[0]) / (b[0] - a[0])
-  return a.slice(1).map((v, k) => mix(v, b[k + 1], t))
-}
-const RIM = [[34, 1.074, .592], [57, 1.096, .462], [72, 1.100, .398], [82, 1.146, .366], [92, 1.206, .345]]
-// 每一片从几度起，长短是原来的几成，头尾各有多宽。
-const PLEATS = [[57.4, .84, 1, .84], [75.4, .70, .84, .60]]
-export function band(mesh) {
-  const side = /左/.test(mesh.name) ? 1 : -1, g = mesh.geometry, { position: p, normal: n } = g.attributes, count = p.count
-  const polar = Array.from({ length: count }, (_, i) => {
-    const x = side * p.getX(i), y = p.getY(i) - HOOP
-    return [Math.atan2(x, y) * 180 / PI, hypot(x, y), p.getZ(i)]
-  })
-  const faces = g.index ? [...g.index.array] : Array.from({ length: count }, (_, i) => i), kept = [], piece = []
-  for (let i = 0; i < faces.length; i += 3) {
-    // 接头两边都多留半格，叠着一点，才不会裂开。
-    const face = faces.slice(i, i + 3), middle = face.reduce((sum, k) => sum + polar[k][0] / 3, 0)
-    if (middle < SCALLOP[1] + .5) kept.push(...face)
-    if (middle > SCALLOP[0] - .5 && middle < SCALLOP[1] + .5) piece.push(...face)
-  }
-  const used = [...new Set(piece)], order = new Map(used.map((k, i) => [k, i])), source = used
-  const spots = [], ways = []
-  PLEATS.forEach(([start, scale, from, to], k) => {
-    const first = count + k * used.length, last = k === PLEATS.length - 1
-    for (const i of used) {
-      // 最后一片到头收圆，不留下剪断的毛边。
-      const [, r, z] = polar[i], turn = last ? min(polar[i][0], SCALLOP[1]) : polar[i][0], t = (turn - SCALLOP[0]) / (SCALLOP[1] - SCALLOP[0]), there = start + (turn - SCALLOP[0]) * scale
-      const round = last ? sqrt(1 - max(0, (t - .6) / .4) ** 2) : 1
-      const [low, front] = along(RIM, polar[i][0]), [low2, front2] = along(RIM, there), wide = mix(from, to, t) * round, out = low2 + (r - low) * wide, a = there * PI / 180
-      spots.push(side * out * sin(a), HOOP + out * cos(a), front2 + (z - front) * wide)
-      const by = (there - turn) * PI / 180, nx = side * n.getX(i), ny = n.getY(i)
-      ways.push(side * (nx * cos(by) + ny * sin(by)), ny * cos(by) - nx * sin(by), n.getZ(i))
-    }
-    kept.push(...piece.map(i => first + order.get(i)))
-  })
-  // 位置和朝向是新的，颜色、跟着哪根骨头照抄原来那一片。
-  const whole = new BufferGeometry()
-  for (const [name, old] of Object.entries(g.attributes)) {
-    const { itemSize: size, array, normalized } = old, extra = PLEATS.length * used.length, all = new array.constructor((count + extra) * size)
-    for (let i = 0; i < count; i++) for (let c = 0; c < size; c++) all[i * size + c] = array[old.isInterleavedBufferAttribute ? i * old.data.stride + old.offset + c : i * size + c]
-    PLEATS.forEach((_, k) => source.forEach((i, j) => { for (let c = 0; c < size; c++) all[(count + k * used.length + j) * size + c] = all[i * size + c] }))
-    if (name === 'position') all.set(spots, 3 * count)
-    if (name === 'normal') all.set(ways, 3 * count)
-    whole.setAttribute(name, new BufferAttribute(all, size, normalized))
-  }
-  whole.setIndex(kept)
-  whole.userData = g.userData
-  whole.computeBoundingSphere()
-  mesh.geometry = whole
-}
-
 // 蝴蝶结用她胸前那一只的形状，换个颜色，扣在头箍的头上。先把它在胸口上的仰角放平，飘带收短，只在底下露一点。
 const KNOT = { at: [0, .077, .868], lean: .31, size: [.95, 1.24, .95], tail: [-.105, .30, .80] }
 // 左边那只的正中，朝外转多少，外头那半翘起来多少。
@@ -237,7 +184,7 @@ export function growEars(root) {
   root.traverse(mesh => {
     if (!mesh.isSkinnedMesh) return
     if (/^(00|01|04|11|14|22)__/.test(mesh.name)) tuck(mesh.geometry)
-    if (/^(13|18)__/.test(mesh.name)) band(mesh)
+    if (/^(13|18)__/.test(mesh.name)) wear(mesh)
     if (!/^(16|17)__/.test(mesh.name)) return
     const geometry = earShape(mesh.name.includes('左') ? 1 : -1), n = geometry.attributes.position.count, old = mesh.geometry
     // 底色由 paint.mjs 的 paintFin 画，这里留白。
