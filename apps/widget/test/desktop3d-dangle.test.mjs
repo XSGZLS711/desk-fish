@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { BufferGeometry, Euler, Matrix4, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { company } from '../desktop3d/attention.mjs'
 import { faceShell, headShell } from '../desktop3d/crown.mjs'
-import { driftMap } from '../desktop3d/facelight.mjs'
+import { driftMap, fringeOver } from '../desktop3d/facelight.mjs'
 import { shapeHair } from '../desktop3d/hair.mjs'
 import { FRINGE, TEMPLE, lining } from '../desktop3d/haircut.mjs'
 import { idleMotion, seconds } from '../desktop3d/idle.mjs'
@@ -22,7 +22,7 @@ import { open, seated } from './models.mjs'
 import { crossed, surface } from './touching.mjs'
 const { swaying } = await import('../desktop3d/dangle.mjs')
 
-const { abs, cos, hypot, max, min, sin, PI } = Math
+const { abs, cos, floor, hypot, max, min, sin, PI } = Math
 const NAMES = [...Object.keys(FRINGE), ...['左', '右'].flatMap(side => Object.keys(TEMPLE).map(name => side + name))]
 const model = await open(), pose = seated(model), still = idleMotion(0)
 
@@ -340,4 +340,30 @@ test('屋里的她缩到五分之一，头发照样甩，脸上的影子跟着�
   assert.ok(far > 40 && most > 8, `发梢甩了 ${far}，中间挪了 ${most}`)
   // 周围没有头发的地方不挪。
   assert.ok(drift.every(([x, y], i) => places[i][1] < 600 || abs(x) + abs(y) < .5))
+})
+
+test('她甩头时，额头上的影子跟着刘海走：刘海歪到一边，露出来的额头是亮的', () => {
+  // 两张小图的左上角都在 (-190, 360)。盖没盖住那张一格 2 个单位，一行 190 格；挪开多少那张一格 20 个单位，一行 19 格。
+  const cell = (over, x, y) => over[floor((y - 360) / 2) * 190 + floor((x + 190) / 2)]
+  const { data } = pose.drift.image, resting = fringeOver(her.meshes)
+  const moved = (x, y, k) => {
+    const u = (x + 190) / 20 - .5, v = (y - 360) / 20 - .5, i = floor(u), j = floor(v), a = u - i, b = v - j
+    const at = (i, j) => (data[2 * (19 * j + i) + k] - 128) / 2
+    return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b
+  }
+  let bare = 0, left = 0, late = 0
+  play(2, () => still)
+  play(3, wild, (t, i) => {
+    if (i % 12) return
+    const spots = her.now(), now = fringeOver(her.meshes.map(mesh => ({ geometry: new BufferGeometry().setFromPoints(spots.filter((_, k) => her.list[k].mesh === mesh)).setIndex(mesh.geometry.index) })))
+    for (let x = -90; x <= 90; x += 6) for (let y = 450; y <= 530; y += 6) {
+      // 紧挨着头发的一圈本来就落着影子，不算。
+      if ([[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12]].some(([across, down]) => cell(now, x + across, y + down))) continue
+      bare++
+      left += cell(resting, x, y)
+      late += cell(resting, x - moved(x, y, 0), y - moved(x, y, 1))
+    }
+  })
+  assert.ok(left > .25 * bare, `甩得不够，刘海只让开了 ${left} / ${bare}`)
+  assert.ok(late < .08 * bare, `露着的额头上还留着 ${late} / ${bare} 处影子`)
 })

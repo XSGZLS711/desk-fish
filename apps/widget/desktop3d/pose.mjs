@@ -15,6 +15,7 @@ import { nip, standing } from './stand.mjs'
 import { devices } from './devices.mjs'
 import { flowing } from './flow.mjs'
 import { swaying } from './dangle.mjs'
+import { driftMap, drifting } from './facelight.mjs'
 import { foam } from './foam.mjs'
 import { marks } from './marks.mjs'
 import { reshape } from './likeness.mjs'
@@ -165,6 +166,8 @@ export function seated(gltf, models) {
   reshape(root)
   growEars(root)
   const locks = tresses(root), flow = flowing(root, bones), dangle = swaying(root, bones, locks), wag = wagging(root, bones)
+  // 刘海挪开了多少，脸上的影子照它走，交给 face.mjs。
+  const drift = driftMap(), shade = drifting(drift, dangle.moved)
   const tablet = root.getObjectByName('Tablet')
   const sleeve = gatherSleeve(root.getObjectByName('21__右泡袖'), rest)
   const rightLock = root.getObjectByName('07__右鬓角')
@@ -556,10 +559,12 @@ export function seated(gltf, models) {
     flow(t, upright, { L: p.pinchL ?? 0, R: p.pinchR ?? 0 })
     // 理头发时鬓角等着手过来。写日记时笔尾就竖在右边的鬓角前面，鬓发少晃一些，回头时发梢才不会扫到笔上。
     dangle(t, p.sleep, Math.max(p.steady ?? 0, .5 * (script?.diary ?? 0)))
+    shade()
     froth(p)
     emblems(p)
   }
   // 她不动、只有符号在飘时单独用。
   pose.emblems = emblems
+  pose.drift = drift
   return pose
 }

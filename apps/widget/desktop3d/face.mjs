@@ -94,8 +94,8 @@ function browPatch() {
 }
 
 // 在 paintPortrait 之后、第一次绘制之前调用。返回的函数排在 pose 之后，每画一张调一次。
-// lamp 是照到她脸上的灯在哪个方向，只有画室给，每帧自己改，颜色也由画室照屋里的光来定。drift 是刘海挪开了多少，也由画室每帧填。
-export function liven(root, bones, lamp, drift = driftMap()) {
+// lamp 是照到她脸上的灯在哪个方向，只有画室给，每帧自己改，颜色也由画室照屋里的光来定。drift 是刘海挪开了多少，头发晃过一次填一遍。
+export function liven(root, { bones, lamp, drift = driftMap() } = {}) {
   const value = {
     lipSize: { value: new Vector4(24, 8, 0, 0) }, lipShape: { value: new Vector4() }, lipMore: { value: new Vector2() },
     flush: { value: 0 }, look: { value: new Vector2() }, pupil: { value: 1 }, shine: { value: 1 }, shut: { value: new Vector2() },

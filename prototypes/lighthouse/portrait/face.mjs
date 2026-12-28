@@ -26,7 +26,7 @@ export function fitFace(rig) {
   rig.lamp=new T.Vector3(-.57,.78,.48)
   // 刘海挪开了多少，每帧由 bangs.mjs 填进来，影子跟着它走。
   rig.drift=driftMap()
-  const draw=liven(rig.root,rig.bones,rig.lamp,rig.drift),shape=rig.expression
+  const draw=liven(rig.root,rig),shape=rig.expression
   rig.expression=data=>{
     // 笑弯了的眼也是闭着的，眼皮往上拱。
     const p={...data,delight:Math.max(data.delight,data.face?.arc??0)}

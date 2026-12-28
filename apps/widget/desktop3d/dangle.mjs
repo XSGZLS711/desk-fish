@@ -497,8 +497,10 @@ export function swaying(root, bones, locks) {
       const pull = new Map()
       let total = .3, deep = 0
       for (const { at, shares } of near) {
-        const w = exp(-(((at[0] - x) ** 2 + (at[1] - y) ** 2) / 196))
-        if (w < 1e-3) continue
+        const away = (at[0] - x) ** 2 + (at[1] - y) ** 2
+        // 分量不到千分之一的不算，先看远近，载入时少算几十万次 exp。
+        if (away > 1353) continue
+        const w = exp(-away / 196)
         total += w
         deep += w * at[2]
         for (const [bone, part] of shares) if (bone !== head) pull.set(bone, (pull.get(bone) ?? 0) + w * part)

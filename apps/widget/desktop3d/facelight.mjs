@@ -9,7 +9,7 @@ import { DataTexture, LinearFilter, RedFormat, RGFormat } from '../spike3d/vendo
 import { swap } from './features.mjs'
 import { fromSkin } from './paint.mjs'
 
-const { ceil, floor, max, min } = Math
+const { ceil, floor, max, min, round } = Math
 
 // 刘海和两鬓从正前方看盖住了脸的哪些地方，记在一张小图上。左上角在 (LEFT, TOP)，一格 CELL 个单位。
 const LEFT = -190, TOP = 360, CELL = 2, COLS = 190, ROWS = 150
@@ -57,7 +57,7 @@ export function fringeMap(meshes, reach = 6, again = 3) {
 }
 
 // 刘海在动，影子跟着它挪。脸前面每隔 GRAIN 个单位记一处，那里的头发比原来挪开了多少，左右、上下各一个数。
-// 一个字节管半个单位，128 是没挪。由画室每帧填，见 dangle.mjs 的 moved。places 是每一处的 [x, y]。
+// 一个字节管半个单位，128 是没挪。每画一张由 drifting 填一遍。places 是每一处的 [x, y]。
 const GRAIN = 20
 export function driftMap() {
   const cols = CELL * COLS / GRAIN, rows = CELL * ROWS / GRAIN
@@ -66,6 +66,18 @@ export function driftMap() {
   map.needsUpdate = true
   map.places = Array.from({ length: cols * rows }, (_, i) => [LEFT + GRAIN * (i % cols + .5), TOP + GRAIN * (floor(i / cols) + .5)])
   return map
+}
+
+// 头发晃过以后调用返回的函数，把挪开多少填进 map。moved 是 dangle.mjs 的 swaying 给的那个。
+export function drifting(map, moved) {
+  const shade = moved(map.places), { data } = map.image, byte = d => max(0, min(255, round(128 + 2 * d)))
+  return () => {
+    shade((i, across, down) => {
+      data[2 * i] = byte(across)
+      data[2 * i + 1] = byte(down)
+    })
+    map.needsUpdate = true
+  }
 }
 
 // 头发盖住了这里几成。map 是上面的一张小图，挪开以后，看这里的头发原来在哪儿。
@@ -134,7 +146,8 @@ const shading = /* glsl */ `
     vec2 at = spotAt.xy;
     vec3 from = normalize(lampHer), lit = normalize(mix(vec3(0.,.12,1.), from, .85));
     // 脸是圆的：背着灯的一边、往腮边和下巴收进去的地方慢慢转成粉的。她一转头，暗的一边跟着换。眼窝、鼻子、脸颊的起伏小，多算一点才看得出来。
-    float whole = dot(ballTurn(at), lit), form = whole + 1.6 * (dot(faceTurn(at), lit) - whole);
+    // 鼻子少算一点，不然头一歪，鼻子旁边就像蹭了一块脏。
+    float whole = dot(ballTurn(at), lit), form = whole + (1.6 - spot(at - vec2(0.,562.), vec2(34.,38.))) * (dot(faceTurn(at), lit) - whole);
     vec3 tone = mix(${fromSkin(241, 199, 190)}, vec3(1.), smoothstep(-.15,.45,form));
     // 腮红已经是红的，那里少暗一点。
     tone = mix(tone, vec3(1.), .55 * spot(vec2(abs(at.x), at.y) - vec2(107.,609.), vec2(48.,32.)));

@@ -60,7 +60,7 @@ test('眉眼和嘴接在原来那张脸的着色程序后面：用到的量都�
     const { root, skin, iris, lash } = head()
     paintPortrait(root)
     const parts = [skin, iris, lash], keys = parts.map(({ material }) => material.customProgramCacheKey())
-    liven(root, undefined, lamp)
+    liven(root, { lamp })
     const extra = parts.map(compile).map(({ uniforms, vertexShader, fragmentShader }, i) => {
       const declared = [vertexShader, fragmentShader].flatMap(text => {
         const names = [...text.matchAll(/^\s*uniform (?:float|vec[234]|sampler2D) (\w+);/gm)].map(([, name]) => name).filter(name => !(name in ShaderLib.basic.uniforms))
