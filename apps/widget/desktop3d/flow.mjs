@@ -18,12 +18,12 @@ const GLASS = { left: { from: 1.75, to: 2.2 }, right: { from: 2.05, to: 2.5 } }
 
 // 每一束从上到下几节。stiffness 是往回弹的力气，drag 是拖在空气里的阻力，每一步是六十分之一秒。
 // sway 是像在水里那样慢慢漂的幅度。bend 是一节最多弯多少弧度，头猛地一转时头发跟着甩，不会整把飞起来。
-const BACK = { knots: [1, .3, -.4, -1.1], tip: -1.85, gap: .7, stiffness: [2.1, 1.75, 1.45, 1.25], drag: [.17, .155, .14, .13], sway: .009, bend: .17 }
+const BACK = { knots: [1, .3, -.4, -1.1], tip: -1.85, gap: .7, stiffness: [2.1, 1.75, 1.45, 1.25], drag: [.17, .155, .14, .13], sway: .02, bend: .2 }
 const SKIRT = { knots: [-.62, -1.2], tip: -1.95, stiffness: [1.15, 1.1], drag: [.11, .1], sway: .004, bend: .17 }
 // 大腿有 THIGH 这么粗。裙子每一节的正中离它不到 CLEAR 就被顶开，迈步、抬脚时腿不会从裙褶里穿出来。
 // 站直时本来就更近的那几片，等腿再靠近 SPARE 才顶，站着不动的裙子还是模型原来的样子。
 const THIGH = .28, CLEAR = .25, SPARE = .03
-// 后发绕着后脑勺分成七绺，角度从正后方算起，朝她左边为正。前面的刘海和两鬓见 dangle.mjs。
+// 后发绕着后脑勺分成七绺，角度从正后方算起，朝她左边为正。前面的刘海、两鬓和头顶的呆毛见 dangle.mjs。
 const SECTOR = 26, LOCKS = 7, NAPE = .35
 // 裙子绕着身子分成八片，第零片在正前方，往她左边数。
 const PANELS = 8, WAIST = .53

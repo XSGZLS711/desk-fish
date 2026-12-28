@@ -65,7 +65,7 @@ function expression(pose,time,gesture,lookAt,cameraPosition,floorY) {
   const rest = 1-active, run = pose.run??0, stroll = active*(1-run), cycle = pose.cycle??0
   const down = .12+.04*stroll+.12*active*run+.37*sleepy+.18*peek-(.18*happy+.14*hurry)*active
   const a = {
-    breath, sweep:0, down, notice:.8*peek, close:.46*sleepy,
+    breath, sweep:0, steady:0, down, notice:.8*peek, close:.46*sleepy,
     smile:.25+.061*breath+.56*happy, intent:0, delight:0, round:0, parted:0, laugh:0, yawn:0,
     tilt:.01*breath+(.012-.022*Math.cos(2*cycle-.5))*stroll+.04*active*run+.13*hurry*active+.11*sleepy+.15*peek-.051*happy*active,
     // 捧着屏幕走时肩膀放稳，不带着平板左右甩。
@@ -357,7 +357,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     walk.pillow=pillow(time,activity)
     cloth(pose)
     mane?.follow(time,activity)
-    bangs(time)
+    bangs(time,a.steady)
     cushion(activity,pose,walk)
     // 手指按本帧床面与身体坐标测量，早一帧的逆矩阵会把上一帧的速度再叠给指尖。
     if(activity?.finishHands){

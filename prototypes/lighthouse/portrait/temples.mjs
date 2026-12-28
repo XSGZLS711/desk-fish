@@ -1,15 +1,19 @@
-// 躺下时右边的鬓角要拨到耳后。拨过去的那个形变只管到 |x| 大于 .56 的地方，梢头不跟着，会被扯直，支在脸颊上指着眼睛，这里再补一个。
-// 平时怎么跟着头晃见 bangs.mjs，背后的长发见 portrait/hair。
+// 躺下时右边的鬓角要拨到耳后，梢头落在枕头上。往耳后拨的那个形变是举手时用的，贴着脸颊的那几绺会一直收到脑袋里去，
+// 这里再补一个，和它合起来正好是躺着的样子。平时怎么跟着头晃见 bangs.mjs。
 import * as T from 'three'
+import {SWEPT,carry} from '@desk/desktop3d/tresses.mjs'
 const smooth=T.MathUtils.smoothstep
+// 躺好时往耳后拨的那个用了几成，见 life/bed.mjs。
+const share=.64
+// 躺好时每一处挪开多少：靠外的往后收，靠着脸颊的收得多一点，梢头往枕头上落。
+function laid({x,y}){
+  const inner=1-smooth(Math.abs(x),.56,.785),low=1-smooth(y,.75,1.35)
+  return new T.Vector3(-.081-.029*inner,-.03*inner,-.432-.138*inner).multiplyScalar(low)
+}
 export function swingTemples(rig){
-  const lock=rig.root.getObjectByName('07__右鬓角'),{attributes:{position:p},morphAttributes:{position:bends}}=lock.geometry
-  const fall=new T.BufferAttribute(new Float32Array(3*p.count),3),paint=rig.expression
-  fall.name='灯塔 · 垂落'
-  for(let i=0;i<p.count;i++){
-    const tip=(1-smooth(Math.abs(p.getX(i)),.56,.785))*(1-smooth(p.getY(i),.75,1.35))
-    fall.setXYZ(i,-.11*tip,-.03*tip,-.57*tip)
-  }
+  const lock=rig.root.getObjectByName('07__右鬓角'),{attributes:{position:{count}},morphAttributes:{position:bends}}=lock.geometry,paint=rig.expression
+  const fall=new T.BufferAttribute(carry(rig.locks.filter(({mesh})=>mesh===lock),count,laid).map((v,i)=>v-share*bends[0].array[i]),3)
+  fall.name=SWEPT+' · 垂落'
   const at=bends.push(fall)-1
   lock.updateMorphTargets()
   rig.expression=a=>{

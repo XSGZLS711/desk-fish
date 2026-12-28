@@ -57,7 +57,7 @@ export function fringeMap(meshes) {
 }
 
 // 刘海在动，影子跟着它挪。脸前面每隔 GRAIN 个单位记一处，那里的头发比原来挪开了多少，左右、上下各一个数。
-// 一个字节管半个单位，128 是没挪。由画室每帧填，见 bangs.mjs 的 moved。places 是每一处的 [x, y]。
+// 一个字节管半个单位，128 是没挪。由画室每帧填，见 dangle.mjs 的 moved。places 是每一处的 [x, y]。
 const GRAIN = 20
 export function driftMap() {
   const cols = CELL * COLS / GRAIN, rows = CELL * ROWS / GRAIN

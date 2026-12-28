@@ -1,5 +1,5 @@
 // 往现成的骨架上再接几节骨头，头发和裙子才能自己动。接好以后，网格上每一点跟着哪几节、各跟几成，重新分一遍。
-// 后发、鬓角和裙子见 flow.mjs，刘海见 bangs.mjs。
+// 后发和裙子见 flow.mjs，刘海、两鬓和呆毛见 dangle.mjs。
 import { Bone, BufferAttribute, Matrix4, Object3D, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 
 /**
@@ -61,9 +61,13 @@ export function ease({ bone, _initialLocalRotation: rest }, loose) {
 }
 
 const back = new Matrix4(), from = new Vector3(), to = new Vector3(), turn = new Quaternion()
-/** 把一节骨头转过去，让它的末端朝着 spot，spot 是世界里的一点。 */
-export function aim({ bone, child }, spot) {
+/** 把一节骨头转过去，让它的末端朝着 spot，spot 是世界里的一点。要它先绕着哪根轴转开多少，写在 axis 和 angle 里。 */
+export function aim({ bone, child }, spot, axis, angle) {
   back.copy(bone.parent.matrixWorld).invert()
+  if (angle) {
+    bone.quaternion.premultiply(turn.setFromAxisAngle(to.copy(axis).transformDirection(back), angle))
+    bone.updateMatrix()
+  }
   from.copy(child.position).applyMatrix4(bone.matrix).sub(bone.position).normalize()
   to.copy(spot).applyMatrix4(back).sub(bone.position).normalize()
   bone.quaternion.premultiply(turn.setFromUnitVectors(from, to))
