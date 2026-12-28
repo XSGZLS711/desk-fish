@@ -22,6 +22,8 @@ const room=`
 const air=(tint,least,more)=>`mix(vec3(1.),hue,${tint})*(${least}+${more}*bright)`
 // 皮肤偏得少，不然傍晚发黄、夜里发灰。
 const onSkin=air('.16','.44','.64')
+// 脸的肤色浅，夜里、雨天的冷光掺一点就发灰，所以脸上只掺暖的光。
+const onFace=air('.16*smoothstep(-.1,.3,hue.r-hue.b)','.44','.64')
 // 越亮的地方越往她的肤色上靠。
 const settled=(ink,to)=>`mix(vec3(1.),${toSkin(250,216,202)},smoothstep(.10,${to},luminance(${ink})))`
 // 朝向拧得太急的窄边上收掉反光，不然远远看去是一串一粒一粒的白点。
@@ -85,7 +87,7 @@ const paints={
     float t=faceLight(portrait,smoothstep(.05,1.10,lit));
     // 台灯凑得再近，刘海和下巴底下也照不进去，那里不跟着变亮，不然坐到桌前脸又平了。
     bright=min(bright,day*mix(.62,1.,smoothstep(.10,.75,t)));
-    outgoingLight=(faceInk(dye,t)*${onSkin}+glow)*${settled('dye','.55')};
+    outgoingLight=(faceInk(dye,t)*${onFace}+glow)*${settled('dye','.55')};
     float temple=max(${hairline.base}+${hairline.slope}*seamLocal.z,${hairline.steep}*seamLocal.z${hairline.from});
     float hairline=seamLocal.y-temple,crisp=max(.002,fwidth(hairline));
     outgoingLight=mix(outgoingLight,${under},smoothstep(-crisp,crisp,hairline)*step(.5,abs(seamLocal.x)));`],
