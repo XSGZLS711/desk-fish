@@ -20,7 +20,7 @@ export function fond(a,pose,t,w,release){
   const look=w*pulse(t,.02,.67,4.73,5.69)
   const alert=w*pulse(t,2.07,2.6,2.83,3.34)
   const tap1=pulse(t,1.788,2.011,2.19,2.71)
-  const tap2=pulse(t,2.76,3.09,3.54,3.91)
+  const tap2=pulse(t,2.76,3.09,3.70,3.92)
   const sweep=phase(t,1.85,2.43)-phase(t,3.04,3.81)
   const pet=(tap1+tap2)*(1-phase(release,0,0.079))
   const settle=over*(1-phase(release,0.06,0.191))
@@ -29,7 +29,7 @@ export function fond(a,pose,t,w,release){
   pose.yaw+=.098*feel
   pose.p.x+=lean*sin(pose.yaw)
   pose.p.z+=lean*cos(pose.yaw)
-  pose.p.y-=.083*crouch+.007*pet
+  pose.p.y-=.083*crouch+.015*pet
   limitHeight(pose.p,pose.L,pose.R,pose.yaw,0,0)
   a.tilt+=.432*crouch
   a.shoulders+=.182*feel

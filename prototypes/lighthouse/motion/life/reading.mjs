@@ -3,7 +3,7 @@ import { phase } from '@desk/room3d/actor/steps.mjs'
 import { rotate } from '@desk/room3d/actor/rig.mjs'
 import { flatHand } from '@desk/desktop3d/desk-hands.mjs'
 import { V,pulse,local,mix } from './rest.mjs'
-import {alignPalm,easeBend} from './arms.mjs'
+import {alignPalm,easeBend,pointElbow} from './arms.mjs'
 import {weightHand} from './fit.mjs'
 import {grips} from '@desk/hands/grips.mjs'
 import {place} from '@desk/hands/rig.mjs'
@@ -11,6 +11,8 @@ const {PI,sin}=Math
 const at=(s,p)=>local(s.p,s.yaw,p.x,p.y,p.z)
 const page=(s,v)=>v.applyQuaternion(s.book.quaternion).add(s.book.position)
 const axis=s=>rotate(0,-s.yaw,0).multiply(s.book.quaternion)
+// 左手撑在身边垫子上的那一段。
+const prop=(side,t)=>side==='L'?pulse(t,2.70,3.16,5.2,6.0):0
 const ground=(side,s)=>{
  const n=side==='L'?1:-1
  const a=phase(s.at,2.31,3.28)
@@ -22,20 +24,24 @@ const ground=(side,s)=>{
  const pad=side==='R'?pulse(s.at,2.74,3.29,3.62,3.85):0
  const liftOut=side==='R'?(s.out??0)*pulse(t,3.10,3.53,4.62,5.65):0
  const clear=side==='R'?pulse(s.at,3.66,3.93,4.25,4.66):0
+ // 一屁股坐到边上时左手按在身边的垫子上，往里挪第一下时手还留在那里。
+ const brim=side==='L'?pulse(t,2.70,3.16,3.56,4.40):0
  return {
-   p:V(n*mix(.222,.245,a)+n*(.012*clear-.014*pad+.029*liftOut)+n*.032*pulse(t,2.1,2.59,2.892,3.176),mix(-.008,n===1?.015:support-s.p.y+.006*pulse(t,3.17,3.32,3.79,4.20)+.018*liftOut,a),mix(.147,.083,a)+.061*liftOut+(side==='R'?.014*pulse(t,2.75,3,4.13,4.5):0)),
-   q:rotate(mix(.595,n===1?.966:.877,a),0,.098*n).multiply(flatHand(side,-.076)).multiply(rotate(0,side==='L'?-.27+.41*phase(s.at,2.72,3.28):0,0)),
+   p:V(n*mix(.222,.245,a)-.014*brim+n*(.012*clear-.014*pad+.029*liftOut)+n*.032*pulse(t,2.1,2.59,2.892,3.176),mix(-.008,n===1?.015-.010*brim-.006*prop(side,t):support-s.p.y+.006*pulse(t,3.17,3.32,3.79,4.20)+.018*liftOut,a),mix(.147,.083,a)-.118*brim+.061*liftOut+(side==='R'?.014*pulse(t,2.75,3,4.13,4.5):0)),
+   q:rotate(0,.6*prop(side,t),0).multiply(rotate(mix(.595,n===1?.12:.877,a),0,.098*n)).multiply(flatHand(side,-.076)).multiply(rotate(0,side==='L'?-.27+.41*phase(s.at,2.72,3.28):0,0)),
  }
 }
 // 刚坐下，手还没落到垫上时，不让直臂越过极限。逐渐释放弯肘半径，避免触地瞬间肘尖弹动。
 function carry(rig,s,side,goal,palm,amount,support,elbow){
  if(!amount)return
- if(s.at<3.46){
+ // 左手撑着时弯腰脱鞋，肩离得远了，胳膊也只是快要伸直，不绷直。
+ const slack=side==='L'?1-phase(s.at,4.4,5.2):1-phase(s.at,3.12,3.46)
+ if(slack){
    const root=rig.bones['UpperArm'+side].getWorldPosition(V())
    const d=goal.distanceTo(root)
    if(d>.232){
      const soft=.232+.016*(1-Math.exp(-((d-.232)/.016)))
-     goal.lerp(root,(1-soft/d)*(1-phase(s.at,3.12,3.46)))
+     goal.lerp(root,(1-soft/d)*slack)
    }
  }
  // 腕的方向在身体局部插值，不让三节骨各取一次最短路后叠成额外的翻掌。
@@ -45,13 +51,17 @@ function carry(rig,s,side,goal,palm,amount,support,elbow){
  weightHand(rig,side,goal,palm,amount,support,elbow)
  const fore=rig.bones['Forearm'+side]
  if(amount<1)hand.quaternion.copy(fore.getWorldQuaternion(rotate(0,0,0)).invert().multiply(rig.root.quaternion).multiply(q.slerp(palm,amount)))
+ // 撑着的时候肘尖朝后，小臂才立在手掌上面。
+ const lean=prop(side,s.at)
+ pointElbow(rig,side,V(.35,0,-1).applyQuaternion(rotate(0,s.yaw,0)),lean)
  const resting=phase(s.at,5.28,6.52),pass=phase(s.at,6.88,7.61)
  const l=side==='L'
  const spin=l?-.46+.22*resting:.38-.19*s.flip
  // 伸展时肘窝仍朝前，不沿手腕转动的反向再拧过上臂。随后随肩线和托书分两段放松。
  const bend=l?1.16-.76*phase(s.at,2.76,4.63)-.46*resting:.97-.51*pass-.33*s.flip
  alignPalm(rig,side,1,mix(wh,spin,amount),mix(fh,bend,amount))
- easeBend(rig,side,.66,l?1-phase(s.at,5.42,6.24):pulse(s.at,5.28,5.85,7.32,7.49))
+ // 左手按在垫子上时手腕往手背那边仰着，手掌才是平的。
+ easeBend(rig,side,.66+.56*lean,l?1-phase(s.at,5.42,6.24):pulse(s.at,5.28,5.85,7.32,7.49))
 }
 function left(rig,s){
  const {at:t,move}=s
@@ -126,11 +136,8 @@ function right(rig,s){
  p.addScaledVector(V(Math.cos(s.yaw),0,-Math.sin(s.yaw)),-.002*sin(PI*take))
  carry(rig,s,'R',p,q.slerp(palm,take),phase(t,1.97,2.75),.83*load+.46*pulse(t,3.42,3.78,3.92,4.26),-.019-.010*ease-.019*pulse(t,6.428,6.88,7.10,7.26))
 }
-function cuff(rig,s){
+function lay(rig,s){
  for(const side of ['L','R'])rig.hands[side].toward('lap',phase(s.at,1.97,2.75))
- // 上臂抬起时保留荷叶边包住上臂，原握笔缩袖幅度仅在窗座减小。
- const sleeve=rig.root.getObjectByName('21__右泡袖')
- sleeve.morphTargetInfluences[0]*=1-.816*phase(s.at,2,2.74)
 }
 // 只撑着软垫挪进去坐稳，不去拿书。
 export function propArms(rig,s){
@@ -138,12 +145,12 @@ export function propArms(rig,s){
    const {p,q}=ground(side,s)
    carry(rig,s,side,at(s,p),q,phase(s.at,1.97,2.75),side==='R'?.46*pulse(s.at,3.42,3.78,3.92,4.26):0,side==='L'?-.029:-.019)
  }
- cuff(rig,s)
+ lay(rig,s)
 }
 export function readArms(rig,s){
  left(rig,s)
  right(rig,s)
- cuff(rig,s)
+ lay(rig,s)
  // 左手先兜着书底搬过来，手往书脊外退的同时手指跟着摊平，一直贴着封底。右手指腹搭在书页上，翻页时食指挑着纸边，其余三指收进掌心。
  rig.hands.L.toward('scoop',phase(s.at,5.26,6.45)).toward('cradle',.7*phase(s.at,7.5,7.7)+.3*phase(s.at,7.8,8.2))
  rig.hands.R.toward('page',phase(s.at,7.231,7.508)).toward('leaf',s.flip)

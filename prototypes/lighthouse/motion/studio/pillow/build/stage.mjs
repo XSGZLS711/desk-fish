@@ -15,7 +15,7 @@ const AT=.5,RATE=60
 export const load=async name=>(await glb(new URL(`../../../../studio/models/${name}.glb`,import.meta.url))).scene
 /**
  * which 是哪一趟：上床的两趟（enter、view）从走过来算起，leave 从醒神算起，翻身的从开始翻算起。
- * to 走到第几秒，一步是六十分之一秒；look 把床也照这一刻铺好。
+ * to 走到第几秒，一步是六十分之一秒；look 把床也照这一刻铺好；leave 是这一刻就叫她起来。
  */
 export async function stage(which){
   const parts={neck:await load('neck'),hair:await load('hair')},bed=await load('bed'),phone=(await glb('docs/blender/tripo/props/phone.glb')).scene.getObjectByName('Phone')
@@ -38,6 +38,7 @@ export async function stage(which){
   const zero=which==='leave'?until:go??AT
   return {actor,bed,step,get time(){return time-zero},get state(){return state},
     to(t){while(time<zero+t-1e-6)step()},
+    leave(){until=time},
     look(){dress({pose:state});bed.updateMatrixWorld(true);actor.root.updateMatrixWorld(true)},
     // 床上名字对得上的几块布，和她身上的几块。
     cloth(pattern){const all=[];bed.traverse(o=>{if(o.isMesh&&pattern.test(o.name))all.push(o)});return all},

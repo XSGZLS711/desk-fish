@@ -19,7 +19,7 @@ const skins=pattern=>{
   actor.root.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))found.push(o)})
   return found
 }
-const skirts=skins(/^(02|05)__/),legs=skins(/^(10|12)__/),apron=skins(/^06__/)
+const skirts=skins(/^(02|05)__/),legs=skins(/^(10|12)__|^打底裤/),apron=skins(/^06__/)
 assert.ok(skirts.length>=2&&legs.length>=2&&apron.length)
 // 按绕身体的方位分 90 份、按高度每厘米分一层，只和同一格里的裙面三角形比。
 const around=90,layers=36,cell=.01

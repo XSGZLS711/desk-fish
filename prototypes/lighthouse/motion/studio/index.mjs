@@ -1,7 +1,7 @@
 // 可编辑母版导出的原生网格。仅静态同材质裁片在浏览器合批，眼睛、鳍、衬垫均沿原局部轴形变。
 import * as T from 'three'
 import {compress,brush} from './fleece.mjs'
-import {softCore,backAt} from '../../art/plush.mjs'
+import {squashed,backAt} from '../../art/plush.mjs'
 import {batch, shade} from '../../art/kit.mjs'
 import {dressBed} from './linens.mjs'
 const clamp=T.MathUtils.clamp,smooth=T.MathUtils.smoothstep
@@ -36,22 +36,27 @@ function creature(part,layout,register,m){
   let press=0
   root.userData.backAt=point=>backAt(point,layout,press)
   let flex=0,speed=0,last=0
+  // 松手以后往后一仰、再晃回来。轴是平的，和她站的地方到墩子的连线垂直。
+  const {spots:{plush:from}}=layout,away=new T.Vector3(p.z-from.z,0,from.x-p.x).normalize(),upright=root.quaternion.clone(),rock=new T.Quaternion()
   function update({time=0,pose}){
     const force=clamp(pose?.touch??0,0,1)
     const elapsed=time-last
     last=time
     if(elapsed<0||elapsed>.25){flex=force;speed=0}
-    // 尾叶只随掌心挤压而蓄力，松开后比内芯晚回弹。静置时是安静的布偶。
+    // 芯子和尾叶随掌心挤压而蓄力，松开后晃几下才停。静置时是安静的布偶。
     for(let t=0;t<elapsed&&elapsed<=.25;){
       const dt=Math.min(1/120,elapsed-t)
-      speed+=(203*(force-flex)-15.5*speed)*dt
+      speed+=(203*(force-flex)-8.4*speed)*dt
       flex+=speed*dt;t+=dt
     }
     if(force===0&&Math.abs(flex)+Math.abs(speed)<.0001)flex=speed=0
     press=force
-    root.position.y=p.y-.0025*force
-    body.scale.y=softCore(force)
-    sink(force,flex);contact(pose)
+    // 手按着的时候面跟着手走。手快抬起来了，芯子才照自己的弹性回来。
+    const lag=flex-force,loose=lag*(1-smooth(force,0,lag>0?.3:.04)),much=force+loose,{down,tall,wide}=squashed(much)
+    root.position.y=p.y-down
+    root.quaternion.copy(rock.setFromAxisAngle(away,.15*loose)).multiply(upright)
+    body.scale.set(wide,tall,wide)
+    sink(Math.max(0,much),flex);contact(pose)
     for(const animate of eyes)animate(smooth(force,.27,.82))
     tail.rotation.set(.13*flex,.108*flex,-.242*flex)
     root.updateMatrixWorld()
