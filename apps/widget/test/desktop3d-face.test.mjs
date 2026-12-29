@@ -76,7 +76,7 @@ test('眉眼和嘴接在原来那张脸的着色程序后面：用到的量都�
     })
     assert.ok(extra[0].includes('lipSize') && extra[1].includes('look'))
     for (const name of ['fringe', 'drift', 'lamp']) assert.ok(extra[0].includes(name), name)
-    assert.equal(compile(skin).fragmentShader.includes('* roundly(portrait)'), !lamp, '脸上的明暗只该在桌面上由这里来上')
+    assert.equal(compile(skin).fragmentShader.includes('* roundly(portrait, '), !lamp, '脸上的明暗只该在桌面上由这里来上，画室里等屋里的灯算完再上')
   }
   const other = head()
   liven(other.root)

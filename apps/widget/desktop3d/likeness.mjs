@@ -18,10 +18,18 @@ function rounded([x, y, z]) {
   const down = max(0, y - 560), turn = atan2(down, abs(x)), far = hypot(x / 143, down / 88)
   return (.14 * step(-.05, .65, turn) + .02 * exp(-(((turn - .75) / .28) ** 2))) * step(.55, 1, far) * step(mix(138, 30, step(45, 95, abs(x))), 184, z)
 }
+// 腮上鼓出来的一团。正面看不太出来，头一转，远处那边脸就不再是从眼角直直削到下巴的一条线，像片纸，而是从眼睛底下鼓出去、再收回下巴。
+// 正中在哪，横竖多宽，往前、往外、往下各鼓多少。明暗照同一份来，见 facelight.mjs。
+export const BUN = { x: 114, y: 612, wide: 44, tall: 30, high: 10.5, out: 4, low: 1.5 }
+/** 腮鼓起来以后，跟前的一点挪到哪里去。贴着脸的鬓发也照着挪，见 tresses.mjs。 */
+export function swell([x, y, z]) {
+  const k = exp(-(((abs(x) - BUN.x) / BUN.wide) ** 2) - ((y - BUN.y) / BUN.tall) ** 2) * step(120, 170, z)
+  return [x + Math.sign(x) * BUN.out * k, y + BUN.low * k, z + BUN.high * k]
+}
 /** 脸上的一点挪到哪里去。 */
 export function mould(at) {
   const [x, y, z] = at, k = rounded(at)
-  return [x * (1 + k), y + max(0, y - 560) * k + lowered(at), z]
+  return swell([x * (1 + k), y + max(0, y - 560) * k + lowered(at), z])
 }
 
 // 眼皮是一条 21 排、每排 91 个点的带子，从眼头排到眼尾，围着眼睛一圈。眼头那边原来露着一截眼白，眼珠像浮在中间，

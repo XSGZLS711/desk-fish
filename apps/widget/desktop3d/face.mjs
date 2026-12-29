@@ -9,7 +9,7 @@ import { driftMap, fringeMap, sculpt } from './facelight.mjs'
 import { browLine, mouth, plain, swap, withMouth } from './features.mjs'
 import { bend, bendEye, bendLash, paintEye, paintLash, paintSkin } from './likeness.mjs'
 import { eyelidClosure } from './motion.mjs'
-import { toSkin } from './paint.mjs'
+import { fromSkin, toSkin } from './paint.mjs'
 
 const { max, min, hypot } = Math
 const mix = (a, b, k) => a + (b - a) * k
@@ -20,7 +20,7 @@ const LAMP = new Vector3(-3.15, 6.95, 6.54).normalize()
 // 嘴里、嘴边的深色线条不跟着变。
 const shaded = /* glsl */ `
   outgoingLight = pow((pigment + .055) / 1.055, vec3(2.4));
-  outgoingLight *= mix(vec3(1.), ${toSkin(255, 228, 216)} * roundly(portrait), smoothstep(.10, .55, luminance(outgoingLight)));
+  outgoingLight *= mix(vec3(1.), ${toSkin(255, 228, 216)} * roundly(portrait, ${fromSkin(223, 164, 156)}, ${fromSkin(241, 200, 191)}, ${fromSkin(254, 233, 222)}), smoothstep(.10, .55, luminance(outgoingLight)));
 `
 
 // 眉毛是贴着额头的两小片，照原画透过刘海看得见，所以画两遍。先往镜头这边挪一点再比远近，挡得住头发，挡不住举到脸前的手，画成头发自己的深蓝。

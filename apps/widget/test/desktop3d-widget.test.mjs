@@ -225,14 +225,14 @@ test('鼠标在哪儿从两眼正中算起，她缩小时跟着换算。画面�
   ui.send('fish:pointer', { x: 10, y: 10 })
   assert.deepEqual(told, [])
   await show()
-  ui.send('fish:pointer', { x: 107, y: 145 })
-  ui.send('fish:pointer', { x: 207, y: 45 })
+  ui.send('fish:pointer', { x: 113, y: 136 })
+  ui.send('fish:pointer', { x: 213, y: 36 })
   ui.send('fish:pointer', null)
   assert.deepEqual(told, [['point', { x: 0, y: 0 }], ['point', { x: 100, y: -100 }], ['point', null]])
   // 气泡有话时她缩到一半，两眼正中也跟着挪。
   const small = touchable({ left: 62.5, top: 155, width: 125, height: 155 })
   await small.show()
-  small.ui.send('fish:pointer', { x: 62.5 + 53.5 + 20, y: 155 + 72.5 - 30 })
+  small.ui.send('fish:pointer', { x: 62.5 + 56.5 + 20, y: 155 + 68 - 30 })
   assert.deepEqual(small.told, [['point', { x: 40, y: -60 }]])
 })
 

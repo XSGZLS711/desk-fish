@@ -6,6 +6,7 @@ import { BufferAttribute, BufferGeometry, Quaternion, Vector3 } from '../spike3d
 import { surfaces } from './crown.mjs'
 import { FRINGE, TEMPLE, lining } from './haircut.mjs'
 import { layer } from './layer.mjs'
+import { swell } from './likeness.mjs'
 import { smooth } from './motion.mjs'
 import { depths, facing, measure, model, spot } from './measure.mjs'
 
@@ -180,6 +181,11 @@ export function tresses(root) {
     ...[1, -1].flatMap(side => Object.entries(TEMPLE).map(([name, cut]) => ({ name, side, on: side > 0 ? '03' : '07', rows: measure(cut, side < 0, deepest('temple')) }))),
   ]
   const { face } = surfaces(root), skins = [face(true), face(false, 5)]
+  // 深浅是照模型原来的头发量的。腮鼓起来多少，挨着它的头发也跟着往外让多少。垂在肩上的几绺挨不着脸，不用让。
+  for (const { name, rows } of locks) if (!TEMPLE[name]?.give) for (const row of rows) {
+    const [l, r] = [-1, 1].map(a => swell([0, 1, 2].map(k => row[k] + a * row[3 + k])))
+    for (const k of [0, 1, 2]) { row[k] = (l[k] + r[k]) / 2; row[3 + k] = (r[k] - l[k]) / 2 }
+  }
   layer(locks, ...skins)
   locks.forEach((lock, i) => {
     lock.number = i + 1

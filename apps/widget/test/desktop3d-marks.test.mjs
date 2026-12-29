@@ -103,10 +103,12 @@ test('会一直循环的活动不是每一轮都冒符号。等你确认时问�
 // 图案在画面里占多宽多高，半个画面是一。细长的几种按实际宽度算，其余按方的算。
 function extent(obj, { kind }) {
   const long = 26 / 32, slim = { stroke: .5, bang: .42, ask: .6, bulb: .64 }[kind] ?? 1
-  const w = obj.scale.x * long * slim, h = obj.scale.y * long, turn = obj.material.rotation
-  const at = obj.getWorldPosition(new Vector3()).project(camera)
-  const { left, right, top, bottom } = camera
-  return { at, x: (Math.abs(w * Math.cos(turn)) + Math.abs(h * Math.sin(turn))) / (right - left), y: (Math.abs(w * Math.sin(turn)) + Math.abs(h * Math.cos(turn))) / (top - bottom) }
+  const w = obj.scale.x * long * slim / 2, h = obj.scale.y * long / 2, turn = obj.material.rotation
+  const from = obj.getWorldPosition(new Vector3()), at = from.clone().project(camera)
+  // 图案正对着镜头。从正中往右上挪半个身子，看画面里挪了多少。
+  const corner = new Vector3(Math.abs(w * Math.cos(turn)) + Math.abs(h * Math.sin(turn)), Math.abs(w * Math.sin(turn)) + Math.abs(h * Math.cos(turn)), 0)
+  const { x, y } = corner.applyQuaternion(camera.quaternion).add(from).project(camera).sub(at)
+  return { at, x, y }
 }
 
 test('每个符号都整个在窗口里，不挡住她的脸', async () => {

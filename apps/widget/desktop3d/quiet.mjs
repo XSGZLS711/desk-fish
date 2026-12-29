@@ -3,6 +3,7 @@
 import { Euler, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { grips } from '../hands/grips.mjs'
 import { aim } from '../hands/rig.mjs'
+import { swell } from './likeness.mjs'
 import { smooth } from './motion.mjs'
 import { RISE } from './neck.mjs'
 import { rubbing } from './sleep.mjs'
@@ -148,13 +149,15 @@ export function quietMotion(activity, t, touched, p) {
   q.down *= 1 - glance
   q.gaze = q.gaze * (1 - glance) + 4.6 * (glance - look)
   // 欢呼时留出双臂走过的空间，即使中途被点到也不能低下头撞上手。
-  q.tiltY = q.tiltY * (1 - look) - .09 * look * q.cheerL
+  q.tiltY = q.tiltY * (1 - look) - .06 * look * q.cheerL
   q.tiltX = q.tiltX * (1 - .65 * look) - (.112 - .042 * look) * q.cheerL
-  q.tiltZ = q.tiltZ * (1 - look) + .104 * q.cheerL
+  q.tiltZ = q.tiltZ * (1 - look) + (.104 + .04 * look) * q.cheerL
   return q
 }
 
 const point = (x, y, z) => new Vector3(x, y, z)
+// 托腮时食指尖点着脸颊的 dimple，单位和 likeness.mjs 一样。那里鼓起来多少，手就跟着往外让多少。
+const dimple = [76, 608, 250], puffed = point(...swell(dimple).map((v, i) => (i === 1 ? -1 : 1) * (v - dimple[i]) / 200))
 
 // 站着时两手垂在裙子两侧，挂在两边的肩上。
 export const home = { L: grips.restL, R: grips.restR }
@@ -305,7 +308,7 @@ export function quietArms(p, { head, chin, torso, chest, joint, hips, skirt }, h
       if (p.bed) rubbing(hand, wrist, palm, p.bed, head, chin, (to, k) => through(palm, side, inward, to, k))
       pole.y -= (p.bed?.hand ?? 0) * (1 - .75 * (p.bed?.cover ?? 0))
       // 托腮：手肘朝下，手掌兜着下巴边，食指尖轻轻点着脸颊，其余三指松松地拢着。
-      wrist.lerp(point(.78, -.26, .835).applyQuaternion(head).add(chin), cheek)
+      wrist.lerp(point(.78, -.26, .835).add(puffed).applyQuaternion(head).add(chin), cheek)
       wrist.x += .28 * sin(PI * cheek)
       wrist.z += .17 * sin(PI * cheek)
       through(palm, side, inward, head.clone().multiply(aim('L', [-.7, .71, .05], [-.33, -.36, -.87])), cheek)

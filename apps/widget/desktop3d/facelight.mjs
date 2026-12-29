@@ -1,5 +1,4 @@
-// 她脸上的明暗。画室里跟着屋里的灯走，深浅分得开（faceLight、faceInk）。桌面上的脸只有巴掌大，同样深会显得肤色重，
-// 所以亮面就是肤色本身，只有背着灯、收进去的地方和头发底下往粉里走一点（roundly）。
+// 她脸上的明暗，桌面挂件和画室是同一份，灯在哪边由各自给：桌面上从左上照过来，画室里跟着屋里的灯走。
 // 脸的网格是一粒一粒的碎面，照着它打光，眼角和鼻翼会脏，所以脸原来是平涂的，看着像一张纸。
 // 这里照动画的画法来：把脸当成一颗圆球，眼窝、鼻子、脸颊、嘴唇底下各垫一点起伏，朝着灯的亮，背着灯的暗。
 // 刘海的影子照刘海自己的轮廓，往灯的对面落，做法见 https://github.com/NoiRC256/URPSimpleGenshinShaders 。
@@ -7,6 +6,7 @@
 // 看得见的脸在 x ±148、y 400 到 648 之间，眼睛在 500 到 585，嘴在 625。
 import { DataTexture, LinearFilter, RedFormat, RGFormat } from '../spike3d/vendor/three.module.js'
 import { swap } from './features.mjs'
+import { BUN } from './likeness.mjs'
 import { fromSkin } from './paint.mjs'
 
 const { ceil, floor, max, min, round } = Math
@@ -104,59 +104,38 @@ const shading = /* glsl */ `
   }
   vec3 faceTurn(vec2 at) {
     vec2 q = vec2(abs(at.x), at.y);
-    // 眼窝凹下去，脸颊鼓起来，左右对称。
-    vec2 k = bump(q - vec2(88.,489.), vec2(56.,24.), -9.) + bump(q - vec2(88.,584.), vec2(46.,26.), 6.);
+    // 眼窝凹下去，腮鼓起来，左右对称。腮的位置和网格上的一样，再鼓一点，小了也看得出来。
+    vec2 k = bump(q - vec2(88.,489.), vec2(56.,24.), -9.) + bump(q - vec2(${(BUN.x + BUN.out).toFixed(1)},${(BUN.y + BUN.low).toFixed(1)}), vec2(${BUN.wide}.,${BUN.tall}.), ${(1.2 * BUN.high).toFixed(1)});
     k.x *= sign(at.x);
     // 鼻尖、鼻梁，嘴唇底下凹一点。鼻尖只要一点点，再高，旁边的影子就像蹭上去的一块脏。
     k += bump(at - vec2(0.,574.), vec2(13.,11.), 3.6) + bump(at - vec2(0.,540.), vec2(17.,34.), 5.) + bump(at - vec2(0.,634.), vec2(28.,7.), -2.);
     vec3 ball = ballTurn(at);
     return normalize(ball / ball.z + vec3(-k.x, k.y, 0.));
   }
-  // 这一点受光几成。lit 是照到这里的光有几成亮。
-  float faceLight(vec3 spotAt, float lit) {
-    vec2 at = spotAt.xy;
-    float u = abs(at.x);
+  // 照到脸上，要乘上去的颜色。朝着灯的一边比肤色本身亮一点，绕着脸慢慢转到背着灯的一边，哪里都不是一整块一样的颜色，看着才是圆的。
+  // 她一转头，亮的、暗的跟着换。deep、shade、high 是从暗到亮三档颜色：暗处是暖的珊瑚色，不发灰也不发黄。整张脸平均下来还是肤色本身，再深就显得重。
+  vec3 roundly(vec3 spotAt, vec3 deep, vec3 shade, vec3 high) {
+    vec2 at = spotAt.xy, q = vec2(abs(at.x), at.y);
     vec3 from = normalize(lampHer);
-    // 灯往她正前方收一点，不然背着灯的半边脸太黑。
-    vec3 toLamp = normalize(mix(vec3(0.,.12,1.), from, .72));
-    float whole = dot(ballTurn(at), toLamp), form = smoothstep(-.10, .76, whole + 1.5 * (dot(faceTurn(at), toLamp) - whole));
-    float t = mix(lit, mix(1., form, .82), .72);
-    // 挨着头发的地方暗一圈，影子再往灯的对面错开一截，落到眼睛上就停，再往下像一块脏。额头整个在刘海底下，越往上越暗。
-    float falls = hairOver(at + 20. * vec2(from.x,-from.y) / max(.45, from.z)) * (1. - smoothstep(500.,545.,at.y));
-    t *= (1. - .26 * hairOver(at)) * (1. - .44 * falls) * (1. - .66 * (1. - smoothstep(420.,540.,at.y)));
-    // 腮边和下巴顺着脸的弧收进去。脸侧到耳朵那一段不再往上收，从旁边看才不黑。
-    float v = min(u, 132.), jaw = 648. - .0028 * v * v - at.y;
-    t *= 1. - .34 * (1. - smoothstep(-6.,48.,jaw));
-    // 下巴的影子整个落在脖子上，紧挨着下巴最深，头才像在脖子前面。往下慢慢亮起来，背着灯的一边暗一点。
-    float neck = (1. - smoothstep(130.,180.,spotAt.z)) * (1. - smoothstep(60.,76.,u)) * smoothstep(618.,632.,at.y);
-    t = mix(t, .56 * smoothstep(636.,694.,at.y) + .002 * at.x * sign(from.x), neck);
-    return clamp(t, 0., 1.);
-  }
-  // 从暗到亮四档，最亮就是受光的肤色，暗处是暖的珊瑚色，不发灰也不发黄。dye 是颜料。
-  vec3 faceInk(vec3 dye, float t) {
-    vec3 tone = mix(${fromSkin(210, 140, 130)}, ${fromSkin(231, 172, 160)}, smoothstep(0.,.30,t));
-    tone = mix(mix(tone, ${fromSkin(244, 203, 190)}, smoothstep(.24,.62,t)), vec3(1.), smoothstep(.54,.86,t));
-    // 腮红已经是红的，那里只变暗，不再往红里走。
-    tone = mix(tone, luminance(tone) * vec3(1.05,.985,.97), .45 * spot(vec2(abs(portrait.x), portrait.y) - vec2(96.,587.), vec2(52.,26.)));
-    // 嘴里、嘴边的深色线条不跟着变。
-    return dye * mix(vec3(1.), tone, smoothstep(.02,.35,luminance(dye)));
-  }
-  // 桌面上的脸，要乘上去的颜色。最深也就是视频里她腮边、额角的颜色，再深整张脸就显得重。
-  vec3 roundly(vec3 spotAt) {
-    vec2 at = spotAt.xy;
-    vec3 from = normalize(lampHer), lit = normalize(mix(vec3(0.,.12,1.), from, .85));
-    // 脸是圆的：背着灯的一边、往腮边和下巴收进去的地方慢慢转成粉的。她一转头，暗的一边跟着换。眼窝、鼻子、脸颊的起伏小，多算一点才看得出来。
-    // 鼻子少算一点，不然头一歪，鼻子旁边就像蹭了一块脏。
-    float whole = dot(ballTurn(at), lit), form = whole + (1.6 - spot(at - vec2(0.,562.), vec2(34.,38.))) * (dot(faceTurn(at), lit) - whole);
-    vec3 tone = mix(${fromSkin(241, 199, 190)}, vec3(1.), smoothstep(-.15,.45,form));
+    // 画面上灯在哪一边。亮点往那边挪，影子往对面落。
+    vec2 lean = vec2(from.x, -from.y);
+    vec3 ball = ballTurn(at);
+    float whole = dot(ball, from), form = whole + 1.3 * (dot(faceTurn(at), from) - whole), t = clamp((form + .45) / 1.20, 0., 1.);
+    vec3 tone = mix(mix(deep, shade, smoothstep(0.,.34,t)), high, smoothstep(.16,.92,t));
+    // 往两边、往下巴转过去的地方，不管亮暗都泛一点粉，和视频里一样，脸的边才是收进去的。
+    tone *= mix(vec3(1.), ${fromSkin(244, 203, 191)}, .75 * smoothstep(.10,.46,1. - ball.z));
     // 腮红已经是红的，那里少暗一点。
-    tone = mix(tone, vec3(1.), .55 * spot(vec2(abs(at.x), at.y) - vec2(107.,609.), vec2(48.,32.)));
-    // 头发在脸前面，影子往灯的对面错开一截，淡淡的藕荷色。
-    float falls = hairOver(at + 11. * vec2(from.x,-from.y) / max(.45, from.z)) * (1. - smoothstep(588.,622.,at.y));
-    tone *= mix(vec3(1.), ${fromSkin(234, 203, 210)}, .85 * falls);
+    tone = mix(tone, vec3(1.), .30 * spot(q - vec2(107.,609.), vec2(48.,32.)));
+    // 鼻尖上一点亮，鼻子底下和下嘴唇底下各一小片影子。
+    tone = mix(tone, 1.03 * high, .60 * smoothstep(.30,.65,t) * spot(at - vec2(0.,571.) - 4. * lean, vec2(8.,6.)));
+    tone *= mix(vec3(1.), ${fromSkin(236, 188, 178)}, .55 * spot(at - vec2(0.,583.) + 5. * lean, vec2(9.,4.5)));
+    tone *= mix(vec3(1.), ${fromSkin(236, 190, 180)}, .50 * spot(at - vec2(0.,639.) + 3. * lean, vec2(22.,5.)));
+    // 头发在脸前面，影子往灯的对面错开一截。
+    float falls = hairOver(at + 18. * lean / max(.45, from.z)) * (1. - smoothstep(604.,640.,at.y));
+    tone *= mix(vec3(1.), ${fromSkin(226, 181, 179)}, falls);
     // 下巴的影子整个落在脖子上，头才像在脖子前面。
     float neck = (1. - smoothstep(130.,180.,spotAt.z)) * (1. - smoothstep(60.,76.,abs(at.x))) * smoothstep(618.,632.,at.y);
-    return mix(tone, mix(${fromSkin(209, 154, 155)}, ${fromSkin(233, 190, 181)}, smoothstep(640.,700.,at.y)), neck);
+    return mix(tone, mix(${fromSkin(188, 128, 134)}, ${fromSkin(222, 172, 166)}, smoothstep(640.,700.,at.y)), neck);
   }
 `
 
@@ -165,8 +144,8 @@ export function sculpt(shader) {
   let text = swap(shader.fragmentShader, '#include <common>', '#include <common>\n' + shading)
   text = swap(text, 'float shade = (1. - smoothstep(457., 539.,p.y)) * .90 + smoothstep(613.,689.,p.y)*.59;', 'float shade = 0.;')
   shader.fragmentShader = swap(text, 'smoothstep(64.,184.,p.x) * .75);', 'smoothstep(64.,184.,p.x) * .25);')
-  // 从背后、从脚底下照来的，也当成从前面高处来，脸上不会出现倒着的影子。
+  // 灯正对着脸照，脸上没有明暗，就平了，所以把灯往旁边、往上挪一点，哪边亮还是哪边。从背后、从脚底下照来的，也当成从前面高处来，脸上不会出现倒着的影子。
   shader.vertexShader = 'uniform vec3 lamp;\nvarying vec3 lampHer;\n' + swap(shader.vertexShader, '#include <skinnormal_vertex>', `#include <skinnormal_vertex>
     lampHer = normalize(lamp * mat3(modelMatrix) * mat3(skinMatrix));
-    lampHer = vec3(lampHer.x, max(lampHer.y, .30), max(lampHer.z, .38));`)
+    lampHer = vec3(1.6 * lampHer.x, max(lampHer.y, .30), clamp(lampHer.z, .38, .50));`)
 }
