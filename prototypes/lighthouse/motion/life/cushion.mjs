@@ -4,14 +4,15 @@ import * as T from 'three'
 import {tailor} from '../../portrait/skirt.mjs'
 import {brimGLSL,brimmed,dent,dentGLSL,pads} from '../support.mjs'
 import {pillowFree,plot,topAt,topGLSL} from '../studio/pillow.mjs'
+import {lining} from '@desk/desktop3d/haircut.mjs'
 import {bearings} from '../bearing.mjs'
 import {liftGLSL,plots,round,springs} from '../springy.mjs'
 import {gown,gownGLSL} from './gown.mjs'
 import {ribbons} from './ribbons.mjs'
 const {sin,cos,hypot,max,min,exp}=Math
 const smooth=T.MathUtils.smoothstep
-// 右鬓角搭在枕头上最多往外铺开多远，单位米。
-const SPILL=.2
+// 头边上枕面最高的一处在屋里哪儿、多高，从那里往床边，枕面越来越低。右鬓角最多铺到 EDGE，再往外就是枕头边了。单位米。
+const BRINK={x:1.64,y:.53},EDGE=1.5
 // 裙摆垂下去要让开的边沿：飘窗木头前沿离塔心多远，床前板的 x，毯子搭到边沿外面多远，单位米。
 const NOOK=1.596,BED=1.42,LAPS={window:.04,bed:.085}
 const support=`
@@ -134,10 +135,12 @@ if(seatShape.x>.00001&&supportKind>.1){
  }
  if(!windowSeat && supportKind==5.){
    // 鬓角、鳍耳搭在枕头上，垫高一点，不和枕面叠在一起。
-   // 右鬓角低过枕面多少，就往屋里铺开多少，朝外的一面在上。不然头一沉，它像被枕头吞掉一截。
-   float under=hemPart>0.?max(0.,pillowAt(pt.xz)+.004-pt.y):0.;
-   pt.x-=${SPILL}*(1.-exp(-under/${SPILL}));
-   height=max(height,pillowAt(pt.xz)+.004+hemPart*smoothstep(0.,.02,under));
+   // 右鬓角陷进枕面多深，就往床边铺开多少，朝外的一面在上。不然头一沉，它像被枕头吞掉一截。
+   // 枕面照一道平滑的坡算，不照正底下那一点算：枕头凹凸不平，照着它铺，翻身时一绺会皱成一团。
+   // 垫高要慢慢加上去：一绺的背面比正面低几毫米，加得快了背面会翻到上面来。
+   float away=max(0.,${BRINK.x}-pt.x),under=hemPart>0.?max(0.,${BRINK.y}-.35*away-2.4*away*away-pt.y):0.,room=max(.001,pt.x-${EDGE});
+   pt.x-=room*(1.-exp(-under/room));
+   height=max(height,pillowAt(pt.xz)+.004+hemPart*smoothstep(0.,.06,under));
  }
  // 躺着时摊在床单上的裙边按床单的起伏托住，不然会一块一块陷下去，只露出几片。荷叶边缝在蓝裙里面，仰着时在上面。
  if(!windowSeat && supportKind<2.5)height+=(hemPart==5.?.0025:.001)*seatShape.w;
@@ -269,7 +272,8 @@ export function settle(rig,layout){
    return v.y-w*(sink-above)
  }
  const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.BackSide})
- function install(m){
+ // 裙子的网只接到布上。一个顶点最多带十六样数，头发自己的走向、绺号就占了一大半，再带上网里的两样就放不下，整块头发都画不出来。
+ function install(m,cloth=true){
    if(touched.has(m))return
    touched.add(m)
    const hook=m.onBeforeCompile,key=m.customProgramCacheKey()
@@ -278,8 +282,8 @@ export function settle(rig,layout){
      hook.call(m,shader,r)
      Object.assign(shader.uniforms,{seatLift,seatGrid,pillowTop,whaleCore,whaleAxes,facing,seated,ankleL,ankleR,pressA,pressB,brim,seatShape,kneeL,kneeR,pelvis,haunch,backToActor,stoolPad})
      Object.assign(shader.uniforms,dress.uniforms)
-     shader.vertexShader=support+gownGLSL+shader.vertexShader.replace('#include <skinning_vertex>','#include <skinning_vertex>\n'+bend+worn.replace('NORMAL',!m.isMeshStandardMaterial?'':'vNormal=normalize(mix(vNormal,normalize(normalMatrix*tilt),gownOn*gownAt.w));'))
-     if(m!==depth)shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n'+lined)
+     shader.vertexShader=support+(cloth?gownGLSL:'')+shader.vertexShader.replace('#include <skinning_vertex>','#include <skinning_vertex>\n'+bend+(cloth?worn.replace('NORMAL',!m.isMeshStandardMaterial?'':'vNormal=normalize(mix(vNormal,normalize(normalMatrix*tilt),gownOn*gownAt.w));'):''))
+     if(cloth&&m!==depth)shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n'+lined)
    }
  }
  install(depth)
@@ -295,18 +299,23 @@ export function settle(rig,layout){
    const tail=name==='长发'
    const zones=new Float32Array(p.count).fill(tail?-1:part)
    if(loft)for(let i=0;i<p.count;i++)zones[i]+=loft.getX(i)/.02
-   // 右鬓角记的是搭在枕头上时每一点垫多高，单位米：朝外的一面高，贴着脸的一面低。
-   if(name.startsWith('07__')){
-     const n=mesh.geometry.attributes.normal
-     for(let i=0;i<p.count;i++){const a=p.getX(i),b=p.getZ(i)-.2;zones[i]=.005+.004*(n.getX(i)*a+n.getZ(i)*b)/hypot(a,b)}
+   // 右鬓角记的是搭在枕头上时每一点垫多高，单位米：原来在上面的一绺还在上面，朝外的一面在上，梢头收成一点。
+   // 压在脸颊底下的两绺和垫在最里面的几片陷在枕头里，不托出来，不然眼角旁边会冒出半截。
+   const holds=new Float32Array(p.count).fill(type)
+   if(name.startsWith('07__'))for(const lock of rig.locks.filter(lock=>lock.mesh===mesh)){
+     const at=mesh.geometry.attributes.lockAt,{first,count,tier}=lock,sunk=lining(lock)||lock.name.startsWith('垂肩')
+     for(let i=first;i<first+count;i++){
+       zones[i]=.004+.002*tier+(i<first+count/2?.003:-.003)*(1-at.getZ(i)**4)*(1-smooth(at.getY(i),.9,1))
+       if(sunk)holds[i]=0
+     }
    }
    mesh.geometry.setAttribute('hemPart',new T.Float32BufferAttribute(zones,1))
-   mesh.geometry.setAttribute('supportKind',new T.Float32BufferAttribute(new Float32Array(p.count).fill(type),1))
-   install(mesh.material)
+   mesh.geometry.setAttribute('supportKind',new T.Float32BufferAttribute(holds,1))
+   install(mesh.material,!mesh.geometry.attributes.strand)
    // 长发碰到鲸背时让开，影子跟着让。靠垫、窗子由 portrait/hair/nook.mjs 管。
    if(tail){
      const sample=mesh.getVertexPosition
-     install(mesh.customDepthMaterial)
+     install(mesh.customDepthMaterial,false)
      mesh.getVertexPosition=(i,target)=>{
        sample.call(mesh,i,target)
        if(core.w>0)overWhale(target,mesh.matrixWorld)
@@ -320,7 +329,7 @@ export function settle(rig,layout){
    mesh.getVertexPosition=function(i,target){
      sample.call(this,i,target)
      const mix=seatShape.value.x
-     if(!mix)return target
+     if(!mix||!holds[i])return target
      const v=target.clone().applyMatrix4(this.matrixWorld)
      const {x,y,z}=v,window=seatShape.value.y<.25,above=loft?.getX(i)??0
      let h=window?nook(v,press,swell,brim.value):bedding(v,press,swell)
@@ -353,9 +362,9 @@ export function settle(rig,layout){
        }
      }
      if(!window&&type===5){
-       const ply=zones[i],under=ply?max(0,topAt(pillow.top,v.x,v.z)+.004-v.y):0
-       v.x-=SPILL*(1-exp(-under/SPILL))
-       h=max(h,topAt(pillow.top,v.x,v.z)+.004+ply*smooth(under,0,.02))
+       const ply=zones[i],away=max(0,BRINK.x-v.x),under=ply?max(0,BRINK.y-.35*away-2.4*away*away-v.y):0,room=max(.001,v.x-EDGE)
+       v.x-=room*(1-exp(-under/room))
+       h=max(h,topAt(pillow.top,v.x,v.z)+.004+ply*smooth(under,0,.06))
      }
      if(!window&&type===2)h+=(part===5?.0025:.001)*seatShape.value.w
      if(!window&&type>5){

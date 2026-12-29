@@ -1,7 +1,9 @@
 // 上色之前先备好要用的量：每一点在模型上、在屋里的位置，布上的褶子和针脚，头发哪里鼓哪里是缝。颜色和明暗由 living-light.mjs 照屋里的光定。
 import * as T from 'three'
+import {comb} from '@desk/desktop3d/comb.mjs'
+import {thread} from '@desk/desktop3d/strands.mjs'
 import {weave,pleatedNormal} from '../portrait/satin.mjs'
-import {comb,WHORL} from '../portrait/gloss.mjs'
+import {gloss} from '../portrait/gloss.mjs'
 import {carve} from '../portrait/relief.mjs'
 
 // 缎面按裁片编号画褶子，23 是胸前的领结。脑后那只借它的画法，用小数区分开。
@@ -43,7 +45,10 @@ function finish(material,kind,uniforms) {
         ${given}
         #include <project_vertex>`)
     if(kind==='face')shader.vertexShader=shader.vertexShader.replace('#include <morphnormal_vertex>',egg).replace('#include <skinning_vertex>',tuck)
-    if(kind==='hair')shader.fragmentShader='uniform vec3 headCenter,nape,herLeft;\n'+comb(shader.fragmentShader)
+    if(kind==='hair'){
+      thread(shader,material)
+      shader.fragmentShader='uniform vec3 headCenter,nape,herLeft;\n'+gloss(shader.fragmentShader)
+    }
     shader.fragmentShader=varyings+shader.fragmentShader
       .replace('#include <color_fragment>','#include <color_fragment>\n'+(kind==='woven'?weave:''))
       .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+(kind==='woven'?pleatedNormal:''))
@@ -55,7 +60,7 @@ function finish(material,kind,uniforms) {
 // 模型自己的材质名字的头两个字，对应哪一样。
 const kinds={暖瓷:'skin',鳍耳:'fin',夜蓝:'hair',缎面:'woven',蕾丝:'woven',漆皮:'shoe'}
 export function shadeActor(rig) {
-  const uniforms={headCenter:{value:new T.Vector3()},nape:{value:new T.Vector3()},herLeft:{value:new T.Vector3()},whorl:{value:new T.Vector3()}}
+  const uniforms={headCenter:{value:new T.Vector3()},nape:{value:new T.Vector3()},herLeft:{value:new T.Vector3()}}
   const seen=new Map()
   let ribbon
   rig.root.traverse(mesh=>{
@@ -76,7 +81,7 @@ export function shadeActor(rig) {
       const sheet=new Float32Array(mesh.geometry.attributes.position.count).fill(index)
       mesh.geometry.setAttribute('tailoringPiece',new T.BufferAttribute(sheet,1))
     }
-    if(kind==='hair')carve(mesh.geometry)
+    if(kind==='hair'){carve(mesh.geometry);comb(mesh.geometry)}
     if(!seen.has(m)){
       let own=m
       // 脸原来是平涂的，换成受光的材质，画法照旧。
@@ -84,6 +89,9 @@ export function shadeActor(rig) {
         own=new T.MeshStandardMaterial({side:m.side,roughness:1})
         own.onBeforeCompile=m.onBeforeCompile
         own.fringe=m.fringe
+        own.drift=m.drift
+        // 太阳照着时，刘海落在额头上的影子边要软，清楚一点就是几道灰印，像脏了。
+        own.defines.SOFTEST='8.'
       }
       if(kind==='skin')own.emissive.setHex(0)
       if(kind==='woven')own.roughness=.84
@@ -98,7 +106,6 @@ export function shadeActor(rig) {
   })
   return ()=>{
     uniforms.headCenter.value.set(0,1.04,0).applyMatrix4(rig.bones.Head.matrixWorld)
-    uniforms.whorl.value.fromArray(WHORL).applyMatrix4(rig.bones.Head.matrixWorld)
     uniforms.nape.value.setFromMatrixPosition(rig.bones.Hair.matrixWorld)
     uniforms.herLeft.value.setFromMatrixColumn(rig.root.matrixWorld,0).normalize()
   }

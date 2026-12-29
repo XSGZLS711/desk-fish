@@ -1,8 +1,9 @@
 // 头发和裙子是软的：跟着身子晃，停下以后再荡一两下。
 // 用的是 three-vrm 的弹簧骨（MIT，见 ../spike3d/vendor/LICENSE-three-vrm.txt），虚拟形象的头发衣服通用这一套，灯塔房间也用它。
 // 骨头在载入时按发丝和裙褶的走向现加，站定不动时一点不弯，头发和裙子还是模型原来的样子。
-import { Bone, BufferAttribute, Matrix4, Object3D, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
+import { Matrix4, Object3D, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { VRMSpringBoneCollider, VRMSpringBoneColliderShapeCapsule, VRMSpringBoneJoint, VRMSpringBoneManager } from '../spike3d/vendor/three-vrm-springbone.module.js'
+import { aim, bind, ease, graft, regrow } from './graft.mjs'
 import { smooth } from './motion.mjs'
 import { slack } from './stand.mjs'
 
@@ -17,13 +18,12 @@ const GLASS = { left: { from: 1.75, to: 2.2 }, right: { from: 2.05, to: 2.5 } }
 
 // 每一束从上到下几节。stiffness 是往回弹的力气，drag 是拖在空气里的阻力，每一步是六十分之一秒。
 // sway 是像在水里那样慢慢漂的幅度。bend 是一节最多弯多少弧度，头猛地一转时头发跟着甩，不会整把飞起来。
-const BACK = { knots: [1, .3, -.4, -1.1], tip: -1.85, gap: .7, stiffness: [2.1, 1.75, 1.45, 1.25], drag: [.17, .155, .14, .13], sway: .009, bend: .17 }
-const TEMPLE = { knots: [.8, .35], tip: -.1, gap: .45, stiffness: [2.6, 2.1], drag: [.17, .15], sway: .009, bend: .22 }
+const BACK = { knots: [1, .3, -.4, -1.1], tip: -1.85, gap: .7, stiffness: [2.1, 1.75, 1.45, 1.25], drag: [.17, .155, .14, .13], sway: .02, bend: .2 }
 const SKIRT = { knots: [-.62, -1.2], tip: -1.95, stiffness: [1.15, 1.1], drag: [.11, .1], sway: .004, bend: .17 }
 // 大腿有 THIGH 这么粗。裙子每一节的正中离它不到 CLEAR 就被顶开，迈步、抬脚时腿不会从裙褶里穿出来。
 // 站直时本来就更近的那几片，等腿再靠近 SPARE 才顶，站着不动的裙子还是模型原来的样子。
 const THIGH = .28, CLEAR = .25, SPARE = .03
-// 后发绕着后脑勺分成七绺，角度从正后方算起，朝她左边为正。两鬓各一绺，挂在头上。
+// 后发绕着后脑勺分成七绺，角度从正后方算起，朝她左边为正。前面的刘海、两鬓和头顶的呆毛见 dangle.mjs。
 const SECTOR = 26, LOCKS = 7, NAPE = .35
 // 裙子绕着身子分成八片，第零片在正前方，往她左边数。
 const PANELS = 8, WAIST = .53
@@ -38,7 +38,7 @@ export function flowing(root, bones) {
   const hair = [], cloth = []
   root.traverse(o => {
     if (!o.isSkinnedMesh) return
-    if (/^(00|01|03|04|07|11|14|22)__/.test(o.name)) hair.push(o)
+    if (/^(00|01|04|11|14|22)__/.test(o.name)) hair.push(o)
     if (/^(02__|05__|06__|24__|围裙_)/.test(o.name)) cloth.push(o)
   })
   if (!hair.length || !cloth.length) return () => {}
@@ -49,24 +49,7 @@ export function flowing(root, bones) {
 
   // 从上到下接一串骨头，points 是每一节的起点和最后的末梢。返回第一节在骨架里排第几。
   function hang(name, parent, points, { stiffness, drag, sway, bend }, more, solid = []) {
-    const first = skeleton.bones.length
-    let above = parent, turned = parent.getWorldQuaternion(new Quaternion()).invert()
-    const chain = points.slice(0, -1).map((at, k) => {
-      const bone = new Bone()
-      bone.name = `${name}-${k}`
-      bone.position.copy(above.worldToLocal(at.clone()))
-      bone.quaternion.copy(turned)
-      above.add(bone)
-      bone.updateWorldMatrix(true, false)
-      skeleton.bones.push(bone)
-      skeleton.boneInverses.push(new Matrix4().copy(bone.matrixWorld).invert())
-      above = bone
-      turned = new Quaternion()
-      return bone
-    })
-    const end = new Object3D()
-    end.position.copy(above.worldToLocal(points.at(-1).clone()))
-    above.add(end)
+    const { first, chain, end } = graft(skeleton, name, parent, points, parent.matrixWorld)
     const own = chain.map((bone, k) => {
       const hitRadius = min(CLEAR, ...solid.map(({ shape, colliderMatrix }) => shape.calculateCollision(colliderMatrix, points[k + 1], SPARE, tip)))
       const joint = new VRMSpringBoneJoint(bone, chain[k + 1] ?? end, { stiffness: stiffness[k], dragForce: drag[k], hitRadius }, [{ colliders: solid }])
@@ -77,54 +60,38 @@ export function flowing(root, bones) {
     if (/^发绺/.test(name)) locks.push({ chain, end, lever: points.reduce((sum, at) => sum + at.y - points.at(-1).y, 0) })
     return first
   }
-  // 一束在某个高度的正中，取它附近那些点的平均。
-  function middle(spots, near, y, reach = .14) {
-    const some = spots.filter(at => near(at) && abs(at.y - y) < reach)
-    if (!some.length) return reach < 1 ? middle(spots, near, y, reach * 1.6) : new Vector3(0, y, 0)
-    return some.reduce((v, at) => v.add(new Vector3(at.x, 0, at.z)), new Vector3()).divideScalar(some.length).setY(y)
-  }
-  // 换上新的骨头编号和份量。shares 给出第 i 个点挂在哪几根骨头上，不用改的给 null。
-  function bind(mesh, shares) {
-    const { skinIndex, skinWeight } = mesh.geometry.attributes, n = skinIndex.count
-    const to = new skinIndex.array.constructor(4 * n), weight = new Float32Array(4 * n)
-    for (let i = 0; i < n; i++) {
-      const list = shares(i)?.filter(([, w]) => w > 1e-4).sort((a, b) => b[1] - a[1]).slice(0, 4)
-      const total = list?.reduce((sum, [, w]) => sum + w, 0)
-      for (let k = 0; k < 4; k++) {
-        to[4 * i + k] = list ? list[k]?.[0] ?? 0 : skinIndex.getComponent(i, k)
-        weight[4 * i + k] = list ? (list[k]?.[1] ?? 0) / total : skinWeight.getComponent(i, k)
-      }
-    }
-    mesh.geometry.setAttribute('skinIndex', new BufferAttribute(to, 4))
-    mesh.geometry.setAttribute('skinWeight', new BufferAttribute(weight, 4))
+  // 一束在某个高度的正中，取它附近那些点的平均。spots 是这一束里的点。
+  function middle(spots, y, reach = .14) {
+    const some = spots.filter(at => abs(at.y - y) < reach), sum = new Vector3(0, y, 0)
+    if (!some.length) return reach < 1 ? middle(spots, y, reach * 1.6) : sum
+    for (const { x, z } of some) { sum.x += x; sum.z += z }
+    return sum.divideScalar(some.length).setY(y)
   }
 
   // 头发。每个点归哪一绺，和它原来跟着头发走几成。
   const long = new Set(['Hair', 'HairEnd', 'CurlL', 'CurlR'].map(index)), head = index('Head')
   const strands = hair.map(mesh => {
-    const { position, skinIndex, skinWeight } = mesh.geometry.attributes, temple = /^(03|07)__/.test(mesh.name)
+    const { position, skinIndex, skinWeight } = mesh.geometry.attributes
     return Array.from({ length: position.count }, (_, i) => {
       const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
-      if (temple) return { x, y, z, lock: x > 0 ? LOCKS : LOCKS + 1, loose: smooth((abs(x) - .51) / .33) * smooth((.97 - y) / .5) }
       let loose = 0
       for (let k = 0; k < 4; k++) if (long.has(skinIndex.getComponent(i, k))) loose += skinWeight.getComponent(i, k)
       return { x, y, z, lock: clamp(atan2(x, NAPE - z) * 180 / PI / SECTOR + (LOCKS - 1) / 2, 0, LOCKS - 1), loose }
     })
   })
-  const roots = Array.from({ length: LOCKS + 2 }, (_, lock) => {
-    const kind = lock < LOCKS ? BACK : TEMPLE, all = strands.flat()
-    const near = at => at.loose > .3 && abs(at.lock - lock) < .5
-    return hang('发绺' + lock, lock < LOCKS ? bones.Hair : bones.Head, [...kind.knots, kind.tip].map(y => middle(all, near, y)), kind, { phase: lock })
+  const all = strands.flat(), roots = Array.from({ length: LOCKS }, (_, lock) => {
+    const own = all.filter(at => at.loose > .3 && abs(at.lock - lock) < .5)
+    return hang('发绺' + lock, bones.Hair, [...BACK.knots, BACK.tip].map(y => middle(own, y)), BACK, { phase: lock })
   })
   // 原来挂在四根大骨头上的份量，分给左右两绺、上下两节。跟着头走的那一份不动。
   hair.forEach((mesh, m) => bind(mesh, i => {
     const { y, lock, loose } = strands[m][i]
     if (loose < .004) return null
-    const { knots, gap } = lock < LOCKS ? BACK : TEMPLE
+    const { knots, gap } = BACK
     const row = clamp((knots[0] - y) / gap - .5, 0, knots.length - 1), r = min(knots.length - 2, floor(row)), v = row - r
-    const c = lock < LOCKS ? min(LOCKS - 2, floor(lock)) : lock, u = lock - c
+    const c = min(LOCKS - 2, floor(lock)), u = lock - c
     const shares = [[head, 1 - loose]]
-    for (const [strand, a] of lock < LOCKS ? [[c, 1 - u], [c + 1, u]] : [[c, 1]]) shares.push([roots[strand] + r, loose * a * (1 - v)], [roots[strand] + r + 1, loose * a * v])
+    for (const [strand, a] of [[c, 1 - u], [c + 1, u]]) shares.push([roots[strand] + r, loose * a * (1 - v)], [roots[strand] + r + 1, loose * a * v])
     return shares
   }))
 
@@ -151,8 +118,8 @@ export function flowing(root, bones) {
   const hem = folds.flat().filter(({ y }) => y < -.5)
   const panels = Array.from({ length: PANELS }, (_, j) => {
     const side = sin(2 * PI * j / PANELS), parent = abs(side) < .1 ? centre : side > 0 ? bones.SkirtL : bones.SkirtR
-    const near = ({ panel }) => abs((panel - j + PANELS * 1.5) % PANELS - PANELS / 2) < .5
-    return hang('裙片' + j, parent, [...SKIRT.knots, SKIRT.tip].map(y => middle(hem, near, y)), SKIRT,
+    const own = hem.filter(({ panel }) => abs((panel - j + PANELS * 1.5) % PANELS - PANELS / 2) < .5)
+    return hang('裙片' + j, parent, [...SKIRT.knots, SKIRT.tip].map(y => middle(own, y)), SKIRT,
       { phase: 3 + j, held: ({ L, R }) => side > .1 ? side * side * L : side < -.1 ? side * side * R : 0 }, thighs)
   })
   cloth.forEach((mesh, m) => {
@@ -166,9 +133,7 @@ export function flowing(root, bones) {
     })
   })
 
-  skeleton.boneMatrices = new Float32Array(skeleton.bones.length * 16)
-  skeleton.boneTexture?.dispose()
-  skeleton.boneTexture = null
+  regrow(skeleton)
   manager.setInitState()
 
   // 像在水里一样，一阵一阵慢慢漂过去，左右各束不同步。
@@ -179,22 +144,11 @@ export function flowing(root, bones) {
       joint.settings.gravityPower = power
     }
   }
-  // 往原来的样子收回去，只留 loose 成弯度。
-  function settle({ joint: { bone, _initialLocalRotation: rest } }, loose) {
-    bone.quaternion.slerp(rest, 1 - loose)
-    bone.updateMatrix()
-    bone.matrixWorld.multiplyMatrices(bone.parent.matrixWorld, bone.matrix)
-  }
   // 腿还顶在里面，就让这一片贴着腿外面过去。
-  function yields({ joint: { bone, child, settings } }, thigh, weight) {
-    const end = tip.copy(child.position).applyMatrix4(bone.matrixWorld)
-    const gap = thigh.shape.calculateCollision(thigh.colliderMatrix, end, settings.hitRadius, toward)
-    if (gap >= 0) return
-    const from = upright.copy(bone.parent.matrixWorld).invert()
-    const after = toward.multiplyScalar(-gap * weight).add(end).applyMatrix4(from).sub(bone.position).normalize()
-    bone.quaternion.premultiply(around.setFromUnitVectors(end.applyMatrix4(from).sub(bone.position).normalize(), after))
-    bone.updateMatrix()
-    bone.matrixWorld.multiplyMatrices(bone.parent.matrixWorld, bone.matrix)
+  function yields({ joint }, thigh, weight) {
+    const end = tip.copy(joint.child.position).applyMatrix4(joint.bone.matrixWorld)
+    const gap = thigh.shape.calculateCollision(thigh.colliderMatrix, end, joint.settings.hitRadius, toward)
+    if (gap < 0) aim(joint, end.addScaledVector(toward, -gap * weight))
   }
   // 发梢过了线，就从发根起一节一节往里弯，正好把多出来的那一截收回来。
   function glass({ chain, end, lever }) {
@@ -233,7 +187,7 @@ export function flowing(root, bones) {
     // 从上到下一节一节收：弯得越多越难再弯，捏住的、还没站稳的少弯一点。
     for (const one of joints) {
       const { joint: { bone, _initialLocalRotation: rest }, bend, held: grip } = one, angle = bone.quaternion.angleTo(rest)
-      settle(one, weight * (1 - grip(held)) * (angle > .001 ? bend * tanh(angle / bend) / angle : 1))
+      ease(one.joint, weight * (1 - grip(held)) * (angle > .001 ? bend * tanh(angle / bend) / angle : 1))
       one.solid.forEach(thigh => yields(one, thigh, weight))
     }
     locks.forEach(glass)

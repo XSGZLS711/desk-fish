@@ -12,7 +12,12 @@ const SOFT=2,RIM=24
 
 /** 量一块头发的网格。每个顶点多记一个 cleft：最鼓的地方是 -1，缝里是 1。 */
 export function carve(geometry){
-  const {position,normal}=geometry.attributes,corners=geometry.index.array,n=position.count
+  const {position,normal,lockAt}=geometry.attributes,corners=geometry.index.array,n=position.count
+  // 刘海和两鬓已经是一绺一绺分开的发片（desktop3d/tresses.mjs），本来就是圆的：正中最鼓，两边是缝，不用再量。
+  if(lockAt?.getX(0)){
+    geometry.setAttribute('cleft',new T.BufferAttribute(Float32Array.from({length:n},(_,i)=>1.5*lockAt.getZ(i)**2-.6),1))
+    return
+  }
   const cell=x=>Math.round(x/CLOSE)+4096,seen=new Map(),own=new Int32Array(n)
   for(let i=0;i<n;i++){
     const key=(cell(position.getX(i))*8192+cell(position.getY(i)))*8192+cell(position.getZ(i))

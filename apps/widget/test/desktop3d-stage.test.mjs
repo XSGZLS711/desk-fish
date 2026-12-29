@@ -11,6 +11,7 @@ import path from 'node:path'
 import vm from 'node:vm'
 import * as three from '../spike3d/vendor/three.module.js'
 import { company } from '../desktop3d/attention.mjs'
+import { depthFirst } from '../desktop3d/depth-first.mjs'
 import { fromEyes } from '../desktop3d/embed.mjs'
 import { inbetween } from '../desktop3d/inbetween.mjs'
 import { lightDesk } from '../desktop3d/lighting.mjs'
@@ -51,7 +52,7 @@ function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({
         track(tablet.geometry, '几何体')
         track(tablet.material, '材质')
         track(map, '贴图')
-        scene.add(tablet, tablet.clone())
+        scene.add(tablet, tablet.clone(), Object.assign(new three.Bone(), { name: 'Head' }))
       }
       return { scene }
     }
@@ -89,7 +90,7 @@ function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({
       const at = tick / .06 + shift(tick)
       return time.setTimeout(() => { woken.push(tick); fn(at) }, at + late - time.now())
     },
-    T: { ...three, WebGLRenderer }, GLTFLoader, inbetween, lightDesk, weld, deskView, fit,
+    T: { ...three, WebGLRenderer }, GLTFLoader, depthFirst, inbetween, lightDesk, weld, deskView, fit,
     player: initial => { let n = 0; return player(initial, { random: () => n++ === 1 ? (seed + .5) / 1000 : .5 }) },
     company: mind, paintPortrait: () => () => {}, liven: () => () => {},
     seated({ scene }) {

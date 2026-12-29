@@ -1,15 +1,17 @@
 /**
- * 几个小动作里，胳膊和手有没有从头发、裙子、自己的袖子里穿过去，脸边那绺鬓发让开和落回时干不干净。
+ * 几个小动作里，胳膊和手有没有从头发、裙子、自己的袖子里穿过去，脸边那绺鬓发让开和落回时干不干净，头发荡开以后脸上有没有破洞。
  * 用实际蒙皮后的网格，从桌面镜头看过去量。只加载本地站姿，不开窗口，不连接桥。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from '../spike3d/vendor/three.module.js'
+import { FRINGE, TEMPLE } from '../desktop3d/haircut.mjs'
 import { idleMotion, seconds } from '../desktop3d/idle.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { SETTLED, turnAt } from '../desktop3d/sway.mjs'
 import { deskView } from '../desktop3d/view.mjs'
 import { owners } from './arms.mjs'
+import { holes } from './holes.mjs'
 import { open, seated } from './models.mjs'
 
 const model = await open(), pose = seated(model), view = deskView().matrixWorldInverse
@@ -17,6 +19,8 @@ const meshes = names => { const found = []; model.scene.traverse(o => { if (o.is
 const hair = meshes(/^(00|01|03|04|07|11|14|22|27)__/), [face] = meshes(/^09__/), [arm] = meshes(/^30__/), [sleeve] = meshes(/^21__/), [lock] = meshes(/^07__/)
 const [armL] = meshes(/^31__/), sleeveL = meshes(/^19__/), clothes = meshes(/^(02|05|06|08|23|24|25|26|33|34)__/)
 const { abs, max, min } = Math
+// 垫在脸边最里面的那几片，头发让开以后看着就是皮肤，不算头发。
+const names = Object.keys(TEMPLE), pads = new Set([0, names.length].flatMap(from => names.flatMap((name, i) => name.endsWith('底') ? [Object.keys(FRINGE).length + from + i + 1] : [])))
 
 // 几个点此刻在镜头里的左右、上下、远近，三个数一组。不给 list 就是整块网格。
 const v = new Vector3()
@@ -31,8 +35,9 @@ function front(points, meshes) {
   const near = new Float32Array(points.length / 3).fill(-Infinity), xs = points.filter((_, i) => i % 3 === 0), ys = points.filter((_, i) => i % 3 === 1)
   const [left, right, low, high] = [min(...xs), max(...xs), min(...ys), max(...ys)]
   for (const mesh of meshes) {
-    const at = project(mesh), index = mesh.geometry.index.array
+    const at = project(mesh), index = mesh.geometry.index.array, { lockAt } = mesh.geometry.attributes
     for (let f = 0; f < index.length; f += 3) {
+      if (pads.has(lockAt?.getX(index[f]))) continue
       const [a, b, c] = [3 * index[f], 3 * index[f + 1], 3 * index[f + 2]], ax = at[a], ay = at[a + 1], bx = at[b] - ax, by = at[b + 1] - ay, cx = at[c] - ax, cy = at[c + 1] - ay
       const x0 = ax + min(0, bx, cx), x1 = ax + max(0, bx, cx), y0 = ay + min(0, by, cy), y1 = ay + max(0, by, cy), area = bx * cy - cx * by
       if (x1 < left || x0 > right || y1 < low || y0 > high || !area) continue
@@ -97,7 +102,8 @@ test('理头发时手先贴到鬓角，再顺着头发往下捋到肩边', () =>
     if (t < 1.3) for (const mesh of hair) { const at = project(mesh); for (let i = 0; i < at.length; i += 3) for (let k = 0; k < 9; k += 3) touch = min(touch, Math.hypot(at[i] - points[k], at[i + 1] - points[k + 1], at[i + 2] - points[k + 2])) }
     heights.push(points[4])
   })
-  assert.ok(touch < .13, '手没有碰到鬓角 ' + touch)
+  // 量的是最末一节指骨到头发上最近的一个顶点，指头的皮肤还要往外近一截。
+  assert.ok(touch < .15, '手没有碰到鬓角 ' + touch)
   assert.ok(heights[0] - heights.at(-1) > .5 && heights.every((y, i) => !i || y < heights[i - 1] + .03), '没有顺着往下 ' + heights.map(y => y.toFixed(2)))
 })
 
@@ -136,11 +142,18 @@ test('鬓发让到耳后时，脸颊上不剩一截头发，也不露出缝', ()
   }
   assert.ok(covered(0) > .1, '垂着时鬓发本来就贴在脸颊上')
   for (const k of [.3, .6, 1]) assert.ok(covered(k) < .02, `让开 ${k} 时脸颊上还盖着 ${covered(k)}`)
-  // 只属于一个面的棱是脸的边。眼眶以下这一带，边不会凹进脸颊里。
+  // 只属于一个面的棱是脸的边。眼眶以下这一带，左右两边都不会凹进脸颊里。
   const edges = new Set(), n = position.count
   for (let f = 0; f < index.count; f += 3) for (let k = 0; k < 3; k++) { const a = index.getX(f + k), b = index.getX(f + (k + 1) % 3); if (!edges.delete(b * n + a)) edges.add(a * n + b) }
-  const slit = [...edges].map(edge => edge % n).filter(i => position.getX(i) < -.5 && position.getX(i) > -.69 && position.getY(i) > .53 && position.getY(i) < .612 && position.getZ(i) > .9)
+  const slit = [...edges].map(edge => edge % n).filter(i => abs(position.getX(i)) > .5 && abs(position.getX(i)) < .69 && position.getY(i) > .53 && position.getY(i) < .612 && position.getZ(i) > .9)
   assert.deepEqual(slit, [], '脸颊边上有一道缝')
+})
+
+test('眼角后面、左边眉梢底下和眉心的六个针眼都合上了，刘海荡开时不会露出一粒黑点', async () => {
+  // 眉毛抹平以后，额头上会挤出几道看不见的细缝，不算。
+  const pins = ({ geometry }) => holes(geometry).filter(({ size, y }) => size < .2 && y < 1.2), { scene } = await open()
+  assert.equal(pins(scene.getObjectByName(face.name)).length, 6, '模型上本来有六个')
+  assert.deepEqual(pins(face), [])
 })
 
 test('动作做到一半被点到，鬓发和手一起慢慢放下来，不会一下子跳回去', () => {

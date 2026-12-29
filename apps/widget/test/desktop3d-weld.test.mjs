@@ -50,6 +50,8 @@ test('接起来以后，每一片跟着骨头走到的地方和材质都不变',
   part('04__衣领', lace, 6, 1)
   part('腰带_·_扣子', lace, 8, 0)
   part('05__藏起来的', navy, 10, 1, { visible: false })
+  // 右袖上第 1 个点是照第 0、第 2 个补的。
+  root.getObjectByName('02__右袖').geometry.userData.filled = new Map([[1, [[0, .25], [2, .75]]]])
   hand.rotation.z = .7
   hips.position.x = .3
   root.updateMatrixWorld(true)
@@ -60,6 +62,10 @@ test('接起来以后，每一片跟着骨头走到的地方和材质都不变',
   assert.deepEqual(skins(root).map(mesh => mesh.name).sort(),
     ['01__左袖、02__右袖', '03__裙子', '04__衣领', '05__藏起来的', '腰带_·_扣子'])
   assert.ok(skins(root).every(mesh => !mesh.frustumCulled), '跟着骨头动的部件不按静止时的范围裁掉')
+  // 补过的点还认得出，补它的还是原来那两个。
+  const [sleeves] = skins(root).filter(mesh => mesh.name.startsWith('01__')), [[i, from]] = sleeves.geometry.userData.filled
+  const x = i => sleeves.geometry.attributes.position.getX(i)
+  assert.deepEqual([x(i), from.map(([j, w]) => [x(j), w])], [3, [[2, .25], [2, .75]]])
 })
 
 test('真模型接好以后一个顶点不少，没有两块还能再接', async () => {

@@ -4,6 +4,7 @@ import * as T from 'three'
 import { createRig, rotate } from '@desk/room3d/actor/rig.mjs'
 import { createHair } from '@desk/room3d/actor/hair.mjs'
 import { flatHand } from '@desk/desktop3d/desk-hands.mjs'
+import { fluff } from '@desk/desktop3d/fluff.mjs'
 import { phase } from '@desk/room3d/actor/steps.mjs'
 import {greet,handover,restHands,supportArms,swingArms} from './life/arms.mjs'
 import {onLap,onPad} from './life/palms.mjs'
@@ -31,6 +32,7 @@ import { attentive,foldFin } from './life/attend.mjs'
 import { fitFace } from '../portrait/face.mjs'
 import { followLamp } from '../portrait/lamp.mjs'
 import { swingTemples } from '../portrait/temples.mjs'
+import { swingBangs } from '../portrait/bangs.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
 import { closeArmholes } from '../portrait/armholes.mjs'
@@ -65,7 +67,7 @@ function expression(pose,time,gesture,lookAt,cameraPosition,floorY) {
   const rest = 1-active, run = pose.run??0, stroll = active*(1-run), cycle = pose.cycle??0
   const down = .12+.04*stroll+.12*active*run+.37*sleepy+.18*peek-(.18*happy+.14*hurry)*active
   const a = {
-    breath, sweep:0, down, notice:.8*peek, close:.46*sleepy,
+    breath, sweep:0, steady:0, down, notice:.8*peek, close:.46*sleepy,
     smile:.25+.061*breath+.56*happy, intent:0, delight:0, round:0, parted:0, laugh:0, yawn:0,
     tilt:.01*breath+(.012-.022*Math.cos(2*cycle-.5))*stroll+.04*active*run+.13*hurry*active+.11*sleepy+.15*peek-.051*happy*active,
     // 捧着屏幕走时肩膀放稳，不带着平板左右甩。
@@ -245,6 +247,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const hair=createHair(rig,()=>({p:vec(0,.475,0),yaw:0,active:0,sway:0,beat:0}))
   fitFace(rig)
   swingTemples(rig)
+  const bangs=swingBangs(rig)
   const mane=attachHair(rig,parts?.hair,layout)
   addScalp(rig)
   const light=shadeActor(rig),faceLamp=followLamp(rig,scene)
@@ -255,6 +258,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   // 上一格垫子的样子。手照着它搁，见 life/palms.mjs。
   let pad=null
   const cloth=yielding(rig),attend=attentive(),mien=expressive()
+  fluff(rig.root)
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
   scene.add(rig.root)
   let previous,freeSince=0,lastStill=0
@@ -356,6 +360,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     walk.pillow=pillow(time,activity)
     cloth(pose)
     mane?.follow(time,activity)
+    bangs(time,a.steady)
     cushion(activity,pose,walk)
     // 手指按本帧床面与身体坐标测量，早一帧的逆矩阵会把上一帧的速度再叠给指尖。
     if(activity?.finishHands){

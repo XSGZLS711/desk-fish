@@ -3,59 +3,35 @@ import {
   BackSide, DepthTexture, DirectionalLight, DoubleSide, HemisphereLight,
   MeshBasicMaterial, PCFShadowMap, Vector3, WebGLRenderTarget,
 } from '../spike3d/vendor/three.module.js'
+import { comb } from './comb.mjs'
+import { fluff } from './fluff.mjs'
 import { fin, palette, shoe, toSkin, tress } from './paint.mjs'
+import { thread } from './strands.mjs'
 
-// 头发上的笔触和反光。桌面上的灯不动，照立绘画上去。画室里的由屋里的灯照出来，见 prototypes/lighthouse/portrait/gloss.mjs。
-// 桌面上总是从正面看她，朝着镜头就是朝她前面。
+// 头发。勾的线和反光顺着发丝走，见 strands.mjs。画室里的由屋里的灯照，见 prototypes/lighthouse/portrait/gloss.mjs。
+// 桌面上的灯和镜头都不动，她一转头，亮的那一圈就在头发上挪。
 const hair = /* glsl */ `
+  vec3 hair = combedHere();
   shadow = max(shadow, insideOf(cloth, normal.z));
-  float x = cloth.x, y = cloth.y;
-  // 前发和后发共用材质，在额前保留柔和的夜蓝色与短笔触，脸颊下方再过渡到侧发。
-  float fringe = smoothstep(.48,.87,cloth.z) * smoothstep(.75,.89,y) * (1. - smoothstep(2.4,2.53,y));
-  float crown = smoothstep(.33,1.05,y);
   vec3 color = tressDye(cloth, diffuseColor.rgb);
-  float light = .53*tone + .30*smoothstep(-.17,.16,key) + .17*smoothstep(.56,.79,key);
-  vec3 ink = color * mix(vec3(.32,.34,.53), vec3(1.80,1.75,1.70), light);
-  ink += vec3(.002,.003,.010);
+  vec3 lamp = directionalLights[0].direction, middle = normalize(lamp + geometryViewDir), arc = normalize(-vViewPosition - headCenter), way = normalize(strandWay.xyz);
+  // 明暗八成看整个头怎么鼓，两成看这一绺自己的，大片才是平的，像上了一层颜色。每一绺都亮暗分明，就像一根根塑料管。
+  vec3 whole = normalize(mix(normal, normalize(arc*vec3(1.,.8,1.)), .6*smoothstep(-1.2,.8,cloth.y)));
+  float light = mix(.53*tone + .30*smoothstep(-.30,.45,key) + .17*smoothstep(.45,.95,key), smoothstep(-.65,1.15,dot(whole,lamp)), .82);
+  vec3 ink = strandInk(color * mix(vec3(.42,.43,.62), vec3(1.96,1.84,1.84), light) + vec3(.002,.003,.010), hair);
   // 越往发带底下越深。
-  ink *= 1. - vec3(.30,.30,.21) * smoothstep(1.86,2.70,y) * (1. - smoothstep(2.77,3.,y));
-  // 上层发束向发根收拢，发尾用更长的弧线。笔触贴在发束上，随头转动。
-  float u = x*(1. + .41*(y - 1.71)) + .024*y - .083*sin(2.6*y + .7*x);
-  float swept = x*(1. + .54*(y - 1.71)) + .071*y - .073*sin(2.86*y + .73*x) - .047;
-  float flow = mix(x + clamp(x*2.,-1.,1.)*.28*sin(y*2.94 - .045) + .18*cloth.z, swept, crown);
-  flow = mix(flow, mix(x + .19*sin(y*3.06 + .53*x) + .13*cloth.z, u, crown), fringe);
-  float split = .51*sin(19.*flow+.42*y) + .28*sin(34.*flow+1.18*y) + .21*sin(63.*flow+1.41*y);
-  ink *= 1. + split * mix(mix(.127,.115,crown),mix(.107,.098,crown),fringe);
-  float narrow = sin(34.*flow + 2.33*y + .78*sin(13.*flow));
-  ink *= 1. - .073 * smoothstep(.79,1.,narrow) * smoothstep(-.64,.78,sin(7.*flow-4.*y));
-  ink *= mix(.80,1.,smoothstep(.06,.58,abs(normal.z)));
+  ink *= 1. - vec3(.40,.40,.28) * smoothstep(1.86,2.70,cloth.y) * (1. - smoothstep(2.77,3.,cloth.y));
+  ink *= mix(.86,1.,smoothstep(.04,.60,abs(normal.z)));
   ink *= 1. - shadow * vec3(.42,.40,.24);
-  // 脸庞的发梢被肤色映暖，耳下和肩边带少量天光。
-  float temple = smoothstep(.43,1.25,cloth.z) * (1. - smoothstep(.77,1.02,abs(x)));
-  float rim = (1. - smoothstep(.84,1.53,y)) * smoothstep(.39,.78,y) * temple * (1. - fringe);
-  ink = mix(ink, vec3(.184,.113,.243), rim * (.63+.18*split));
-  float sky = smoothstep(.95,1.53,abs(x)) * (1. - smoothstep(.65,1.37,y)) * smoothstep(-.82,.21,y);
-  ink += sky * vec3(.017,.023,.047) * (.8 + .6*split);
-  // 肩旁的细束在转弯处接到浅蓝。
-  float bend = smoothstep(1.27,1.91,abs(x)) * (1. - smoothstep(.0,.56,abs(y+.28)));
-  ink += vec3(.025,.035,.092) * bend * (.74 + .35*split);
-  float lift = smoothstep(1.41,1.8,abs(x)) * smoothstep(-.84,-.43,y) * (1. - smoothstep(-.34,.04,y));
-  ink += vec3(.041,.035,.091) * lift * smoothstep(-.06,.76,2.*normal.x*sign(x) + normal.y);
-  float curl = smoothstep(2.76,3.29,y) * (1. - smoothstep(-.44,.18,x));
-  ink += vec3(.017,.017,.038) * curl * smoothstep(.31,.85,key);
-  // 刘海上那道淡紫色的反光。疏密不同的短簇，沿刘海的弧度留出断口。
-  float v = y - (1.71 + .199*x*x + .032*sin(4.*x) + .08*(cloth.z - 1.16));
-  vec4 sections = (vec4(u) - vec4(-.76,-.14,.42,1.03)) / vec4(.19,.34,.176,.235);
-  float tuft = dot(vec4(.78,.87,.55,.79), 1. - smoothstep(vec4(.32),vec4(1.),abs(sections)));
-  tuft *= .85 + .15*sin(32.*u + 1.12*cos(12.*u));
-  float tip = .5 + .5*cos(79.*u + .9*sin(32.*u));
-  float brush = .013 + tuft * (.059 + .055*tip);
-  float edge = abs(v + .015*sin(27.*u) + .009*sin(64.*u) - .012*tip) - brush*1.35;
-  float aa = max(.009,.5*fwidth(edge));
-  float stroke = (1. - smoothstep(-aa,aa,edge)) * smoothstep(.0,.93,tuft);
-  float bleed = (1. - smoothstep(.04,.195,abs(v))) * (.22 + .72*tuft);
-  float front = smoothstep(.49,.99,cloth.z) * (1. - smoothstep(1.11,1.31,abs(x)));
-  outgoingLight = ink + vec3(.30,.245,.41) * front * (stroke * (.60+.40*tip) + .18*bleed) * (.62 + .38*tone);
+  // 头顶和刘海照整个头的弧找反光，一片片的才连得起来，只亮在正对着灯的那一处。垂下来的照自己的弯。
+  float dome = smoothstep(.75,1.25,cloth.y) * strandClose(cloth, dot(way,arc)), tilt = strandTilt(hair);
+  vec3 facing = normalize(mix(normal, arc, dome));
+  way = normalize(way - dome*dot(way,arc)*arc);
+  float lit = mix(1., smoothstep(.35,.95,dot(arc,middle)), dome) * smoothstep(-.05,.60,dot(normalize(mix(normal,arc,.5*dome)),lamp)) * smoothstep(0.,.45,normal.z);
+  float over = 1.35*strandGleam(normalize(way + (.17*tilt - .02)*facing), middle) * (1. - .8*shadow) * mix(.35,1.,dome);
+  float below = .35*strandShine(normalize(way + .05*tilt*facing), middle, 8.) * (1. - .7*shadow);
+  // 再亮也是头发自己的蓝紫，发白就像塑料。
+  outgoingLight = ink + lit * (over*(.26*color + vec3(.034,.032,.062)) + below*(.20*color + vec3(.003,.003,.008)));
 `
 const fins = /* glsl */ `
   // 小光点来自立绘，也是画上去的。
@@ -153,7 +129,7 @@ const metal = /* glsl */ `
 const shoes = 'outgoingLight = paintShoe(cloth, tone, shadow);'
 const pigments = { hair, fabric, plush, navy, skin, fins, shoes, metal, base, desktop }
 // 跟灯塔画室里同一份的颜料，见 paint.mjs。
-const brushes = { hair: tress, fins: fin, shoes: shoe, fabric: palette, navy: palette, skin: palette }
+const brushes = { hair: tress + 'uniform vec3 headCenter;\n', fins: fin, shoes: shoe, fabric: palette, navy: palette, skin: palette }
 // 这几样算明暗时已经算进了相接处的遮挡，亮处也自己收过。
 const settled = new Set(['fabric', 'navy', 'skin'])
 function category(material) {
@@ -214,6 +190,7 @@ function shadeMaterial(material, pad, key, depth) {
       'cloth = position;\n#include <begin_vertex>')
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\nlocalUV = .5 * gl_Position.xy / gl_Position.w + .5;')
+    if (key === 'hair') thread(shader, material)
     shader.fragmentShader = contact + (brushes[key] ?? '') + 'varying vec3 cloth;\nuniform vec3 tabletCenter;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
       vec3 padOffset = -vViewPosition - tabletCenter;
       float key = dot(normal, directionalLights[0].direction);
@@ -238,7 +215,7 @@ function shadeMaterial(material, pad, key, depth) {
   }
 }
 
-// 用原骨架的背面勾出极细的彩色边沿。共享网格数据，不再导入第二份模型。
+// 用原骨架的背面勾出极细的彩色边沿。共享网格数据，不再导入第二份模型。头发的线细一点，到梢上收成尖的，粗了就像剪纸。
 function trace(root) {
   const outlines = new Map()
   const parts = []
@@ -246,17 +223,18 @@ function trace(root) {
     if (!mesh.isSkinnedMesh || !/^\d\d__/.test(mesh.name) || mesh.material.isMeshBasicMaterial) return
     // 手指挨在一起时颜色一样，全靠线分开，手臂和手的线比脸上的深一点。
     const arm = /^3[01]__/.test(mesh.name), kind = arm ? 'arm' : category(mesh.material)
-    const skin = kind === 'skin', light = kind === 'fabric'
-    const width = skin || arm ? .008 : light ? .009 : .0132
-    const color = arm ? 0xa4645a : skin ? 0xbd7c70 : light ? 0xa99bb5 : kind === 'hair' ? 0x1e2143 : 0x29264e
+    const skin = kind === 'skin', light = kind === 'fabric', hair = kind === 'hair'
+    const width = skin || arm ? .008 : hair ? .0082 : light ? .009 : .0132
+    const color = arm ? 0xa4645a : skin ? 0xbd7c70 : light ? 0xa99bb5 : hair ? 0x1d1c48 : 0x29264e
     if (!outlines.has(kind)) {
       const line = new MeshBasicMaterial({ color, side: BackSide })
       line.customProgramCacheKey = () => 'line-' + kind
       line.onBeforeCompile = shader => {
         shader.uniforms.stroke = { value: width }
-        shader.vertexShader = 'uniform float stroke;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+        shader.vertexShader = 'uniform float stroke;\n' + (hair ? 'attribute vec4 lockAt;\n' : '') + shader.vertexShader.replace('#include <project_vertex>', `
           #include <project_vertex>
-          gl_Position.xy -= normalize(transformedNormal).xy * stroke * vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+          float thick = stroke${hair ? ' * (1. - .85*smoothstep(.62,.95,lockAt.y))' : ''};
+          gl_Position.xy -= normalize(transformedNormal).xy * thick * vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
           gl_Position.z += .00079;
         `)
       }
@@ -340,16 +318,22 @@ export function lightDesk(renderer, scene, model) {
     .map(name => model.getObjectByName(name))
   const shadowPoints = anchors.map(() => new Vector3())
   contactPass.uniforms.contactPoints = { value: shadowPoints }
+  // 头的正中，头骨里的位置。
+  const head = model.getObjectByName('Head'), headCenter = new Vector3()
+  contactPass.uniforms.headCenter = { value: headCenter }
   const seen = new Set()
   model.traverse(mesh => {
     if (!mesh.isMesh || mesh.material.isMeshBasicMaterial) return
     // 鞋扣和腰带上的小饰物投不出看得见的影子。
     mesh.castShadow = !/^(皮鞋|腰带)_/.test(mesh.name)
     mesh.receiveShadow = true
+    const kind = category(mesh.material)
+    if (kind === 'hair') comb(mesh.geometry)
     if (seen.has(mesh.material)) return
     seen.add(mesh.material)
-    shadeMaterial(mesh.material, pad, category(mesh.material), contactPass.uniforms)
+    shadeMaterial(mesh.material, pad, kind, contactPass.uniforms)
   })
+  fluff(model)
   trace(model)
   // 同一种材质，有没有形变要用两个着色程序。形变一样的挨着画，每帧少换近一半。投影照部件在骨架下的先后画，也这样排。
   const kind = ({ isMesh, isSkinnedMesh, geometry }) => {
@@ -364,6 +348,7 @@ export function lightDesk(renderer, scene, model) {
   function illuminate(camera) {
     contactPass.draw(camera)
     camera.updateMatrixWorld()
+    headCenter.set(0, 1.07, -.235).applyMatrix4(head.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
     if (desk?.visible) {
       anchors.forEach((bone, i) => {
         const p = shadowPoints[i].set(0, i === 5 ? .018 : .055, 0)

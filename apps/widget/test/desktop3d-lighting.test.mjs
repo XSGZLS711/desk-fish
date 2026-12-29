@@ -5,8 +5,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial,
-  OrthographicCamera, Scene, SkinnedMesh,
+  Bone, BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial,
+  OrthographicCamera, Scene, SkinnedMesh, Vector3,
 } from '../spike3d/vendor/three.module.js'
 import { lightDesk } from '../desktop3d/lighting.mjs'
 
@@ -21,7 +21,9 @@ function setup(parts = []) {
   pad.name = 'Tablet'
   const eye = new Mesh(undefined, new MeshBasicMaterial())
   eye.name = '睫毛'
-  model.add(hand, pad, eye, ...parts)
+  const head = new Bone()
+  head.name = 'Head'
+  model.add(head, hand, pad, eye, ...parts)
   const frames = []
   const renderer = {
     shadowMap: { autoUpdate: true },
@@ -36,7 +38,7 @@ function setup(parts = []) {
     },
   }
   const draw = lightDesk(renderer, scene, model)
-  return { renderer, scene, camera, hand, eye, frames, draw: () => draw(camera) }
+  return { renderer, scene, camera, head, hand, eye, frames, draw: () => draw(camera) }
 }
 
 test('压低头发、耳朵、衣料和四肢的镜面反光，保留平板、鞋扣与眼睛', () => {
@@ -71,6 +73,21 @@ test('指影跟随当前手势，平板参与遮挡，睫毛和描边不重复�
   assert.equal(frames[1].depth, frames[0].depth)
   assert.ok(camera.layers.test(eye.layers) && camera.layers.test(hand.layers))
   assert.equal(eye.receiveShadow, false)
+})
+
+test('头转到哪，头发上的反光就照哪里的弧找，镜头挪开也一样', () => {
+  const hair = new SkinnedMesh(undefined, new MeshPhysicalMaterial({ name: '夜蓝渐变 · 发丝' }))
+  hair.skeleton = { update() {} }
+  const { scene, head, camera, draw } = setup([hair]), shader = { uniforms: {}, vertexShader: '', fragmentShader: '' }
+  hair.material.onBeforeCompile(shader)
+  // 头的正中从镜头里看在哪，换算回屋里。
+  const center = () => { scene.updateMatrixWorld(); draw(); return shader.uniforms.headCenter.value.clone().applyMatrix4(camera.matrixWorld) }
+  const was = center()
+  assert.ok(was.length() > .8 && was.length() < 1.4, '头骨在脖子上，正中在它上面一点')
+  head.position.set(.3, 2, 0)
+  head.rotation.set(.2, 1, 0)
+  camera.position.set(1, 2, 5)
+  assert.ok(center().distanceTo(was.applyEuler(head.rotation).add(new Vector3(.3, 2, 0))) < 1e-6)
 })
 
 test('绘制深度中断也能恢复原来的相机、材质、目标与投影设置', () => {

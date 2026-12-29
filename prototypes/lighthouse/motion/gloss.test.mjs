@@ -6,6 +6,8 @@ const T=await import('three')
 const {shadeActor}=await import('./finish.mjs')
 const {paint}=await import('../living-light.mjs')
 const {carve}=await import('../portrait/relief.mjs')
+const {plait}=await import('../portrait/hair/plait.mjs')
+const {comb}=await import('@desk/desktop3d/comb.mjs')
 const paints=await import('@desk/desktop3d/paint.mjs')
 const {lightDesk}=await import('@desk/desktop3d/lighting.mjs')
 const {physical}=T.ShaderLib
@@ -16,7 +18,7 @@ const compile=material=>{
 }
 const times=(text,part)=>text.split(part).length-1
 
-test('头发的反光由每盏灯照出来，头转到哪发旋就跟到哪',()=>{
+test('头发的反光由每盏灯照出来，头转到哪都跟着，发丝只量在头发上',()=>{
   const root=new T.Group(),bones={Head:new T.Bone(),Hair:new T.Bone()},wear=name=>{
     const mesh=new T.SkinnedMesh(new T.BoxGeometry(),new T.MeshPhysicalMaterial({name}))
     mesh.name=name;root.add(mesh)
@@ -25,16 +27,17 @@ test('头发的反光由每盏灯照出来，头转到哪发旋就跟到哪',()=
   root.scale.setScalar(.2)
   root.add(bones.Head,bones.Hair)
   bones.Head.position.set(0,.39,.555)
-  const hair=wear('夜蓝 · 长发'),shoe=wear('漆皮 · 蓝紫'),follow=shadeActor({root,bones}),lit=compile(hair.material),{whorl,headCenter}=lit.uniforms
+  const hair=wear('夜蓝 · 长发'),shoe=wear('漆皮 · 蓝紫'),follow=shadeActor({root,bones}),lit=compile(hair.material),{headCenter}=lit.uniforms
   // 引擎自己的灯光循环还在，只换掉每盏灯照到头发上那一步，换在引擎定下来以后才算数。
   assert.equal(times(lit.fragmentShader,'#include <lights_fragment_begin>'),1)
   assert.equal(times(lit.fragmentShader,'#define RE_Direct '),1)
   assert.ok(lit.fragmentShader.indexOf('#include <lights_physical_pars_fragment>')<lit.fragmentShader.indexOf('#define RE_Direct strandLight'))
   assert.equal(times(compile(shoe.material).fragmentShader,'strandLight'),0)
-  const at=()=>{root.updateMatrixWorld(true);follow();return whorl.value.clone().sub(headCenter.value)}
-  // 发旋在后脑勺偏上，离头的中心二十几厘米。
+  assert.ok(hair.geometry.attributes.strand&&!shoe.geometry.attributes.strand)
+  const at=()=>{root.updateMatrixWorld(true);follow();return headCenter.value.clone().sub(bones.Head.getWorldPosition(new T.Vector3()))}
+  // 头的正中在头骨上方二十来厘米。
   const was=at()
-  assert.ok(was.y>.2&&was.z<-.1&&was.length()<.3)
+  assert.ok(was.y>.15&&was.length()<.25)
   bones.Head.rotation.set(.3,1.2,-.4)
   assert.ok(at().distanceTo(was.applyQuaternion(bones.Head.quaternion))<1e-9)
 })
@@ -92,6 +95,33 @@ test('一绺一绺的鼓和缝从网格上量得出来，法线往两边多拧�
   const flat=new T.PlaneGeometry(1,1,20,20)
   carve(flat)
   assert.ok(flat.attributes.cleft.array.every(v=>Math.abs(v)<1e-6)&&flat.attributes.normal.array.every((v,i)=>Math.abs(v-(i%3===2))<1e-6))
+})
+
+test('脑后的细辫一股一股分得清：发丝顺着每一股走，朝外的正中鼓，两边是缝',()=>{
+  // 两股在后脑勺上绕着走的软绳，一圈多少个点、一共几圈都不一样，两块并在一起，和模型里的排法一样。
+  const ropes=[[0,40,14],[Math.PI,31,10]].map(([phase,rows,round])=>{
+    const middle=new T.CatmullRomCurve3(Array.from({length:12},(_,k)=>{
+      const a=1.5-k/11*1.4,turn=phase+k,r=1.32+.03*Math.sin(2*turn)
+      return new T.Vector3(r*Math.sin(a),1.8+.07*Math.sin(turn),.32-r*Math.cos(a))
+    }))
+    return {middle,rows,round,tube:new T.TubeGeometry(middle,rows,.06,round)}
+  }),[a,b]=ropes.map(({tube})=>tube),braid=new T.BufferGeometry(),first=[0,a.attributes.position.count]
+  for(const name of ['position','normal'])braid.setAttribute(name,new T.Float32BufferAttribute([...a.attributes[name].array,...b.attributes[name].array],3))
+  // 点一圈一圈地排，每一圈头一个三角面跨到下一圈。
+  braid.setIndex(ropes.flatMap(({rows,round},k)=>Array.from({length:rows*round},(_,q)=>{const i=first[k]+(q/round|0)*(round+1)+q%round;return [i,i+round+1,i+1,i+1,i+round+1,i+round+2]}).flat()))
+  plait(braid);carve(braid);comb(braid)
+  const {position,lockAt,strand,cleft}=braid.attributes,at=new T.Vector3(),way=new T.Vector3()
+  ropes.forEach(({middle,rows,round},k)=>{
+    for(let row=2;row<rows-1;row++)for(let q=0;q<=round;q++){
+      const i=first[k]+row*(round+1)+q,core=middle.getPointAt(row/rows),out=core.clone().sub(new T.Vector3(0,1.38,.32)).normalize()
+      assert.equal(lockAt.getX(i),k+1)
+      assert.ok(Math.abs(lockAt.getY(i)-row/rows)<.001)
+      assert.ok(way.fromBufferAttribute(strand,i).dot(middle.getTangentAt(row/rows))>.9,`第 ${k} 股第 ${row} 圈走歪了`)
+      const up=at.fromBufferAttribute(position,i).sub(core).normalize().dot(out)
+      if(up>.97)assert.ok(cleft.getX(i)<-.3,'朝外的正中 '+cleft.getX(i))
+      if(Math.abs(up)<.2)assert.ok(cleft.getX(i)>.4,'两边 '+cleft.getX(i))
+    }
+  })
 })
 
 test('一片头发的边上朝向突然换了，反光也是慢慢过渡，不断成一块方的',()=>{

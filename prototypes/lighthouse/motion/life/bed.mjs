@@ -14,7 +14,7 @@ import {V,mix,pulse,local,sitStart,landing} from './rest.mjs'
 import {restOnFold} from './fold.mjs'
 import {guideArm,easeBend,pointElbow,putHand} from './arms.mjs'
 import {SETTLE,lieDown,lying,passes,placeHand,rouse,sleeper,snore,turns} from './asleep.mjs'
-import {GATHER,cradle,planted,retrace} from './cradle.mjs'
+import {GATHER,cradle,planted,retrace,steadied} from './cradle.mjs'
 import {brace} from './brace.mjs'
 import {AFTER,quiltAt} from '../studio/quilt.mjs'
 const {PI,sin,cos}=Math
@@ -187,6 +187,7 @@ function expression(a,s){
  // 探身拉被子时先拨到耳后，不然梢头正垂在右胳膊弯里。右手要来拢头发了就落回去。
  const back=view?phase(t,6.35,6.60):kept*phase(gather,-.12,.14)
  a.sweep=Math.max(.64*fall,.5*phase(t,5.40,5.75)*(1-back))
+ a.steady=view?0:kept*steadied(gather)
  a.droop=fall
 }
 // 右手捏着被头近侧，左手在里面托着远侧，跟着被子走：先拉到腿上，腾出两手拢头发，躺稳了再回来拉到胸口才松开。然后右手搭到肚子上，左手在被子里放下。
@@ -269,7 +270,9 @@ function arms(rig,s){
      const on=again*(1-(early?up:sat)),top=on*(1-phase(lain,...RESTED.down)),inward=phase(lain,...RESTED.in)
      hold.add(V(RESTED.out,Math.max(0,RESTED.y-hold.y),-RESTED.back*(1-inward)).multiplyScalar(top))
      hold.z+=on*Math.max(inward,up)*Math.max(0,s.p.z+RESTED.z-hold.z)
-     elbow.to=RESTED.elbow;elbow.k=atop=top
+     // 放下以后肘尖交回被子底下那个朝向。睡着翻身时从这里起步、也回到这里，留着朝上的，胳膊肘会从被子里立起来。
+     atop=top
+     if(top){elbow.to=RESTED.elbow;elbow.k=top}
      wrist.lerp(hold.lerp(beside,lay),tuck)
      // 还没拉到被子就叫的，左手抬一抬再跟着身子退出去，不从摊开的裙边里拖过去。
      wrist.x+=.09*aside;wrist.y+=.04*aside*(1-phase(t,4.2,4.8))
