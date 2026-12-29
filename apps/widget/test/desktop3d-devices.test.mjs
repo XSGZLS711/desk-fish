@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { motion } from '../desktop3d/motion.mjs'
 import { player } from '../desktop3d/player.mjs'
+import { deskView } from '../desktop3d/view.mjs'
 import { outline, touch } from '../hands/touch.mjs'
 import { open, seated } from './models.mjs'
 
@@ -191,5 +192,33 @@ test('手机从掌侧交接，合盖前两手让开，电脑和手机只在收�
     }
     assert.equal(show.activity, activity)
     assert.equal(show.moving, false)
+  }
+})
+
+test('坐到桌前、抱着小电脑、捧着平板、窝在软垫里，鞋尖、桌脚、垫子和呆毛都整个在窗口里', () => {
+  // 镜头从高处往下看，伸在前头的东西落得低，最容易出底边。
+  const camera = deskView(), v = new Vector3(), pictures = part('漫画符号')
+  const drawn = mesh => {
+    for (let o = mesh; o; o = o.parent) if (!o.visible || o === pictures) return false
+    return true
+  }
+  for (const [activity, moments] of Object.entries({
+    translate: [1.3, 8], draw: [1.3, 10], research: [2, 5], browse: [6], message: [3], drowse: [3], sleep: [6], wake: [4, 8],
+  })) {
+    const show = player(activity, { random: () => .5 })
+    let clock = 0
+    for (const t of moments) {
+      step(show, Math.round(30 * (t - clock)))
+      clock = t
+      model.scene.updateMatrixWorld(true)
+      model.scene.traverse(mesh => {
+        if (!mesh.isMesh || !drawn(mesh)) return
+        const { count } = mesh.geometry.attributes.position
+        for (let i = 0; i < count; i += Math.ceil(count / 900)) {
+          const { x, y } = mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).project(camera)
+          assert.ok(Math.max(Math.abs(x), Math.abs(y)) < 1, `${activity} ${t} 秒 ${mesh.name || mesh.parent.name} 出画 ${x.toFixed(2)} ${y.toFixed(2)}`)
+        }
+      })
+    }
   }
 })

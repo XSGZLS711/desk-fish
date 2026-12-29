@@ -477,10 +477,10 @@ test('伸懒腰、掩嘴、叉腰、收拳蓄力、举手庆祝时，手掌顺�
   }
 })
 
-test('小动作的手、呆毛、发梢和泡泡都在画面里', () => {
+test('小动作的手、鞋、呆毛、发梢和泡泡都在画面里', () => {
   const outer = []
-  model.scene.traverse(m => { if (m.isSkinnedMesh && /^(04|11|14|15|27|30|31)__/.test(m.name)) outer.push(m.name) })
-  assert.ok(outer.length > 6)
+  model.scene.traverse(m => { if (m.isSkinnedMesh && /^(04|11|14|15|27|28|29|30|31)__/.test(m.name)) outer.push(m.name) })
+  assert.ok(outer.length > 8)
   for (const name of smallActions) {
     for (let t = .2; t < seconds(name); t += .45) {
       small(name, t)
