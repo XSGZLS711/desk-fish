@@ -10,8 +10,8 @@ const PAD=.1653,INNER=1.62,OUTER=2.655,pad=(x,z)=>atan2(-x,-z)/PAD
 /** 没人坐时飘窗的垫子比模型里原来鼓多高。中间高，四边低。 */
 export const PUFF=.037
 export function plumped(x,z){
-  const r=hypot(x,z),turn=pad(x,z),t=2*(turn-floor(turn))-1
-  return PUFF*smooth(r,INNER-.03,INNER+.20)*(1-smooth(r,OUTER-.22,OUTER))*(1-.42*t**4)
+  const r=sqrt(x*x+z*z),turn=pad(x,z),t=2*(turn-floor(turn))-1
+  return PUFF*smooth(r,INNER-.03,INNER+.20)*(1-smooth(r,OUTER-.22,OUTER))*(1-.42*t*t*t*t)
 }
 /** 画凳上鼓鼓的圆垫，没人坐时的样子：侧面最鼓的那一圈离凳心 r、离地 waist 高，中间最高到 top，底边收在 foot 上。
  * 圆垫小，中间压下去的棉花没处去，整圈侧面往外挤：平均矮了多少，挤出来 squeeze 成。 */
