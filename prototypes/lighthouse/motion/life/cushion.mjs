@@ -2,17 +2,17 @@
 // 长发在这里只让开软墩上的鲸背。躺在床上、靠在飘窗上时怎么摆，由 portrait/hair/lying.mjs 和 nook.mjs 管。
 import * as T from 'three'
 import {tailor} from '../../portrait/skirt.mjs'
-import {brimGLSL,brimmed,dent,dentGLSL,pads} from '../support.mjs'
+import {brimGLSL,brimful,brimmed,dent,dentGLSL,denting,pads} from '../support.mjs'
 import {pillowFree,plot,topAt,topGLSL} from '../studio/pillow.mjs'
 import {lining} from '@desk/desktop3d/haircut.mjs'
 import {bearings} from '../bearing.mjs'
 import {liftGLSL,plots,round,springs} from '../springy.mjs'
 import {gown,gownGLSL} from './gown.mjs'
 import {ribbons} from './ribbons.mjs'
-const {sin,cos,hypot,max,min,exp}=Math
+const {sin,cos,hypot,sqrt,max,min,exp}=Math
 const smooth=T.MathUtils.smoothstep
 // 头边上枕面最高的一处在屋里哪儿、多高，从那里往床边，枕面越来越低。右鬓角最多铺到 EDGE，再往外就是枕头边了。单位米。
-const BRINK={x:1.64,y:.53},EDGE=1.5
+const BRINK={x:1.64,y:.52},EDGE=1.52
 // 裙摆垂下去要让开的边沿：飘窗木头前沿离塔心多远，床前板的 x，毯子搭到边沿外面多远，单位米。
 const NOOK=1.596,BED=1.42,LAPS={window:.04,bed:.085}
 const support=`
@@ -184,10 +184,12 @@ if(supportKind==2.&&(hemPart==8.||hemPart==5.)){
 const V=()=>new T.Vector3()
 // 飘窗的条纹毯、床沿的针织毯盖在垫子上，靠边沿的地方厚，搭到边沿外面。裙摆摊过去要铺在毯子上面。
 const overNook=(x,z)=>smooth(x/z,.51,.57)*(1-smooth(x/z,.80,.86)),overBed=z=>smooth(z,.32,.36)*(1-smooth(z,.65,.69))
+// 一帧要量几千回，hypot 慢得多。
+const away=(x,z)=>sqrt(x*x+z*z)
 // 边沿那一圈的面本来就低，垫子塌下去也只跟着矮几成，飘窗的还往外鼓一点。
 const edged={
  window(x,z,face){
-   const r=hypot(x,z),bent=max(0,1.66-.06*overNook(x,z)-r-.2*max(0,.2-face))
+   const r=away(x,z),bent=max(0,1.66-.06*overNook(x,z)-r-.2*max(0,.2-face))
    return face+(.012+.028*(1-smooth(r,1.62,1.78)))*smooth(.36*max(0,-1.60-z)-.87+.08*exp(-(((z+1.39)/.06)**2))-x,-.04,0)-140*bent*bent*(face-.133)
  },
  bed(x,z,face){
@@ -195,9 +197,11 @@ const edged={
    return face+over+(1-smooth(.325+over,pads.bed.low,pads.bed.high))*max(0,.325-face)
  },
 }
-const brink={window:(x,z)=>hypot(x,z)-NOOK+LAPS.window*overNook(x,z),bed:(x,z)=>x-BED+LAPS.bed*overBed(z)}
+const brink={window:(x,z)=>away(x,z)-NOOK+LAPS.window*overNook(x,z),bed:(x,z)=>x-BED+LAPS.bed*overBed(z)}
+// 没压着的时候这两张垫子的面多高，和压下去以后多高。
+const sheet=(x,z,swell)=>{const a=z+.055,t=2.03-x;return .325+.006*sin(12*a+6*t)+.006*cos(8*a-2*t)+.004*sin(22*a+4*t)+swell.at(x,z)}
 function bedding(v,press,swell){
- const a=v.z+.055,t=2.03-v.x,y=.325+.006*sin(12*a+6*t)+.006*cos(8*a-2*t)+.004*sin(22*a+4*t)+swell.at(v.x,v.z)
+ const y=sheet(v.x,v.z,swell)
  return y-dent(press,v.x,y,v.z,pads.bed.far)
 }
 function nook(v,press,swell,load){
@@ -210,11 +214,22 @@ function overLeg(v,ax,ay,az,b,ra,rb){
  return ay+(b.y-ay)*s+ra+(rb-ra)*s*s-d*d/.11-3*max(0,d-.055)
 }
 // 每张垫子：top 是垫面多高，deep 是离边沿往里多远，away 是出了边沿朝哪边（i 是 0 给 x，是 1 给 z）。
+// 飘窗的多一个 crest，是不管身子压着没有，垫子上这里最高能有多高：手上七百多个点，先拿它把够不着垫子的挑掉，剩下的才细问 top。边沿以外不能信。
+// 三张垫子怎么鼓都到不了 CREST 这么高，比它还高的几截压不着。
+const CREST=.45
 export const stools={
- window:on=>({top:(x,z)=>edged.window(x,z,nook({x,z},on.press,on.swell,on.load??0)),deep:brink.window,away:(x,z,i)=>-(i?z:x)/hypot(x,z)}),
- bed:on=>({top:(x,z)=>edged.bed(x,z,bedding({x,z},on.press,on.swell)),deep:brink.bed,away:(x,z,i)=>i-1,ramp:.05,lip:.075}),
- desk:(on,{stool})=>({top(x,z){const y=round.waist+on.swell.at(x,z);return y-dent(on.press,x,y,z,pads.desk.far)},
-   deep:(x,z)=>round.r+.004-hypot(x-stool.x,z-stool.z),away:(x,z,i)=>(i?z-stool.z:x-stool.x)/hypot(x-stool.x,z-stool.z)}),
+ window({press,swell,load=0}){
+   const low=denting(press,pads.window.far,CREST)
+   return {top(x,z){const y=.2+swell.at(x,z);return edged.window(x,z,y-brimmed(low(x,y,z),load))},crest:(x,z)=>edged.window(x,z,.2+swell.at(x,z)+brimful(load)),deep:brink.window,away:(x,z,i)=>-(i?z:x)/away(x,z)}
+ },
+ bed({press,swell}){
+   const low=denting(press,pads.bed.far,CREST)
+   return {top(x,z){const y=sheet(x,z,swell);return edged.bed(x,z,y-low(x,y,z))},deep:brink.bed,away:(x,z,i)=>i-1,ramp:.05,lip:.075}
+ },
+ desk({press,swell},{stool}){
+   const low=denting(press,pads.desk.far,CREST),far=(x,z)=>away(x-stool.x,z-stool.z)
+   return {top(x,z){const y=round.waist+swell.at(x,z);return y-low(x,y,z)},deep:(x,z)=>round.r+.004-far(x,z),away:(x,z,i)=>(i?z-stool.z:x-stool.x)/far(x,z)}
+ },
 }
 export function settle(rig,layout){
  // 使用和手掌相同的鲸背锚点与水平长短轴。纵向半径与充绒内芯高度的比例来自原生模型。

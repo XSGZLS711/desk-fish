@@ -327,7 +327,8 @@ export function gown(rig){
   // 每一格这一小步被谁推开了，腿和垫子各记四个数：朝哪边推，那东西自己朝那边走了多少。
   const push=new Float64Array(8*size),calmer=new Float64Array(3*size)
   // 边：竖着的不许拉长，绕身的褶子能松开，斜着的管歪，隔一格的管弯。绕身隔一格的只管不往里折，拉开时不管。
-  const A=[],B=[],L=[],K=[]
+  // 同一类的挨着放，kinds 记每一类从第几条到第几条。
+  const A=[],B=[],L=[],kinds=[]
   const at=(i,j)=>j*COLUMNS+(i+COLUMNS)%COLUMNS
   // 每一格左右、上下挨着谁，和从它起朝八个方向各走八格经过谁：fold 里从 folds[k] 到 folds[k+1]，头一行不算。
   const cells=Array.from({length:size},(_,n)=>[n%COLUMNS,floor(n/COLUMNS)]),beside4=(p,q)=>Int32Array.from(cells,([i,j])=>at(i+p,min(ROWS-1,max(0,j+q))))
@@ -340,8 +341,9 @@ export function gown(rig){
     folds.push(fold.length)
   }
   const link=(a,b,kind)=>{
-    A.push(3*a);B.push(3*b);K.push(kind)
+    A.push(3*a);B.push(3*b)
     L.push(hypot(plain[4*a]-plain[4*b],plain[4*a+1]-plain[4*b+1],plain[4*a+2]-plain[4*b+2]))
+    ;(kinds[kind]??=[L.length-1,0])[1]=L.length
   }
   for(let j=1;j<ROWS;j++)for(let i=0;i<COLUMNS;i++)link(at(i,j-1),at(i,j),0)
   for(let j=PINNED;j<ROWS;j++)for(let i=0;i<COLUMNS;i++)link(at(i,j),at(i+1,j),1)
@@ -350,7 +352,7 @@ export function gown(rig){
   for(let j=PINNED;j<ROWS;j++)for(let i=0;i<COLUMNS;i++)link(at(i,j),at(i+2,j),4)
   // 小兜底边那几行不许急折，不然兜边会从围裙上翘起来。
   for(let j=POUCH.low+1;j<POUCH.low+4;j++)for(let i=-POUCH.half;i<=POUCH.half;i++)link(at(i,j-2),at(i,j),5)
-  const rest=Float64Array.from(L),edges=rest.length
+  const rest=Float64Array.from(L),heads=Int32Array.from(A),tails=Int32Array.from(B)
   // 裙边那几行，竖着、横着每三个一排的格子。竖着折得太死，花边会翻上来，见 tuning.stiff；横着松一点，两膝之间才垂得下去，见 tuning.round。
   const turns=[]
   for(let n=HANG*COLUMNS;n<size-COLUMNS;n++)turns.push(3*north[n],3*n,3*south[n])
@@ -386,8 +388,9 @@ export function gown(rig){
       for(let i=0;i<3;i++){now[from+i]=e[12+i];now[to+i]=e[12+i]+(f[12+i]-e[12+i])*g}
     })
   }
-  // 褶子留几成。贴着腿的压扁一些，摊在垫子上的压得更扁。
-  const pleats=n=>n<PINNED*COLUMNS?1:min(1-.88*under[n],touch[n]===2?tuning.level+tuning.frill*smooth(floor(n/COLUMNS),8,11):touch[n]?tuning.flat:1)
+  // 褶子留几成。贴着腿的压扁一些，摊在垫子上的压得更扁。fringe 是这一格算几成裙边。
+  const fringe=Float64Array.from({length:size},(_,n)=>smooth(floor(n/COLUMNS),8,11))
+  const pleats=n=>n<PINNED*COLUMNS?1:min(1-.88*under[n],touch[n]===2?tuning.level+tuning.frill*fringe[n]:touch[n]?tuning.flat:1)
   // 小兜里装着手机，那一片是硬的，不往腿缝里、肚子前面折进去。
   // 每一列都是直的，上头系在腰上，像门一样绕着腰往上翻，翻到搭在大腿上为止。左右腿抬得不一样高时跟着斜一点。
   const flap=[],hang=atan2(plain[4*at(0,POUCH.low)+2]-plain[2],plain[1]-plain[4*at(0,POUCH.low)+1])
@@ -445,99 +448,101 @@ export function gown(rig){
   // 每一截可能碰上哪几格，close 里从 ends[e] 到 ends[e+1]。
   let close=new Int32Array(1<<13)
   const ends=new Int32Array(spans.length+1)
-  // 一小步。k 是这一帧走到几成，dt 是这一小步几秒，free 是裙子自己垂几成，0 就是照着身子走。
-  function little(k,dt,free,seat,settled){
-    const t=tuning,damp=exp(-(t.drag+t.calm*smooth(still,CALM,CALM+.6))*dt),fall=t.gravity*dt
-    for(let i=0;i<4*count;i++)ball[i]=before[i]+(now[i]-before[i])*k
-    const pull=free>0?1-exp(-(t.pull+15*(1/free-1))*dt):1,spread=1-exp(-t.lay*free*dt)
-    for(let n=0;n<size;n++){
-      const a=3*n,gx=was[a]+(aim[a]-was[a])*k,gy=was[a+1]+(aim[a+1]-was[a+1])*k,gz=was[a+2]+(aim[a+2]-was[a+2])*k
-      old[a]=x[a];old[a+1]=x[a+1];old[a+2]=x[a+2]
-      if(n<PINNED*COLUMNS||free<=0){x[a]=gx;x[a+1]=gy;x[a+2]=gz;continue}
-      v[a+1]-=fall
-      x[a]+=v[a]*damp*dt;x[a+1]+=v[a+1]*damp*dt;x[a+2]+=v[a+2]*damp*dt
-      // 悬着的布轻轻往站姿上靠，落到垫子上的朝外摊开。
-      const g=pull*(1-lie[n]),h=spread*lie[n]
-      x[a]+=(gx-x[a])*g+(goal[a]-x[a])*h;x[a+1]+=(gy-x[a+1])*g;x[a+2]+=(gz-x[a+2])*g+(goal[a+2]-x[a+2])*h
+  const first=3*PINNED*COLUMNS
+  // 一类边解一遍。不到原长 short 倍的，拉到原长的 to 倍，soft 是让几分；超过 long 倍的，拉回 long 倍，不让；中间的不管。
+  function tie([from,end],short,long,to,soft){
+    for(let e=from;e<end;e++){
+      const a=heads[e],b=tails[e],l=rest[e],dx=x[a]-x[b],dy=x[a+1]-x[b+1],dz=x[a+2]-x[b+2],far=dx*dx+dy*dy+dz*dz,over=far>long*long*l*l
+      if(!over&&far>short*short*l*l||!far)continue
+      // 腰上那一行不动。它只会是 heads 那一头，tails 都在它下面。
+      const d=sqrt(far),share=a<first?1:2,g=((over?long:to)*l-d)/((over?share:share+soft)*d)
+      if(share>1){x[a]+=g*dx;x[a+1]+=g*dy;x[a+2]+=g*dz}
+      x[b]-=g*dx;x[b+1]-=g*dy;x[b+2]-=g*dz
     }
-    if(free<=0)return
-    const soft=[0,t.ring,t.shear,t.bend,t.curl].map(c=>c/dt/dt),squash=t.compress/dt/dt,first=3*PINNED*COLUMNS
-    for(let e=0;e<edges;e++){
-      const a=A[e],b=B[e],wa=a<first?0:1,wb=b<first?0:1,sum=wa+wb
-      if(!sum)continue
-      const dx=x[a]-x[b],dy=x[a+1]-x[b+1],dz=x[a+2]-x[b+2],d=sqrt(dx*dx+dy*dy+dz*dz)
-      if(!d)continue
-      const kind=K[e],l=rest[e]
-      let g
-      if(kind===0)g=d>l*t.stretch?-(d-l*t.stretch)/sum:-(d-l)/(sum+squash)*(d<l?1:0)
-      else if(kind===1){
-        g=-(d-l)/(sum+soft[1])
-        if(d>l*t.widen)g=-(d-l*t.widen)/sum
-      }else if(kind===4&&d>l)continue
-      else if(kind===5){if(d>l*t.crisp)continue;g=-(d-l*t.crisp)/sum}
-      else g=-(d-l)/(sum+soft[kind])
-      g/=d
-      x[a]+=g*wa*dx;x[a+1]+=g*wa*dy;x[a+2]+=g*wa*dz
-      x[b]-=g*wb*dx;x[b+1]-=g*wb*dy;x[b+2]-=g*wb*dz
+  }
+  // 一小步里先后要做的几样，各写成一个小函数。引擎是一个函数一个函数编译的，头一回碰到没见过的情形就整个作废重来：
+  // 写成一整个的话，每次打开画室头一回坐下，那半秒里每格要慢十倍。
+  // 布自己落下去。悬着的轻轻往站姿上靠，落到垫子上的朝外摊开。
+  function fall(k,dt,free){
+    const t=tuning,glide=exp(-(t.drag+t.calm*smooth(still,CALM,CALM+.6))*dt)*dt,pull=1-exp(-(t.pull+15*(1/free-1))*dt),spread=1-exp(-t.lay*free*dt)
+    for(let a=first,n=PINNED*COLUMNS;n<size;n++,a+=3){
+      v[a+1]-=t.gravity*dt
+      const g=pull*(1-lie[n]),h=spread*lie[n],px=x[a]+v[a]*glide,py=x[a+1]+v[a+1]*glide,pz=x[a+2]+v[a+2]*glide
+      x[a]=px+(was[a]+(aim[a]-was[a])*k-px)*g+(goal[a]-px)*h
+      x[a+1]=py+(was[a+1]+(aim[a+1]-was[a+1])*k-py)*g
+      x[a+2]=pz+(was[a+2]+(aim[a+2]-was[a+2])*k-pz)*g+(goal[a+2]-pz)*h
     }
+  }
+  // 裙边不许折得太死。
+  function bend(){
+    const {stiff,round}=tuning
     for(let e=0;e<turns.length;e+=3){
       const a=turns[e],b=turns[e+1],c=turns[e+2],hx=x[b]-.5*(x[a]+x[c]),hy=x[b+1]-.5*(x[a+1]+x[c+1]),hz=x[b+2]-.5*(x[a+2]+x[c+2]),h=sqrt(hx*hx+hy*hy+hz*hz)
-      const dx=x[a]-x[c],dy=x[a+1]-x[c+1],dz=x[a+2]-x[c+2],over=h-(e<upright?t.stiff:t.round)*sqrt(dx*dx+dy*dy+dz*dz)
+      const dx=x[a]-x[c],dy=x[a+1]-x[c+1],dz=x[a+2]-x[c+2],over=h-(e<upright?stiff:round)*sqrt(dx*dx+dy*dy+dz*dz)
       if(over<=0)continue
       const g=over/(1.5*h),f=.5*g
       x[b]-=g*hx;x[b+1]-=g*hy;x[b+2]-=g*hz
       x[a]+=f*hx;x[a+1]+=f*hy;x[a+2]+=f*hz
       x[c]+=f*hx;x[c+1]+=f*hy;x[c+2]+=f*hz
     }
-    // 腿、胯和手。
-    under.set(sunk);push.fill(0)
-    for(let e=0;e<spans.length;e++)for(let c=ends[e],P=4*spans[e][0],Q=4*spans[e][1],slim=spans[e][2],px=ball[P],py=ball[P+1],pz=ball[P+2],bx=ball[Q]-px,by=ball[Q+1]-py,bz=ball[Q+2]-pz,inv=1/max(1e-9,bx*bx+by*by+bz*bz);c<ends[e+1];c++){
-      const a=close[c]
-      if(e>=padded&&e<arms&&a>=3*HANG*COLUMNS)break
-      const s=max(0,min(1,((x[a]-px)*bx+(x[a+1]-py)*by+(x[a+2]-pz)*bz)*inv)),ox=x[a]-px-s*bx,oy=x[a+1]-py-s*by,oz=x[a+2]-pz-s*bz
-      if(e>=arms){
-        const hy=py+s*by,r=ball[P+3]+t.palm,n=a/3,side=sqrt(ox*ox+oz*oz)
-        // 手按着垫子：手底下的布压平在垫面上，手就按在布上。按实了，手边一圈也跟着平。
-        const high=hy-floorAt[n],flat=seat?(1-smooth(high,.05,.09))*(1-smooth(side,r,r+t.brim*(2-smooth(high,.03,.05))))*(1-smooth(oy,r+.005,r+.03)):0
-        under[n]=max(under[n],flat)
-        // 手抬着就哪边近往哪边让，慢慢挪，不一下子弹开。
-        if(flat||ox*ox+oy*oy+oz*oz>=r*r)continue
-        const g=r/max(1e-6,sqrt(ox*ox+oy*oy+oz*oz))-1,k=min(1,t.shove*dt/max(1e-9,g*r))
-        x[a]+=k*g*ox;x[a+1]+=k*g*oy;x[a+2]+=k*g*oz
-        touch[n]=2
-        continue
-      }
-      const d=sqrt(ox*ox+oy*oy+oz*oz),r=(ball[P+3]+(ball[Q+3]-ball[P+3])*s)*slim+t.margin
+  }
+  // 腿和胯把布顶开。firm 是坐稳以后搭在大腿上的布多贴住几成。
+  function clearLegs(dt,firm){
+    const {margin,grip}=tuning,step=dt/frame
+    for(let e=0;e<arms;e++)for(let c=ends[e],P=4*spans[e][0],Q=4*spans[e][1],slim=spans[e][2],px=ball[P],py=ball[P+1],pz=ball[P+2],bx=ball[Q]-px,by=ball[Q+1]-py,bz=ball[Q+2]-pz,inv=1/max(1e-9,bx*bx+by*by+bz*bz);c<ends[e+1];c++){
+      const n=close[c],a=3*n,s=max(0,min(1,((x[a]-px)*bx+(x[a+1]-py)*by+(x[a+2]-pz)*bz)*inv)),ox=x[a]-px-s*bx,oy=x[a+1]-py-s*by,oz=x[a+2]-pz-s*bz
+      const d=sqrt(ox*ox+oy*oy+oz*oz),r=(ball[P+3]+(ball[Q+3]-ball[P+3])*s)*slim+margin
       if(d>=r||!d)continue
       const g=r/d-1
       x[a]+=g*ox;x[a+1]+=g*oy;x[a+2]+=g*oz
       // 贴着腿的布跟着腿走一点，不打滑。
-      const step=dt/frame,cx=((now[P]-before[P])*(1-s)+(now[Q]-before[Q])*s)*step,cy=((now[P+1]-before[P+1])*(1-s)+(now[Q+1]-before[Q+1])*s)*step,cz=((now[P+2]-before[P+2])*(1-s)+(now[Q+2]-before[Q+2])*s)*step
+      const cx=((now[P]-before[P])*(1-s)+(now[Q]-before[Q])*s)*step,cy=((now[P+1]-before[P+1])*(1-s)+(now[Q+1]-before[Q+1])*s)*step,cz=((now[P+2]-before[P+2])*(1-s)+(now[Q+2]-before[Q+2])*s)*step
       // 坐稳以后搭在大腿上的布不往下滑，抬腿时跟着腿一起走。
-      const up=oy/d,hold=t.grip+(t.hold-t.grip)*settled*free*max(0,min(1,(up-.05)*2))
-      x[a]-=hold*(x[a]-old[a]-cx);x[a+1]-=hold*(x[a+1]-old[a+1]-cy);x[a+2]-=hold*(x[a+2]-old[a+2]-cz)
-      touch[a/3]=1
-      const m=8*a/3
+      const stick=grip+firm*max(0,min(1,(oy/d-.05)*2)),m=8*n
+      x[a]-=stick*(x[a]-old[a]-cx);x[a+1]-=stick*(x[a+1]-old[a+1]-cy);x[a+2]-=stick*(x[a+2]-old[a+2]-cz)
+      touch[n]=1
       push[m]=ox/d;push[m+1]=oy/d;push[m+2]=oz/d;push[m+3]=max(0,(cx*ox+cy*oy+cz*oz)/d)
     }
-    lay(k,free)
-    if(seat)for(let n=PINNED*COLUMNS;n<size;n++){
-      const a=3*n
-      const thick=(t.margin+t.lace*smooth(floor(n/COLUMNS),8,11))*(1-under[n])+t.thin*under[n]
-      // 这一帧里布又挪了一点，垫面高低照斜度跟着改。
+  }
+  // 手按着垫子：手底下的布压平在垫面上，手就按在布上。按实了，手边一圈也跟着平。
+  // 手抬着就哪边近往哪边让，慢慢挪，不一下子弹开。
+  function clearHands(dt,seat){
+    const {palm,brim,shove}=tuning
+    for(let e=arms;e<spans.length;e++)for(let c=ends[e],P=4*spans[e][0],Q=4*spans[e][1],px=ball[P],py=ball[P+1],pz=ball[P+2],bx=ball[Q]-px,by=ball[Q+1]-py,bz=ball[Q+2]-pz,inv=1/max(1e-9,bx*bx+by*by+bz*bz),r=ball[P+3]+palm;c<ends[e+1];c++){
+      const n=close[c],a=3*n,s=max(0,min(1,((x[a]-px)*bx+(x[a+1]-py)*by+(x[a+2]-pz)*bz)*inv)),ox=x[a]-px-s*bx,oy=x[a+1]-py-s*by,oz=x[a+2]-pz-s*bz,far=ox*ox+oy*oy+oz*oz
+      const high=seat?py+s*by-floorAt[n]:1
+      if(high<.09&&oy<r+.03){
+        const flat=(1-smooth(high,.05,.09))*(1-smooth(sqrt(ox*ox+oz*oz),r,r+brim*(2-smooth(high,.03,.05))))*(1-smooth(oy,r+.005,r+.03))
+        if(flat){under[n]=max(under[n],flat);continue}
+      }
+      if(far>=r*r)continue
+      const g=r/max(1e-6,sqrt(far))-1,k=min(1,shove*dt/max(1e-9,g*r))
+      x[a]+=k*g*ox;x[a+1]+=k*g*oy;x[a+2]+=k*g*oz
+      touch[n]=2
+    }
+  }
+  // 垫子托住落上来的布。这一帧里布又挪了一点，垫面高低照斜度跟着改。
+  function bear(seat){
+    const {margin,lace,thin,grip}=tuning
+    for(let n=PINNED*COLUMNS;n<size;n++){
+      const a=3*n,thick=(margin+lace*fringe[n])*(1-under[n])+thin*under[n]
       const face=floorAt[n]+max(-SLOPE,min(SLOPE,lean[4*n]*(x[a]-asked[2*n])+lean[4*n+1]*(x[a+2]-asked[2*n+1])))+thick
       if(under[n])x[a+1]-=max(0,x[a+1]-face)*under[n]*.3
       const px=x[a],py=x[a+1],pz=x[a+2]
-      if(press(seat,x,a,seat.deep(px,pz)+thick,face-py,inside[n],lean,4*n)){
+      if(face>py&&press(seat,x,a,seat.deep(px,pz)+thick,face-py,inside[n],lean,4*n)){
         const ox=x[a]-px,oy=x[a+1]-py,oz=x[a+2]-pz,d=1/max(1e-12,sqrt(ox*ox+oy*oy+oz*oz))
         push[8*n+4]=ox*d;push[8*n+5]=oy*d;push[8*n+6]=oz*d
         touch[n]=2
-        x[a]-=t.grip*(x[a]-old[a]);x[a+2]-=t.grip*(x[a+2]-old[a+2])
+        x[a]-=grip*(x[a]-old[a]);x[a+2]-=grip*(x[a+2]-old[a+2])
       }
     }
-    // 压在身子底下的那一片挣出来以后滑不快，不会一闪就到了身后。
+  }
+  // 这一小步走了多快。压在身子底下的那一片挣出来以后滑不快，不会一闪就到了身后。
+  function pace(dt){
+    const {slide,even}=tuning
+    for(let a=0;a<first;a++)v[a]=calmer[a]=(x[a]-old[a])/dt
     for(let n=PINNED*COLUMNS;n<size;n++){
-      const a=3*n,dx=x[a]-old[a],dy=x[a+1]-old[a+1],dz=x[a+2]-old[a+2],g=min(1,t.slide*dt/max(1e-9,slow[n]*lie[n]*sqrt(dx*dx+dy*dy+dz*dz)))
+      const a=3*n,dx=x[a]-old[a],dy=x[a+1]-old[a+1],dz=x[a+2]-old[a+2],stuck=slow[n]*lie[n],g=stuck?min(1,slide*dt/max(1e-9,stuck*sqrt(dx*dx+dy*dy+dz*dz))):1
       if(g<1){x[a]=old[a]+g*dx;x[a+1]=old[a+1]+g*dy;x[a+2]=old[a+2]+g*dz}
       v[a]=g*dx/dt;v[a+1]=g*dy/dt;v[a+2]=g*dz/dt
       // 被推出来的布不带着那一下的速度弹开，推它的东西走多快，它最多走多快。不这样裙边搭在垫子边上会一直抖。
@@ -547,13 +552,34 @@ export function gown(rig){
       }
     }
     // 挨着的布互相带着走，一小块自己抖不起来，整片该怎么荡还怎么荡。
-    const share=1-exp(-t.even*dt)
-    for(let a=0;a<first;a++)v[a]=calmer[a]=(x[a]-old[a])/dt
-    for(let n=PINNED*COLUMNS;n<size;n++)for(let c=0;c<3;c++){
-      const w=v[3*west[n]+c]+v[3*east[n]+c]+v[3*north[n]+c]+v[3*south[n]+c]
-      calmer[3*n+c]=v[3*n+c]+(w/4-v[3*n+c])*share
+    const share=1-exp(-even*dt)
+    for(let n=PINNED*COLUMNS;n<size;n++){
+      const a=3*n,l=3*west[n],r=3*east[n],u=3*north[n],d=3*south[n],vx=v[a],vy=v[a+1],vz=v[a+2]
+      calmer[a]=vx+((v[l]+v[r]+v[u]+v[d])/4-vx)*share;calmer[a+1]=vy+((v[l+1]+v[r+1]+v[u+1]+v[d+1])/4-vy)*share;calmer[a+2]=vz+((v[l+2]+v[r+2]+v[u+2]+v[d+2])/4-vz)*share
     }
     v.set(calmer)
+  }
+  // 一小步。k 是这一帧走到几成，dt 是这一小步几秒，free 是裙子自己垂几成，0 就是照着身子走。
+  function little(k,dt,free,seat,settled){
+    const t=tuning,held=free>0?first:3*size,soft=c=>c/dt/dt
+    for(let i=0;i<4*count;i++)ball[i]=before[i]+(now[i]-before[i])*k
+    old.set(x)
+    for(let a=0;a<held;a++)x[a]=was[a]+(aim[a]-was[a])*k
+    if(free<=0)return
+    fall(k,dt,free)
+    tie(kinds[0],1,t.stretch,1,soft(t.compress))
+    tie(kinds[1],t.widen,t.widen,1,soft(t.ring))
+    tie(kinds[2],Infinity,Infinity,1,soft(t.shear))
+    tie(kinds[3],Infinity,Infinity,1,soft(t.bend))
+    tie(kinds[4],1,Infinity,1,soft(t.curl))
+    tie(kinds[5],t.crisp,Infinity,t.crisp,0)
+    bend()
+    under.set(sunk);push.fill(0)
+    clearLegs(dt,(t.hold-t.grip)*settled*free)
+    clearHands(dt,seat)
+    lay(k,free)
+    if(seat)bear(seat)
+    pace(dt)
   }
   // 一列布从最先碰到垫子的那一格起，往下的每一格该摊在哪：顺着垫面朝外铺，铺出边沿就垂下去。不这样它会在腿边折成一团。
   // 躺着坐起来时后裙片压在大腿底下，裙边在里头，就让它平平地压着，不往身后拽。lain 是哪几列躺下以后还没挣出来。
@@ -618,13 +644,13 @@ export function gown(rig){
       const P=4*spans[e][0],Q=4*spans[e][1],ax=now[P],ay=now[P+1],az=now[P+2],slim=spans[e][2],ra=now[P+3]*slim+tuning.margin+reach+(e>=arms?.10:0),dr=(now[Q+3]-now[P+3])*slim
       const bx=now[Q]-ax,by=now[Q+1]-ay,bz=now[Q+2]-az,l=bx*bx+by*by+bz*bz,inv=1/max(1e-9,l)
       const mx=ax+bx/2,my=ay+by/2,mz=az+bz/2,far=(sqrt(l)/2+max(ra,ra+dr))**2
-      for(let a=3*PINNED*COLUMNS;a<3*size;a+=3){
-        const px=x[a]-mx,py=x[a+1]-my,pz=x[a+2]-mz
+      for(let n=PINNED*COLUMNS,end=e>=padded&&e<arms?HANG*COLUMNS:size;n<end;n++){
+        const a=3*n,px=x[a]-mx,py=x[a+1]-my,pz=x[a+2]-mz
         if(px*px+py*py+pz*pz>far)continue
         const qx=x[a]-ax,qy=x[a+1]-ay,qz=x[a+2]-az,s=max(0,min(1,(qx*bx+qy*by+qz*bz)*inv)),ox=qx-s*bx,oy=qy-s*by,oz=qz-s*bz,r=ra+dr*s
         if(ox*ox+oy*oy+oz*oz>=r*r)continue
         if(pairs===close.length){const more=new Int32Array(2*pairs);more.set(close);close=more}
-        close[pairs++]=a
+        close[pairs++]=n
       }
       ends[e+1]=pairs
     }
@@ -668,12 +694,12 @@ export function gown(rig){
       if(e>=padded&&e<arms)continue
       const [m,n]=spans[e],P=4*m,Q=4*n,px=now[P],py=now[P+1],pz=now[P+2],bx=now[Q]-px,by=now[Q+1]-py,bz=now[Q+2]-pz,inv=1/max(1e-9,bx*bx+by*by+bz*bz)
       for(let c=ends[e];c<ends[e+1];c++){
-        const a=close[c],ox=face[a]-px,oy=face[a+1]-py,oz=face[a+2]-pz,s=max(0,min(1,(ox*bx+oy*by+oz*bz)*inv)),dx=ox-s*bx,dy=oy-s*by,dz=oz-s*bz,d=sqrt(dx*dx+dy*dy+dz*dz)
+        const h=close[c],a=3*h,ox=face[a]-px,oy=face[a+1]-py,oz=face[a+2]-pz,s=max(0,min(1,(ox*bx+oy*by+oz*bz)*inv)),dx=ox-s*bx,dy=oy-s*by,dz=oz-s*bz,d=sqrt(dx*dx+dy*dy+dz*dz)
         if(e>=arms){
           // 手在布的哪一面，那一面的褶子就只能鼓到手为止。
-          const k=2*a/3+(dx*facing[a]+dy*facing[a+1]+dz*facing[a+2]<0?1:0)
+          const k=2*h+(dx*facing[a]+dy*facing[a+1]+dz*facing[a+2]<0?1:0)
           room[k]=min(room[k],d-now[P+3]-.002)
-        }else room[2*a/3]=min(room[2*a/3],d-(now[P+3]+wide[m])*(1-s)-(now[Q+3]+wide[n])*s-.005)
+        }else room[2*h]=min(room[2*h],d-(now[P+3]+wide[m])*(1-s)-(now[Q+3]+wide[n])*s-.005)
       }
     }
     for(let k=0;k<2*size;k++)room[k]=max(.0015,room[k])

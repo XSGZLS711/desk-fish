@@ -3,19 +3,21 @@ import * as T from 'three'
 import {VRMSpringBoneCollider as Collider,VRMSpringBoneColliderShapeCapsule as Capsule,VRMSpringBoneColliderShapeSphere as Sphere} from '@desk/spike3d/vendor/three-vrm-springbone.module.js'
 import {centre,size} from '../../motion/studio/pillow/nodes.mjs'
 import {pillowFree,topAt} from '../../motion/studio/pillow.mjs'
+import {SMALL} from '../head.mjs'
 const {hypot,max,abs}=Math
 const smooth=T.MathUtils.smoothstep
 // 身子用几个球和胶囊代替。位置是模型站直时的坐标，和半径一样按模型单位，一个单位合 20 厘米。
+// 胳膊比袖子粗一圈：头发是一列一列算的，两列中间空着，胳膊肘要留够地方才不会从中间戳出来。
 export const scale=.2
 export const parts=[
-  ['Head',[0,1.32,.20],null,1.20],
-  ['Head',[0,.78,.30],null,.98],
+  ['Head',[0,1.32,.20],null,1.20*SMALL],
+  ['Head',[0,.78,.30],null,.98*SMALL],
   ['Spine',[0,.20,.46],[0,-.55,.46],.56],
   ['Hips',[0,-1.00,.42],[0,-1.55,.45],.92],
-  ['UpperArmL',[.62,-.02,.49],[1.30,-.27,.56],.27],
-  ['UpperArmR',[-.62,-.02,.49],[-1.30,-.27,.56],.27],
-  ['ForearmL',[1.38,-.29,.57],[1.86,-.44,.64],.19],
-  ['ForearmR',[-1.38,-.29,.57],[-1.86,-.44,.64],.19],
+  ['UpperArmL',[.62,-.02,.49],[1.30,-.27,.56],.35],
+  ['UpperArmR',[-.62,-.02,.49],[-1.30,-.27,.56],.35],
+  ['ForearmL',[1.38,-.29,.57],[1.86,-.44,.64],.23],
+  ['ForearmR',[-1.38,-.29,.57],[-1.86,-.44,.64],.23],
 ]
 // 陷得再深也按这个速度往外挪，不会一帧弹出去。
 const speed=1.2

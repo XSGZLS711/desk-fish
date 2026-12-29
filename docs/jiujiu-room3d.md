@@ -138,8 +138,9 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 - **手机和平板**拿到手以后怎么举、怎么收在 [device.mjs](../prototypes/lighthouse/motion/device.mjs)，戳她的反应在 [poke.mjs](../prototypes/lighthouse/motion/life/poke.mjs)。
 - **坐着、躺着看平板**的身子和被子在 [window.mjs](../prototypes/lighthouse/motion/life/window.mjs) 的 `windowView` 和 [bed.mjs](../prototypes/lighthouse/motion/life/bed.mjs) 的 `view`。平板放哪由里面的 `desk` 定，`tilt` 是放平多少，`lift` 是抬高，`out` 是离身子多远。手从撑着的地方送到平板边上走 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs) 的 `handover`。改完跑 [roam.test.mjs](../prototypes/lighthouse/evidence/gait/roam.test.mjs)，它查平板拿没拿稳、手臂绷没绷直、有没有穿衣服和被子、半路叫走时关节跳不跳。
 - **走路和小跑**分四处。落脚点、步长和身子起伏在 [walk.mjs](../prototypes/lighthouse/motion/walk.mjs)，脚跟先着地再滚到前掌在 [stride.mjs](../prototypes/lighthouse/motion/stride.mjs)，手臂在 [arms.mjs](../prototypes/lighthouse/motion/life/arms.mjs)，胯、肩和裙摆在 [index.mjs](../prototypes/lighthouse/motion/index.mjs)。捧着平板走用 `amble`，步子小，身子放稳。手臂摆动的节奏在 [gait.mjs](../prototypes/lighthouse/motion/gait.mjs)，取自 Quaternius 的 [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)（CC0），她的短臂和大裙摆另定了平均位置。
+- **头比桌面上小半成**，大小是 [head.mjs](../prototypes/lighthouse/portrait/head.mjs) 的 `SMALL`。身子和桌面挂件是同一个，可是挂件的镜头平着看、没有远近，屋里的镜头凑得近，又从上往下看，头就显得大。用户看过装好的两边以后说「挂件看起来还好，但是房间里的他看起来头身比有点奇怪」，在三种大小里挑了这一种，所以只缩屋里的，挂件不动。缩的是头那根骨头，头发、耳朵、头箍都跟着小。改了它，先[重算枕头](../prototypes/lighthouse/motion/studio/pillow/build/README.md)，再[重算躺着的头发](../prototypes/lighthouse/portrait/hair/lying/build/README.md)。头发离身子也跟着变远变近，长发躲胳膊的那几个胶囊（[obstacles.mjs](../prototypes/lighthouse/portrait/hair/obstacles.mjs) 的 `parts`）要看够不够粗。然后跑 [head.test.mjs](../prototypes/lighthouse/evidence/head.test.mjs)，它量站在屋里时头和身子的比例和挂件差多少。
 - **头发**分两部分。刘海、鬓角和呆毛是人物模型自带的，和桌面挂件一样，怎么动见下一条。披在背后和身侧的长发也是挂件那一头，接上了会摆的骨头，脑后多两条细辫和一只蝴蝶结，单独放在 `hair.glb`，代码在 [portrait/hair/](../prototypes/lighthouse/portrait/hair/index.mjs)。软硬、轻重和走动时的风是 [springs.mjs](../prototypes/lighthouse/portrait/hair/springs.mjs) 开头的几行数，由开源的 [three-vrm](https://github.com/pixiv/three-vrm) 弹簧骨（MIT）推动。发型在挂件的 [hair.mjs](../apps/widget/desktop3d/hair.mjs) 里改，改完用[做头发的脚本](../prototypes/lighthouse/portrait/hair/build/README.md)重做一遍模型，两边才还是同一头。
-- **刘海和两鬓**自己会动，和桌面挂件是同一份 [dangle.mjs](../apps/widget/desktop3d/dangle.mjs)，一共三十四绺，多软、甩多开、平时漂多少是它开头 `KINDS` 里的几行数（[各管什么](../apps/widget/desktop3d/README.md)）。弹簧在头的坐标里算：头匀速带着它走时一点不弯，快慢一变才甩起来，所以走路时一步一颠，不会一直往后飘；一绺里往下每一节又在上一节的坐标里算，不然上一节的晃动一节一节放大，梢头会整个翻过去。改发型只改 [haircut.mjs](../apps/widget/desktop3d/haircut.mjs)。肩上的两绺平时搭在泡泡袖前头，手和胳膊从胸前过、人躺下去时，梢头收回肩窝里给它们让开，收多少写在那两绺的 `give` 里，离多近开始收是 `dangle.mjs` 的 `NIGH`。躺下以后几乎不再自己漂，右边的鬓角拨到耳后、搭在枕头上，怎么拨过去在 [temples.mjs](../prototypes/lighthouse/portrait/temples.mjs)，每一绺在枕头上朝哪边躺、垫多高是 [drape.mjs](../prototypes/lighthouse/portrait/drape.mjs) 开头 `ways` 里的一行数，动了枕头或躺下的姿势要重新看一遍。她的手伸到鬓角后面，或者脸边就是柜门的时候，动作里把 `a.steady` 写成一，鬓角就先稳住，手指、门板才碰不到它。改了以后站着、转头、走路、低头看书、侧着睡都凑近看一遍，再跑 [bangs.test.mjs](../prototypes/lighthouse/evidence/bangs.test.mjs)，它查头发有没有戳进皮肤、忽然弹开。
+- **刘海和两鬓**自己会动，和桌面挂件是同一份 [dangle.mjs](../apps/widget/desktop3d/dangle.mjs)，一共三十四绺，多软、甩多开、平时漂多少是它开头 `KINDS` 里的几行数（[各管什么](../apps/widget/desktop3d/README.md)）。弹簧在头的坐标里算：头匀速带着它走时一点不弯，快慢一变才甩起来，所以走路时一步一颠，不会一直往后飘；一绺里往下每一节又在上一节的坐标里算，不然上一节的晃动一节一节放大，梢头会整个翻过去。头走得多快照身子的大小算，屋里的头小半成，也不会甩得更开。改发型只改 [haircut.mjs](../apps/widget/desktop3d/haircut.mjs)。肩上的两绺平时搭在泡泡袖前头，手和胳膊从胸前过、人躺下去时，梢头收回肩窝里给它们让开，收多少写在那两绺的 `give` 里，离多近开始收是 `dangle.mjs` 的 `NIGH`。躺下以后几乎不再自己漂，右边的鬓角拨到耳后、搭在枕头上，怎么拨过去在 [temples.mjs](../prototypes/lighthouse/portrait/temples.mjs)，每一绺在枕头上朝哪边躺、垫多高是 [drape.mjs](../prototypes/lighthouse/portrait/drape.mjs) 开头 `ways` 里的一行数，动了枕头或躺下的姿势要重新看一遍。她的手伸到鬓角后面，或者脸边就是柜门的时候，动作里把 `a.steady` 写成一，鬓角就先稳住，手指、门板才碰不到它。改了以后站着、转头、走路、低头看书、侧着睡都凑近看一遍，再跑 [bangs.test.mjs](../prototypes/lighthouse/evidence/bangs.test.mjs)，它查头发有没有戳进皮肤、忽然弹开。
 - **头皮**在 [scalp.mjs](../prototypes/lighthouse/portrait/scalp.mjs)。她的脑袋是空壳，躺下时鬓角拨到耳后，从太阳穴的缝里会看穿到窗外，所以贴着里面垫了一层最暗的发色。两眼背后的那一片画成皮肤，不然眯眼时眼角的细缝里会露出一个黑点。耳朵往下的后半边到 `FLOOR` 就收平，因为头发拢起来、往后靠时会一直贴到脖子上，再往下垫就会从后脑勺顶出来。改了头发或脸的网格，从右后方看一眼那条缝，从背后看一眼拢头发，再凑近看一眼眯眼。
 - **两边脸颊**靠下、贴着鬓角的那一条，模型底下没有皮肤，站着时头发正好挡住，太阳穴也只做到发梢底下。躺下时鬓角搭到枕头上、起身时鬓角甩开，就露出一道豁口。[cheek.mjs](../apps/widget/desktop3d/cheek.mjs) 照豁口两边的脸补上一块，和脸用同一种材质，桌面挂件也用它。豁口在哪几格，写在它开头的 `gap`、`temple` 和 `corner` 里，左右一样。补到哪里为止看发际，发际从耳朵前面斜着往上到太阳穴，写在同一处的 `hairline` 里，`living-light.mjs` 照着它把再往上的涂成头发底下的深色。
 - **颜色**跟桌面挂件用同一套颜料，在 [paint.mjs](../apps/widget/desktop3d/paint.mjs)，改了两边都变。头发照视频里的大肥鱼，是清亮的蓝，从肩膀起褪成天蓝，从多高褪到多低在 `tressDye`：往红里多一点就发紫、发灰，垂在身后的里层要比前面的发束深。改发色时和视频并排看，别只看数。她身上的颜色画好就不再过房间的色调曲线：[optics.mjs](../prototypes/lighthouse/optics.mjs) 给家具调明暗的那条曲线会把她的皮肤压黄、裙子压紫，所以画她的材质在透明度里写一个记号，后期认出来就绕开。往她身上加新东西，要在 [finish.mjs](../prototypes/lighthouse/motion/finish.mjs) 里给它归一类，不归类的按扣子、珠子画。
@@ -260,4 +261,25 @@ node --test "prototypes/lighthouse/**/*.test.mjs"
 | 在画凳上坐稳以后 | 0.3 | 0.9 |
 | 平时走路 | 0.2 | 1.6 |
 
-多出来的大半是裙子。飘窗没有变慢，是因为垫子省了：十一万个点不再一个一个问身子在哪，先在两厘米一格的网上算好每处矮多少、朝哪边斜，每个点照四个角插值，布的朝向也从坡度直接转过来（[plump.mjs](../prototypes/lighthouse/motion/plump.mjs)）。坐稳以后裙子和飘带落定，不再算。走路多出来的是脚踝那一圈袜子，鞋里头看不见的不算。每一段里慢的那一成都在 15 以内，偶尔有一帧二十几，新旧都有。打开房间以后头一回坐下，刚弯腰那几帧要三十几毫秒，碰着床沿那一帧也是，坐过一回就没有了。Mac 上还没有量过。
+多出来的大半是裙子。飘窗没有变慢，是因为垫子省了：十一万个点不再一个一个问身子在哪，先在两厘米一格的网上算好每处矮多少、朝哪边斜，每个点照四个角插值，布的朝向也从坡度直接转过来（[plump.mjs](../prototypes/lighthouse/motion/plump.mjs)）。坐稳以后裙子和飘带落定，不再算。走路多出来的是脚踝那一圈袜子，鞋里头看不见的不算。每一段里慢的那一成都在 15 以内，偶尔有一帧二十几，新旧都有。打开房间以后头一回坐下，刚弯腰那几帧要三十几毫秒，碰着床沿那一帧也是，坐过一回就没有了。
+
+2026-12-29 又把坐下那几秒改快了一遍。那台 Mac 没有风扇，热着、开着别的程序时，坐飘窗只有每秒 20 到 50 张，卡在脚本上。画面没有变：她的骨头、头发、裙子每一帧和原来一样，垫面和靠垫最多差 0.3 毫米。新旧两版在云端同时跑，单位是毫秒，每一栏都是几轮的中间值。「头一回」是打开房间以后第一次坐下，那一段里最慢的一帧：
+
+| 她在做什么 | 原来 | 现在 | 头一回，原来 | 头一回，现在 |
+| --- | --- | --- | --- | --- |
+| 坐上飘窗 | 11.5 | 8.6 | 42 | 30 |
+| 在飘窗上脱鞋、往里挪 | 12.5 | 9.3 | 18 | 16 |
+| 在飘窗上坐稳以后 | 4.6 | 4.8 | 9 | 7 |
+| 坐到床沿 | 11.3 | 11.1 | 91 | 47 |
+| 脱鞋、转身上床 | 12.8 | 11.6 | 23 | 25 |
+| 躺下、盖被子 | 9.1 | 8.8 | 27 | 19 |
+| 坐上画凳 | 5.9 | 5.3 | 49 | 30 |
+| 在画凳上坐稳以后 | 3.0 | 2.9 | 8 | 6 |
+
+坐稳以后比 12-28 那张表多出来的三四毫秒是会动的头发。床省得少，两版忙闲一浮动就差一成，只能说没有变慢。省在这几处，以后改这里别改回去：
+
+- **垫面只铺变了的几格**，也只把改过的那一段送去显卡（`plump.mjs`）。载入时把顶点照网格的次序重排，同一格的挨在一起。和每一帧从头铺一遍差不到 0.3 毫米，`soft.test.mjs` 查着，超过半毫米就不过。
+- **裙子的一小步拆成几个小函数**（`gown.mjs` 的 `little` 和它叫的几个）。引擎是一个函数一个函数编译的，头一回走到没见过的分支，整个函数作废重来；写成一整个的话，每次打开房间头一回坐下，有二十多帧每帧要多花十来毫秒。
+- **靠垫、针织毯哪些线会动，只圈一次**，趁没人坐的时候圈（`upholstery.mjs`）。
+- **手上要量的点先挑好**（`palms.mjs`）：她刚走到飘窗边、手还高着的时候，一帧挑一只手。
+- **同一堆身子要问上千个点时**用 `support.mjs` 的 `denting` 和 `presser`，要用的数先备好；一块一块问的先用 `aim` 去掉够不着这一块的几截。算出来的和一个点一个点问 `dent` 一样。

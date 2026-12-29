@@ -1,4 +1,5 @@
 // 两手把头发拢成一束的样子。整片头发往里收：越往手那里越细，在手和小臂后面托着。
+import {UNIT} from '../../../head.mjs'
 import {GRID,bearing,level} from '../cage.mjs'
 import {NA,NY,id} from './cloak.mjs'
 import {middle} from './layers.mjs'
@@ -40,7 +41,7 @@ export function roll(x,out,k,under){
     // 正中几列的弧顶比平均高一点，束心从弧顶往里退一个半径。
     const top=mids.reduce((sum,i)=>sum-ring(i,middle[j*NA+i],1)[1],0)/mids.length,deep=1+(THIN-1)*smooth(y,.6,-.1),open=1+(OPEN-1)*smooth(y,.5,-.3)
     for(let i=0;i<NA;i++){
-      const [u,v,,a]=ring(i,middle[j*NA+i],1,open),q=3*id(i,j),to=[0,1,2].map(e=>at[e]+.2*(u*X[e]+(-v-top)*deep*B[e])),low=under(to[0],to[2])+.012
+      const [u,v,,a]=ring(i,middle[j*NA+i],1,open),q=3*id(i,j),to=[0,1,2].map(e=>at[e]+UNIT*(u*X[e]+(-v-top)*deep*B[e])),low=under(to[0],to[2])+.012
       if(to[1]<low)to[1]=low
       const l=FLAT*hypot(out[q],out[q+1],out[q+2])
       for(let e=0;e<3;e++){P[q+e]+=share*(to[e]-P[q+e]);N[q+e]+=share*(l*(sin(a)*X[e]+cos(a)*B[e])-N[q+e])}

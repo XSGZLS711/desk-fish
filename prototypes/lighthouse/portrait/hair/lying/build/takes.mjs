@@ -1,5 +1,6 @@
 // 每一趟头发怎么算。上床：坐下以后往前算，头发垂在床上；往后躺的那一段从铺好的样子倒着算，她倒着坐起来，头发从枕头上一点点带起来，放的时候再倒过来。
 // 起床从铺好的样子往前算。翻身每一刻都照那一刻的头和枕头重新铺，搭在床上的那一大截不动，靠头的一截跟着头转。
+import {UNIT} from '../../../head.mjs'
 import {GRID,bearing,count,level,spot} from '../cage.mjs'
 import {grasp} from './bundle.mjs'
 import {NY} from './cloak.mjs'
@@ -10,7 +11,6 @@ import {SETTLE,passes,record,turns} from './scene.mjs'
 import {spread} from './spread.mjs'
 import {apply,smooth} from './turns.mjs'
 const {sin,cos,max,min,round,exp,ceil}=Math
-const {scale}=await import('../../obstacles.mjs')
 export const FPS=RATE/2
 const size=9*count,nodes=Array.from({length:count},(_,k)=>{const i=k%GRID.across,j=(k-i)/GRID.across;return {i,j,y:level(j),home:spot(i,j,middle[k]),out:[sin(bearing(i)),0,-cos(bearing(i))]}})
 const swing=(M,[x,y,z])=>[0,1,2].map(r=>M[r]*x+M[4+r]*y+M[8+r]*z)
@@ -114,7 +114,7 @@ async function turn(which){
   return {from:0,frames:Array.from({length:round(long*FPS)+1},(_,i)=>lay(scene,i/FPS))}
 }
 // 搭在床上的那一大截几乎不动：离开头顶轮廓 .12 米起慢慢不跟，.36 米以外只跟两成。
-const still=nodes.map(({y})=>.8*smooth(max(0,(.1-y)*scale),.12,.36))
+const still=nodes.map(({y})=>.8*smooth(max(0,(.1-y)*UNIT),.12,.36))
 /** 四趟翻身接起来：每一趟的头尾都和前后那种睡姿一模一样，怎么接都不跳。back 是仰着躺稳的一格。 */
 export function join(done,back){
   for(const name of turns)for(const {cage} of done[name].frames)for(let i=0;i<size;i++)cage[i]+=still[i/9|0]*(back.cage[i]-cage[i])

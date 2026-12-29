@@ -342,6 +342,25 @@ test('屋里的她缩到五分之一，头发照样甩，脸上的影子跟着�
   assert.ok(drift.every(([x, y], i) => places[i][1] < 600 || abs(x) + abs(y) < .5))
 })
 
+test('屋里的她头比身子收小了一点，走起来头发甩得一样开', async () => {
+  const [whole, less] = await Promise.all([alone(), alone()]), straight = new Quaternion()
+  for (const { scene } of [whole, less]) scene.scale.setScalar(.2)
+  less.scene.getObjectByName('Head').scale.setScalar(.95)
+  let far = 0
+  for (let i = 0; i <= 120; i++) {
+    for (const { scene, turn } of [whole, less]) {
+      scene.position.x = .1 * sin(7 * i / 60)
+      turn(i / 60, straight)
+    }
+    if (i % 5) continue
+    const swung = whole.swung()
+    far = max(far, ...swung.map(p => p.length()))
+    // 垂肩的几绺还看离胳膊有多近，头小了自然不一样。
+    less.swung().forEach((p, k) => assert.ok(whole.ends[k].lock.includes('垂肩') || p.distanceTo(swung[k]) < .5, `${whole.ends[k].lock}差了 ${p.distanceTo(swung[k])}`))
+  }
+  assert.ok(far > 40, '发梢只甩了 ' + far)
+})
+
 test('她甩头时，额头上的影子跟着刘海走：刘海歪到一边，露出来的额头是亮的', () => {
   // 两张小图的左上角都在 (-190, 360)。盖没盖住那张一格 2 个单位，一行 190 格；挪开多少那张一格 20 个单位，一行 19 格。
   const cell = (over, x, y) => over[floor((y - 360) / 2) * 190 + floor((x + 190) / 2)]

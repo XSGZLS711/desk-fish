@@ -11,6 +11,7 @@
 | 改了什么 | 怎么办 |
 | --- | --- |
 | 床、枕头、站的地方、脖子高低，躺下、翻身、起床的动作 | 先[重算被子](../../quilt/build/bake.mjs)，再重算这里，最后[重算头发](../../../../portrait/hair/lying/build/README.md) |
+| 屋里头的大小（[head.mjs](../../../../portrait/head.mjs) 的 `SMALL`） | 重算这里，再[重算头发](../../../../portrait/hair/lying/build/README.md)，被子不用 |
 | 褶子、颜色、花纹 | 不用 |
 
 忘了也查得出来：[evidence/pillow.test.mjs](../../../../evidence/pillow.test.mjs) 用真模型把每一趟走一遍，脸或者手陷进枕面就会报。
@@ -22,6 +23,8 @@ node prototypes/lighthouse/motion/studio/pillow/build/bake.mjs
 ```
 
 算完跑 `node --test prototypes/lighthouse/evidence/pillow.test.mjs`，再[打开画室](../../../../README.md#离线游玩)从平时的镜头看一遍：落枕前后看不看得出来，侧着时眼睛有没有被枕头挡住。
+
+枕面高低变了几毫米以上，右边的鬓角也要跟着对：头边上那一道往床边低下去的坡写死在两处，[drape.mjs](../../../../portrait/drape.mjs) 的 `brink` 和坡度按头的坐标记，[cushion.mjs](../../../life/cushion.mjs) 的 `BRINK`、`EDGE` 按屋里的坐标记，都照她仰着睡稳时的枕面量。没对上，几绺鬓角会悬在枕头上面，那份检查也会报「没有搭在枕头上」。
 
 ## 想改什么
 
