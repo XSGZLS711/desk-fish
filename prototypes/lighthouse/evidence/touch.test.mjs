@@ -167,6 +167,24 @@ test('床头灯：手指捏着绳头往下拉，拉到底灯才变，手指张�
   rest(3)
   assert.ok(off()<1e-6,'小球没有回到原处')
 })
+test('拉完床头灯转身往床边走，耳朵从垂着的拉绳旁边让过去，不挂在绳子上',()=>{
+  const ears=skins.filter(o=>/鳍耳/.test(o.name)).map(o=>surface(o,o.name)),hung=[]
+  let near=Infinity
+  assert.equal(ears.length,2)
+  play('bedLight',()=>{})
+  target=layout.spots.bed
+  for(let i=0;i<2.5*hz;i++){
+    step()
+    if(i%2)continue
+    for(const s of [...ears,...pull])s.refresh()
+    for(const ear of ears)for(const s of pull)if(hit(ear,s))hung.push((i/hz).toFixed(2)+' 秒 '+ear.label+' 碰到 '+s.label)
+    near=Math.min(near,distance(ears,pull,null,.2).d)
+  }
+  console.log('转身往床边走，耳朵离拉绳最近',mm(near),'毫米')
+  assert.deepEqual(hung,[])
+  // 真的从绳子跟前过，不是绕开了。
+  assert.ok(near>.002&&near<.08,mm(near))
+})
 test('星星灯：铜帽只跟着食指的指肚往下走，按到底灯才变，外圈不动，手指抬起来它也回来',()=>{
   const button=find('tower_PressCap'),ring=find('tower_PressRing'),high=button.position.y,base=ring.position.clone(),seen=watch('R'),check=checker('starLight')
   let deepest=0,loosest=0,ready=0

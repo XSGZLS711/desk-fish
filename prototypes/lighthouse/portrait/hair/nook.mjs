@@ -89,7 +89,7 @@ const moved=/* glsl */`
     transformed=(bindMatrixInverse*vec4(q,1.)).xyz;
   }
 `
-// faces 是窗面，meshes 是长发、发辫和蝴蝶结，头一块是长发。改的是它们自己的材质，影子也跟着改。
+// faces 是窗面，meshes 是长发、发辫、脑后的蝴蝶结和两只耳朵，头一块是长发。改的是它们自己的材质，影子也跟着改。
 export function byWindow(rig,meshes,faces){
   const [long]=meshes
   const {seat,cushions,uniforms}=surfaces(faces),head=rig.bones.Head,hanging=new T.Vector4()

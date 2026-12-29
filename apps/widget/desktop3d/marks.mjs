@@ -66,8 +66,8 @@ const puff = (t, a, b, x, y, size) => {
   const s = max(0, t - a), far = 1 - exp(-2.6 * s)
   return mark('puff', 'milk', t < b && s && size * (.35 + .65 * smooth(s / .42)), x - .62 * far, y - .16 * far, { turn: PI + .25, alpha: 1 - ramp(t, a + .55 * (b - a), b) })
 }
-// 耳边一抖一抖的弧线。
-const buzz = (t, a, b, at, side) => [0, 1].map(k => mark('arc', 'gold', (.36 + .1 * k) * pop(t, a + .05 * k, b), side * (.82 + .24 * k), .5 + .1 * k,
+// 耳朵一抖，耳尖上头跟着一颤一颤的弧线。
+const buzz = (t, a, b, at, side) => [0, 1].map(k => mark('arc', 'gold', (.36 + .1 * k) * pop(t, a + .05 * k, b), side * (.50 + .24 * k), .42 + .1 * k,
   { at, turn: side * -1.35 + .08 * sin(34 * t) }))
 // 一呼一吸冒一个 z，从头边往右上飘，越飘越大，飘远了淡掉。飘出来以后就不跟着她动了。
 const zzz = t => [0, 1, 2].map(i => {
@@ -88,7 +88,7 @@ const small = {
   curtsy: t => [star(t, 2.62, 4.1, -1.86, .98, .46), star(t, 2.76, 3.98, -2.26, .5, .26, { ink: 'rose' }), star(t, 2.7, 4.16, 1.92, 1.16, .5), star(t, 2.86, 4.04, 2.4, .66, .28, { ink: 'rose' })],
   bubbles: t => burst(t, 6.72, 7.36),
   look: t => [...burst(t, .1, .66, { size: .46, count: 2, from: .94 }), ask(t, 1.3, 2.96, 1.92, 1.3, .7)],
-  ear: t => buzz(t, .3, 1.16, 'FinL', 1),
+  ear: t => buzz(t, .3, 1.16, '左耳-1', 1),
 }
 // 每段活动里反应最强的那一下，时间照着 motion.mjs 里张口、挑眉的那几拍。
 // 会一直循环的活动，读到、写到同一处不必每一轮都冒出来，隔几轮才有一次。
@@ -118,7 +118,7 @@ export const hearts = list => list.map(({ age, side, size = .44 }) => heart(age,
 const tapped = t => [...burst(t, .07, .8), heart(t, 1, 2.35, -1.98, .96, .54), heart(t, 1.14, 2.2, -2.36, .6, .3)]
 // 换场路上的反应，零是道具交接的时刻：听见手机响时耳边一抖，被浪花惊醒时一惊。
 const crossings = {
-  ring: t => buzz(t, -.86, -.12, 'FinR', -1), chime: t => buzz(t, -1.19, -.45, 'FinR', -1), dive: t => burst(t, -.95, -.35),
+  ring: t => buzz(t, -.86, -.12, '右耳-1', -1), chime: t => buzz(t, -1.19, -.45, '右耳-1', -1), dive: t => burst(t, -.95, -.35),
 }
 export const crossingMarks = (beat, t) => (crossings[beat]?.(t) ?? []).filter(Boolean)
 
@@ -170,7 +170,9 @@ function print(kind, { top, low, line }) {
 }
 
 export function marks(root, bones) {
-  const air = group(root, '漫画符号'), pool = [], prints = {}
+  const air = group(root, '漫画符号'), pool = [], prints = {}, joints = {}
+  // 耳朵那几节是后来接上的，按名字现找，找到了记着。
+  const joint = name => joints[name] ??= bones[name] ?? root.getObjectByName(name)
   function sprite() {
     const obj = new Sprite(new SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false }))
     obj.renderOrder = 9
@@ -185,7 +187,7 @@ export function marks(root, bones) {
     root.updateWorldMatrix(true, list.some(({ afloat }) => !afloat))
     const head = bones.Head.localToWorld(new Vector3(0, 1.15, 0))
     const spots = list.map(({ at, afloat, x, y, size, tall, turn }) => {
-      const from = afloat ? new Vector3() : at ? bones[at].getWorldPosition(new Vector3()) : head
+      const from = afloat ? new Vector3() : at ? joint(at).getWorldPosition(new Vector3()) : head
       // 按长边和朝向算出它占多高、多宽。
       const long = size * max(.6, tall) / 2 + .03, half = { x: long * max(abs(sin(turn)), .8), y: long * max(abs(cos(turn)), .8) }
       return { x: from.dot(right) + x, y: from.dot(up) + y, half }

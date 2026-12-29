@@ -10,8 +10,8 @@ const {wrist}=await import('@desk/test/arms.mjs')
 const {max,min,abs}=Math,mm=x=>(1000*x).toFixed(0)+' 毫米',names={L:'左手',R:'右手'},up=new T.Vector3(0,1,0)
 // 手和小臂前半截。后半截本来就从袖口里伸出来。
 const front=/^(Hand|Index|Middle|Ring|Little|Thumb|ForearmTwist02)/,palm=/^(Hand|Index|Middle|Ring|Little|Thumb)/
-// 她自己身上的：泡袖、鬓角、鳍耳、脸、衣身、领结。裙子、围裙和腿盖在被子底下时看不见，另外算。
-const body=/^(03|07|09|16|17|19|21|23|25|33|34)__|^颈部|^右脸颊/,skirts=/^(02|05|06|10|12|24)__|^打底裤|小兜$/
+// 她自己身上的：泡袖、鬓角、鳍耳和耳根的蝴蝶结、脸、衣身、领结。裙子、围裙和腿盖在被子底下时看不见，另外算。
+const body=/^(03|07|09|16|17|19|21|23|25|33|34|42|43)__|^颈部|^[左右]脸颊/,skirts=/^(02|05|06|10|12|24)__|^打底裤|小兜$/
 
 /**
  * 走一趟，从 begin 到 end 每隔 every 秒看一眼，记下两只手各在哪、碰到了什么。clothed 说这一刻这只手要不要查裙子、围裙和腿。
@@ -94,4 +94,9 @@ test('捧着平板躺下、躺着看的时候叫她起来，手和平板不从�
 for(const [which,called] of [['enter',7.4],['enter',9.4],['enter',12.4],['enter',13.5],['view',8.6]])test(`${which==='view'?'捧着平板上床':'上床'}第 ${called} 秒就叫她起来，先推开被子、手让开了再转身，两只手不从头发、脸和衣服里穿过去`,async()=>{
   const seen=await walk(which,[0,4.6],.1,undefined,{called,least:140})
   for(const side of ['L','R'])clean(seen,side)
+})
+
+// 坐在床沿弯腰站起来的那一下头低得急，刘海往前荡出去，这时候平板还捧在脸前头。秒数是叫了以后多久弯腰。
+for(const [called,bows] of [[6.8,1.9],[7.9,3.45]])test(`捧着平板上床第 ${called} 秒就叫她起来，弯腰站起来时刘海荡过来也扫不到平板`,async()=>{
+  clean(await walk('view',[bows,bows+.3],1/60,()=>false,{called}),'L')
 })

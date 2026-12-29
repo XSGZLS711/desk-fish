@@ -4,9 +4,10 @@
 // 单位和 portrait.mjs 一样：x 从鼻梁起，往她的左手边，y 从头顶往下，z 往她正前方，200 个单位是模型里的 1。
 import { Matrix4, Quaternion, Vector3 } from '../spike3d/vendor/three.module.js'
 import { VRMSpringBoneJoint, VRMSpringBoneManager } from '../spike3d/vendor/three-vrm-springbone.module.js'
+import { AHOGE } from './ahoge.mjs'
 import { WHOLE, bearing, lift, plot, shell, surfaces } from './crown.mjs'
 import { aim, bind, ease, graft, regrow } from './graft.mjs'
-import { lining } from './haircut.mjs'
+import { TEMPLE, lining } from './haircut.mjs'
 import { smooth } from './motion.mjs'
 import { model, spot as leaf } from './measure.mjs'
 import { SWEPT } from './tresses.mjs'
@@ -18,18 +19,16 @@ const STEP = 1 / 60
 // from 是从哪儿起能动，0 是发根，1 是发梢。quick 是从上到下每一节来回摆有多快，弧度每秒，越小越软越慢，有几个数就有几节。
 // calm 是阻尼比，越小荡得越久。swing 是头动起来时甩多开，bend 是整绺最多弯多少弧度。
 // drift 是平时自己漂，一阵里最大的那一下发梢离开原处多远，hang 是头歪过去、躺下时往地上垂几成。
-// 外翘的梢本来就往外弯着，荡大了会在后面那一大把头发外面冒出一个尖来，收着一点。
+// 遮耳垂在耳朵前面，荡大了会让耳朵从里头戳出来，收着一点。
 const KINDS = {
   刘海: { from: .3, quick: [13, 11, 9.5], calm: .23, swing: .75, bend: .85, drift: 64, hang: .1 },
   贴脸: { from: .45, quick: [16, 14, 12, 11], calm: .28, swing: .3, bend: .45, drift: 26, hang: .06 },
   鬓发: { from: .4, quick: [13.5, 11.5, 10, 9, 8], calm: .24, swing: .3, bend: .9, drift: 80, hang: .1 },
-  外翘: { from: .4, quick: [15, 14, 13, 12, 11], calm: .26, swing: .2, bend: .5, drift: 40, hang: .05 },
+  遮耳: { from: .4, quick: [15, 14, 13, 12, 11], calm: .26, swing: .2, bend: .5, drift: 40, hang: .05 },
   耳下: { from: .1, quick: [11.5, 9.5, 8], calm: .23, swing: .52, bend: .9, drift: 80, hang: .1 },
   垂肩: { from: .15, quick: [10.5, 8.5, 7.5], calm: .22, swing: .6, bend: .95, drift: 80, hang: .1 },
   呆毛: { from: .1, quick: [18, 15, 13], calm: .15, swing: .35, bend: .5, drift: 30, hang: .03 },
 }
-// 呆毛是一整块弯弯的卷，绕着这个圆心从发根数到发梢，按弧度。
-const AHOGE = { part: '15__', x: 17, y: 109, from: .2, to: 4.79 }
 // 头动得再急，甩头发的劲也只到这么大，模型单位每秒每秒。
 const TUG = 22
 // 挨着的几绺互相带着走，离这么远以内的算挨着，单位和发型一样。往两边只带这几成，各走各的。
@@ -50,6 +49,10 @@ const TUCK = .61, HOLD = .85, GRIP = 30, EASE = 2
 // 大臂抬到肩膀那么高时，搭在肩上的头发挨着胳膊，也不晃，它们从哪一绺底下长出来的，那一绺也不晃：动作是照着站好时的头发摆的，
 // 没给荡开的留地方。ARM 是胳膊有多粗，离它 SHY 起慢慢收，模型单位。
 const ARM = .15, SHY = .2
+// 垂肩的两绺平时搭在泡泡袖前头。大臂抬起来、小臂从胸前过、人躺下去，那块地方要让给胳膊和枕头，梢头就收回肩窝里，
+// 收到哪里见 haircut.mjs 的 give。小臂和手离梢头两倍 NIGH 起开始收，近到 NIGH 就全收回去，模型单位。
+// SLIDE 是收回去、放出来有多快，每秒，起步和停下都是缓的。
+const NIGH = .3, SLIDE = 18
 
 // 像在水里一样慢慢漂，隔几秒有一阵大一点的，最大到一。at 是这一绺在头上的位置，水波照着它一绺一绺地走过去，own 是它自己的拍子，low 是第几节。
 // x 往她的左手边，z 往前。
@@ -105,10 +108,10 @@ export function swaying(root, bones, locks) {
       },
     }
   }
-  // 呆毛整块就是一条：每个顶点在从根到梢的哪里现算，正中取附近那些点的平均。
+  // 呆毛整块就是一条，已经弯成月牙了：每个顶点在从根到梢的哪里现算，正中取附近那些点的平均。
   const curl = mesh => {
     const { position: p } = mesh.geometry.attributes, spots = Array.from({ length: p.count }, (_, i) => [200 * p.getX(i), 701 - 200 * p.getY(i), 200 * p.getZ(i)])
-    const down = spots.map(([x, y]) => max(0, min(1, ((atan2(AHOGE.x - x, y - AHOGE.y) + 2 * PI) % (2 * PI) - AHOGE.from) / (AHOGE.to - AHOGE.from))))
+    const down = spots.map(([x, y]) => max(0, min(1, ((atan2(x - AHOGE.x, y - AHOGE.y) + 2 * PI) % (2 * PI) - AHOGE.from) / (AHOGE.to - AHOGE.from))))
     return {
       mesh, down, name: '呆毛', parent: bones.Ahoge, kind: KINDS.呆毛, closest: () => Infinity, feelers: () => [], carried: () => null,
       middle(s) {
@@ -138,6 +141,8 @@ export function swaying(root, bones, locks) {
   const moving = locks.filter(lock => !lining(lock)), of = new Map(), chains = []
   for (const strand of [...moving.filter(({ stem }) => !stem).map(lone), ...whole, ...moving.filter(({ stem }) => stem).map(lone)]) {
     const { kind, lock } = strand, n = chains.length, { from, quick } = kind, knees = Array.from({ length: quick.length + 1 }, (_, k) => from + (1 - from) * k / quick.length)
+    // 梢头往回收的时候，每一节的末端各收多少，越往下收得越多。头上三成多藏在弯梢底下，不收。
+    const give = TEMPLE[lock?.name]?.give, back = s => give && new Vector3(lock.side * give[0], -give[1], give[2]).multiplyScalar(max(0, min(1, (s - .36) / .58)) / 200)
     const host = of.get(lock?.stem?.lock.number), hung = host ? along(host, lock.stem.row / (lock.stem.lock.rows.length - 1)).reduce((a, b) => b[1] > a[1] ? b : a)[0] : skeleton.bones.indexOf(strand.parent)
     const points = knees.map(strand.middle), { first, chain, end } = graft(skeleton, strand.name, skeleton.bones[hung], points, skeleton.boneInverses[hung].clone().invert())
     // 每一绺的快慢差一点，停下来时不会一齐停。lever 是每一节都弯一点点时，发梢挪得有多远。
@@ -159,11 +164,11 @@ export function swaying(root, bones, locks) {
         high, bare, room: max(.01, strand.closest(knees[k + 1]) - bare), long: tail.distanceTo(points[k]), down: tail.clone().sub(points[k]).normalize(), feelers: strand.feelers(knees[k], knees[k + 1]), unbend: skeleton.boneInverses[first + k],
         was: new Vector3(), speed: new Vector3(), tug: new Vector3(),
         // 这一节的根在哪，接在上一节的哪里。拨到耳后时，根和末端各挪开多少。turn 是没挪以前一共转了多少，placed 是挪过去以后的。
-        root: points[k], foot: bone.position.clone(), carried: strand.carried(knees[k]), slid: strand.carried(knees[k + 1]), turn: new Quaternion(), placed: new Quaternion(),
+        back: back(knees[k + 1]), root: points[k], foot: bone.position.clone(), carried: strand.carried(knees[k]), slid: strand.carried(knees[k + 1]), turn: new Quaternion(), placed: new Quaternion(),
       }
     })
     const top = points[0]
-    chains.push({ ...strand, base: hung, first, knees, joints, host, stem: host?.joints[hung - host.first], free: 1, tucked: 0, own: 2.4 * n, sway: kind.drift / 200 / lever, at: [200 * top.x, 0, 200 * top.z] })
+    chains.push({ ...strand, base: hung, first, knees, joints, host, stem: host?.joints[hung - host.first], free: 1, tucked: 0, gives: !!give, want: 0, gave: 0, rush: 0, own: 2.4 * n, sway: kind.drift / 200 / lever, at: [200 * top.x, 0, 200 * top.z] })
     if (lock) of.set(lock.number, chains.at(-1))
   }
   // 每一节和附近的几节各带多少，连自己在内加起来是一。
@@ -209,11 +214,11 @@ export function swaying(root, bones, locks) {
   regrow(skeleton)
   manager.setInitState()
 
-  const arms = [['L', 1], ['R', -1]].map(([which, side]) => ({ side, shoulder: bones['UpperArm' + which], elbow: bones['Forearm' + which], at: new Vector3(), along: new Vector3(), raised: 0 }))
+  const arms = [['L', 1], ['R', -1]].map(([which, side]) => ({ side, shoulder: bones['UpperArm' + which], elbow: bones['Forearm' + which], wrist: bones['Hand' + which], at: new Vector3(), along: new Vector3(), bend: new Vector3(), fore: new Vector3(), raised: 0 }))
   const force = new Vector3(), tilt = new Vector3(), aside = new Vector3(), ahead = new Vector3(), upward = new Vector3(), wind = new Vector3()
   const back = new Matrix4(), toModel = new Matrix4(), toWorld = new Matrix4()
   const shift = new Vector3(), tip = new Vector3(), about = new Quaternion(), spin = new Quaternion()
-  let scale = 1, last = STEP, frame = STEP, adrift = 1
+  let scale = 1, last = STEP, frame = STEP, adrift = 1, upright = 1
   // 头现在朝哪边、多大。屋里的她到摆第一个姿势时才缩小，所以每次现量。
   function look(asleep) {
     const { elements: e } = Head.matrixWorld
@@ -222,7 +227,8 @@ export function swaying(root, bones, locks) {
     ahead.set(e[8], e[9], e[10]).divideScalar(scale)
     // 头歪过去以后，往地上垂的方向和站直时差多少。
     tilt.copy(upward.set(e[4], e[5], e[6]).divideScalar(scale))
-    adrift = asleep ? LULL : LULL + (1 - LULL) * smooth((tilt.y - .55) / .3)
+    upright = smooth((tilt.y - .55) / .3)
+    adrift = asleep ? LULL : LULL + (1 - LULL) * upright
     tilt.y -= 1
   }
   // 头带着每一节走，快慢一变，这一节就觉得自己被往反方向拽了一把。dt 是离上一张多久，不给就当头一直停在这里。
@@ -264,36 +270,53 @@ export function swaying(root, bones, locks) {
     lift(p, out)
     return out
   }
+  // 一处离胳膊的一截有多远。
+  const apart = (p, at, along) => spot.subVectors(p, at).addScaledVector(along, -max(0, min(1, spot.dot(along) / along.lengthSq()))).length()
   // 不晃时的这一处，挨着抬起来的大臂几成。
-  function beside(p, { at, along, raised }) {
-    if (!raised) return 0
-    const s = max(0, min(1, spot.subVectors(p, at).dot(along) / along.lengthSq()))
-    return raised * smooth(1 - (spot.addScaledVector(along, -s).length() - ARM) / SHY)
-  }
-  // 弯得越多越难再弯，挨着的几绺互相带着走，都不进皮肤。
-  function limit(held, dt) {
+  const beside = (p, { at, along, raised }) => raised && raised * smooth(1 - (apart(p, at, along) - ARM) / SHY)
+  // 头现在摆在哪，每一绺挨着抬起来的大臂几成，拨到耳后几成，梢头要往回收几成。
+  function brace() {
     toModel.copy(Head.matrixWorld).invert().premultiply(rest)
     toWorld.copy(into).premultiply(Head.matrixWorld)
     for (const arm of arms) {
       arm.at.setFromMatrixPosition(arm.shoulder.matrixWorld).applyMatrix4(toModel)
       arm.along.setFromMatrixPosition(arm.elbow.matrixWorld).applyMatrix4(toModel).sub(arm.at)
       arm.raised = smooth((arm.along.y + .2) / .2)
+      // 小臂往前多量一截，把手掌也算上。
+      arm.bend.addVectors(arm.at, arm.along)
+      arm.fore.setFromMatrixPosition(arm.wrist.matrixWorld).applyMatrix4(toModel).sub(arm.bend).multiplyScalar(1.4)
     }
-    // 挨着抬起来的大臂的收回原样，它们从哪一绺底下长出来的也跟着收。
+    // 挨着抬起来的大臂的收回原样，它们从哪一绺底下长出来的也跟着收。垂肩的快挨上时就算挨上了，不然只差一点，睡着时梢头会一直抖。
     for (const chain of chains) chain.calm = 0
     for (let n = chains.length; n--;) {
       const chain = chains[n], { joints, lock, host } = chain, arm = arms.find(({ side }) => side === lock?.side)
-      if (arm) for (const { home } of joints) chain.calm = max(chain.calm, beside(home, arm))
+      if (arm) for (const { home, back } of joints) chain.calm = max(chain.calm, back ? min(1, 1.15 * beside(tip.addVectors(home, back), arm)) : beside(home, arm))
       if (host) host.calm = max(host.calm, chain.calm)
-    }
-    for (const chain of chains) {
-      const { side = 0, mesh } = chain.lock ?? {}
-      let swept = 0
+      if (chain.gives) chain.want = max(1 - upright, chain.calm, ...joints.map(({ home }) => smooth(2 - apart(home, arm.bend, arm.fore) / NIGH)))
+      const { mesh } = lock ?? {}
+      chain.swept = 0
       mesh?.geometry.morphAttributes.position?.forEach(({ name }, k) => {
-        if (name.startsWith(SWEPT)) swept += mesh.morphTargetInfluences[k]
+        if (name.startsWith(SWEPT)) chain.swept += mesh.morphTargetInfluences[k]
         if (name === SWEPT) chain.tucked = mesh.morphTargetInfluences[k]
       })
-      const free = max(0, 1 - TUCK * swept - (side && HOLD * held)) * (1 - chain.calm)
+    }
+  }
+  // 搭在泡泡袖前头的梢头收回肩窝里。dt 是 0 就一下子摆到该在的地方。
+  function yielding(chain, dt) {
+    const { want } = chain, gap = chain.gave - want, push = chain.rush + SLIDE * gap, left = dt ? exp(-SLIDE * dt) : 0
+    chain.gave = want + (gap + push * dt) * left
+    chain.rush = (chain.rush - SLIDE * push * dt) * left
+    if (chain.gave < .001) return
+    for (const a of chain.joints) {
+      a.go.addScaledVector(a.back, chain.gave)
+      aim(a.joint, toward(a))
+    }
+  }
+  // 弯得越多越难再弯，挨着的几绺互相带着走，都不进皮肤。
+  function limit(held, dt) {
+    brace()
+    for (const chain of chains) {
+      const free = max(0, 1 - TUCK * chain.swept - (chain.lock?.side ? HOLD * held : 0)) * (1 - chain.calm)
       chain.free += (free - chain.free) * (1 - exp(-(free < chain.free ? GRIP : EASE) * dt))
       for (const a of chain.joints) a.free = chain.free
     }
@@ -346,7 +369,10 @@ export function swaying(root, bones, locks) {
     // 让皮肤顶出来的，压在它上面的也要跟着让，再摆一遍。
     settle()
     for (const { joints } of chains) for (const a of joints) touch(a)
-    for (const chain of chains) if (chain.tucked) hinge(chain)
+    for (const chain of chains) {
+      if (chain.gives) yielding(chain, dt)
+      if (chain.tucked) hinge(chain)
+    }
   }
   // 拨到耳后的头发绕着头挪到了后面。在脸旁边荡开多少，到了那里还荡开多少，方向跟着绕过去，每一节绕着挪过去以后的根转。
   // 不然弯一点点就甩出去一大截，往两边荡变成往外翘，从挨着的那一绺里穿出来。
@@ -443,6 +469,12 @@ export function swaying(root, bones, locks) {
       if (dt < 0 && dt > -.6) return
       loosen()
       manager.reset()
+      brace()
+      for (const chain of chains) if (chain.gives) {
+        for (const a of chain.joints) a.go.copy(a.home)
+        yielding(chain, 0)
+        if (chain.tucked) hinge(chain)
+      }
       return
     }
     feel(dt)
@@ -465,8 +497,10 @@ export function swaying(root, bones, locks) {
       const pull = new Map()
       let total = .3, deep = 0
       for (const { at, shares } of near) {
-        const w = exp(-(((at[0] - x) ** 2 + (at[1] - y) ** 2) / 196))
-        if (w < 1e-3) continue
+        const away = (at[0] - x) ** 2 + (at[1] - y) ** 2
+        // 分量不到千分之一的不算，先看远近，载入时少算几十万次 exp。
+        if (away > 1353) continue
+        const w = exp(-away / 196)
         total += w
         deep += w * at[2]
         for (const [bone, part] of shares) if (bone !== head) pull.set(bone, (pull.get(bone) ?? 0) + w * part)
