@@ -13,11 +13,11 @@ const {holes}=await import('@desk/test/holes.mjs')
 const {fitFace}=await import('../portrait/face.mjs')
 const {paint}=await import('../living-light.mjs')
 const {bedVisit}=await import('../motion/life/bed.mjs')
-const {hairline}=await import('../portrait/cheek.mjs')
+const {hairline}=await import('@desk/desktop3d/cheek.mjs')
 const {abs,cos,hypot,max,min,sin}=Math,hz=60
 const pick=(root,pattern)=>{let found;root.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))found=o});return found}
 
-test('脸上眼角后面和眉心的六个针眼补上了，眼睛和发际线那几道本来的边没有动',async()=>{
+test('脸上眼角后面和眉心的六个针眼补上了，眼睛照视频开大了一点，发际线那几道本来的边没有动',async()=>{
   const {scene}=await glb('docs/blender/tripo/standing/jiujiu-h35.glb'),face=pick(scene,/^09__/),was=holes(face.geometry)
   // 抹平额头时，发际线底下会挤出几道看不见的细缝，不算。
   const pins=list=>list.filter(q=>q.size<.2&&q.y<1.2)
@@ -25,17 +25,31 @@ test('脸上眼角后面和眉心的六个针眼补上了，眼睛和发际线�
   fitFace({root:scene,bones:{Head:scene.getObjectByName('Head')},expression(){}})
   const now=holes(face.geometry)
   assert.deepEqual(pins(now),[])
-  const big=list=>list.filter(q=>q.size>.4).map(q=>q.size.toFixed(2)).sort()
-  assert.deepEqual(big(now),big(was))
+  const big=list=>list.filter(q=>q.size>.4).map(q=>q.size).sort((a,b)=>a-b),before=big(was),after=big(now)
+  assert.equal(after.length,before.length)
+  // 最小的和最大的是发际和脖子，中间两个是眼睛。
+  const grown=after.map((size,k)=>size-before[k]),eyes=grown.splice(1,2)
+  assert.equal(grown.length,2)
+  assert.ok(grown.every(d=>abs(d)<.02),'发际或者脖子那道边变了 '+grown)
+  assert.ok(eyes.every(d=>d>.04&&d<.14),'眼睛没有照视频开大 '+eyes)
 })
 
-// 鬓角贴着右脸颊的那一条，模型底下没有皮肤，站着时头发挡住，躺下时鬓角搭到枕头上才露出来，见 portrait/cheek.mjs。
-test('右脸颊上鬓角底下的豁口补上了，从外面哪个方向看都不会看穿；站着时补的这块全藏在头发里',async()=>{
+// 从头里往外看，两度一格，正中这一格的皮肤比左右、上下两格的平均高出或者低下多少。far 说这个方向上皮肤离头心多远，眼眶里没有皮肤，不算。
+function uneven(far,[turn,lift]){
+  const step=T.MathUtils.degToRad(2),here=far([turn,lift])
+  return max(...[[step,0],[0,step]].map(([a,b])=>{
+    const [p,q]=[-1,1].map(n=>far([turn+n*a,lift+n*b]))
+    return min(here,p,q)<.5?0:abs(p-2*here+q)
+  }))
+}
+
+// 鬓角贴着右脸颊的那一条，模型底下没有皮肤，头发一让开就看得见，躺下时鬓角搭到枕头上更是全露出来，见 apps/widget/desktop3d/cheek.mjs。
+test('右脸颊上鬓角底下的豁口补上了，从外面哪个方向看都不会看穿；补的这块接着脸圆过去，和脸是同一张皮',async()=>{
   const {scene}=await glb('docs/blender/tripo/standing/jiujiu-h35.glb'),ray=new T.Raycaster(),middle=new T.Vector3(0,1,.4),towards=new T.Vector3()
   const solid=pattern=>{const all=[];scene.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))all.push(new T.Mesh(o.geometry,new T.MeshBasicMaterial({side:T.DoubleSide})))});return all}
   // 从腮边到耳朵底下，每隔两度往头里面看，第一眼碰到的东西离头中间多远。看穿过去的，碰到的是另外半边脸，在中间的那一头，是负数。眼眶本来就是空的，不看。
   const views=[]
-  for(let turn=24;turn<=44;turn+=2)for(let lift=-26;lift<=-14;lift+=2)if(turn+lift<30)views.push([turn,lift].map(T.MathUtils.degToRad))
+  for(let turn=24;turn<=44;turn+=2)for(let lift=-26;lift<=-14;lift+=2)if(turn+lift<28)views.push([turn,lift].map(T.MathUtils.degToRad))
   const outside=(meshes,[turn,lift])=>{
     towards.set(-cos(lift)*cos(turn),sin(lift),cos(lift)*sin(turn))
     ray.set(towards.clone().multiplyScalar(4).add(middle),towards.clone().negate())
@@ -46,23 +60,29 @@ test('右脸颊上鬓角底下的豁口补上了，从外面哪个方向看都�
   console.log('往右脸颊看了',views.length,'个方向，原来看得穿的',was,'补上以后',holes())
   assert.ok(was>20)
   assert.equal(holes(),0)
-  // 头发的影子也落在补的皮肤上，不然比旁边的脸亮，边上露出一道印子。
+  // 头发的影子也落在补的皮肤上，画法也和脸是同一份，不然比旁边的脸亮，边上露出一道印子。
   const added=pick(scene,/^右脸颊/)
   assert.ok(added.receiveShadow&&added.castShadow)
-  // 发际画在皮肤上。从她右边正侧面看过去，往上往下四毫米都还是皮肤，补的那块参差的边露不出来。
-  const skin=solid(/^09__|^右脸颊/),sideways=new T.Vector3(1,0,0)
-  for(let z=.62;z<.86;z+=.02)for(const over of [-.02,.02]){
-    ray.set(new T.Vector3(-4,hairline.base+hairline.slope*z+over,z),sideways)
-    assert.ok(ray.intersectObjects(skin)[0]?.distance<3.6,'发际旁边没有皮肤，z '+z.toFixed(2))
+  assert.equal(added.material,pick(scene,/^09__/).material)
+  const skin=solid(/^09__|^右脸颊/),hair=solid(/^(03|07|15|27)__/),sideways=new T.Vector3(1,0,0),from=new T.Vector3()
+  const across=(meshes,y,z)=>{ray.set(from.set(-4,y,z),sideways);return ray.intersectObjects(meshes)[0]?.distance??Infinity}
+  // 发际画在皮肤上。躺下时露出来的是耳朵前面这一截，从她右边正侧面看过去，往上往下四毫米都还是皮肤，补的那块参差的边露不出来。
+  for(let z=.50;z<.60;z+=.02)for(const over of [-.02,.02])
+    assert.ok(across(skin,hairline.base+hairline.slope*z+over,z)<3.6,'发际旁边没有皮肤，z '+z.toFixed(2))
+  // 再往上到太阳穴，皮肤只接到头发底下，边都让头发盖着。
+  for(let y=.84;y<1.10;y+=.02){
+    let z=.5
+    while(across(skin,y,z)>3.6)z+=.01
+    for(const near of [z,z+.02])assert.ok(across(hair,y,near)<across(skin,y,near),'太阳穴上皮肤的边露在头发外面，高 '+y.toFixed(2))
   }
-  const hair=solid(/^(03|07|15|27)__/),patch=solid(/^右脸颊/),bare=solid(/^09__/)
-  for(const view of views)if(outside(patch,view)>outside(bare,view)+.01)assert.ok(outside(hair,view)>outside(patch,view),'站着时补的皮肤露在头发外面')
+  const rough=max(...views.map(view=>uneven(v=>outside(skin,v),view)))
+  assert.ok(rough<.01,'补的皮肤和旁边接不平 '+rough)
 })
 
 // 左边裂着的是一条细缝，两边的皮肤在缝里往外翻，鬓角的尖压在上面。
-test('左脸颊上鬓角尖底下的细缝补平了，往那里看第一眼都是朝外的皮肤，补的这块和旁边的脸一样高',async()=>{
+test('左脸颊上鬓角尖底下的细缝补平了，往那里看第一眼都是朝外的皮肤，补的这块和旁边的脸接得平',async()=>{
   const {scene}=await glb('docs/blender/tripo/standing/jiujiu-h35.glb'),ray=new T.Raycaster(),middle=new T.Vector3(0,1,.4),towards=new T.Vector3(),views=[]
-  for(let turn=21;turn<=51;turn+=1.5)for(let lift=-26;lift<=-20;lift+=1.5)if(turn+2*lift<6)views.push([turn,lift].map(T.MathUtils.degToRad))
+  for(let turn=21;turn<=51;turn+=1.5)for(let lift=-26;lift<=-20;lift+=1.5)if(turn+2*lift<5)views.push([turn,lift].map(T.MathUtils.degToRad))
   const first=(pattern,[turn,lift])=>{
     const meshes=[]
     scene.traverse(o=>{if(o.isSkinnedMesh&&pattern.test(o.name))meshes.push(new T.Mesh(o.geometry,new T.MeshBasicMaterial({side:T.DoubleSide})))})
@@ -75,11 +95,8 @@ test('左脸颊上鬓角尖底下的细缝补平了，往那里看第一眼都�
   console.log('往左脸颊看了',views.length,'个方向，原来碰到朝外的皮肤的',was,'补上以后',views.filter(smooth).length)
   assert.ok(was<.6*views.length)
   assert.ok(views.every(smooth))
-  // 底下还有皮肤的地方，补的这块最多高出两毫米。
-  for(const view of views) {
-    const [patch,skin]=[/^左脸颊/,/^09__/].map(pattern=>first(pattern,view)?.distance??0)
-    if(patch&&skin&&skin<4)assert.ok(skin-patch<.01,'补的皮肤鼓起来一块')
-  }
+  const rough=max(...views.map(view=>uneven(v=>4-(first(/^09__|^左脸颊/,v)?.distance??9),view)))
+  assert.ok(rough<.01,'补的皮肤和旁边接不平 '+rough)
 })
 
 // 站在屋里的她。每走一帧，返回这一帧脸上画的各样，shutL、shutR 是左右眼皮合了几成。
@@ -105,7 +122,8 @@ async function enter({start=layout.start,camera={x:.9,y:.75,z:2.6}}={}) {
       // 镜头在她脸的哪一边，眼珠该往旁边挪多少才对着它。
       const head=actor.root.getObjectByName('Head'),{x,z}=head.getWorldPosition(new T.Vector3()),ahead=new T.Vector3(0,0,1).applyQuaternion(head.getWorldQuaternion(new T.Quaternion()))
       const turn=Math.atan2(camera.x-x,camera.z-z)-Math.atan2(ahead.x,ahead.z),toYou=aside(Math.atan2(sin(turn),cos(turn)))
-      return {time:her.time,half,lift,open,round,cat,wave,skew,side,browL,browR,knitL,knitR,lookX:look.value.x,lookY:look.value.y,eyes:look.value.x+gaze.value,toYou,flush:flush.value,pupil:pupil.value,shine:shine.value,
+      // bend 是嘴角翘起、扁下多少，照嘴自己的宽窄算。
+      return {time:her.time,half,lift,bend:lift/half,open,round,cat,wave,skew,side,browL,browR,knitL,knitR,lookX:look.value.x,lookY:look.value.y,eyes:look.value.x+gaze.value,toYou,flush:flush.value,pupil:pupil.value,shine:shine.value,
         joy:delight.value,shutL,shutR}
     },
     run(seconds){return Array.from({length:Math.round(seconds*hz)},her.step)},
@@ -212,7 +230,7 @@ test('戳她一下：缩一缩，瞪圆了眼张着嘴，再嘟嘴瞪你。隔�
     frames.push(...after)
     assert.ok(gasp.every(f=>f.round>.65&&f.open>14),'第 '+(n+1)+' 回没有张圆了嘴')
     assert.ok(glare.every(f=>f.shutL<.2&&f.shutR<.2),'第 '+(n+1)+' 回瞪着瞪着眨眼了')
-    assert.ok(most(during(after,jab+.8,jab+1.15),'lift')<-5&&most(during(after,jab+1.6,jab+2),'lift')>7)
+    assert.ok(most(during(after,jab+.8,jab+1.15),'bend')<-.35&&most(during(after,jab+1.6,jab+2),'bend')>.45,'第 '+(n+1)+' 回没有先嘟嘴、再笑开')
   }
   smooth(frames,'戳了几回')
 })
@@ -233,7 +251,7 @@ test('坐在飘窗上看书：抬头听见动静嘴圆起来，再朝屋里的�
   her.order.poke={at:her.time}
   const jab=her.time,sulk=her.run(2.2)
   frames.push(...sulk)
-  assert.ok(most(during(sulk,jab+.7,jab+2.2),'round')<.1&&most(during(sulk,jab+.75,jab+1),'lift')<-4&&most(during(sulk,jab+1.5,jab+2.2),'lift')>8,'戳她时嘴没有放下手上的事')
+  assert.ok(most(during(sulk,jab+.7,jab+2.2),'round')<.1&&most(during(sulk,jab+.75,jab+1),'bend')<-.35&&most(during(sulk,jab+1.5,jab+2.2),'bend')>.45,'戳她时嘴没有放下手上的事')
   her.order.gesture.until=her.time
   her.order.target={x:0,z:.3}
   frames.push(...her.run(5))

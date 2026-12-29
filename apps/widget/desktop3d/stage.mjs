@@ -190,7 +190,7 @@ export async function createStage(canvas, {
     scene.add(model.scene)
     pose = seated(model, { phone: phone.scene, laptop: laptop.scene })
     tint = paintPortrait(model.scene)
-    face = liven(model.scene)
+    face = liven(model.scene, { drift: pose.drift })
     weld(model.scene)
     lighting = lightDesk(three, scene, model.scene)
     sheets = inbetween(three, model.scene.getObjectByName('漫画符号'))

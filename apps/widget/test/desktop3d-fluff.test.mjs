@@ -185,7 +185,8 @@ test('真的头发上，头顶到两侧都蓬起来，接缝不裂开，发带�
     const { lockAt } = mesh.geometry.attributes
     was.forEach((from, i) => {
       const off = spot(mesh, i).sub(from)
-      assert.ok(off.length() < .12)
+      // 往外最多鼓两厘米。挨着发带的，绺边往里掖，最多三厘米多。
+      assert.ok(off.length() < (abs(lockAt.getZ(i)) > .7 ? .17 : .12), `第 ${lockAt.getX(i)} 绺挪了 ${off.length()}`)
       if (abs(from.x) > .9 && from.y > 1 && from.y < 1.8) sides.push(off.x * Math.sign(from.x))
       // 分了绺的各是各的，两边会往里掖，不和别人接着。
       if (lockAt.getX(i)) return
@@ -194,7 +195,8 @@ test('真的头发上，头顶到两侧都蓬起来，接缝不裂开，发带�
       seams.set(key, off)
     })
   }
-  assert.ok(sides.length > 500 && mean(sides) > .04, `两侧平均蓬了 ${mean(sides)}`)
+  // 发带两头接长了，一直垂到耳朵上面，挨着它的那几绺伏着，两侧平均下来少一点。
+  assert.ok(sides.length > 500 && mean(sides) > .035, `两侧平均蓬了 ${mean(sides)}`)
   // 发带上朝天的那一圈，正上方没有头发盖着。
   assert.ok(band.length > 50)
   const tall = new Map(), cell = p => Math.round(p.x / .06) + ',' + Math.round(p.z / .06)

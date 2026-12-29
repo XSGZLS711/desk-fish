@@ -28,11 +28,12 @@ import { carry } from './device.mjs'
 import { flinch } from './life/poke.mjs'
 import { acted,lasting,leaving,release } from './life/spans.mjs'
 import { expressive } from './life/mien.mjs'
-import { attentive,foldFin } from './life/attend.mjs'
+import { attentive } from './life/attend.mjs'
 import { fitFace } from '../portrait/face.mjs'
 import { followLamp } from '../portrait/lamp.mjs'
 import { swingTemples } from '../portrait/temples.mjs'
 import { swingBangs } from '../portrait/bangs.mjs'
+import { swingEars } from '../portrait/ears.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
 import { closeArmholes } from '../portrait/armholes.mjs'
@@ -74,7 +75,7 @@ function expression(pose,time,gesture,lookAt,cameraPosition,floorY) {
     shoulders:(.165+.05*happy-.075*sleepy-.12*amble-.057*run)*beat-.013*sway+pose.shoulders,
     yaw:.89*pose.look-.025*beat+.043*rest*Math.sin(.96*time),
     pitch:.286*down+.014*breath-.030*Math.cos(2*cycle-1.1)*stroll, roll:(.075-.046*run)*sway+.163*peek+.051*happy*beat+.022*rest*Math.sin(time*1.31),
-    eyes:5*(pose.eyes-pose.look), twitch:0, reach:0, bow:0, wave:0, hello:0, stretch:0,
+    eyes:5*(pose.eyes-pose.look), twitch:0, tuft:null, reach:0, bow:0, wave:0, hello:0, stretch:0,
   }
   // 走路时耳朵跟着每一步扇一下。
   a.twitch+=.085*stroll*Math.sin(2*cycle-1.3)
@@ -165,16 +166,17 @@ function poseBody(rig,hair,pose,time,a) {
   rig.orient('Head',head.clone())
   const flick=Math.sin(8.4*time-.39)*(.025+.047*active)+.12*pose.look+a.twitch
   hair(1+5.4*pose.sit+1.2*pose.sit**2,{head,headYaw:yaw,breath,flick,seconds:time,strands:pose.strands})
+  // 呆毛绕着发根往后仰 back，尖往身后转 aside，往她左手边歪 roll，弧度，给脸前面的东西让开。
+  if(a.tuft){
+    const {Ahoge:tuft}=rig.bones,world=o=>o.getWorldQuaternion(new T.Quaternion()),now=world(tuft),own=world(rig.root)
+    tuft.quaternion.copy(world(tuft.parent).invert()).multiply(own).multiply(rotate(-a.tuft.back,-a.tuft.aside,-a.tuft.roll)).multiply(own.invert()).multiply(now)
+  }
   // 裙摆随转胯甩开，比胯慢半拍。走路和招手点步时，大腿抬到身前就把这一侧往前顶，膝盖不会从裙边里钻出来。
   const stroll=active*(1-run),swish=.13*Math.cos(cycle-.55)*stroll,lean=.06*Math.sin(cycle-.35)*stroll
   const place=name=>rig.root.worldToLocal(rig.bones[name].getWorldPosition(vec()))
   let hem=0
   for (const side of ['L','R']) {
     const sign=side==='L'?1:-1
-    const fin=rotate(0,0,sign*flick).multiply(head)
-    // 朝屋里侧着睡时，右边那只压在枕头上，往后折平。
-    if(side==='R'&&pose.tuckFin)fin.multiply(rotate(0,-1.25*pose.tuckFin,0))
-    rig.orient('Fin'+side,fin)
     rig.poseLeg(side,pose[side])
     const thigh=place('Shin'+side).sub(place('Thigh'+side)),raise=Math.atan2(thigh.z,-thigh.y)-.33
     const push=-.36*(raise*stroll+Math.max(0,raise)*(a.pointing??0))
@@ -185,7 +187,6 @@ function poseBody(rig,hair,pose,time,a) {
   // 平时围裙跟着髋。弯腰时下半截不跟着往后贴，和蓝裙一样垂着、一样被大腿往前顶。
   rig.orient('Apron',pose.hips.clone().multiply(rotate(a.apron?hem-a.apron:0,0,0)))
   rig.expression({...a,bed:a,gaze:clamp(7*yaw+a.eyes,-11,11),sit:pose.sit*(1-(a.lay??0))})
-  if(a.foldFin)foldFin(rig,a.foldFin)
 }
 
 function poseArms(rig,pose,a) {
@@ -247,7 +248,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const hair=createHair(rig,()=>({p:vec(0,.475,0),yaw:0,active:0,sway:0,beat:0}))
   fitFace(rig)
   swingTemples(rig)
-  const bangs=swingBangs(rig)
+  const bangs=swingBangs(rig),ears=swingEars(rig)
   const mane=attachHair(rig,parts?.hair,layout)
   addScalp(rig)
   const light=shadeActor(rig),faceLamp=followLamp(rig,scene)
@@ -360,6 +361,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     walk.pillow=pillow(time,activity)
     cloth(pose)
     mane?.follow(time,activity)
+    ears(time,a,pose)
     bangs(time,a.steady)
     cushion(activity,pose,walk)
     // 手指按本帧床面与身体坐标测量，早一帧的逆矩阵会把上一帧的速度再叠给指尖。

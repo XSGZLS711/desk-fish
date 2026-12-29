@@ -119,7 +119,7 @@ function bow(deep, [ua, va, ub, vb], [from, to]) {
 export function measure({ rows, end, root, tuck = [0, 0], sink = [], skip = [0, 0], span = [-1, 1] }, right, deepest) {
   // 右边的照左边翻过来：左右对调，转的方向也反过来。
   if (right) {
-    rows = rows.map(([from, a, b, c, d, l, r]) => [from, -c, d, -a, b, r, l])
+    rows = rows.map(([from, a, b, c, d, l, r, m]) => [from, -c, d, -a, b, r, l, m])
     tuck = [tuck[1], tuck[0]]
     span = [-span[1], -span[0]]
     end = [-end[0], end[1], end[2]]
@@ -132,9 +132,9 @@ export function measure({ rows, end, root, tuck = [0, 0], sink = [], skip = [0, 
     const [turn, lift] = ANGLES[from], { out, solid } = facing([right ? -turn : turn, lift]), deep = deepest(from, right ? -turn : turn, lift)
     const part = rows.slice(i, j).map(([, ua, va, ub, vb], k) => [ua, va, ub, vb, sink[i + k] ?? 0]), path = part.length > 1 ? curve(part, 4) : () => part[0]
     for (let k = 0; k <= 3 * (part.length - 1); k++) {
-      const [ua, va, ub, vb, low] = path(k / 3), [[, , , , , l, r], after] = [floor, ceil].map(to => rows[i + to(k / 3)])
+      const [ua, va, ub, vb, low] = path(k / 3), [[, , , , , l, r, m = (l + r) / 2], after] = [floor, ceil].map(to => rows[i + to(k / 3)])
       // 写明了多近的照写的来，它和下一行之间不量。
-      const arc = k % 3 === 0 && l ? [(l + r) / 2, (r - l) / 2, -2] : !l && !after[5] && !(va > skip[0] && va < skip[1]) && bow(deep, [ua, va, ub, vb], span)
+      const arc = k % 3 === 0 && l ? [m, (r - l) / 2, min(-2, (l + r) / 2 - m)] : !l && !after[5] && !(va > skip[0] && va < skip[1]) && bow(deep, [ua, va, ub, vb], span)
       if (!arc) continue
       const a = solid(ua, va, arc[0] - arc[1] + low + tuck[0]), b = solid(ub, vb, arc[0] + arc[1] + low + tuck[1])
       found.push([...a.map((v, k) => (v + b[k]) / 2), ...a.map((v, k) => (b[k] - v) / 2), ...out.map(v => arc[2] * v), ...out])

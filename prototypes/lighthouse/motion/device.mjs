@@ -104,11 +104,16 @@ export function carry({rig,social,hosts={},scene,pouch}){
     return max(0,lap+.016-low)
   }
   // 坐着低头时刘海往前垂。平板上沿离头近过 brow，就往外斜，下沿不动。
-  const brow=.285,half=.0985
+  // 弯腰站起来的那一下头低得急，刘海还要往前荡一截。平板下沿到了嘴边就是这时候：整块往外让到离头 chin，上沿再多斜出去 swing。
+  const brow=.285,swing=.02,chin=.19,half=.0985
   function offBrow(body,k){
-    const turn=root.quaternion.clone().invert().multiply(rig.bones.Head.getWorldQuaternion(Q())).invert(),up=()=>V(0,half/unit,0).applyQuaternion(body.turn),low=body.at.clone().sub(up())
-    const top=body.at.clone().add(up()).sub(joint('Head')).applyQuaternion(turn).multiplyScalar(unit)
-    body.turn.multiply(rotate(k*max(0,brow-top.z)/(2*half)*phase(top.y,.07,.12)*(1-phase(Math.abs(top.x),.12,.22)),0,0))
+    const turn=root.quaternion.clone().invert().multiply(rig.bones.Head.getWorldQuaternion(Q())).invert(),up=()=>V(0,half/unit,0).applyQuaternion(body.turn)
+    const fromHead=p=>p.sub(joint('Head')).applyQuaternion(turn).multiplyScalar(unit),low=body.at.clone().sub(up()),edge=fromHead(low.clone())
+    // 平板让到身子旁边时不在脸前头，不管。
+    const ahead=p=>1-phase(Math.abs(p.x),.12,.22),bent=phase(edge.y,-.09,-.03)*ahead(edge)
+    low.add(V(0,0,k*bent*max(0,chin-edge.z)/unit).applyQuaternion(turn.clone().invert()))
+    const top=fromHead(low.clone().add(up()).add(up()))
+    body.turn.multiply(rotate(k*max(0,brow+swing*bent-top.z)/(2*half)*phase(top.y,.07,.12)*ahead(top),0,0))
     body.at.copy(low.add(up()))
   }
   const resting=(name,item)=>{

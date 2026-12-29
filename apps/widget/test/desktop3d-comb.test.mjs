@@ -113,12 +113,17 @@ test('画发丝用的那块噪点首尾接得上，几块头发共用一份，�
   }
 })
 
-test('分好的每一绺都有自己的四笔，没有两绺勾得一样', () => {
-  const { data, height } = wired({}).uniforms.pens.value.image, size = data.length / height
+test('分好的每一绺都有自己的四笔，没有两绺勾得一样；头顶上只有分缝两边的两道勾得重', () => {
+  const { data, height } = wired({}).uniforms.pens.value.image, size = data.length / height, names = [...Object.keys(FRINGE), ...Object.keys(TEMPLE), ...Object.keys(TEMPLE)]
   // 多了一绺，表里也要添一行，不然它就借第一绺的来用。
-  assert.equal(height, Object.keys(FRINGE).length + 2 * Object.keys(TEMPLE).length)
-  assert.equal(new Set(Array.from({ length: height }, (_, i) => data.slice(size * i, size * i + size).join())).size, height)
-  assert.ok(data.every(x => x >= 0 && x < 1))
+  assert.equal(height, names.length)
+  // 一行里前十二个数是四笔，后面两个是左右两条边在头顶上各勾多重。
+  const rows = names.map((_, i) => [...data.slice(size * i, size * i + size)]), pens = rows.map(row => row.slice(0, 12)), rims = rows.map(row => row.slice(12, 14))
+  assert.equal(new Set(pens.map(String)).size, height)
+  assert.ok(pens.flat().every(x => x >= 0 && x < 1))
+  // 从分缝往两边弯下来，把两鬓和刘海分开的就这两道，一道两边各是一绺。别的都淡：线一多，圆的头顶看着就是一排竖条。
+  assert.deepEqual(names.filter((_, i) => rims[i].some(x => x >= 1)).sort(), ['右中', '右外', '左中', '左外'])
+  assert.ok(rims.flat().filter(x => x > 0 && x < .3).length === 2 * height - 4)
 })
 
 test('真的头发上每一处都量得出来，挨着的朝同一边', async () => {

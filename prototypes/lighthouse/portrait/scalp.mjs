@@ -13,12 +13,12 @@ const OPEN=.62
 const FLOOR=.30
 export function addScalp(rig){
   const shell=[]
-  rig.root.traverse(o=>{if(o.isSkinnedMesh&&/^(03|07|09|27)__|^长发$/.test(o.name))shell.push(o)})
+  rig.root.traverse(o=>{if(o.isSkinnedMesh&&/^(03|07|09|27)__|^长发$|脸颊$/.test(o.name))shell.push(o)})
   const reach=new Float32Array(AROUND*(DOWN+1)).fill(Infinity)
   const cell=(i,j)=>(i+AROUND)%AROUND+AROUND*max(0,min(DOWN,j))
   const v=new T.Vector3(),d=new T.Vector3(),toHead=new T.Matrix4()
   for(const {name,geometry,skeleton,bindMatrix} of shell){
-    const at=geometry.attributes.position,depth=name.startsWith('09__')?FACE:HAIR
+    const at=geometry.attributes.position,depth=/^09__|脸颊$/.test(name)?FACE:HAIR
     // 右边的鬓角有两个位置，垂着的和拨到耳后的，都不能戳穿。
     const aside=name.startsWith('07__')?geometry.morphAttributes.position[0]:null
     toHead.multiplyMatrices(skeleton.boneInverses[skeleton.bones.indexOf(rig.bones.Head)],bindMatrix)

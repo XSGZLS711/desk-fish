@@ -56,11 +56,17 @@ const PENS = `
   773403 624365 064657 227447   547548 139963 549965 036998
 `.match(/\d\d/g).map(x => x / 100)
 const LOCKS = PENS.length / 12
+// 头顶上只有几条分界勾得重：从分缝往两边弯下来，把两鬓和刘海分开的那两道。按绺号记，左边的边、右边的边各有多重。
+// 别的分界和里头的线在头顶上都只留淡淡一点，线一多，圆的头顶看着就是一排竖条。
+const FAINT = .22, PARTED = { 1: [FAINT, 1], 2: [2, FAINT], 12: [FAINT, 2.4], 13: [1, FAINT] }
 let table
 function pens() {
   if (table) return table
-  // 一绺占一行，一行三格，每格是四笔的同一个数。
-  table = new DataTexture(Float32Array.from(PENS, (_, i) => PENS[i - i % 12 + 3 * (i % 4) + (i % 12 >> 2)]), 3, LOCKS, RGBAFormat, FloatType)
+  // 一绺占一行，一行四格。前三格每格是四笔的同一个数，末一格是两条边在头顶上各有多重。
+  table = new DataTexture(Float32Array.from({ length: 16 * LOCKS }, (_, i) => {
+    const lock = i >> 4, k = i % 16
+    return k < 12 ? PENS[12 * lock + 3 * (k % 4) + (k >> 2)] : (PARTED[lock + 1] ?? [FAINT, FAINT])[k - 12] ?? 0
+  }), 4, LOCKS, RGBAFormat, FloatType)
   table.needsUpdate = true
   return table
 }
@@ -73,16 +79,20 @@ const given = /* glsl */ `
   varying vec4 strandEven, strandOdd, strandWay, tressAt;
   varying vec4 tressOn;
   varying vec4 penAt, penOn, penFat, penSoft, penLoud;
+  varying vec2 penRim;
   // 这一绺的四笔各在横着的哪里、走了几成、多粗（的一半）、影子多宽（的倒数）、多重。第一、三笔从根上往下，第二、四笔从梢上往上。
   void ruled(vec4 at) {
     penAt = penOn = penFat = penSoft = penLoud = vec4(0.);
+    penRim = vec2(0.);
     if (at.x < .5) return;
     int lock = (int(at.x + .5) - 1) % ${LOCKS};
     vec4 a = texelFetch(pens, ivec2(0,lock), 0), b = texelFetch(pens, ivec2(1,lock), 0), c = texelFetch(pens, ivec2(2,lock), 0), root = vec4(1.,0.,1.,0.);
     vec4 from = mix(.40 + .30*b, .02 + .10*c, root), to = mix(vec4(1.02), .42 + .45*b, root);
     penAt = mix(vec4(-.86), vec4(.86), (vec4(.15,1.15,2.15,3.15) + .7*a)/4.) + .10*sin(4.*at.y + 6.28*c)*(1. - at.y);
     penOn = (at.y - from)/(to - from);
-    penFat = .0044 + .0055*c; penSoft = 1./(.05 + .06*b); penLoud = .65 + .35*a;
+    // 窄的一绺里头不勾，不然密密地挤成一条条棱。
+    penFat = .0044 + .0055*c; penSoft = 1./(.05 + .06*b); penLoud = (.65 + .35*a) * smoothstep(.06,.18,at.w);
+    penRim = texelFetch(pens, ivec2(3,lock), 0).xy;
   }
 `
 // 走向跟着骨头转。它在 strandTo 里，后面再把头发挪开、弄弯的，要照它重算 strandWay。
@@ -105,6 +115,7 @@ const drawn = /* glsl */ `
   varying vec4 tressOn;
   // 这一绺的四笔，见上面的 ruled。
   varying vec4 penAt, penOn, penFat, penSoft, penLoud;
+  varying vec2 penRim;
 
   // 查噪点，平均是 0，起伏大约是 1。格子和格子之间磨圆，照它勾出来的线才顺。
   float grained(vec3 p) {
@@ -165,16 +176,20 @@ const drawn = /* glsl */ `
     vec4 here = eased(penOn/.30) * (1. - eased((penOn - .45)/.55)), dusk;
     vec4 line = inked((tressAt.z - penAt)*tressAt.w, vec4(dots), vec4(dot(slope, vec2(.94,-.34))*dots), penFat, penSoft, here, dusk);
     float off = (1. - abs(tressAt.z))*tressAt.w, on = smoothstep(.02,.25,tressAt.y)*(1. - smoothstep(.75,.98,tressAt.y));
-    float edge = .9*on*(1. - smoothstep(.004, .004 + .014*on + abs(slope.x) + abs(slope.y), off));
-    return vec2(max(edge, most(line*penLoud)), .8*most(dusk));
+    // 头顶上淡，往下半截慢慢勾重。分缝那两道一路都重，压在底下的那一边（2）靠近分缝时露出一片叶子一样的影子。
+    float low = smoothstep(.30,.72,tressAt.y), rim = tressAt.z < 0. ? penRim.x : penRim.y, leaf = max(0., rim - 1.)*smoothstep(.0,.06,tressAt.y)*(1. - smoothstep(.08,.40,tressAt.y));
+    float edge = max(.9*on*mix(min(rim,1.),1.,low), .85*step(.02,leaf)) * (1. - smoothstep(.004 + .15*leaf, .004 + .014*on + .012*step(.9,rim)*(1. - low) + .17*leaf + abs(slope.x) + abs(slope.y), off));
+    return vec2(max(edge, most(line*penLoud)*mix(.14,1.,low)), .8*most(dusk)*mix(.25,1.,low));
   }
   // 给头发上墨。ink 是照着光算好的颜色，hair 是 combedHere() 查到的。
   vec3 strandInk(vec3 ink, vec3 hair) {
     vec2 line;
     if (tressAt.x > .5) {
       line = within();
-      // 梢上浅一点，往紫里带。
+      // 梢上浅一点，往紫里带。刘海的梢挨着额头，映着肤色，照视频里浅得更多，薄薄的像透着光。
+      float bangs = 1. - step(14.5,tressAt.x);
       ink = mix(ink, ink*vec3(1.42,1.22,1.20) + vec3(.006,.003,.012), .55*smoothstep(.55,1.,tressAt.y));
+      ink = mix(ink, ink*vec3(1.40,1.34,1.18) + vec3(.026,.024,.030), bangs*smoothstep(.58,1.,tressAt.y));
     } else line = strokes();
     ink *= 1. + .05*hair.x;
     ink *= 1. - .27*vec3(1.,1.,.8)*line.y;
@@ -194,6 +209,14 @@ const drawn = /* glsl */ `
   float strandGleam(vec3 way, vec3 middle) { return smoothstep(.40, .95, strandShine(way, middle, 26.)); }
   // 贴着头的那一层。at 是模型上的位置，lift 是发丝往外竖起来多少。呆毛和翘出去的发梢不算。
   float strandClose(vec3 at, float lift) { return (1. - smoothstep(1.36, 1.46, length(at - vec3(0.,1.38,.32)))) * (1. - smoothstep(.55, .80, abs(lift))); }
+  // 头顶正中那一小片亮，照视频画：几笔挨着，上下的边一笔一个长短，中间连成一块，往两旁越来越窄，断成一两点。
+  // arc 是从头的正中看过来朝哪边，middle 是反光正对着哪边，up 是头顶朝哪边，hair 是 combedHere() 查到的。
+  float strandPatch(vec3 arc, vec3 middle, vec3 up, vec3 hair) {
+    vec3 side = normalize(cross(up, middle)), rise = cross(middle, side);
+    float u = dot(arc, side), v = dot(arc, rise);
+    float tall = .070*(1.15 - 3.9*abs(u) + .36*hair.y + .22*hair.z), field = min(tall, .095) - abs(v - .016*hair.y);
+    return step(0., dot(arc, middle)) * smoothstep(-.5, .5, field/max(fwidth(field), 1e-5));
+  }
   // 一笔笔各往外竖起来多少，反光照它错开，连不成一整条带子。
   float strandTilt(vec3 hair) { return dot(hair, vec3(.35,.65,.55)); }
 `
