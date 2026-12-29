@@ -1,5 +1,6 @@
 // 三维引擎按材质排队画，先画的常被后画的盖住，盖住的像素却照样算过光。她的头发、衣服一层叠一层，屋里的东西也是，大半都白算了。
-// 所以先用最简单的材质把远近画一遍，再照常画颜色，每个像素只算看得见的那一层。画出来和直接画的一样。桌面和画室都用它。
+// 所以先用最简单的材质把远近画一遍，再照常画颜色，每个像素只算看得见的那一层。画出来和直接画的一样。
+// 只能用在没开抗锯齿的画布上，画室是这样的。桌面开着抗锯齿，在 Mac 上用它会一闪一闪地透出后面，见 stage.mjs。
 import { MeshBasicMaterial, MeshDepthMaterial, NormalBlending } from '../spike3d/vendor/three.module.js'
 
 const list = o => Array.isArray(o.material) ? o.material : [o.material]

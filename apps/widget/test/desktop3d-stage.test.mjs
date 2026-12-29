@@ -11,7 +11,6 @@ import path from 'node:path'
 import vm from 'node:vm'
 import * as three from '../spike3d/vendor/three.module.js'
 import { company } from '../desktop3d/attention.mjs'
-import { depthFirst } from '../desktop3d/depth-first.mjs'
 import { fromEyes } from '../desktop3d/embed.mjs'
 import { inbetween } from '../desktop3d/inbetween.mjs'
 import { lightDesk } from '../desktop3d/lighting.mjs'
@@ -39,7 +38,9 @@ function dice(seed) {
 function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({ random: dice(seed) }) } = {}) {
   const time = clock(), window = new EventTarget(), document = new EventTarget()
   // frames 是真画的，shown 是换到画布上的，zzz 是单独挪符号的那几次。
-  const frames = [], shown = [], zzz = [], woken = [], freed = [], failures = []
+  // onto 是每一次往画布上画的时刻，叠出来的不算。
+  const frames = [], shown = [], zzz = [], woken = [], freed = [], failures = [], onto = []
+  let options
   const canvas = Object.assign(new EventTarget(), { clientWidth: 240, clientHeight: 280 })
   const track = (value, name) => value.addEventListener('dispose', () => freed.push(name))
   class GLTFLoader {
@@ -59,6 +60,7 @@ function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({
   }
   class WebGLRenderer {
     shadowMap = {}
+    constructor(given) { options = given }
     getRenderTarget() { return this.target }
     setRenderTarget(target) { this.target = target }
     setClearColor() {}
@@ -69,6 +71,7 @@ function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({
     copyFramebufferToTexture() { assert.equal(this.zzz, false, 'zzz 收进画里会有重影') }
     render(scene) {
       this.zzz = scene.getObjectByName('漫画符号')?.visible
+      if (!this.target && scene.getObjectByName('Tablet')) onto.push(time.now())
       // 换到画布上的每一张，连叠出来的也算。
       if (!this.target && shown.at(-1) !== time.now()) shown.push(time.now())
       if (!this.target || this.observed) return
@@ -90,7 +93,7 @@ function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({
       const at = tick / .06 + shift(tick)
       return time.setTimeout(() => { woken.push(tick); fn(at) }, at + late - time.now())
     },
-    T: { ...three, WebGLRenderer }, GLTFLoader, depthFirst, inbetween, lightDesk, weld, deskView, fit,
+    T: { ...three, WebGLRenderer }, GLTFLoader, inbetween, lightDesk, weld, deskView, fit,
     player: initial => { let n = 0; return player(initial, { random: () => n++ === 1 ? (seed + .5) / 1000 : .5 }) },
     company: mind, paintPortrait: () => () => {}, liven: () => () => {},
     seated({ scene }) {
@@ -101,7 +104,7 @@ function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({
     },
   })
   const start = options => create(canvas, { initial: 'sleep', onFailure: error => failures.push(error), ...options })
-  return { start, time, window, document, canvas, frames, shown, zzz, woken, failures, freed }
+  return { start, time, window, document, canvas, frames, shown, zzz, woken, failures, freed, onto, get options() { return options } }
 }
 
 test('睡眠减少绘制且保持原节奏，摸头和换道具立即提速，结束后回落。看视频时每秒三十张', async () => {
@@ -155,6 +158,15 @@ test('睡着时每秒换二十张，她只有呼吸时大半是叠出来的；�
   // 稍后的那一张画的是稍后的姿势，不是眼前的。
   assert.ok(frames.some(({ elapsed }, i) => i && elapsed - frames[i - 1].elapsed > .25))
   assert.deepEqual(failures, [])
+  stage.dispose()
+})
+
+test('画布开着抗锯齿，每一张只能一遍画完，先画一遍远近的话她会忽然半透明一下', async () => {
+  const lab = stageLab(), stage = await lab.start({ initial: 'browse' })
+  lab.time.advance(3000)
+  assert.equal(lab.options.antialias, true)
+  assert.ok(lab.frames.length > 60)
+  assert.equal(lab.onto.length, lab.frames.length)
   stage.dispose()
 })
 
