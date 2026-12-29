@@ -5,8 +5,8 @@ import {model} from '@desk/desktop3d/measure.mjs'
 const {PI,cos,max,min,round,sign,sin}=Math
 const V=(...p)=>new Vector3(...p),ease=x=>{x=min(1,max(0,x));return x*x*(3-2*x)}
 // 头枕好以后，屋里的上面、床边、脚那边各在头的哪个方向。brink 是头边上枕面最高的一处，从那里往床边，枕面越来越低。
-const up=V(.432,.584,.687),out=V(-.890,.153,.430),foot=V(.146,-.797,.586),brink=V(-1.199,1.496,.717)
-const far=p=>max(0,out.dot(p)-out.dot(brink)),above=p=>up.dot(p)-up.dot(brink)+.35*far(p)+.48*far(p)**2
+const up=V(.432,.584,.687),out=V(-.890,.153,.430),foot=V(.146,-.797,.586),brink=V(-1.209,1.482,.701)
+const far=p=>max(0,out.dot(p)-out.dot(brink)),above=p=>up.dot(p)-up.dot(brink)+.26*far(p)+.48*far(p)**2
 // 每一绺刚碰到枕头时、到了梢头时往脚那边偏多少度，0 是正往床边。最后一个数是离枕面多高，叠在上面的高一些。
 const ways={
   遮耳:[-5,-40,.07],耳下二:[46,77,.02],耳后二:[56,78,.03],耳后一:[48,72,.08],
@@ -28,7 +28,7 @@ export function drape(locks,moves){
       if(on>n&&above(v.copy(last).addScaledVector(way,long))<rise)on=i
       if(i>=on){
         const turn=(start+(end-start)*((i-on)/(n-on+1))**2)*PI/180
-        way.copy(out).multiplyScalar(cos(turn)).addScaledVector(foot,sin(turn)).addScaledVector(up,-(.35+.96*far(last))*cos(turn)).normalize()
+        way.copy(out).multiplyScalar(cos(turn)).addScaledVector(foot,sin(turn)).addScaledVector(up,-(.26+.96*far(last))*cos(turn)).normalize()
       }
       const next=last.clone().addScaledVector(way,long)
       if(i>=on)next.addScaledVector(up,.5*(rise-above(next)))

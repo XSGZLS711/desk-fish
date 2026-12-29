@@ -34,6 +34,7 @@ import { followLamp } from '../portrait/lamp.mjs'
 import { swingTemples } from '../portrait/temples.mjs'
 import { swingBangs } from '../portrait/bangs.mjs'
 import { swingEars } from '../portrait/ears.mjs'
+import { shrinkHead } from '../portrait/head.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
 import { closeArmholes } from '../portrait/armholes.mjs'
@@ -260,6 +261,7 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   let pad=null
   const cloth=yielding(rig),attend=attentive(),mien=expressive()
   fluff(rig.root)
+  shrinkHead(rig)
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
   scene.add(rig.root)
   let previous,freeSince=0,lastStill=0
