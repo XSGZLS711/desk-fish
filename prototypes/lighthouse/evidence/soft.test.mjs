@@ -125,6 +125,69 @@ for(const site of ['window','desk'])test({window:'飘窗的垫子',desk:'画凳�
  press()
  for(const {m,still} of cloth)assert.deepEqual(m.geometry.attributes.position.array,still)
 })
+for(const site of ['window','desk'])test({window:'飘窗的垫子',desk:'画凳的圆垫'}[site]+'只铺变了的几格、只送改过的一段：坐下、颠、挪一挪、起身，一路画出来的和每回从头铺一遍看不出差别',async()=>{
+ const [one,two]=[await cushioned[site](),await cushioned[site]()],[press,again]=[one,two].map(groups=>plump(site,groups))
+ const [woven,rewoven]=[one,two].map(groups=>groups.flatMap(g=>g.getObjectsByProperty('isMesh',true)).map(m=>m.geometry)),[cloth,fresh]=[woven,rewoven].map(all=>all.map(g=>g.attributes)),names=['position','normal','color']
+ // 布面照三角形算出来朝哪边。
+ const facing=g=>{const bent=new T.BufferGeometry().setAttribute('position',g.attributes.position).setIndex(g.index);bent.computeVertexNormals();return bent.attributes.normal.array},flat=rewoven.map(facing)
+ // 显卡上的那一份。three 只把 updateRanges 里的几段送过去，送完就清掉。
+ const card=cloth.map(a=>names.map(n=>({version:a[n].version,array:a[n].array.slice()}))),bare=card.map(m=>m.map(({array})=>array.slice()))
+ let sent=0,all=0,turned=0,off=0
+ const draw=()=>cloth.forEach((a,k)=>names.forEach((n,i)=>{
+  const it=a[n],mine=card[k][i]
+  all+=it.array.length
+  if(it.version===mine.version)return
+  mine.version=it.version
+  assert.ok(it.updateRanges.length,'整块都送过去了')
+  for(const {start,count} of it.updateRanges){mine.array.set(it.array.subarray(start,start+count),start);sent+=count}
+  it.clearUpdateRanges()
+ }))
+ const {at:[x,z]}=seats[site],{support}=settled(site,x,z),field=springs(site),worst={position:0,normal:0,color:0}
+ for(let f=1;f<=150;f++){
+  const t=f/60,up=.07*Math.max(0,1-t/.2)**2+.4*Math.max(0,t-1.7),aside=.02*Math.min(1,Math.max(0,4*(t-1)))
+  const on=support.press.map(c=>({...c,ax:c.ax+aside,bx:c.bx+aside,ay:c.ay+up,by:c.by+up})),pose={support:{...support,press:on,swell:field.step(1/60,on)}}
+  press(pose)
+  // 隔一格才画一张，中间那格改过的也得送到。
+  if(f%2)draw()
+  if(f%15)continue
+  draw();again();again(pose)
+  fresh.forEach((a,k)=>names.forEach((n,i)=>{const now=card[k][i].array,want=a[n].array;for(let j=0;j<want.length;j++)worst[n]=Math.max(worst[n],Math.abs(now[j]-want[j]))}))
+  // 坐稳了，歪过去的布面，记着的朝向得跟着歪过去。缝和扣眼上原来就对不上的不看。
+  if(f===90)rewoven.forEach((g,k)=>{
+   const now=facing(g),told=g.attributes.normal.array,first=bare[k][1],apart=(a,b,j)=>Math.hypot(a[j]-b[j],a[j+1]-b[j+1],a[j+2]-b[j+2])
+   for(let j=0;j<now.length;j+=3)if(apart(first,flat[k],j)<.05&&apart(now,flat[k],j)>.15){turned++;off+=apart(told,now,j)/apart(now,flat[k],j)}
+  })
+ }
+ console.log(site,'最多差 mm',(1000*worst.position).toFixed(2),'朝向',worst.normal.toFixed(3),'颜色',worst.color.toFixed(3),'送过去的占',(100*sent/all).toFixed(0)+'%','歪过去的点',turned,'朝向和三角形差几成',(off/turned).toFixed(2))
+ assert.ok(worst.position<.0005&&worst.normal<.03&&worst.color<.02)
+ assert.ok(turned>1000&&off/turned<.45,'布面歪过去了，朝向没有跟着歪')
+ press();draw()
+ card.forEach((m,k)=>m.forEach(({array},i)=>assert.deepEqual(array,bare[k][i],'人走了没有还原')))
+})
+test('省着算的几条公式，和一截一截老实算的是同一个数',async()=>{
+ const {denting}=await import('../motion/support.mjs'),{stools}=await import('../motion/life/cushion.mjs'),TILE=.06
+ for(const [site,[x,z]] of [['window',seats.window.at],['bed',[1.50,.12]],['desk',seats.desk.at]]){
+  const {support}=sunken(site,x,z),{far}=pads[site],{level}=plots[site],top=level+.1
+  // 有一只手悬在半空，压不着。
+  support.press.push(limb(x+.1,.6,z,x+.15,.62,z,.045))
+  const {press}=support,seat=stools[site](support,layout),low=denting(press,far,top),every=presser(press,far,top),near=presser(press,far,top)
+  let deepest=0,skipped=0,many=0
+  for(let i=-8;i<8;i++)for(let j=-8;j<8;j++){
+   // 一块一块地问，够不着这一块的几截不看。
+   const left=x+i*TILE,back=z+j*TILE
+   skipped+=press.length-near.aim(left,left+TILE,back,back+TILE)
+   for(const [u,v,up] of [[0,0,0],[.3,.8,.03],[1,1,-.02]]){
+    const at=[left+u*TILE,level+up,back+v*TILE],w=dent(press,...at,far)
+    assert.ok(Math.abs(low(...at)-w)<1e-12,[site,at].join(' '))
+    assert.equal(near.at(...at),every.at(...at));assert.equal(near.shadow,every.shadow)
+    // 手上的点先拿 crest 挑，垫面真的比它还高就会挑漏，手指埋进垫子。边沿以外不问。
+    if(seat.crest&&seat.deep(at[0],at[2])>0){many++;assert.ok(seat.top(at[0],at[2])<=seat.crest(at[0],at[2])+1e-12,[site,at].join(' '))}
+    deepest=Math.max(deepest,w)
+   }
+  }
+  assert.ok(deepest>.03&&skipped>press.length*20&&(many>200||!seat.crest),[site,deepest,skipped,many].join(' '))
+ }
+})
 test('垫子自己有弹性：她一坐四周跟着塌，起身先弹回一大半，再慢慢鼓满，最后和没人坐过一样；画面快慢不同，走出来的差不多',()=>{
  // 看她身子外面二十多厘米的一处。画凳小，看凳心。
  for(const [site,x,z,dx,dz] of [['window',-.64,-1.72,.25,.05],['bed',1.50,.12,0,.27],['desk',layout.stool.x,layout.stool.z,0,0]]){
