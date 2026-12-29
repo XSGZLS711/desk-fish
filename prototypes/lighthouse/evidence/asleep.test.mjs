@@ -267,10 +267,11 @@ test('做到开心的梦，闭着的眼睛弯起来；做到不开心的，皱�
     const shader={uniforms:{...uniforms},vertexShader,fragmentShader}
     her.pick(/^09__/)[0].material.onBeforeCompile(shader)
     const {lipSize,delight}=shader.uniforms,{brows}=her.part('眉毛').material.uniforms,lids=['左','右'].map(side=>her.pick(new RegExp('^上眼睑.*'+side))[0])
-    // joy 是眼睛笑弯几成，shut 是眼皮合上几成，corner 是嘴角往上翘多少，照嘴自己的宽窄算（扁着嘴是负的），frown 是眉头皱多少，wide 是嘴咧开多宽。
+    // joy 是眼睛笑弯几成，shut 是眼皮合上几成，corner 是两个嘴角比下唇正中高多少，照嘴自己的宽窄算（扁着嘴是负的），frown 是眉头皱多少，wide 是嘴咧开多宽。
+    // 笑着张开嘴时上沿是平的，翘不翘要看下唇兜下去多深，所以把张开多高也算进去；嘴闭着时这一项是零。
     let before=null,jump=0
     const face=()=>{
-      const now={joy:delight.value,shut:min(...lids.map(o=>o.morphTargetInfluences[o.morphTargetDictionary['闭眼']])),corner:lipSize.value.y/lipSize.value.x,wide:lipSize.value.x,frown:min(brows.value.z,brows.value.w)}
+      const now={joy:delight.value,shut:min(...lids.map(o=>o.morphTargetInfluences[o.morphTargetDictionary['闭眼']])),corner:(lipSize.value.y+lipSize.value.z)/lipSize.value.x,wide:lipSize.value.x,frown:min(brows.value.z,brows.value.w)}
       if(before)jump=max(jump,abs(now.joy-before.joy),abs(now.corner-before.corner)/1.6,abs(now.wide-before.wide)/20,abs(now.frown-before.frown))
       return before=now
     }

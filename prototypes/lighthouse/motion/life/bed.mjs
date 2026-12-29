@@ -133,10 +133,12 @@ function body(clock,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,nap={}){
    tuckFin:idle>0&&!view?phase(turn,.10,.62):0,
    // 拢头发时两只耳朵抬起几成。
    raiseFins:view?0:kept*dodged(gather),
+   // 低头去拉、去推被子时，平板正端在左手边，左耳往后折几成让开它。
+   foldFin:aside*phase(s.pull,0,.7),
    // 起身时从盖着的样子接到推开的样子。被子还没拉好就叫她起来，要多用一会儿。
    cover:{weight,clock:up&&!early?t:clock,from:up&&!early?enter:lap,after:Math.min(AFTER,idle),out:up&&!early?phase(left,0,1.4):0,view,back:up&&view&&!early?mix(...RECLINE,(t-RISE[0])/(RISE[1]-RISE[0])):0,breath:breath*weight,pass:turns.indexOf(pass)+1,t:night?.pass?night.t:pass?passes[pass].long+Math.min(SETTLE,night.since):0},
    roomy:t<1.5||recline>.9&&(!out&&!early||doze>.5&&t>8.3),spare:t<1.9||!out&&!early&&t>=7.02,free:view===1&&t>=7.62,lean:-1.05*recline,
-   desk:{aside:{k:aside,at:V(s.p.x+.34,.575+.05*recline*(1-out),s.p.z+.13-mix(.27,.21,out)*recline),turn:rotate(-.12,PI/2,0),round:V(.06,.04,.12).lerp(V(.17,0,.20).multiplyScalar(1-.7*recline),wider)},tilt:mix(.4,.35,recline),lift:mix(.155,.14,recline)+.02*sin(PI*recline**1.4),out:mix(-.045,.02,recline),flat:recline,cup:.5*(1-recline**2),
+   desk:{aside:{k:aside,at:V(s.p.x+.38+.04*wider,.575+.05*recline*(1-out),s.p.z+.13+.04*wider-mix(.27,.21,out)*recline),turn:rotate(-.02,PI/2,0),round:V(.06,.04,.12).lerp(V(.17,0,.20).multiplyScalar(1-.7*recline),wider)},tilt:mix(.4,.35,recline),lift:mix(.155,.14,recline)+.02*sin(PI*recline**1.4),out:mix(-.045,.02,recline),flat:recline,cup:.5*(1-recline**2),
      elbows:{L:.6*(1-recline**2),R:.4*(1-recline**2)},both:rest},
    phase:awake?'wake':night?.pass?'roll':recline===1?sleep<.5?'view':'sleep':weight>0?'tuck':s.sit?'settle':'approach'})
  return s

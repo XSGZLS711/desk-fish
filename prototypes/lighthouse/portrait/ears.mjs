@@ -3,7 +3,7 @@
 import {MathUtils,Matrix4,Vector3} from 'three'
 import {moodOf,wagging} from '@desk/desktop3d/ears.mjs'
 import {knob} from '../motion/studio/cord.mjs'
-const {atan2,hypot,sin}=Math,smooth=MathUtils.smoothstep
+const {atan2,hypot,max,sin}=Math,smooth=MathUtils.smoothstep
 // 手从耳朵底下过时，抬起这么多弧度让开。
 const DODGE=.36
 // 仰着枕到枕头上时，头是往右歪一点的，右耳正好压在底下。耳朵软，枕头把它往前顶开，就摊在枕面上，尖朝床边，白边朝上：
@@ -27,10 +27,10 @@ export function swingEars({root,bones}){
     return {L:fold(1),R:fold(-1)}
   }
   // 每帧摆好头以后调用。twitch 是动作里叫耳朵扇一下，face 是这一刻的表情，两样都让耳朵抬起或者垂下。站着不动时也轻轻扇着，走起来扇得大一点。
-  return (time,{twitch,face,droop=0},{active,look,tuckFin=0,raiseFins=0})=>{
+  return (time,{twitch,face,droop=0},{active,look,tuckFin=0,raiseFins=0,foldFin=0})=>{
     const up=.5*moodOf(face)+1.4*twitch+DODGE*raiseFins+sin(8.4*time-.39)*(.012+.03*active)
     // 朝屋里侧过去睡，右耳整只在头底下，改成往后折平。
     const spread=droop*(1-tuckFin),fold=shy()
-    wag(time,{L:up+.07*look,R:up-.07*look+SPREAD.lift*spread},{L:fold.L,R:fold.R+tuckFin-SPREAD.fold*spread})
+    wag(time,{L:up+.07*look,R:up-.07*look+SPREAD.lift*spread},{L:max(fold.L,foldFin),R:fold.R+tuckFin-SPREAD.fold*spread})
   }
 }
