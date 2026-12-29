@@ -26,10 +26,10 @@ export function swell([x, y, z]) {
   const k = exp(-(((abs(x) - BUN.x) / BUN.wide) ** 2) - ((y - BUN.y) / BUN.tall) ** 2) * step(120, 170, z)
   return [x + Math.sign(x) * BUN.out * k, y + BUN.low * k, z + BUN.high * k]
 }
-/** 脸上的一点挪到哪里去。 */
-export function mould(at) {
+// 脸上的一点挪到哪里去，腮还没有鼓。
+function mould(at) {
   const [x, y, z] = at, k = rounded(at)
-  return swell([x * (1 + k), y + max(0, y - 560) * k + lowered(at), z])
+  return [x * (1 + k), y + max(0, y - 560) * k + lowered(at), z]
 }
 
 // 眼皮是一条 21 排、每排 91 个点的带子，从眼头排到眼尾，围着眼睛一圈。眼头那边原来露着一截眼白，眼珠像浮在中间，
@@ -166,12 +166,12 @@ export function reshape(root) {
   if (face.geometry.userData.likeness) return
   face.geometry.userData.likeness = true
   const at = new Vector3(), more = new Vector3(), flat = v => [200 * v.x, 701 - 200 * v.y, 200 * v.z]
-  // 每个点挪一下，闭上眼时的那一处也挪一下。move 给的是还没动过的位置和它排第几个。
+  // 每个点挪一下，闭上眼时的那一处也挪一下。move 收到的是它现在的位置和它排第几个。
   const shift = ({ attributes: { position }, morphAttributes: { position: shapes = [] } }, move) => {
     for (let i = 0; i < position.count; i++) {
-      const to = p => mould(move(p, i)), [x, y, z] = to(flat(at.fromBufferAttribute(position, i)))
+      const [x, y, z] = move(flat(at.fromBufferAttribute(position, i)), i)
       for (const shape of shapes) {
-        const [a, b, c] = to(flat(more.fromBufferAttribute(shape, i).add(at)))
+        const [a, b, c] = move(flat(more.fromBufferAttribute(shape, i).add(at)), i)
         shape.setXYZ(i, (a - x) / 200, (y - b) / 200, (c - z) / 200)
       }
       position.setXYZ(i, x / 200, (701 - y) / 200, z / 200)
@@ -214,16 +214,17 @@ export function reshape(root) {
     // 上眼皮的贴着皮肤背面再往上铺一截，合上眼时带子往下走，边上才不会裂开一道细缝。
     const { points } = bands.flat().find(band => band.name === name), upper = name.startsWith('上'), hem = upper ? 0 : 1820
     shift(geometry, (p, i) => {
-      if (i < hem || i >= hem + 91) return pressed(tucked(name, i)(p))
+      if (i < hem || i >= hem + 91) return mould(pressed(tucked(name, i)(p)))
       const [x, y, z] = points[(upper ? 91 : 910) + i - hem]
-      return pressed([x, upper ? y - 10 : y, z - 7])
+      return mould(pressed([x, upper ? y - 10 : y, z - 7]))
     })
   }
   for (const mesh of eyes) { dress(mesh, eyeball(middle[mesh.name.includes('左') ? 0 : 1])) }
-  shift(face.geometry, p => temple(level(open(p))))
+  shift(face.geometry, p => mould(temple(level(open(p)))))
   // 脸颊上缺的那两块照新的脸补，挨着眼尾的边也压到带子后面。
-  const head = face.skeleton.bones.findIndex(({ name }) => name === 'Head')
-  for (const side of ['右', '左']) fillCheek(face, head, side)
+  const head = face.skeleton.bones.findIndex(({ name }) => name === 'Head'), cheeks = ['右', '左'].map(side => fillCheek(face, head, side))
+  // 腮最后才鼓，脸、补的两块、眼皮和眼珠一起往外走，谁压着谁都不变。先鼓再补，补的那块会翘到下眼皮前面去。
+  for (const { geometry } of [face, ...cheeks, ...lids, ...eyes]) shift(geometry, swell)
 }
 
 // 眼睛的颜料，整个换掉 portrait.mjs 里的 eye()。眼珠是竖着的椭圆，几块颜色叠着，块和块之间界线分明：上半是夜蓝，瞳仁从里面垂下来，

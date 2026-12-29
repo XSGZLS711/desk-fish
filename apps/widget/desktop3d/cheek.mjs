@@ -22,7 +22,7 @@ const corner = (turn, lift) => turn > 20.5 && turn < 28.5 && lift > -8.5 && lift
 // 两层皮肤叠着的地方，底下那层比上面低多少。
 const UNDER = .006
 
-/** 给脸补上一边的脸颊。head 是头那根骨头在骨架里排第几，name 是她的哪一边，左或者右。 */
+/** 给脸补上一边的脸颊，返回补的那一片。head 是头那根骨头在骨架里排第几，name 是她的哪一边，左或者右。 */
 export function fillCheek(face, head, name) {
   const side = name === '右' ? -1 : 1
   const { index, attributes: { position, color } } = face.geometry, cells = COLUMNS * ROWS
@@ -95,4 +95,5 @@ export function fillCheek(face, head, name) {
   skin.frustumCulled = false
   skin.castShadow = skin.receiveShadow = true
   face.parent.add(skin)
+  return skin
 }

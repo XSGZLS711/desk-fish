@@ -89,7 +89,7 @@ const paints={
   // 两边脸颊和太阳穴都补过皮肤（desktop3d/cheek.mjs），画一条顺的发际，从耳朵前面斜着往上到太阳穴，往后都算头发底下。鬓角甩开时看到的还是脸。
   face:[marks.line,`${room}
     vec3 dye=pow((pigment+.055)/1.055,vec3(2.4));
-    vec3 tone=roundly(portrait,${fromSkin(212,146,138)},${fromSkin(240,194,182)},${fromSkin(255,229,217)})*mix(vec3(.84,.76,.76),vec3(1.),smoothstep(.05,1.10,lit));
+    vec3 tone=roundly(portrait,${fromSkin(223,164,156)},${fromSkin(241,198,187)},${fromSkin(255,229,217)})*mix(vec3(.92,.88,.88),vec3(1.),smoothstep(.05,1.10,lit));
     // 台灯凑得再近，刘海和下巴底下也照不进去，那里不跟着变亮，不然坐到桌前脸又平了。
     bright=min(bright,day*mix(.62,1.,smoothstep(.45,.90,luminance(tone))));
     // 夜里的灯是冷的，皮肤会发灰，掺一点暖的。嘴里、嘴边的深色线条不跟着变。

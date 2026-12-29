@@ -123,8 +123,9 @@ function body(clock,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,nap={}){
  // 平板收好以前两手放在被头上，起身前先回到被头，把被子推开。
  const rest=view*mix(phase(t,7.18,7.66),phase(t,6.65,7.55),out)*phase(fade,.02,.46)
  // 拉、推被子时平板让到左手边，等被头过了胸口再端回来。躺下时让得高一点、靠枕头一点，不蹭着拉上来的被头。
- // 起身时绕得更宽，走得更久。
- const since=early?phase(left,.10,1.45):out,wider=early?phase(left,0,.7):out
+ // 起身时绕得更宽，走得更久，平板举到身前：头发是照空手起床的胳膊算的，举在旁边就从左胳膊里穿过去。
+ // 还要抬高一点。躺到一半叫她，从盖在腿上的被子上面过；转身下床，从床尾的被子上面过。
+ const since=early?phase(left,.10,1.45):out,forth=early?phase(left,0,.45):out
  const aside=view*(early?swerve(t,cut,since):pulse(t,mix(4.5,4.38,out),mix(5.2,5.68,out),mix(6.75,7.3,out),mix(7.45,8.25,out)))
  // 被子走到哪一趟的第几秒。翻过去以后停在那一趟的最后一刻。
  const pass=night?.pass??night?.came
@@ -138,7 +139,7 @@ function body(clock,idle,fade,l,variant,exit,out=0,view=0,doze=0,bare=0,nap={}){
    // 起身时从盖着的样子接到推开的样子。被子还没拉好就叫她起来，要多用一会儿。
    cover:{weight,clock:up&&!early?t:clock,from:up&&!early?enter:lap,after:Math.min(AFTER,idle),out:up&&!early?phase(left,0,1.4):0,view,back:up&&view&&!early?mix(...RECLINE,(t-RISE[0])/(RISE[1]-RISE[0])):0,breath:breath*weight,pass:turns.indexOf(pass)+1,t:night?.pass?night.t:pass?passes[pass].long+Math.min(SETTLE,night.since):0},
    roomy:t<1.5||recline>.9&&(!out&&!early||doze>.5&&t>8.3),spare:t<1.9||!out&&!early&&t>=7.02,free:view===1&&t>=7.62,lean:-1.05*recline,
-   desk:{aside:{k:aside,at:V(s.p.x+.38+.04*wider,.575+.05*recline*(1-out),s.p.z+.13+.04*wider-mix(.27,.21,out)*recline),turn:rotate(-.02,PI/2,0),round:V(.06,.04,.12).lerp(V(.17,0,.20).multiplyScalar(1-.7*recline),wider)},tilt:mix(.4,.35,recline),lift:mix(.155,.14,recline)+.02*sin(PI*recline**1.4),out:mix(-.045,.02,recline),flat:recline,cup:.5*(1-recline**2),
+   desk:{aside:{k:aside,at:V(s.p.x+.38,.575+.05*recline*(1-out)+forth*(.02+.15*(1-settle)*phase(aside,.4,.7)),s.p.z+.13+.29*forth-mix(.27,.21,out)*recline),turn:rotate(-.02,PI/2,0),round:V(.06,.04,.12).lerp(V(.17,.12*settle,.20).multiplyScalar(1-.7*recline),forth)},tilt:mix(.4,.35,recline),lift:mix(.155,.14,recline)+.02*sin(PI*recline**1.4),out:mix(-.045,.02,recline),flat:recline,cup:.5*(1-recline**2),
      elbows:{L:.6*(1-recline**2),R:.4*(1-recline**2)},both:rest},
    phase:awake?'wake':night?.pass?'roll':recline===1?sleep<.5?'view':'sleep':weight>0?'tuck':s.sit?'settle':'approach'})
  return s

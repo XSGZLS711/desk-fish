@@ -95,3 +95,8 @@ for(const [which,called] of [['enter',7.4],['enter',9.4],['enter',12.4],['enter'
   const seen=await walk(which,[0,4.6],.1,undefined,{called,least:140})
   for(const side of ['L','R'])clean(seen,side)
 })
+
+// 坐在床沿弯腰站起来的那一下头低得急，刘海往前荡出去，这时候平板还捧在脸前头。秒数是叫了以后多久弯腰。
+for(const [called,bows] of [[6.8,1.9],[7.9,3.45]])test(`捧着平板上床第 ${called} 秒就叫她起来，弯腰站起来时刘海荡过来也扫不到平板`,async()=>{
+  clean(await walk('view',[bows,bows+.3],1/60,()=>false,{called}),'L')
+})

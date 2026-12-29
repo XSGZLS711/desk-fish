@@ -105,7 +105,7 @@ const shading = /* glsl */ `
   vec3 faceTurn(vec2 at) {
     vec2 q = vec2(abs(at.x), at.y);
     // 眼窝凹下去，腮鼓起来，左右对称。腮的位置和网格上的一样，再鼓一点，小了也看得出来。
-    vec2 k = bump(q - vec2(88.,489.), vec2(56.,24.), -9.) + bump(q - vec2(${(BUN.x + BUN.out).toFixed(1)},${(BUN.y + BUN.low).toFixed(1)}), vec2(${BUN.wide}.,${BUN.tall}.), ${(1.2 * BUN.high).toFixed(1)});
+    vec2 k = bump(q - vec2(88.,489.), vec2(60.,30.), -5.) + bump(q - vec2(${(BUN.x + BUN.out).toFixed(1)},${(BUN.y + BUN.low).toFixed(1)}), vec2(${BUN.wide}.,${BUN.tall}.), ${(1.2 * BUN.high).toFixed(1)});
     k.x *= sign(at.x);
     // 鼻尖、鼻梁，嘴唇底下凹一点。鼻尖只要一点点，再高，旁边的影子就像蹭上去的一块脏。
     k += bump(at - vec2(0.,574.), vec2(13.,11.), 3.6) + bump(at - vec2(0.,540.), vec2(17.,34.), 5.) + bump(at - vec2(0.,634.), vec2(28.,7.), -2.);

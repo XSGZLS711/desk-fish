@@ -445,3 +445,14 @@ test('画布多高她都一样大，脚踩在同一个高度，高出来的都�
   })
   for (const at of rest) assert.ok(near(at, first), `${at} 和 ${first}`)
 })
+
+test('镜头离她不远，近处的画得比远处的大；从她左手边、比她高一点的地方看过去', () => {
+  // 同一把尺子，朝镜头挪过来一截、往后挪开一截，画出来各有多长。
+  const camera = deskView(), towards = camera.position.clone().normalize()
+  const long = away => {
+    const [a, b] = [-.2, .2].map(y => new three.Vector3(0, y, 0).addScaledVector(towards, away).project(camera))
+    return a.distanceTo(b)
+  }
+  assert.ok(long(1) > 1.12 * long(-1), `近的 ${long(1)} 远的 ${long(-1)}`)
+  assert.ok(towards.x > .15 && towards.y > .1 && towards.z > .9)
+})

@@ -159,7 +159,7 @@ test('挂件的眉眼和屋里的光接在同一份着色程序上：用到的�
   // 进了屋，影子照屋里的光算，挂件自己那份固定的窗光没有混进来，不会算两遍。
   const times=(text,name)=>text.split(name).length-1,lit={...skin}
   paint(lit,'face')
-  for(const name of ['faceLight(','faceInk('])assert.deepEqual([skin,lit].map(({fragmentShader})=>times(fragmentShader,name)),[1,2],name+' 该是写一次、用一次')
+  assert.deepEqual([skin,lit].map(({fragmentShader})=>times(fragmentShader,'roundly(')),[1,2],'该是写一次、用一次')
 })
 
 test('脸上的影子跟着灯走：左边的灯亮就从左边来，换成右边的就慢慢挪过去；在窗前来回走、转身，也不会一下跳到另一边',async()=>{

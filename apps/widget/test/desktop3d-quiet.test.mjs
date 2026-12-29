@@ -4,7 +4,8 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Box3, Quaternion, Ray, Triangle, Vector3 } from '../spike3d/vendor/three.module.js'
+import { Box3, Matrix4, Quaternion, Ray, Triangle, Vector3 } from '../spike3d/vendor/three.module.js'
+import { surfaces } from '../desktop3d/crown.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { idleMotion, seconds } from '../desktop3d/idle.mjs'
 import { motion } from '../desktop3d/motion.mjs'
@@ -617,6 +618,25 @@ test('17 食指贴近面颊，右掌稍后朝上邀请，收手后还会再次�
     assert.ok(point('HandR').y > palm.y + .07)
     draw('confirm', t + 3.5)
     assert.ok(rightPalm().z < -.6 && point('HandL').y > point('HandR').y + .4)
+  }
+})
+
+test('等你确认时左手贴着腮，不悬在脸外面，也不陷进脸里', () => {
+  draw('confirm', 0)
+  // 按头没动时的样子，手上每一处离脸的表面多远，陷进去是负的。单位和画脸的一样，两百个是模型里的 1。
+  const skin = part('09__脸和颈部'), head = part('Head'), rest = skin.skeleton.boneInverses[skin.skeleton.bones.indexOf(head)]
+  const above = surfaces(model.scene).face(true), back = new Matrix4()
+  // 问完放下手，过一会儿再抬起来，两回都看。
+  for (const t of [1.6, 2.4, 5, 12]) {
+    draw('confirm', t)
+    model.scene.updateMatrixWorld(true)
+    back.multiplyMatrices(head.matrixWorld, rest).invert()
+    let gap = Infinity
+    vertices('31__左臂和手', v => {
+      v.applyMatrix4(back)
+      if (v.z > .55 && v.y > .2 && v.y < 1.3) gap = Math.min(gap, 200 * above(v))
+    })
+    assert.ok(gap > -2 && gap < 4, `第 ${t} 秒，手离脸 ${gap}`)
   }
 })
 
