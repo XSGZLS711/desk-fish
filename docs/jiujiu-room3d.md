@@ -121,6 +121,7 @@ npm --prefix apps/widget run preview-room -- --activity=translate
 | --- | --- |
 | [prototypes/lighthouse/](../prototypes/lighthouse/README.md) | 画室本身。模型、走动、动作、镜头、点选和按钮。[main.mjs](../prototypes/lighthouse/main.mjs) 的 `start(assets, host)` 同时给单页样屋和挂件用，不传 `host` 就是单页的行为 |
 | [depth-first.mjs](../apps/widget/desktop3d/depth-first.mjs) | 每帧先画一遍远近，再算颜色，被挡住的地方不白算光，桌面挂件也用它。往屋里加的东西如果在顶点着色器里挪位置，又不带骨骼，要设 `customDepthMaterial`，影子和这一遍才不会画错 |
+| [still-shadow.mjs](../prototypes/lighthouse/still-shadow.mjs) | 影子。不动的东西只画一次，存成底图，每帧只重画会动的。太阳那张有四百多万个点，只重拷会动的东西上一帧待过的那一块。往屋里加会改顶点的东西，要让它的 `boundingSphere` 一直包得住自己，不然影子会缺一块。带骨骼的，顶点最多伸到骨头围成的框外面 25 厘米 |
 | [optics.mjs](../prototypes/lighthouse/optics.mjs) | 画完以后收一点角落里的暗影，加一点光晕，再用三维引擎自带的 SMAA 把发梢和窗棂上的锯齿磨平。它只磨得到看得见的边，地板缝这种比一个像素还细的线，有的地方还是断断续续。不要改成让显卡每个像素多看几处（`samples`）：她头发上的三角面太碎，在 Mac 上一张要多花四十毫秒 |
 | [room3d/controller.mjs](../apps/widget/room3d/controller.mjs) | 什么时候载入、停住、释放和重试，把活动、作息、灯和天色递进去 |
 | [room3d/activity.mjs](../apps/widget/room3d/activity.mjs)、[social.mjs](../apps/widget/room3d/social.mjs)、[walk-style.mjs](../apps/widget/room3d/walk-style.mjs) | 当下该做哪件事，手机和平板的姿势，闲逛时用哪种走姿 |
@@ -224,6 +225,8 @@ node --test "prototypes/lighthouse/**/*.test.mjs"
 | 桌面挂件，站着 | 5.0 | 3.9 |
 
 画室每帧多不到两毫秒，花在头发的线、反光和最后磨边上。桌面反而省了，是因为它现在也先画远近，直接画要 9.2。从打开到画出第一帧，桌面从 0.65 秒变成 1.11 秒，画室从 1.65 秒变成 2.11 秒，多出来的都在准备头发：铺发片、量走向、算蓬松，只在打开时算一次。
+
+2026-12-29 并进软垫那一份（#75）以后，又在这台 Mac 上照每秒 60 张真的放了一遍，坐飘窗、上床、起床各两回，约 3590 张。当时装着的 `e85b1d8` 掉了 11 张，头发这一版（`94e187c`）掉了 47 张。拆开量，头发和她几乎不花显卡，多出来的主要是最后磨边那三遍，约 0.8 毫秒。接着省了两处，画面一个点也不差：太阳的影子底图不再整张重拷，磨边时找出来的那张边改成一个点两个字节，合起来每张省约 1 毫秒。省完以后掉几张，还没有再数。
 
 2026-12-26 床垫变软、被子和头发换成事先算好的、睡着会翻身以后，在同一台云端机器上接连量了新旧两版每一帧的脚本耗时，取中间那一帧。画面不算在内，机器忙闲不同，数会差出一半，所以只看新旧之比，单位是毫秒：
 
