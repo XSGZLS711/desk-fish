@@ -1,14 +1,16 @@
 // 头发被什么挡住、往哪拉，和怎么存成一格。takes.mjs 里每一趟用它一刻一刻往前或者往回算。
+import {SMALL,UNIT} from '../../../head.mjs'
 import {bearing,count,level,spot} from '../cage.mjs'
 import {held,roll} from './bundle.mjs'
 import {NA,NY,createCloak,measure,n,standing} from './cloak.mjs'
 import {closest,inner,lining,middle,outer} from './layers.mjs'
+import {hinge} from './scene.mjs'
 import {rooted,spread} from './spread.mjs'
 import {apply,inverse,lerp,mul,rotate,smooth,turnOf,undo} from './turns.mjs'
 const {parts,scale}=await import('../../obstacles.mjs')
 const {hypot,max,min,sin,cos,sqrt}=Math
 // 头当两个球，位置照头的坐标，半径是米。
-const SKULL=[[0,1.32,.2,.236],[0,.78,.3,.19]]
+const SKULL=[[0,1.32,.2,.236*SMALL],[0,.78,.3,.19*SMALL]]
 // 床垫朝屋子的那一面在哪，床头板在哪。
 const SIDE=1.44,BOARD=-.86
 // 一秒算六十步，每步再分十六小步。
@@ -16,14 +18,14 @@ export const RATE=60
 const SUB=16
 // 离叠着的被子这么多米就停下。伸进去了往外退，一秒最多退几米。
 const SPARE=.015,RETREAT=.4
-const A=measure(standing.map(v=>v*scale)),each=[...Array(n).keys()].map(a=>{const i=a/NY|0,j=a%NY;return {i,j,k:j*NA+i,turn:bearing(i),y:level(j)}})
+const A=measure(standing.map(v=>v*UNIT)),each=[...Array(n).keys()].map(a=>{const i=a/NY|0,j=a%NY;return {i,j,k:j*NA+i,turn:bearing(i),y:level(j)}})
 // 站着时中间一层离床面、离身子至少多远，免得里层陷进去。
-const clear=each.map(({k})=>max(.022,.45*scale*(middle[k]-inner[k])))
+const clear=each.map(({k})=>max(.022,.45*UNIT*(middle[k]-inner[k])))
 // 从中间一层往外到最外面有几格。
 const wide=each.map(({k})=>outer[k]-middle[k])
 // 站着时本来就挨着身子的，不往外推。
 const room=parts.map(([,a,b=a,r])=>each.map((_,q)=>{
-  const [x,y,z]=standing.subarray(3*q,3*q+3),e=(b??a).map((v,i)=>v-a[i]),d=[x-a[0],y-a[1],z-a[2]],long=e[0]**2+e[1]**2+e[2]**2,t=long?max(0,min(1,(d[0]*e[0]+d[1]*e[1]+d[2]*e[2])/long)):0
+  const [x,y,z]=hinge.map((h,i)=>h+SMALL*(standing[3*q+i]-h)),e=(b??a).map((v,i)=>v-a[i]),d=[x-a[0],y-a[1],z-a[2]],long=e[0]**2+e[1]**2+e[2]**2,t=long?max(0,min(1,(d[0]*e[0]+d[1]*e[1]+d[2]*e[2])/long)):0
   return min(r*scale+clear[q],scale*hypot(...d.map((v,i)=>v-t*e[i])))
 }))
 /** scene 是 scene.mjs 记下来的一趟，照它第 lain 秒的头和床面铺成躺稳的样子。 */
@@ -46,7 +48,7 @@ export function dress(scene,lain){
   // 躺稳时离床面多高，和贴着头的陷进球里多深。
   const above=each.map((_,a)=>B[3*a+1]-bed1(B[3*a],B[3*a+2])),deep=SKULL.map(([p,q,r,R])=>{const c=apply(M1,p,q,r);return each.map((_,a)=>max(0,R-hypot(B[3*a]-c[0],B[3*a+1]-c[1],B[3*a+2]-c[2])))})
   // 往外一格朝哪、多长，照那一节杆子自己的坐标记。站着时正好是从脖子往外，头顶才不会变形；躺稳时照铺好的厚薄。
-  const outs=each.map(({j,turn},a)=>[a,a-1].map((g,e)=>{const o=[0,0,0];if(e?j>0:j<NY-1)rotate(inverse(A.Q,4*g),0,scale*sin(turn),0,-scale*cos(turn),o);return e?j>0&&o:j<NY-1&&o}))
+  const outs=each.map(({j,turn},a)=>[a,a-1].map((g,e)=>{const o=[0,0,0];if(e?j>0:j<NY-1)rotate(inverse(A.Q,4*g),0,UNIT*sin(turn),0,-UNIT*cos(turn),o);return e?j>0&&o:j<NY-1&&o}))
   /** M 是头的矩阵，g 是几成躺稳的样子，bed 是床面多高，fold 是叠在床尾的被子，limbs 是身子（两头 a、b，多粗，推几成），mu 是床面多涩。 */
   const s={x,M:M1,g:1,bed:bed1,fold:null,limbs:[],mu:.35}
   // 从一个结点的中间一层往外走一格，朝哪、多长，写进 o。
@@ -55,7 +57,7 @@ export function dress(scene,lain){
     const {g}=s
     o.fill(0)
     outs[a].forEach((v,e)=>{if(!v)return;rotate(q,4*(a-e),v[0]*(1-g),v[1]*(1-g)-thick[a]*g,v[2]*(1-g),side);for(let r=0;r<3;r++)o[r]+=side[r]})
-    const l=(scale+(thick[a]-scale)*g)/(hypot(...o)||1)
+    const l=(UNIT+(thick[a]-UNIT)*g)/(hypot(...o)||1)
     for(let r=0;r<3;r++)o[r]*=l
     return o
   }
@@ -167,9 +169,11 @@ export function dress(scene,lain){
   x.set(B);was.set(B);q.set(laid.Q)
   return Object.assign(s,{advance,record,rest,start})
 }
-// 胳膊把压在上面的头发连里层一起推开。
-const sleeve=parts.map(([,,,r])=>each.map(({k})=>scale*(r+.9*(middle[k]-inner[k]))))
-/** 第 t 秒身子和胳膊在哪，各推几成，头另外算。clear 是胳膊连里层推开几成：站着、刚坐下时头发本来就挨着胳膊，不推。 */
-export const limbs=(scene,t,trunk,arms,clear)=>scene.body(t).slice(2).map(([a,b],i)=>i<2?{a,b,r:room[i+2],k:.5*trunk}:{a,b,r:room[i+2].map((r,n)=>r+(sleeve[i+2][n]-r)*clear),k:arms})
+// 胳膊和手把压在上面的头发连里层一起推开。
+const through=r=>each.map(({k})=>r+.9*UNIT*(middle[k]-inner[k])),sleeve=parts.map(([,,,r])=>through(scale*r)),palm=through(.04),fingers=through(.03)
+/** 第 t 秒身子、胳膊和手在哪，各推几成，头另外算。clear 是胳膊和手连里层推开几成：站着、刚坐下时头发本来就挨着胳膊，不推。 */
+export const limbs=(scene,t,trunk,arms,clear)=>[
+  ...scene.body(t).slice(2).map(([a,b],i)=>i<2?{a,b,r:room[i+2],k:.5*trunk}:{a,b,r:room[i+2].map((r,n)=>r+(sleeve[i+2][n]-r)*clear),k:arms}),
+  ...scene.hands(t).flatMap(([,wrist,knuckle,tip])=>[{a:wrist,b:knuckle,r:palm,k:arms*clear},{a:knuckle,b:tip,r:fingers,k:arms*clear}])]
 /** 小臂多粗，到手腕为止。 */
 export const forearm=sleeve.at(-1)

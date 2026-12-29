@@ -10,7 +10,7 @@ import {acted,contact,landed,lasting,leaving} from './motion/life/spans.mjs'
 import {planWalk,floorY,canStand} from './navigation.mjs'
 import {reflect} from './reflection.mjs'
 import {optics} from './optics.mjs'
-import {due} from './pace.mjs'
+import {due,lively,settle} from './pace.mjs'
 import {lighting} from './lighting.mjs'
 import {studioCamera} from './camera.mjs'
 import {createLantern} from './lantern-state.mjs'
@@ -652,13 +652,13 @@ async function studio(assets,host,{canvas,renderer,owned,signal}) {
     // 画好这一帧才回报。对方可能立刻交来下一件事。
     for(const phase of ['ready','complete'])if(pose.told?.[phase])duty.tell(phase)
   }
-  // 躺着睡或捧着平板看久了，画面动得慢，帧率减半。翻身时照常。
-  const calm=()=>gesture?.job&&!duty.busy&&time-gesture.at>14&&pose.phase!=='roll'
+  let brisk=-Infinity
   function tick(now) {
     frame=requestAnimationFrame(tick)
     if(document.hidden || lost) return
     const d=(now-last)/1000
-    if(!due(d,garden.moving||!paused&&(pose.moving||errand||gesture&&!calm()))) return
+    if(garden.moving||!paused&&lively({pose,errand,gesture,pressing:duty.busy,time}))brisk=now
+    if(!due(d,now-brisk<settle*1000)) return
     last=now
     try{render(Math.min(.10,d))}
     catch(error){

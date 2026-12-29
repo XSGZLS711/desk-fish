@@ -47,11 +47,12 @@ async function enter(start) {
     return near
   }
   return {actor,at,
-    // 白花边缝在蓝裙里面。膝盖上和身后各有几成跑到蓝裙上面去了：头上三厘米内没有蓝裙，蓝裙反而在它下面。
+    // 白花边缝在蓝裙里面。膝盖上和身后各有几成跑到蓝裙上面去了：头上没有蓝裙，蓝裙反而在它下面。
+    // 布会对折，花边搭在下一折蓝裙上、上一折蓝裙隔着三四厘米盖在头上，那还是在里面，所以往上要看到底。
     laced() {
       const hips=at('Hips'),front=at('ShinL').add(at('ShinR')).multiplyScalar(.5).sub(hips).setY(0).normalize(),share=[0,0]
       skirt.refresh();lace.refresh()
-      for(const point of lace.vs)if(reach(point,true,.03,[skirt])===.03&&reach(point,false,.03,[skirt])<.03)share[V().subVectors(point,hips).dot(front)>.08?0:1]+=1/lace.vs.length
+      for(const point of lace.vs)if(reach(point,true,.3,[skirt])===.3&&reach(point,false,.03,[skirt])<.03)share[V().subVectors(point,hips).dot(front)>.08?0:1]+=1/lace.vs.length
       return share
     },
     // 腿根靠着腰的这一截，头上没有布、布倒在下面的，冒出来多高。

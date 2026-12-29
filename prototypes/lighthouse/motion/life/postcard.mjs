@@ -85,6 +85,8 @@ export function postcard({letter,wall,spot}){
       const tray=towards(s,[1.7,2.3,2.95,3.5],[9.05,9.6,10.5,11.1])
       stoop(a,pose,mail,{bow:bow*k,look:tray*k})
       gaze(a,pose,wall,towards(s,[.2,.75,1.65,2.2],[4.4,4.9,5.75,6.1],[7.25,7.8,8,8.4])*k*.8)
+      // 俯下身去，左脸边就是敞开的柜门，鬓角先稳住，不荡到门板上。
+      a.steady+=.7*towards(s,[1.6,2,3.3,3.7],[9,9.45,10.85,11.25])*k
       if(seen)gaze(a,pose,seen,towards(s,[2.95,3.5,4.35,4.8],[5.8,6.15,7.3,7.7],[8.05,8.5,9.05,9.5])*k)
     }
     makeWay(a,{L:.42},rest,{L:.2,R:.4})

@@ -3,14 +3,14 @@
 一句话：**鱼只活在 Windows 的 DeepSeek Harness（DSH）里；Mac 只是一张桌子**，桌子上摆一张脸（桌面挂件）和几只手（PDF 双语翻译、让 Claude Code 去调研并安装项目）。
 Mac 上所有对鱼的访问都走 `http://127.0.0.1:57544`，由 launchd 常驻的回环转发送到 Windows。
 
-这份文档讲三件事：两台机器各管什么、为什么必须走回环转发、各部件之间谁调谁。阶段目标和验收标准在 [PLAN.md](../PLAN.md)。
+这份文档讲三件事：两台机器各管什么、为什么必须走回环转发、各部件之间谁调谁。规矩和文档地图在 [AGENTS.md](../AGENTS.md)，现在的进度在 [STATUS.md](../STATUS.md)。
 
 ## 1. 鱼缸和桌子
 
 | | 鱼缸：Windows `lushan-laptop` | 桌子：Mac |
 |---|---|---|
 | Tailscale 地址 | `100.79.219.19` | `100.80.26.89` |
-| 跑什么 | DSH 桌面版（webServer 端口固定 `57544`）、`dsh-bili-whale`（鱼本体，B 站私信/会话）、`dsh-remote-url`、`dsh-desk-fish-bridge`（待做）、`~/.desk-fish/tools/`（鱼的手：claude-task、draw、taste、recall；backup 每天把她的记忆打包） | `mac/dsh-tunnel.py`（launchd 常驻的回环转发）、`apps/widget`（Electron 挂件：紧凑的她 + 独立的房间场景窗口，打成 `~/Applications/啾啾.app` 由 launchd 登录自启）、`packages/pdf-translate`（打进 .app）+ BabelDOC（本机仓库，不打包）、浏览器、Claude Code |
+| 跑什么 | DSH 桌面版（webServer 端口固定 `57544`）、`dsh-bili-whale`（鱼本体，B 站私信/会话）、`dsh-remote-url`、`dsh-desk-fish-bridge`（桥）、`~/.desk-fish/tools/`（鱼的手：claude-task、draw、taste、recall；backup 每天把她的记忆打包） | `mac/dsh-tunnel.py`（launchd 常驻的回环转发）、`apps/widget`（Electron 挂件：紧凑的她 + 独立的房间场景窗口，打成 `~/Applications/啾啾.app` 由 launchd 登录自启）、`packages/pdf-translate`（打进 .app）+ BabelDOC（本机仓库，不打包）、浏览器、Claude Code |
 | 鱼的状态在哪 | `~/.dsh/whale-log.jsonl`、`whale-night.json`、`whale-session.json`；方案在 `~/.desk-fish/plans/*.json` | 没有。Mac 上的 `~/.dsh`、`~/.bili-ai` 是旧副本，**不要让 Mac 的鱼醒来** |
 | 对外暴露 | 只有 `57544`，经 `tailscale serve --tcp=57544` | 不暴露任何端口；`127.0.0.1:57544` 只本机可见 |
 
@@ -38,7 +38,7 @@ Mac 上所有对鱼的访问都走 `http://127.0.0.1:57544`，由 launchd 常驻
        DeepSeek Harness 桌面版（webServer，端口固定 57544，信任栅栏只放行回环）
        ├─ dsh-bili-whale          鱼本体：B 站私信、会话、夜间窗口，写 ~/.dsh/whale-*.json(l)
        ├─ dsh-remote-url          启动时把带 token 的登录地址写到 ~/.dsh/web-url.txt（0600）
-       └─ dsh-desk-fish-bridge    注册 /desk-fish/status · /say · /plans（阶段 1 C，待做）
+       └─ dsh-desk-fish-bridge    注册 /desk-fish/status · /say · /plans 等，全部接口见 bridge-api.md
             ├─ 读 ~/.dsh/whale-log.jsonl 末尾、whale-night.json、whale-session.json
             ├─ 读 ~/.desk-fish/plans/*.json（claude-task 产出的方案）
             ├─ /say → ctx.sessionController.prompt → 投进鱼的会话（会话 id 读 whale-session.json；bili-whale 1.x 见 bridge-api.md）
@@ -201,14 +201,16 @@ backup：三处来源 `DSH_HOME`、`BILI_AI_HOME`（也认 `BILI_HOME`）、`DES
 
 | 部件 | 文档 |
 |---|---|
-| 整体 | 这份；阶段计划 [PLAN.md](../PLAN.md)；进度 [STATUS.md](../STATUS.md) |
+| 整体 | 这份；规矩和地图 [AGENTS.md](../AGENTS.md)；进度 [STATUS.md](../STATUS.md) |
 | Windows 侧安装 | [windows-install.md](windows-install.md)：`node windows\install.mjs` 一条命令装桥插件、claude-task、persona；bridge.key 带到 Mac |
 | Mac 直接操作 Windows | [windows-ssh.md](windows-ssh.md)：`windows/enable-ssh.ps1` 一次性开 OpenSSH（只认密钥、只放行 Tailscale 网段），之后编排会话 `ssh lushan-laptop` 自己装 |
-| `tools/claude-task.mjs` | 安装见上；手动步骤 [windows-install-claude-task.md](windows-install-claude-task.md)；鱼的 persona 片段 [persona-claude-task.md](persona-claude-task.md)；测试 `tests/claude-task.test.mjs` |
+| `tools/claude-task.mjs` | 安装和命令见上；鱼的 persona 片段 [persona-claude-task.md](persona-claude-task.md)；测试 `tests/claude-task.test.mjs` |
+| `tools/draw.mjs` | [draw.md](draw.md)：接口、key、形象描述和用法；persona 片段 [persona-draw.md](persona-draw.md)；测试 `tests/draw.test.mjs` |
 | `tools/taste.mjs`、`tools/recall.mjs` | 文件头注释；安装见上；persona 片段 [persona-taste.md](persona-taste.md)、[persona-recall.md](persona-recall.md)；测试 `tests/taste.test.mjs`、`tests/recall.test.mjs` |
 | `tools/backup.mjs` | [backup.md](backup.md)：带什么不带什么、怎么跑、怎么定时、怎么 Taildrop 到 Mac、怎么恢复；文件头注释；测试 `tests/backup.test.mjs` |
 | `windows/dsh-remote-url` | 源码头部注释 `windows/dsh-remote-url/lib/index.js`；装法见 `cordis.patch.yml` |
 | `mac/dsh-tunnel.py` + `mac/launchd/` | 脚本头部注释；本文第 3 节 |
+| `mac/dsh-restart.mjs` | 从 Mac 重启 Windows 上的 DSH，等她空下来再重启：[bridge-api.md「远程重启」](bridge-api.md#远程重启desk-fishrestart) |
 | `windows/dsh-desk-fish-bridge` | 接口 [bridge-api.md](bridge-api.md)；Windows 安装见上；Mac 空白 DSH 自测 [bridge-install.md](bridge-install.md) |
 | `apps/widget` + `mac/install-widget.sh` / `mac/uninstall-widget.sh` | [widget.md](widget.md)（「房间」「打包与登录自启」两节）；测试 `apps/widget/test/`（房间页 `room3d-*.test.mjs`）、`prototypes/lighthouse/**/*.test.mjs`、`tests/widget-state.test.mjs` |
 | `packages/pdf-translate` | [pdf-translate.md](pdf-translate.md)；测试 `tests/pdf-translate.test.mjs` |

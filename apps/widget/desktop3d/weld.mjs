@@ -16,6 +16,13 @@ export function weld(root) {
     const [{ parent, material, skeleton, bindMatrix, frustumCulled }] = parts
     const whole = new SkinnedMesh(mergeGeometries(parts.map(part => part.geometry)), material)
     whole.name = parts.map(part => part.name).join('、')
+    // 抹平过的眉毛（unbrow.mjs）记着每一点是照哪几点补的，编号跟着往后挪。
+    let start = 0
+    const filled = whole.geometry.userData.filled = new Map()
+    for (const { geometry: { attributes, userData } } of parts) {
+      for (const [i, from] of userData.filled ?? []) filled.set(start + i, from.map(([j, w]) => [start + j, w]))
+      start += attributes.position.count
+    }
     whole.frustumCulled = frustumCulled
     for (const part of parts) part.removeFromParent()
     parent.add(whole)

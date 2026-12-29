@@ -26,7 +26,7 @@ export function alignPalm(rig,side,w,wrist=.29,elbow=.67){
  twist(a,b,n*elbow,w)
 }
 // 不让胳膊绷到最直：越接近伸直，腕动一点肘就甩出去一大截。one 是这套坐标里的一米。
-function slacken(wrist,shoulder,amount,one=1){
+export function slacken(wrist,shoulder,amount,one=1){
  const d=wrist.distanceTo(shoulder)/one
  if(d>.237)wrist.lerp(shoulder,(1-(.237+.014*(1-Math.exp((.237-d)/.014)))/d)*amount)
 }

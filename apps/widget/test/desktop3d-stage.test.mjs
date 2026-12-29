@@ -11,11 +11,13 @@ import path from 'node:path'
 import vm from 'node:vm'
 import * as three from '../spike3d/vendor/three.module.js'
 import { company } from '../desktop3d/attention.mjs'
+import { depthFirst } from '../desktop3d/depth-first.mjs'
 import { fromEyes } from '../desktop3d/embed.mjs'
 import { inbetween } from '../desktop3d/inbetween.mjs'
 import { lightDesk } from '../desktop3d/lighting.mjs'
 import { marks } from '../desktop3d/marks.mjs'
 import { player } from '../desktop3d/player.mjs'
+import { steadyEdges } from '../desktop3d/steady-edges.mjs'
 import { SETTLED, turnAt } from '../desktop3d/sway.mjs'
 import { deskView, fit } from '../desktop3d/view.mjs'
 import { weld } from '../desktop3d/weld.mjs'
@@ -38,7 +40,9 @@ function dice(seed) {
 function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({ random: dice(seed) }) } = {}) {
   const time = clock(), window = new EventTarget(), document = new EventTarget()
   // frames 是真画的，shown 是换到画布上的，zzz 是单独挪符号的那几次。
-  const frames = [], shown = [], zzz = [], woken = [], freed = [], failures = []
+  // onto 是每一次画她时画在哪儿：画布，还是自己开的那块底子。merged 是底子合到画布的次数。
+  const frames = [], shown = [], zzz = [], woken = [], freed = [], failures = [], onto = []
+  let options, merged = 0
   const canvas = Object.assign(new EventTarget(), { clientWidth: 240, clientHeight: 280 })
   const track = (value, name) => value.addEventListener('dispose', () => freed.push(name))
   class GLTFLoader {
@@ -51,13 +55,14 @@ function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({
         track(tablet.geometry, '几何体')
         track(tablet.material, '材质')
         track(map, '贴图')
-        scene.add(tablet, tablet.clone())
+        scene.add(tablet, tablet.clone(), Object.assign(new three.Bone(), { name: 'Head' }))
       }
       return { scene }
     }
   }
   class WebGLRenderer {
     shadowMap = {}
+    constructor(given) { options = given }
     getRenderTarget() { return this.target }
     setRenderTarget(target) { this.target = target }
     setClearColor() {}
@@ -65,17 +70,26 @@ function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({
     setPixelRatio() {}
     setOpaqueSort() {}
     getDrawingBufferSize(size) { return size.set(480, 560) }
-    copyFramebufferToTexture() { assert.equal(this.zzz, false, 'zzz 收进画里会有重影') }
+    setRenderTargetFramebuffer(target) { this.board = target }
+    copyFramebufferToTexture() {
+      assert.equal(this.zzz, false, 'zzz 收进画里会有重影')
+      assert.equal(this.target, null, '合到画布以后才能抄，底子上的抄不出来')
+    }
     render(scene) {
       this.zzz = scene.getObjectByName('漫画符号')?.visible
+      const seen = !this.target || this.target === this.board
+      if (seen && scene.getObjectByName('Tablet')) onto.push(this.target ? '底子' : '画布')
       // 换到画布上的每一张，连叠出来的也算。
-      if (!this.target && shown.at(-1) !== time.now()) shown.push(time.now())
-      if (!this.target || this.observed) return
+      if (seen && shown.at(-1) !== time.now()) shown.push(time.now())
+      if (seen || this.observed) return
       this.observed = true
       track(this.target, '深度缓冲')
       track(scene.overrideMaterial, '深度材质')
     }
-    getContext() { return { isContextLost: () => this.lost } }
+    getContext() {
+      return new Proxy({ isContextLost: () => this.lost, getParameter: () => 4, blitFramebuffer: () => merged++, deleteFramebuffer: () => freed.push('底子') },
+        { get: (gl, name) => gl[name] ?? (/^[A-Z]/.test(name) ? name : () => ({})) })
+    }
     forceContextLoss() { this.lost = true; freed.push('绘制上下文') }
     dispose() { freed.push('绘制器') }
   }
@@ -89,7 +103,7 @@ function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({
       const at = tick / .06 + shift(tick)
       return time.setTimeout(() => { woken.push(tick); fn(at) }, at + late - time.now())
     },
-    T: { ...three, WebGLRenderer }, GLTFLoader, inbetween, lightDesk, weld, deskView, fit,
+    T: { ...three, WebGLRenderer }, GLTFLoader, depthFirst, steadyEdges, inbetween, lightDesk, weld, deskView, fit,
     player: initial => { let n = 0; return player(initial, { random: () => n++ === 1 ? (seed + .5) / 1000 : .5 }) },
     company: mind, paintPortrait: () => () => {}, liven: () => () => {},
     seated({ scene }) {
@@ -100,7 +114,7 @@ function stageLab(seed = 14, { shift = () => 0, late = 0, mind = () => company({
     },
   })
   const start = options => create(canvas, { initial: 'sleep', onFailure: error => failures.push(error), ...options })
-  return { start, time, window, document, canvas, frames, shown, zzz, woken, failures, freed }
+  return { start, time, window, document, canvas, frames, shown, zzz, woken, failures, freed, onto, get options() { return options }, get merged() { return merged } }
 }
 
 test('睡眠减少绘制且保持原节奏，摸头和换道具立即提速，结束后回落。看视频时每秒三十张', async () => {
@@ -155,6 +169,21 @@ test('睡着时每秒换二十张，她只有呼吸时大半是叠出来的；�
   assert.ok(frames.some(({ elapsed }, i) => i && elapsed - frames[i - 1].elapsed > .25))
   assert.deepEqual(failures, [])
   stage.dispose()
+})
+
+test('先画远近再画颜色，两遍都在自己开的底子上，画完合到画布一次。画布自带的抗锯齿不能开，她会忽然半透明一下', async () => {
+  for (const initial of ['browse', 'sleep']) {
+    const lab = stageLab(), stage = await lab.start({ initial })
+    lab.time.advance(3000)
+    assert.equal(lab.options.antialias, false)
+    assert.ok(lab.frames.length > 10)
+    assert.deepEqual(lab.onto, Array(2 * lab.frames.length).fill('底子'))
+    // 睡着时叠出来的那几张也要合一次。
+    assert.equal(lab.merged, initial === 'sleep' ? lab.frames.length + lab.shown.length : lab.frames.length)
+    assert.deepEqual(lab.failures, [])
+    stage.dispose()
+    assert.ok(lab.freed.includes('底子'))
+  }
 })
 
 test('屏幕刷新有早有晚，每两张之间隔的次数也一样，换一张只醒一次', async () => {
@@ -257,7 +286,7 @@ test('页面隐藏、暂停或已销毁时不绘制，恢复后不追赶数小�
   time.advance(5000)
   assert.equal(shown.length, before + 1)
   assert.deepEqual(failures, [])
-  assert.deepEqual(freed.sort(), ['几何体', '材质', '贴图', '像素', '深度缓冲', '深度材质', '绘制器', '绘制上下文'].sort())
+  assert.deepEqual(freed.sort(), ['底子', '几何体', '材质', '贴图', '像素', '深度缓冲', '深度材质', '绘制器', '绘制上下文'].sort())
 })
 
 test('系统开了减少动态效果，隔两秒换一张站定的画面，换道具的过程不画，时间照常走', async () => {

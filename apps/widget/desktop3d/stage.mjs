@@ -1,12 +1,14 @@
 import * as T from '../spike3d/vendor/three.module.js'
 import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
 import { company } from './attention.mjs'
+import { depthFirst } from './depth-first.mjs'
 import { liven } from './face.mjs'
 import { lightDesk } from './lighting.mjs'
 import { paintPortrait } from './portrait.mjs'
 import { seated } from './pose.mjs'
 import { player } from './player.mjs'
 import { inbetween } from './inbetween.mjs'
+import { steadyEdges } from './steady-edges.mjs'
 import { deskView, fit } from './view.mjs'
 import { weld } from './weld.mjs'
 
@@ -42,10 +44,13 @@ export async function createStage(canvas, {
   const props = new URL('props/', models)
   let show = player(initial), her = company()
   let paused = deferred, disposed = false, needsSize = true
-  const three = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
+  const three = new T.WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: 'low-power' })
   three.localClippingEnabled = true
   three.setClearColor(0x000000, 0)
   const scene = new T.Scene(), camera = deskView()
+  // 描边是翻过来的壳，只露一圈边，不挡别的。
+  const edges = steadyEdges(three), twice = depthFirst(three, scene, camera, mesh => mesh.material.side !== T.BackSide)
+  const render = () => edges.draw(twice)
   function size() {
     const width = canvas.clientWidth, height = canvas.clientHeight
     three.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -64,7 +69,7 @@ export async function createStage(canvas, {
     pose(show.clock + ahead, state)
     face(state)
     lighting(camera)
-    three.render(scene, camera)
+    render()
   }
   function paint() {
     if (needsSize) {
@@ -75,7 +80,7 @@ export async function createStage(canvas, {
     if (still) {
       sheets.plan(show.clock, still, ahead => draw(ahead, true))
       pose.emblems(show.frame())
-      sheets.show(show.clock, camera)
+      edges.draw(() => sheets.show(show.clock, camera))
     } else {
       sheets.forget()
       draw()
@@ -151,6 +156,7 @@ export async function createStage(canvas, {
     canvas.removeEventListener('webglcontextlost', fail)
     lighting?.dispose()
     sheets?.dispose()
+    edges.dispose()
     disposeScene(scene)
     three.dispose()
     if (!three.getContext().isContextLost()) three.forceContextLoss()
@@ -187,7 +193,7 @@ export async function createStage(canvas, {
     scene.add(model.scene)
     pose = seated(model, { phone: phone.scene, laptop: laptop.scene })
     tint = paintPortrait(model.scene)
-    face = liven(model.scene)
+    face = liven(model.scene, { drift: pose.drift })
     weld(model.scene)
     lighting = lightDesk(three, scene, model.scene)
     sheets = inbetween(three, model.scene.getObjectByName('漫画符号'))

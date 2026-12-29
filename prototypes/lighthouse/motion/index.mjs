@@ -4,8 +4,10 @@ import * as T from 'three'
 import { createRig, rotate } from '@desk/room3d/actor/rig.mjs'
 import { createHair } from '@desk/room3d/actor/hair.mjs'
 import { flatHand } from '@desk/desktop3d/desk-hands.mjs'
+import { fluff } from '@desk/desktop3d/fluff.mjs'
 import { phase } from '@desk/room3d/actor/steps.mjs'
 import {greet,handover,restHands,supportArms,swingArms} from './life/arms.mjs'
+import {onLap,onPad} from './life/palms.mjs'
 import { hello,notice,presence } from './life/performance.mjs'
 import { fond,petArms } from './life/fish.mjs'
 import { bedView,bedVisit } from './life/bed.mjs'
@@ -26,14 +28,18 @@ import { carry } from './device.mjs'
 import { flinch } from './life/poke.mjs'
 import { acted,lasting,leaving,release } from './life/spans.mjs'
 import { expressive } from './life/mien.mjs'
-import { attentive,foldFin } from './life/attend.mjs'
+import { attentive } from './life/attend.mjs'
 import { fitFace } from '../portrait/face.mjs'
 import { followLamp } from '../portrait/lamp.mjs'
 import { swingTemples } from '../portrait/temples.mjs'
+import { swingBangs } from '../portrait/bangs.mjs'
+import { swingEars } from '../portrait/ears.mjs'
+import { shrinkHead } from '../portrait/head.mjs'
 import { sewPouch } from '../portrait/pouch.mjs'
 import { hangApron } from '../portrait/apron.mjs'
 import { closeArmholes } from '../portrait/armholes.mjs'
 import { loosenShoes } from '../portrait/shoes.mjs'
+import { dressLegs } from '../portrait/drawers.mjs'
 import { attachHair } from '../portrait/hair/index.mjs'
 import { addScalp } from '../portrait/scalp.mjs'
 import { shadeActor } from './finish.mjs'
@@ -63,14 +69,14 @@ function expression(pose,time,gesture,lookAt,cameraPosition,floorY) {
   const rest = 1-active, run = pose.run??0, stroll = active*(1-run), cycle = pose.cycle??0
   const down = .12+.04*stroll+.12*active*run+.37*sleepy+.18*peek-(.18*happy+.14*hurry)*active
   const a = {
-    breath, sweep:0, down, notice:.8*peek, close:.46*sleepy,
+    breath, sweep:0, steady:0, down, notice:.8*peek, close:.46*sleepy,
     smile:.25+.061*breath+.56*happy, intent:0, delight:0, round:0, parted:0, laugh:0, yawn:0,
     tilt:.01*breath+(.012-.022*Math.cos(2*cycle-.5))*stroll+.04*active*run+.13*hurry*active+.11*sleepy+.15*peek-.051*happy*active,
     // 捧着屏幕走时肩膀放稳，不带着平板左右甩。
     shoulders:(.165+.05*happy-.075*sleepy-.12*amble-.057*run)*beat-.013*sway+pose.shoulders,
     yaw:.89*pose.look-.025*beat+.043*rest*Math.sin(.96*time),
     pitch:.286*down+.014*breath-.030*Math.cos(2*cycle-1.1)*stroll, roll:(.075-.046*run)*sway+.163*peek+.051*happy*beat+.022*rest*Math.sin(time*1.31),
-    eyes:5*(pose.eyes-pose.look), twitch:0, reach:0, bow:0, wave:0, hello:0, stretch:0,
+    eyes:5*(pose.eyes-pose.look), twitch:0, tuft:null, reach:0, bow:0, wave:0, hello:0, stretch:0,
   }
   // 走路时耳朵跟着每一步扇一下。
   a.twitch+=.085*stroll*Math.sin(2*cycle-1.3)
@@ -161,16 +167,17 @@ function poseBody(rig,hair,pose,time,a) {
   rig.orient('Head',head.clone())
   const flick=Math.sin(8.4*time-.39)*(.025+.047*active)+.12*pose.look+a.twitch
   hair(1+5.4*pose.sit+1.2*pose.sit**2,{head,headYaw:yaw,breath,flick,seconds:time,strands:pose.strands})
+  // 呆毛绕着发根往后仰 back，尖往身后转 aside，往她左手边歪 roll，弧度，给脸前面的东西让开。
+  if(a.tuft){
+    const {Ahoge:tuft}=rig.bones,world=o=>o.getWorldQuaternion(new T.Quaternion()),now=world(tuft),own=world(rig.root)
+    tuft.quaternion.copy(world(tuft.parent).invert()).multiply(own).multiply(rotate(-a.tuft.back,-a.tuft.aside,-a.tuft.roll)).multiply(own.invert()).multiply(now)
+  }
   // 裙摆随转胯甩开，比胯慢半拍。走路和招手点步时，大腿抬到身前就把这一侧往前顶，膝盖不会从裙边里钻出来。
   const stroll=active*(1-run),swish=.13*Math.cos(cycle-.55)*stroll,lean=.06*Math.sin(cycle-.35)*stroll
   const place=name=>rig.root.worldToLocal(rig.bones[name].getWorldPosition(vec()))
   let hem=0
   for (const side of ['L','R']) {
     const sign=side==='L'?1:-1
-    const fin=rotate(0,0,sign*flick).multiply(head)
-    // 朝屋里侧着睡时，右边那只压在枕头上，往后折平。
-    if(side==='R'&&pose.tuckFin)fin.multiply(rotate(0,-1.25*pose.tuckFin,0))
-    rig.orient('Fin'+side,fin)
     rig.poseLeg(side,pose[side])
     const thigh=place('Shin'+side).sub(place('Thigh'+side)),raise=Math.atan2(thigh.z,-thigh.y)-.33
     const push=-.36*(raise*stroll+Math.max(0,raise)*(a.pointing??0))
@@ -181,7 +188,6 @@ function poseBody(rig,hair,pose,time,a) {
   // 平时围裙跟着髋。弯腰时下半截不跟着往后贴，和蓝裙一样垂着、一样被大腿往前顶。
   rig.orient('Apron',pose.hips.clone().multiply(rotate(a.apron?hem-a.apron:0,0,0)))
   rig.expression({...a,bed:a,gaze:clamp(7*yaw+a.eyes,-11,11),sit:pose.sit*(1-(a.lay??0))})
-  if(a.foldFin)foldFin(rig,a.foldFin)
 }
 
 function poseArms(rig,pose,a) {
@@ -236,12 +242,14 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const shoes=loosenShoes(model.scene)
   const rig=createRig(model,.2)
   rig.neck=fitNeck(rig,parts?.neck)
+  dressLegs(rig.root)
   const loungeLegs=limbAngles(rig)
   const gait={start:layout.start}
   const route=reachWalk((from,to)=>gait.depart?planExit(gait.depart,from,to,planWalk):to.trail?[from,...to.trail(from)]:planWalk(from,to))
   const hair=createHair(rig,()=>({p:vec(0,.475,0),yaw:0,active:0,sway:0,beat:0}))
   fitFace(rig)
   swingTemples(rig)
+  const bangs=swingBangs(rig),ears=swingEars(rig)
   const mane=attachHair(rig,parts?.hair,layout)
   addScalp(rig)
   const light=shadeActor(rig),faceLamp=followLamp(rig,scene)
@@ -249,7 +257,11 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
   const part=(zone,name)=>parts?.[zone]?.getObjectByName(name)
   const device=social?carry({rig,social:social(rig,pack),scene,pouch,hosts:{desk:part('desk','desk_Bench'),bed:part('bed','bed_Suite')}}):null
   const cushion=settle(rig,layout),weigh=bearing(rig),pillow=pillowNow()
+  // 上一格垫子的样子。手照着它搁，见 life/palms.mjs。
+  let pad=null
   const cloth=yielding(rig),attend=attentive(),mien=expressive()
+  fluff(rig.root)
+  shrinkHead(rig)
   const sleeves=[rig.root.getObjectByName('19__左泡袖'),rig.root.getObjectByName('21__右泡袖')]
   scene.add(rig.root)
   let previous,freeSince=0,lastStill=0
@@ -341,24 +353,26 @@ export function createMotion({scene,model,layout,planWalk,floorY=()=>0,seating=t
     if(seat?.draw)pen.paint(rig,seat.draw)
     if(a.fish)support(a.fish.crouch,a.fish.reach)
     if(seat?.lift)support(seat.lift,seat.lift)
-    if(seat?.lift)for(const m of sleeves){
-      // 扶裙与拿笔时，保留一段袖口包住上臂，避免屈肘后蕾丝越过上臂网格起点。
-      m.morphTargetInfluences[0]*=1-.72*seat.lift
-    }
     shoes(activity?.shoes)
     // 手臂和手势都定了，再把手指写进骨架，翻掌的扭转也在这时分给小臂。
     rig.hands.apply()
     rig.root.updateMatrixWorld(true)
-    walk.support=weigh(activity?.support??seat?.support,time)
+    if(activity?.site==='window')onPad(rig,activity,pad)
+    if(seat?.fold)onLap(rig,seat)
+    pad=walk.support=weigh(activity?.support??seat?.support,time)
     walk.pillow=pillow(time,activity)
     cloth(pose)
     mane?.follow(time,activity)
+    ears(time,a,pose)
+    bangs(time,a.steady)
     cushion(activity,pose,walk)
     // 手指按本帧床面与身体坐标测量，早一帧的逆矩阵会把上一帧的速度再叠给指尖。
     if(activity?.finishHands){
       activity.finishHands(held?held.loose:1)
       rig.bones.UpperArmR.updateWorldMatrix(true,true)
     }
+    // 胳膊弯起来，袖口往肩膀收，不盖住小臂。平时只收一点，收多了露出上头的断口；肘弯到底时小臂把袖口再顶上去一截。
+    for(const {morphTargetInfluences:w} of sleeves)w[0]=.14*(1-(1-w[0])**3)+.4*phase(w[0],.85,1)
     light()
     faceLamp(time)
     if(seat){

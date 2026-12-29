@@ -1,8 +1,9 @@
 // 全部画面来自同一场景。先存线性光和真实深度，再由附近表面的距离、朝向估算间接光遮蔽。
 // 半分辨率计算遮蔽与亮源，显示时按深度重新采样，避免把桌沿的影子拖到窗外。
 import * as T from 'three'
+import {depthFirst} from '@desk/desktop3d/depth-first.mjs'
 import {palette} from '@desk/desktop3d/paint.mjs'
-import {depthFirst} from './depth-first.mjs'
+import {SMAAPass} from '@desk/spike3d/vendor/SMAAPass.js'
 // 她身上的颜色照挂件那套画好就不再改，不过房间的色调曲线，只在贴近的地方收一点影子。画她的材质把透明度写成这几个数，
 // 这里就认得出来，也分得清是哪一样，见 living-light.mjs。
 export const marks={cloth:'.3',skin:'.15',line:'.05'}
@@ -65,6 +66,7 @@ void main(){
 }
 `
 const output=palette+`
+#include <tonemapping_pars_fragment>
 uniform sampler2D nearby;
 uniform sampler2D halo;
 void main(){
@@ -87,10 +89,8 @@ void main(){
   float spec=smoothstep(.45,1.7,luminance(color));
   color*=mix(vec3(.97,1.,1.03)*ao+vec3(.03,0.,-.03),vec3(1.),.14+.47*spec);
   color+=light*.13;
-  gl_FragColor=vec4(color,1.);
-  #include <tonemapping_fragment>
-  gl_FragColor.rgb=mix(gl_FragColor.rgb,her,hers);
-  #include <colorspace_fragment>
+  // 画完还要磨边，不直接上屏，引擎就不替它过色调曲线、转成屏幕的颜色，这里自己来。
+  gl_FragColor=sRGBTransferOETF(vec4(mix(ACESFilmicToneMapping(color),her,hers),1.));
 }`
 const blur=`
 uniform sampler2D glow;
@@ -114,7 +114,7 @@ export function optics(renderer,scene,camera) {
     gl.colorMask(true,true,true,true)
   }
   const make=(depthBuffer=false)=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer,generateMipmaps:false})
-  const main=make(true),near=make(),h=make(),v=make()
+  const main=make(true),near=make(),h=make(),v=make(),done=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
   main.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
   const quad=new T.OrthographicCamera(-1,1,1,-1,0,1)
   const plane=new T.PlaneGeometry(2,2)
@@ -130,7 +130,16 @@ export function optics(renderer,scene,camera) {
   const ax=new T.Vector2(),ay=new T.Vector2()
   const horizontal=pass(blur,{glow:{value:near.texture},axis:{value:ax}})
   const vertical=pass(blur,{glow:{value:h.texture},axis:{value:ay}})
-  const canvas=pass(output,{nearby:{value:near.texture},halo:{value:v.texture}})
+  const finish=pass(output,{nearby:{value:near.texture},halo:{value:v.texture}})
+  // 发梢、窗棂的边是锯齿，最后照着画好的一张找出来磨平。让显卡每个像素多看几处也行，可她头发上的三角面太碎，Mac 上一张要多花四十毫秒。
+  // 这是三维引擎自带的 SMAA。它自带的 FXAA 更省，但会把嘴这样细的线磨花。
+  const smooth=new SMAAPass(1,1)
+  smooth.renderToScreen=true
+  // 中间第一张它存成半精度小数，每个点八个字节。里面只有两个是或不是，两个字节就够，画出来一个点不差，显卡少搬一大半。
+  // 第二张记四边各掺几成，不能跟着改：存粗了，横竖两边哪边掺得多会判反，边上就变了样。
+  Object.assign(smooth.edgesRT.texture,{format:T.RGFormat,type:T.UnsignedByteType})
+  // 差多少才算边。她的头发颜色深，绺和绺之间差得少，照默认的 0.1 找不全。
+  smooth.materialEdges.defines.SMAA_THRESHOLD='0.05'
   const draw=depthFirst(renderer,scene,camera)
   renderer.info.autoReset=false
   let ready=false
@@ -138,7 +147,8 @@ export function optics(renderer,scene,camera) {
   return ()=>{
     const {x:w,y:hgt}=renderer.getDrawingBufferSize(size)
     if(main.width!==w||main.height!==hgt){
-      main.setSize(w,hgt);near.setSize(Math.ceil(w/2),Math.ceil(hgt/2))
+      for(const whole of [main,done,smooth])whole.setSize(w,hgt)
+      near.setSize(Math.ceil(w/2),Math.ceil(hgt/2))
       h.setSize(Math.ceil(w/5),Math.ceil(hgt/5));v.setSize(h.width,h.height)
       texel.set(1/w,1/hgt);ax.set(1.7/w,0);ay.set(0,1.7/hgt)
     }
@@ -150,6 +160,6 @@ export function optics(renderer,scene,camera) {
     // 同一渲染目标下预编译一次，包括开场由近墙遮住的材质。
     if(!ready){renderer.compile(scene,camera);draw.compile();ready=true}
     draw()
-    ambient(near);horizontal(h);vertical(v);canvas(null)
+    ambient(near);horizontal(h);vertical(v);finish(done);smooth.render(renderer,null,done)
   }
 }

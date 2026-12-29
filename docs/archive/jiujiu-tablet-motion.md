@@ -1,30 +1,32 @@
 # 啾啾看平板 · 动作与造型试验
 
-> 本页部分素材存放在私有仓库。请先按[资源说明](ASSETS.md)在本地还原，再打开关联文件。
+> **已归档，只留作查旧事。** 早期的试验，后来看平板的动作见[桌面三维说明](../../apps/widget/desktop3d/README.md)。配套的网页留在 docs/。
 
-[桌面互动样片](jiujiu-tablet-motion.html) · [直接播放 10.4 秒录像](img/jiujiu-tablet-motion.mp4) · [三维绕拍](blender/jiujiu-orbit.mp4) · [正面](blender/jiujiu-blender.png) · [侧面](blender/jiujiu-side.png) · [可编辑工程](blender/jiujiu.blend)
+> 本页部分素材存放在私有仓库。请先按[资源说明](../ASSETS.md)在本地还原，再打开关联文件。
+
+[桌面互动样片](../jiujiu-tablet-motion.html) · [直接播放 10.4 秒录像](../img/jiujiu-tablet-motion.mp4) · [三维绕拍](../blender/jiujiu-orbit.mp4) · [正面](../blender/jiujiu-blender.png) · [侧面](../blender/jiujiu-side.png) · [可编辑工程](../blender/jiujiu.blend)
 
 ## 在桌角看她做一件事
 
-双击打开[本地样片](jiujiu-tablet-motion.html)。选「挂件大小」可以把人物放在 240 × 250 像素的区域里。留意她划屏时食指如何藏到屏幕后面，读到感兴趣的地方，原先晃着的脚会停一下。点一下啾啾或「摸摸头」，她会抬眼、捂着脸笑，然后接着看。暂停时也能摸她，回应完会停回原处。进度条能逐段检查动作。预览尊重系统的减少动态效果设置，开启时由你按播放键开始。
+双击打开[本地样片](../jiujiu-tablet-motion.html)。选「挂件大小」可以把人物放在 240 × 250 像素的区域里。留意她划屏时食指如何藏到屏幕后面，读到感兴趣的地方，原先晃着的脚会停一下。点一下啾啾或「摸摸头」，她会抬眼、捂着脸笑，然后接着看。暂停时也能摸她，回应完会停回原处。进度条能逐段检查动作。预览尊重系统的减少动态效果设置，开启时由你按播放键开始。
 
-[播放脚本](jiujiu-tablet-motion.js)将现有[原画](img/jiujiu-tablet-study.png)和三张补画按部位组合。手掌、平板和眼神都保留了画稿里的线条。基础动作长 8 秒，摸头回应持续 2.4 秒。视频在第 3.91 秒插入这次回应。预览始终在本机运行，没有接收实时 B 站状态。这套试验还没有用 Live2D（二维分层动画工具）绑定角色。
+[播放脚本](../jiujiu-tablet-motion.js)将现有[原画](../img/jiujiu-tablet-study.png)和三张补画按部位组合。手掌、平板和眼神都保留了画稿里的线条。基础动作长 8 秒，摸头回应持续 2.4 秒。视频在第 3.91 秒插入这次回应。预览始终在本机运行，没有接收实时 B 站状态。这套试验还没有用 Live2D（二维分层动画工具）绑定角色。
 
 ## 用三维造型检查手、脸和视角
 
-[三维工程](blender/jiujiu.blend)以同一张原画为造型参考，用 Blender 内的曲面、曲线和材质从零建出头发、鳍耳、眼睛、服装、四肢、平板和圆座。可以单独调整这些部件。场景在 Blender 5.2.0 中建成，重新打开时没有发现依赖外部图片的材质。主相机沿 96 帧轨迹往返，按每秒 24 帧播放。另有「侧面 · 握姿检查」相机。当前人物是固定坐姿，镜头移动，未给角色绑定骨骼。
+[三维工程](../blender/jiujiu.blend)以同一张原画为造型参考，用 Blender 内的曲面、曲线和材质从零建出头发、鳍耳、眼睛、服装、四肢、平板和圆座。可以单独调整这些部件。场景在 Blender 5.2.0 中建成，重新打开时没有发现依赖外部图片的材质。主相机沿 96 帧轨迹往返，按每秒 24 帧播放。另有「侧面 · 握姿检查」相机。当前人物是固定坐姿，镜头移动，未给角色绑定骨骼。
 
-打开工程后，按空格可在时间线上预览绕拍。默认视窗用简化材质显示，最终光影见[正面渲染](blender/jiujiu-blender.png)和[侧面渲染](blender/jiujiu-side.png)。[四秒短片](blender/jiujiu-orbit.mp4)使用前半程的 49 个相机角度，按对称轨迹倒序回到起点，两个端点各保留一帧。
+打开工程后，按空格可在时间线上预览绕拍。默认视窗用简化材质显示，最终光影见[正面渲染](../blender/jiujiu-blender.png)和[侧面渲染](../blender/jiujiu-side.png)。[四秒短片](../blender/jiujiu-orbit.mp4)使用前半程的 49 个相机角度，按对称轨迹倒序回到起点，两个端点各保留一帧。
 
 把桌面原画与这个场景放在一起看，平板的厚度和朝向、手指怎样绕过边框、头发落到座面的位置都能从侧面检查。三维样稿的眼睛更圆，发束更厚，成品偏向收藏手办。保留原画的表情作为下一轮的参照。先试一个转头和换握的动作，再决定是否值得把整间小屋也搬到三维场景中。
 
-[项目原有模型的同场试渲染](blender/existing-models.png)从左到右为 ref-feiyu（仅本地）、whale-soft（仅本地）、whale-hi-soft（仅本地）、whale-trellis（仅本地）。第三份导入后是单个 Mesh（网格），含 1,982,062 个三角面，文件未包含角色骨骼或动画。这四份旧模型仅用于对照。
+[项目原有模型的同场试渲染](../blender/existing-models.png)从左到右为 ref-feiyu（仅本地）、whale-soft（仅本地）、whale-hi-soft（仅本地）、whale-trellis（仅本地）。第三份导入后是单个 Mesh（网格），含 1,982,062 个三角面，文件未包含角色骨骼或动画。这四份旧模型仅用于对照。
 
 ## 二维补画
 
-三张新画均使用内置 imagegen（图像生成与编辑）的参考图编辑模式，输入为同一张[透明底看平板原画](img/jiujiu-tablet-study.png)。每张 1122 × 1402 像素。预览取用指定部位，原文件保留不变。
+三张新画均使用内置 imagegen（图像生成与编辑）的参考图编辑模式，输入为同一张[透明底看平板原画](../img/jiujiu-tablet-study.png)。每张 1122 × 1402 像素。预览取用指定部位，原文件保留不变。
 
-[抬眼和收手](img/jiujiu-tablet-look.png)
+[抬眼和收手](../img/jiujiu-tablet-look.png)
 
 <details>
 <summary>完整提示词</summary>
@@ -38,7 +40,7 @@
 
 </details>
 
-[闭眼忍笑](img/jiujiu-tablet-smile.png)
+[闭眼忍笑](../img/jiujiu-tablet-smile.png)
 
 <details>
 <summary>完整提示词</summary>
@@ -52,7 +54,7 @@
 
 </details>
 
-[半眨眼和手臂下方的衣褶](img/jiujiu-tablet-rest.png)
+[半眨眼和手臂下方的衣褶](../img/jiujiu-tablet-rest.png)
 
 <details>
 <summary>完整提示词</summary>

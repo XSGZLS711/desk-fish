@@ -10,7 +10,7 @@ import {deviceOf} from '../activity/duty.mjs'
 import {spotOf,restingAt} from '../activity/places.mjs'
 import {beatAt} from './handling.mjs'
 import {stoop} from './life/reach.mjs'
-import {lowerElbow} from './life/arms.mjs'
+import {lowerElbow,slacken} from './life/arms.mjs'
 import {inPouch,sideways} from '../portrait/pouch.mjs'
 const V=(...a)=>new T.Vector3(...a),Q=()=>new T.Quaternion()
 const {sin,PI,max,min}=Math
@@ -102,6 +102,19 @@ export function carry({rig,social,hosts={},scene,pouch}){
     const lap=-.10+.12*phase(flex,.17,1.05)+.17*phase(flex,1.40,2.75)+.036*sin(PI*sit)
     const low=V(0,-.0985/unit,0).applyQuaternion(body.turn).add(body.at).sub(spine()).dot(up)*unit
     return max(0,lap+.016-low)
+  }
+  // 坐着低头时刘海往前垂。平板上沿离头近过 brow，就往外斜，下沿不动。
+  // 弯腰站起来的那一下头低得急，刘海还要往前荡一截。平板下沿到了嘴边就是这时候：整块往外让到离头 chin，上沿再多斜出去 swing。
+  const brow=.285,swing=.02,chin=.19,half=.0985
+  function offBrow(body,k){
+    const turn=root.quaternion.clone().invert().multiply(rig.bones.Head.getWorldQuaternion(Q())).invert(),up=()=>V(0,half/unit,0).applyQuaternion(body.turn)
+    const fromHead=p=>p.sub(joint('Head')).applyQuaternion(turn).multiplyScalar(unit),low=body.at.clone().sub(up()),edge=fromHead(low.clone())
+    // 平板让到身子旁边时不在脸前头，不管。
+    const ahead=p=>1-phase(Math.abs(p.x),.12,.22),bent=phase(edge.y,-.09,-.03)*ahead(edge)
+    low.add(V(0,0,k*bent*max(0,chin-edge.z)/unit).applyQuaternion(turn.clone().invert()))
+    const top=fromHead(low.clone().add(up()).add(up()))
+    body.turn.multiply(rotate(k*max(0,brow+swing*bent-top.z)/(2*half)*phase(top.y,.07,.12)*ahead(top),0,0))
+    body.at.copy(low.add(up()))
   }
   const resting=(name,item)=>{
     const spot=spotOf(name,item)
@@ -210,9 +223,15 @@ export function carry({rig,social,hosts={},scene,pouch}){
     if(away){
       const {at:p,turn}=seat.aside
       body=lerp(body,{at:root.worldToLocal(p.clone()),turn:root.quaternion.clone().invert().multiply(turn)},away)
-      // 半路抬高一点，从身前绕过去，不蹭着围裙。躺着要起身时本来就举得高，再抬胳膊就绷直了，rise 收着一点。
-      body.at.add(V(0,.09,.05).multiplyScalar((seat.aside.rise??1)*sin(PI*away)/unit))
+      // 从鬓角外面绕过去，也不蹭着围裙。round 是绕多宽，躺着要起身时本来就举得高，再抬胳膊就绷直了，那时收着一点。
+      body.at.add(seat.aside.round.clone().multiplyScalar(sin(PI*away)/unit))
+      // 左手够不到那么远，平板就跟着手往肩膀这边收，不从手里飞出去，胳膊也不绷直。
+      const wrist=handOn(body,grips.L).at,far=wrist.clone()
+      slacken(wrist,joint('UpperArmL'),phase(away,0,.1),1/unit)
+      body.at.add(wrist.sub(far))
     }
+    // 躺平了刘海往两边落，不往前垂，照旧捧得近一点，胳膊才弯得住。
+    if(seat&&item==='tablet')offBrow(body,weight*(1-(seat.flat??0)))
     const full=beat?beat.reach:1,grip=beat?beat.grip:1
     // 右手去拉被子以前先整只离开平板，后面按被面摆手的那一步才接得上。
     const both=phase(seat?.both??0,.12,1)

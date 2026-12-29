@@ -108,7 +108,7 @@ curl.exe -s -H "X-Desk-Fish-Key: $k" -X POST -d "{\"text\":\"测试\"}" http://1
 Get-ChildItem "$env:USERPROFILE\.desk-fish\inbox"
 ```
 
-`/say` 返回的 `id` 和 `inbox\<id>.json` 对得上就是桥通了；鱼读完会删掉文件，几分钟后 `status` 的 `inbox.pending` 回到 0、`chat.latest.channel` 是「挂件」就是 persona 也通了。60 秒内发第 7 次会 429「说太快了，等一下」，正常。
+`/say` 返回的 `id` 和 `inbox\<id>.json` 对得上就是桥通了；鱼读完会删掉文件，几分钟后 `status` 的 `inbox.pending` 回到 0、`chat.latest.channel` 是「挂件」就是 persona 也通了。文件一直在、`pending` 不归零，说明 persona 片段没装上或她没照着办。60 秒内发第 7 次会 429「说太快了，等一下」，正常。
 
 Mac 上（经回环转发，Host 必须是 `127.0.0.1:57544`）：
 
@@ -163,7 +163,22 @@ persona.md 里的几段：把 `<!-- desk-fish:… start -->` 到 `<!-- desk-fish
 5. 鱼跑 `apply --go` 或 `apply --only 2 --go`：skill 当场装好；app 在后台部署，做完同样有通知，她把「在哪个地址、怎么用、还差什么 key」私信给主人。
 6. 主人没回、或回「不装」：鱼跑 `drop <id>`。部署好的用 `apps` / `start` / `stop` 管。
 
-安全边界：字幕是不可信输入，`research` 第一步把它放进 prompt 的 `<untrusted_subtitles>` 区块（最多 60 KB），给 Claude Code 的工具只有 `WebSearch`、`WebFetch`、`Bash(gh repo view:*)`，不给 Read 也不给 curl 之类的 Bash，所以读不了本机文件、发不出去；第二步只在 `apps/<方案号>/` 里只读地看 clone 下来的仓库。app 部署时 Claude Code 能跑任意命令（部署需要），这和主人自己动手部署是同样的风险，只在主人说了「装」以后才会发生，详见 [ARCHITECTURE.md 第 6 节](ARCHITECTURE.md#6-安全边界)。没有主人的「装」，鱼不能跑 `apply --go`（写在 persona 里）。详见 [windows-install-claude-task.md](windows-install-claude-task.md) 的「安全边界」。
+### claude-task 的命令
+
+```
+node claude-task.mjs research "<主人的话>" [--from 字幕文件] [--bg]   只读调研，生成方案，打印给主人的摘要；--bg 后台跑，做完写通知
+node claude-task.mjs apply [id] [--only 1,3] [--go]                   默认演练；--go 才真装：skill 进 ~/.claude/skills，app 在后台部署
+node claude-task.mjs apps | start <名字> | stop <名字>                   部署好的项目：列出 / 启动 / 停掉
+node claude-task.mjs list | show <id> | drop <id> | doctor [--ping]
+```
+
+方案文件在 `~/.desk-fish/plans/`，部署的项目在 `~/.desk-fish/apps/<方案号>/<名字>/`，后台做完的通知在 `~/.desk-fish/notices/`（桥投给鱼），日志在 `~/.desk-fish/claude-task.log` 和 `jobs/`。
+调研分两步：先只用网络工具找仓库、判断类型；推荐的 app 再 clone 下来，让 Claude Code 只读地看代码，写出在这台电脑上怎么部署。
+`apply --go`：skill 类 clone 进 `~/.claude/skills/`（多 skill 仓库会拆成独立目录）；app 类让 Claude Code 在项目目录里照方案部署、验收，常驻服务由 claude-task 在后台启动、连端口确认。mcp / plugin 类只打印手动命令，不自动执行。
+
+### 安全边界
+
+字幕是不可信输入，`research` 第一步把它放进 prompt 的 `<untrusted_subtitles>` 区块（最多 60 KB），给 Claude Code 的工具只有 `WebSearch`、`WebFetch`、`Bash(gh repo view:*)`，不给 Read 也不给 curl 之类的 Bash，所以读不了本机文件、发不出去；第二步只在 `apps/<方案号>/` 里只读地看 clone 下来的仓库。app 部署时 Claude Code 能跑任意命令（部署需要），这和主人自己动手部署是同样的风险，只在主人说了「装」以后才会发生，详见 [ARCHITECTURE.md 第 6 节](ARCHITECTURE.md#6-安全边界)。没有主人的「装」，鱼不能跑 `apply --go`（写在 persona 里）。
 
 ## 测试安装脚本本身
 

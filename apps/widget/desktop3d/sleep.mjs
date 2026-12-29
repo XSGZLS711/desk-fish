@@ -158,7 +158,7 @@ const rotate = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YX
 export function rubbing(shape, wrist, palm, { hand = 0, scrub = 0, cover = 0, yawn = 0 }, head, chin, turn = (to, k) => palm.slerp(to, k)) {
   if (hand <= 0) return
   // 指节顺着下眼睑向外轻扫。离开眼角先让出鼻尖，再把手拢到嘴前。
-  const local = point(.923 + .074 * scrub, .142 + .022 * scrub, .883 - .025 * scrub)
+  const local = point(.898 + .074 * scrub, .15 + .022 * scrub, .861 - .025 * scrub)
   local.lerp(point(.4, -.045 + .043 * yawn, 1.111), cover) // 指尖盖过另一边嘴角，张大嘴也不从指缝里露出来。
   local.z += .151 * Math.sin(Math.PI * cover)
   wrist.lerp(local.applyQuaternion(head).add(chin), hand)

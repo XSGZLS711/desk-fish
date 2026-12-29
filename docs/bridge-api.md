@@ -3,7 +3,7 @@
 DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注册八条路由（status / say / plans / chat / life / growth / interact / restart），给 Mac 桌面挂件用、让 Mac 远程重启 DSH，不开新端口。
 地址就是 DSH 网页的地址：Windows 桌面版默认 `http://127.0.0.1:57544`，Mac 经隧道访问同一个端口。
 
-安装见 [bridge-install.md](bridge-install.md)。
+安装见 [windows-install.md](windows-install.md)，在 Mac 上自测见 [bridge-install.md](bridge-install.md)。
 
 ## 访问控制（八条路由都一样，按顺序检查）
 
@@ -22,7 +22,7 @@ DSH 插件 `windows/dsh-desk-fish-bridge/` 在 DSH 自己的网页服务上注�
 - **`Host` 头是客户端自己填的，可伪造。** 它只能挡浏览器里的跨站请求和 DNS rebinding（浏览器不让页面改 `Host`）。
   经 `tailscale serve`、ssh 转发、反向代理进来的请求，谁都能把 `Host` 写成 `127.0.0.1`，所以 403 挡不住拿着 curl 的人。
   `isLoopbackReq` 保留着是因为便宜、对浏览器有效，不是因为它可靠。
-- **真正的防线是 `X-Desk-Fish-Key`**：比较的是 sha256 的 `timingSafeEqual`，key 是 32 字节随机数。谁拿到 key 谁就能看状态、给鱼捎话；所以 key 只在 Windows 本机生成、手动带到 Mac，不经聊天软件、不进仓库（见 [bridge-install.md](bridge-install.md)）。
+- **真正的防线是 `X-Desk-Fish-Key`**：比较的是 sha256 的 `timingSafeEqual`，key 是 32 字节随机数。谁拿到 key 谁就能看状态、给鱼捎话；所以 key 只在 Windows 本机生成、手动带到 Mac，不经聊天软件、不进仓库（见 [windows-install.md](windows-install.md#把-bridgekey-带到-mac)）。
 - 自定义请求头本身也挡浏览器跨站请求（带它会触发 CORS 预检，本插件不回 CORS 头）。
 - **转发只暴露给自己的设备。** 用 Tailscale 时 `tailscale serve` 默认只对自己 tailnet 内的设备开放，不要用 `tailscale funnel`（那是公网）；用 ssh 隧道时只绑回环（`-L 127.0.0.1:57544:127.0.0.1:57544`）。DSH 自己的端口也不要开到局域网。
 - 捎话（`/say`）还有两道：**限速**（每 60 秒最多 6 次，防止拿到 key 的人刷屏打断鱼）和 **inbox 随机 id**（投进会话的只有 id 和文件路径，不含原话；鱼只认在 `inbox/` 里读到的文件，B 站上抄一行"来自桌面挂件"冒充不了老大，见下）。

@@ -2,7 +2,10 @@
 // 整头头发连同发辫、蝴蝶结当成一块来挪：挪多少只看在哪里，不看跟着哪根骨头，挨着的一起让，不会互相穿过去。
 // 发梢的卷不变形，收短的是上面直的一段。
 // 着色器里和这里各有一份，算法一样，离线量有没有穿过去时用这里的。坐垫、靠垫的形状由 build/ 从画室里量好，存在模型里，家具挪了要重做。
+// 量的是模型里原来的垫子。做鼓以后的高低、她坐下去塌了多少，照 motion/springy.mjs 的加上去；靠垫跟着垫高。
 import * as T from 'three'
+import {springs} from '../../motion/springy.mjs'
+import {buoyed} from '../../motion/plump.mjs'
 const {hypot,max,min,exp,abs,SQRT2}=Math
 const smooth=T.MathUtils.smoothstep
 const f=x=>x.toFixed(4)
@@ -12,6 +15,8 @@ const NEAR=[.95,1.15],INSIDE=[1.60,1.68]
 const HOVER=.02,FLAT=.215
 // 发根那一层在头上多高，往下这么多米以内贴着头，不动。最底下这么高的一截是发梢的卷，整个抬起来。
 const ROOT=[0,1.45,.2],TIGHT=.04,CURL=.16
+// 再往上这么多米开始肯让，往下这么多米让足。后脑勺的头发离着头皮，往后一靠就压下去一点。
+const YIELD=[-.04,.10]
 // 离靠垫、离窗这么近就开始让，越近让得越多，不会一下子顶上去。
 const PAD=.08,GLASS=.05,GAP=.0135
 // 靠垫四周的坡，横着每走一米退多少米。头发从靠垫旁边到靠垫前面是慢慢过去的。
@@ -20,7 +25,8 @@ const SLOPE=1.2
 const LATE=.025
 
 // 坐垫按 (x,z) 量的高度，靠垫按 (z,y) 量的前面在哪，存成一张图。
-function surfaces({geometry,userData:{columns,pad,back}}){
+function surfaces({geometry,userData:{columns,pad,back:{y:foot,...back}}}){
+  back.y=foot+buoyed(.196)
   const faces=geometry.attributes._faces.array,rows=faces.length/2/columns,seat=new Float32Array(columns*rows),wall=new Float32Array(columns*rows)
   for(let i=0;i<seat.length;i++){seat[i]=faces[2*i];wall[i]=max(-3,faces[2*i+1])}
   const drop=SLOPE*back.step
@@ -51,7 +57,7 @@ const glsl=/* glsl */`
   uniform vec4 hanging;
   float soften(float d,float m){return d<m?m*exp((d-m)/m):d;}
   vec3 giveWay(vec3 p){
-    float down=hanging.x-p.y,loose=smoothstep(-.02,.10,down);
+    float down=hanging.x-p.y,loose=smoothstep(${f(YIELD[0])},${f(YIELD[1])},down);
     #ifdef HAIR_OUTSIDE
       loose=1.;
     #endif
@@ -75,11 +81,15 @@ const moved=/* glsl */`
       #ifdef FLIP_SIDED
         vNormal=-vNormal;
       #endif
+      // 发丝也一样，顺着它走一小步。
+      #ifdef HAIR_STRANDS
+        strandWay.xyz=mat3(viewMatrix)*normalize(giveWay(p+.004*normalize(mat3(modelMatrix)*strandTo))-q);
+      #endif
     #endif
     transformed=(bindMatrixInverse*vec4(q,1.)).xyz;
   }
 `
-// faces 是窗面，meshes 是长发、发辫和蝴蝶结，头一块是长发。改的是它们自己的材质，影子也跟着改。
+// faces 是窗面，meshes 是长发、发辫、脑后的蝴蝶结和两只耳朵，头一块是长发。改的是它们自己的材质，影子也跟着改。
 export function byWindow(rig,meshes,faces){
   const [long]=meshes
   const {seat,cushions,uniforms}=surfaces(faces),head=rig.bones.Head,hanging=new T.Vector4()
@@ -107,7 +117,7 @@ export function byWindow(rig,meshes,faces){
   const bound=T.SkinnedMesh.prototype.getVertexPosition,root=new T.Vector3(),p=new T.Vector3(),crown=new T.Matrix4()
   const soften=(d,m)=>d<m?m*exp((d-m)/m):d
   function giveWay(p,outside){
-    const down=hanging.x-p.y,loose=outside?1:smooth(down,-.02,.10),y=p.y+hanging.y*smooth(down*hanging.z,0,1)
+    const down=hanging.x-p.y,loose=outside?1:smooth(down,...YIELD),y=p.y+hanging.y*smooth(down*hanging.z,0,1)
     const wall=cushions(y,p.z),x=p.x+loose*(wall+soften(p.x-wall,PAD)-p.x)
     const far=hypot(x,p.z),pane=2.50+.12*smooth(y,.27,.66),k=1-loose*(far-pane+soften(pane-far,GLASS))/far
     return p.lerp(root.set(x*k,y,p.z*k),hanging.w)
@@ -117,8 +127,9 @@ export function byWindow(rig,meshes,faces){
     return hanging.w?giveWay(to.applyMatrix4(mesh.matrixWorld),mesh!==long).applyMatrix4(mesh.bindMatrixInverse):to
   }
   let up=0
-  // 返回她是不是在飘窗跟前。这时靠垫、窗子都由这里让，弹簧骨不用管。
-  return dt=>{
+  const empty=springs('window')
+  // swell 是这时的垫子，没坐上去时不给。返回她是不是在飘窗跟前。这时靠垫、窗子都由这里让，弹簧骨不用管。
+  return (dt,swell=empty)=>{
     const {position:{x,z}}=rig.root
     hanging.w=z<0&&abs(x)<-z?smooth(hypot(x,z),...NEAR):0
     if(!hanging.w){up=0;return false}
@@ -128,7 +139,7 @@ export function byWindow(rig,meshes,faces){
     // 最低的一处比坐垫低多少，就收上来多少。
     for(const i of tips){
       bound.call(long,i,p).applyMatrix4(long.matrixWorld)
-      const r=hypot(p.x,p.z),pull=min(1,2.5/r),d=min(FLAT,seat(max(p.x,-.86)*pull,p.z*pull))+HOVER-p.y
+      const r=hypot(p.x,p.z),pull=min(1,2.5/r),x=max(p.x,-.86)*pull,z=p.z*pull,d=min(FLAT,seat(x,z))+swell.at(x,z)+HOVER-p.y
       least=min(least,p.y)
       want=max(want,smooth(r,...INSIDE)*(d<0?0:d<HOVER?d*d/(2*HOVER):d-HOVER/2))
     }

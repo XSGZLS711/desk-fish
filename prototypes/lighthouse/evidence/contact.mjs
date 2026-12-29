@@ -30,11 +30,11 @@ function offsets(){
  return [min,max].map(v=>Math.round(v*1e5)/100+0)
 }
 const report=[]
-for(let i=0;i<=32*60;i++){
+for(let i=0;i<=40*60;i++){
  const time=i/60,gesture=time<21.82?{name:'window',at:0,until:21.4,hold:true}:null
  const pose=actor.update({time,gesture})
  art.update({time,dt:1/60,pose});scene.updateMatrixWorld(true)
- if([2.1,3.55,6,8.5,18.5,24,28,30,32].includes(time)){
+ if([2.1,3.55,6,8.5,18.5,24,28,30,32,40].includes(time)){
   const [min,max]=offsets()
   report.push({time,phase:pose.phase,min,max,mm:Math.round((pose.support?.sink??0)*1e3)})
  }
@@ -43,4 +43,6 @@ console.log(report)
 assert.equal(report[0].min,0)
 assert.ok(report[3].min < -12,'窗垫承重时，原位网格应局部压入至少 12 mm')
 assert.ok(report[3].max>0,'窗垫周围有回鼓或靠垫回弹')
+// 人走了先鼓回来一大半，剩下的几毫米再慢慢鼓满。
+assert.ok(report[8].min>-6,'离开一秒多还瘪着')
 assert.equal(report.at(-1).min,0)

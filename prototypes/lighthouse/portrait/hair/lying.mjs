@@ -45,6 +45,12 @@ const bent=/* glsl */`
       #ifdef FLIP_SIDED
         vNormal=-vNormal;
       #endif
+      // 发丝跟着弯：顺着它走一小步，看落到哪里。
+      #ifdef HAIR_STRANDS
+        vec3 ahead,turned;
+        inCage(position+.01*strand.xyz,normal,ahead,turned);
+        strandWay.xyz=mat3(viewMatrix)*mix(normalize(mat3(modelMatrix)*strandTo),normalize(ahead-q),caged);
+      #endif
     #endif
   }
 `

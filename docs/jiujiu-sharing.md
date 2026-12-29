@@ -36,7 +36,7 @@
 
 ## 改动和检查
 
-本次为 Medium（中风险）。独立预览的 `sharing.mjs`、`motion.mjs`、`pose.mjs` 控制手势和表情，`player.mjs`、`routine.mjs`、`follow.mjs`、`main.mjs` 负责切换、记录和菜单。新增[分享测试](../apps/widget/test/desktop3d-sharing.test.mjs)，补充[平板握持测试](../apps/widget/test/desktop3d-viewing.test.mjs)。另更新运行说明、[动画记录](jiujiu-animation.md)、[动作进度](jiujiu-desktop-plan.md)和本页所列样片。
+本次为 Medium（中风险）。独立预览的 `sharing.mjs`、`motion.mjs`、`pose.mjs` 控制手势和表情，`player.mjs`、`routine.mjs`、`follow.mjs`、`main.mjs` 负责切换、记录和菜单。新增[分享测试](../apps/widget/test/desktop3d-sharing.test.mjs)，补充[平板握持测试](../apps/widget/test/desktop3d-viewing.test.mjs)。另更新运行说明、[动画记录](archive/jiujiu-animation.md)、[动作进度](archive/jiujiu-desktop-plan.md)和本页所列样片。
 
 预览相关测试 121 项通过。根目录没有单独的 build（构建）、typecheck（类型检查）或 lint（代码规范检查）脚本。另用 `node --check` 检查了未跟踪的预览和测试脚本。以下为全仓 `npm test`、语法检查、Python 编译和试播检查的输出节选。
 

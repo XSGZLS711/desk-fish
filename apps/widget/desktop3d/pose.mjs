@@ -2,6 +2,7 @@
 import {
   AnimationMixer, Euler, Float32BufferAttribute, Mesh, Quaternion, SphereGeometry, Vector3,
 } from '../spike3d/vendor/three.module.js'
+import { growEars, moodOf, wagging } from './ears.mjs'
 import { shapeHair } from './hair.mjs'
 import { eyelidClosure, smooth } from './motion.mjs'
 import { bedding, bedside } from './sleep.mjs'
@@ -13,9 +14,14 @@ import { quietArms } from './quiet.mjs'
 import { nip, standing } from './stand.mjs'
 import { devices } from './devices.mjs'
 import { flowing } from './flow.mjs'
+import { swaying } from './dangle.mjs'
+import { driftMap, drifting } from './facelight.mjs'
 import { foam } from './foam.mjs'
 import { marks } from './marks.mjs'
-import { border, lengthen } from './neck.mjs'
+import { reshape } from './likeness.mjs'
+import { lengthen } from './neck.mjs'
+import { closePinholes } from './pinholes.mjs'
+import { tresses } from './tresses.mjs'
 import { smoothBrows } from './unbrow.mjs'
 import { aim, rigHands } from '../hands/rig.mjs'
 
@@ -120,34 +126,6 @@ function gatherSleeve(mesh, rest) {
   }
 }
 
-// 右边的鬓发往耳后让时，hair.mjs 按离中线多远决定让多少，贴在脸颊上的尖和垂到胸前的梢会留在原处，像断在脸上。
-// 眼角以下改成整束一起走。脸颊上的尖走得更快，一动就收到脸颊后面去，不在皮肤上露一截。
-function sweepWhole(mesh) {
-  const { position } = mesh.geometry.attributes, swept = mesh.geometry.morphAttributes.position[0]
-  for (let i = 0; i < position.count; i++) {
-    const x = Math.abs(position.getX(i)), y = position.getY(i), over = smooth((1.33 - y) / .49)
-    const outer = smooth((x - .56) / .225), whole = over * Math.max(outer, smooth((.95 - y) / .2))
-    swept.setXYZ(i, -.127 * whole, 0, -whole * (.675 + (1 - outer) * smooth((y - .38) / .1)))
-  }
-}
-
-// 那绺鬓发的尖原来压在右脸颊上，脸在它底下留着一道没合上的缝，头发一让开就露出来。
-// 从缝的最深处往外走，把两边的点一对一对连上。
-function mendCheek(mesh) {
-  const { index, attributes: { position } } = mesh.geometry, patch = [], at = i => point().fromBufferAttribute(position, i)
-  const after = border(mesh.geometry, i => position.getX(i) < -.5 && Math.abs(position.getY(i) - .65) < .15)
-  const before = new Map([...after].map(([a, b]) => [b, a]))
-  const deep = point(-.541, .569, 1.138), far = i => at(i).distanceTo(deep)
-  const end = [...after.keys()].reduce((a, b) => far(a) < far(b) ? a : b)
-  let a = before.get(end), b = after.get(end)
-  patch.push(a, b, end)
-  while (Math.max(at(a).x, at(b).x) > -.72) {
-    const c = before.get(a), d = after.get(b)
-    if (at(c).distanceTo(at(b)) < at(d).distanceTo(at(a))) { patch.push(c, b, a); a = c } else { patch.push(a, d, b); b = d }
-  }
-  mesh.geometry.setIndex([...index.array, ...patch])
-}
-
 // 举高手臂时，泡袖会从衣身的袖窿上抬开，腋下露出一道缝。垫一小块同色衬布，平时藏在泡袖里。
 function lining(root, spine) {
   const ball = new SphereGeometry(1, 24, 16)
@@ -181,13 +159,18 @@ export function seated(gltf, models) {
     bones[o.name] = o
     rest[o.name] = { q: orientation(o), p: position(o) }
   })
-  const flow = flowing(root, bones)
+  // 先把脸和耳朵改成视频里的样子，刘海和两鬓再照着新的脸换成一绺一绺的发片，给头发、裙子和耳朵接上骨头。
+  // 针眼是按模型上的位置找的，合上以后再改脸型。
+  const skin = root.getObjectByName('09__脸和颈部')
+  closePinholes(skin.geometry)
+  reshape(root)
+  growEars(root)
+  const locks = tresses(root), flow = flowing(root, bones), dangle = swaying(root, bones, locks), wag = wagging(root, bones)
+  // 刘海挪开了多少，脸上的影子照它走，交给 face.mjs。
+  const drift = driftMap(), shade = drifting(drift, dangle.moved)
   const tablet = root.getObjectByName('Tablet')
   const sleeve = gatherSleeve(root.getObjectByName('21__右泡袖'), rest)
   const rightLock = root.getObjectByName('07__右鬓角')
-  sweepWhole(rightLock)
-  const skin = root.getObjectByName('09__脸和颈部')
-  mendCheek(skin)
   lengthen(skin, bones)
   const nest = bedding(root)
   const desk = study(root)
@@ -503,10 +486,9 @@ export function seated(gltf, models) {
       -.026 * soft + .039 * drift + tipZ * loose).multiply(base.HairEnd))
     turn(bones.Ahoge, rotate(.044 * soft + .12 * flick + tuftX * loose, 0,
       -.08 * sway - .22 * (wave?.follow ?? 0) + tuftZ * loose).multiply(head).multiply(base.Ahoge))
-    for (const [key, side] of [['FinL', 1], ['FinR', -1]]) {
-      const raise = (p[key === 'FinL' ? 'finL' : 'finR'] ?? 0) * loose
-      turn(bones[key], rotate(0, 0, side * (.034 * soft + .18 * flick + .07 * look + raise)).multiply(head).multiply(base[key]))
-    }
+    // 耳朵跟着心情抬起、垂下，头一转就落后一点。
+    const mood = .5 * moodOf(p.face) + .30 * (p.start ?? 0) + .034 * soft + .18 * flick
+    wag(t, { L: mood + .07 * look + (p.finL ?? 0) * loose, R: mood - .07 * look + (p.finR ?? 0) * loose })
     rightLock.morphTargetInfluences[0] = Math.max(.88 * (script?.clipR ?? 0) * (1 - arms), smooth((reachR - .12) / .63),
       (p.cheerR ?? 0) * (1 - arms), (p.tuckR ?? 0) * (1 - arms))
     for (const edge of skirt) {
@@ -575,10 +557,14 @@ export function seated(gltf, models) {
     }
     root.updateMatrixWorld(true)
     flow(t, upright, { L: p.pinchL ?? 0, R: p.pinchR ?? 0 })
+    // 理头发时鬓角等着手过来。写日记时笔尾就竖在右边的鬓角前面，鬓发少晃一些，回头时发梢才不会扫到笔上。
+    dangle(t, p.sleep, Math.max(p.steady ?? 0, .5 * (script?.diary ?? 0)))
+    shade()
     froth(p)
     emblems(p)
   }
   // 她不动、只有符号在飘时单独用。
   pose.emblems = emblems
+  pose.drift = drift
   return pose
 }
