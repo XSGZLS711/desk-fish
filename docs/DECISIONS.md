@@ -1,6 +1,6 @@
 # 已定事项与边界
 
-[项目记忆](PROJECT_MEMORY.md) · [候选路线](ROADMAP.md)
+[文档地图](../AGENTS.md) · [候选路线](ROADMAP.md)
 
 | 决定 | 原因及边界 |
 | --- | --- |

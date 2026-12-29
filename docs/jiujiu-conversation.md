@@ -2,7 +2,7 @@
 
 > 本页部分素材存放在私有仓库。请先按[资源说明](ASSETS.md)在本地还原，再打开关联文件。
 
-2026-12-16。用户认可[第三版](jiujiu-motion-v3.md)的整体观感后，第一批把挑视频、读留言和回复串起来。**本次互动样片待用户试看，尚未连接 Windows 做真实对话验证。** 沿用原角色、鳍耳和手机模型，正式挂件和桥接程序保持原状。
+2026-12-16。用户认可[第三版](archive/jiujiu-motion-v3.md)的整体观感后，第一批把挑视频、读留言和回复串起来。**本次互动样片待用户试看，尚未连接 Windows 做真实对话验证。** 沿用原角色、鳍耳和手机模型，正式挂件和桥接程序保持原状。
 
 [24 秒样片](img/jiujiu-desktop/chat/conversation.mp4) · [按中号、放大、半速或逐帧看](img/jiujiu-desktop/chat/index.html) · [桌面窗口截图](img/jiujiu-desktop/chat/window.png) · [第三版 01:21 换场对照](img/jiujiu-desktop/v3/ring-pair.mp4)
 
