@@ -6,8 +6,11 @@ const {parts:body}=await import('../../obstacles.mjs')
 const {tuck}=await import('@desk/desktop3d/ears.mjs')
 const {max,min,ceil,floor}=Math
 const RATE=60
+const grown=(await load('hair')).getObjectByName('长发')
 /** 整头长发的网格，站着时的样子。耳朵旁边的收到耳朵后面去，和屋里的一样，不然格子会把收过的那几绺再往后挪一遍。 */
-export const hair=(await load('hair')).getObjectByName('长发').geometry
+export const hair=grown.geometry
+/** 头这根骨头在哪，屋里的头绕着它缩小。 */
+export const hinge=new T.Vector3().setFromMatrixPosition(grown.skeleton.boneInverses[0].clone().invert()).toArray()
 tuck(hair)
 // 床面高低图量哪一片。
 const plot={x:1.30,z:-1.00,step:.01,columns:146,rows:181}

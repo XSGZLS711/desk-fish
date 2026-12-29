@@ -1,6 +1,7 @@
 // 她坐着、躺着时身上哪几截压着垫子。照真实骨架取，翻身、呼吸、往后靠时垫子跟着变，不另外编一套深浅。
 import {MathUtils,Vector3} from 'three'
 import {layout} from '../layout.mjs'
+import {SMALL} from '../portrait/head.mjs'
 import {round,springs} from './springy.mjs'
 const {max,min,exp,hypot}=Math,{lerp,smoothstep}=MathUtils
 const V=(...p)=>new Vector3(...p)
@@ -20,7 +21,7 @@ const parts=[
   {a:'FootL',b:'FootL',middle:[.367,-3.245,.262],under:.037,round:.045},
   {a:'FootR',b:'FootR',middle:[-.367,-3.245,.262],under:.037,round:.045},
   // 头隔着枕头压在床垫上，半径连压扁的枕头一起算。middle 是头心，模型站直时的坐标。
-  {a:'Head',b:'Head',middle:[0,1.25,.2],under:.232,round:.30},
+  {a:'Head',b:'Head',middle:[0,1.25,.2],under:.232*SMALL,round:.30*SMALL},
 ]
 export const bearings=parts.length
 // 胯和肩各侧过来几成：两边一高一低，差得越多越是侧着。

@@ -12,7 +12,7 @@ import {ribbons} from './ribbons.mjs'
 const {sin,cos,hypot,max,min,exp}=Math
 const smooth=T.MathUtils.smoothstep
 // 头边上枕面最高的一处在屋里哪儿、多高，从那里往床边，枕面越来越低。右鬓角最多铺到 EDGE，再往外就是枕头边了。单位米。
-const BRINK={x:1.64,y:.53},EDGE=1.5
+const BRINK={x:1.64,y:.52},EDGE=1.52
 // 裙摆垂下去要让开的边沿：飘窗木头前沿离塔心多远，床前板的 x，毯子搭到边沿外面多远，单位米。
 const NOOK=1.596,BED=1.42,LAPS={window:.04,bed:.085}
 const support=`

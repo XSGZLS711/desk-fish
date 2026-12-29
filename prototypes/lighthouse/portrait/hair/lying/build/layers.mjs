@@ -1,5 +1,6 @@
 // 站着时整头头发量出来的几样：格子上每个结点那一处，头发里外几层各离脖子多远。
 import {GRID,bearing,count,level} from '../cage.mjs'
+import {UNIT} from '../../../head.mjs'
 import {hair} from './scene.mjs'
 const {atan2,hypot,exp,abs,max,min,PI}=Math
 export const points=hair.attributes.position.array
@@ -31,7 +32,7 @@ export function layer(share){
     const near=some.map(([a,y])=>exp(-(((a+120-10*i)/deg/.4)**2)-(((y+2-.2*k)/.4)**2)))
     let left=share*near.reduce((a,b)=>a+b,0),n=0
     while(n<near.length-1&&(left-=near[n])>0)n++
-    return .2*some[n][2]
+    return UNIT*some[n][2]
   }))
   return (a,y)=>{
     const u=max(0,min(A-1.001,(a*deg+120)/10)),v=max(0,min(Y-1.001,(y+2)/.2)),i=u|0,k=v|0,f=u-i,g=v-k

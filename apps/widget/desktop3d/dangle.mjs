@@ -232,10 +232,11 @@ export function swaying(root, bones, locks) {
     tilt.y -= 1
   }
   // 头带着每一节走，快慢一变，这一节就觉得自己被往反方向拽了一把。dt 是离上一张多久，不给就当头一直停在这里。
+  // 走得多快照身子的大小算：屋里的头比身子收小了一点，头发不因为这个甩得更开。
   function feel(dt) {
     for (const { joints } of chains) for (const { tail, was, speed, tug } of joints) {
       tug.copy(speed)
-      speed.copy(spot.copy(tail).applyMatrix4(Head.matrixWorld)).sub(was).multiplyScalar(dt ? 1 / dt / scale : 0)
+      speed.copy(spot.copy(tail).applyMatrix4(Head.matrixWorld)).sub(was).multiplyScalar(dt ? Head.scale.x / dt / scale : 0)
       was.copy(spot)
       tug.sub(speed).multiplyScalar(dt ? 2 / (dt + frame) : 0)
     }
