@@ -136,6 +136,8 @@ test('正往后躺的时候叫她起来，也一样',async()=>{
 // 布搭在垫子边上一碰一离，自己推着自己晃，裙边就会快快地抖。一格一格看不出来，连着放才看得见。
 // 半秒里来回折返六次、每次一毫米以上算抖。坐下那一颠裙边自己也会荡几下，所以留一点余地。
 const TREMBLE=6,SWING=1e-3,SHARE=.02
+// 胳膊蹭过腰后的飘带时，飘带要让开。让得再急，跟着胯看，尖上每秒也走不过这么多米，不然就是一格里翻了个面。
+const FLICK=1.6
 /** 每一格各点在哪，数出每半秒里有几成的点在抖。 */
 function trembling(rows,from){
   const count=rows[0].length/3,halves=new Map()
@@ -157,10 +159,10 @@ function trembling(rows,from){
   return halves
 }
 // 坐到 still 秒布就该落定了，到 up 秒叫她起来，看到 end 秒站直为止。坐在床沿一直有动作，没有坐稳的时候。
-for(const [site,{still,up,end}] of Object.entries({window:{still:11.5,up:12.5,end:17.6},desk:{still:8.6,up:9.6,end:14.6},bed:{up:14.1,end:23.2}}))test({window:'坐上飘窗',desk:'坐上画凳',bed:'坐到床沿、睡下、睡醒'}[site]+'再站起来，裙子和花边不快快地抖，坐稳以后一动不动',async()=>{
-  const from=2.5,rows=[]
-  let picks,stir=0
-  await visit(site,{up,end,painting:site==='desk'},({time,actor,skins})=>{
+for(const [site,{still,up,end}] of Object.entries({window:{still:11.5,up:12.5,end:17.6},desk:{still:8.6,up:9.6,end:14.6},bed:{up:14.1,end:23.2}}))test({window:'坐上飘窗',desk:'坐上画凳',bed:'坐到床沿、睡下、睡醒'}[site]+'再站起来，裙子和花边不快快地抖，飘带不忽然翻面，坐稳以后一动不动',async()=>{
+  const from=2.5,rows=[],flick={fast:0,when:0},free=new T.Matrix4()
+  let picks,bands,stir=0
+  await visit(site,{up,end,painting:site==='desk'},({time,state,actor,skins})=>{
     // 只看整个交给布算的那一截，腰带跟着身子起伏，不算。
     picks??=skins.filter(o=>o.geometry.attributes.gownAt).flatMap(mesh=>Array.from({length:Math.floor(mesh.geometry.attributes.position.count/37)},(_,k)=>[mesh,37*k])).filter(([mesh,i])=>mesh.geometry.attributes.gownAt.getW(i)>.99)
     if(time<from-1e-6)return
@@ -169,10 +171,21 @@ for(const [site,{still,up,end}] of Object.entries({window:{still:11.5,up:12.5,en
     picks.forEach(([mesh,i],k)=>mesh.getVertexPosition(i,p).applyMatrix4(mesh.matrixWorld).toArray(row,3*k))
     if(time>still&&time<up)row.forEach((v,q)=>{stir=max(stir,Math.abs(v-rows.at(-1)[q]))})
     rows.push(row)
+    // 走起来以后飘带被手推着走，是另一套，不算。
+    const fresh=!bands,hips=actor.root.getObjectByName('Hips'),size=hips.matrixWorld.getMaxScaleOnAxis()
+    bands??=skins.filter(o=>layers.飘带.test(o.name)).flatMap(mesh=>Array.from({length:40},(_,k)=>({mesh,i:Math.floor(k*mesh.geometry.attributes.position.count/40),was:V()})))
+    free.copy(hips.matrixWorld).invert()
+    for(const {mesh,i,was} of bands){
+      mesh.getVertexPosition(i,p).applyMatrix4(mesh.matrixWorld).applyMatrix4(free).multiplyScalar(size)
+      const fast=p.distanceTo(was)*HZ;was.copy(p)
+      if(!fresh&&!state.moving&&fast>flick.fast)Object.assign(flick,{fast,when:time})
+    }
   })
   assert.ok(picks.length>400,'只量到 '+picks.length+' 个点')
   const worst=[...trembling(rows,from)].reduce((a,b)=>b[1]>a[1]?b:a,[0,0])
-  console.log(site,'快快来回抖的点最多',(100*worst[1]).toFixed(1)+'%','在第',worst[0]/2,'秒，坐稳以后每格最多挪 mm',(1000*stir).toFixed(3))
+  console.log(site,'快快来回抖的点最多',(100*worst[1]).toFixed(1)+'%','在第',worst[0]/2,'秒，坐稳以后每格最多挪 mm',(1000*stir).toFixed(3),'，飘带尖上最快每秒',flick.fast.toFixed(2),'米，在第',flick.when.toFixed(2),'秒')
   assert.ok(worst[1]<SHARE,`第 ${worst[0]/2} 秒起半秒里，裙子上 ${(100*worst[1]).toFixed(1)}% 的点在快快地来回抖`)
+  assert.equal(bands.length,80,'没有找到两条飘带')
+  assert.ok(flick.fast>.2&&flick.fast<FLICK,`第 ${flick.when.toFixed(2)} 秒飘带尖上每秒走 ${flick.fast.toFixed(1)} 米`)
   assert.ok(stir<1e-4,'坐稳以后裙子每格还挪 '+(1000*stir).toFixed(2)+' 毫米')
 })
