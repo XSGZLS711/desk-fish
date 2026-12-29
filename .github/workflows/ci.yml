@@ -20,10 +20,8 @@ jobs:
           node-version: 22
       - name: Versions
         run: node --version && git --version && python3 --version
-      - name: Syntax-check JS
-        run: |
-          set -e
-          for f in $(git ls-files '*.mjs' '*.js' | grep -v node_modules); do node --check "$f"; done
+      - name: Check docs and JS syntax
+        run: npm run check
       - name: Compile Python
         run: |
           set -e
