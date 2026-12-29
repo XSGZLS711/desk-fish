@@ -252,6 +252,7 @@ import { chooseWalkStyle } from '../room3d/walk-style.mjs'
     }
     cottage = bindRoom({
       packaged, onAbove: followHer, onLaptop: clickLaptop, onLamp: clickLamp, onPoke: pokeHer,
+      gardenAction: api?.gardenAction, gardenQuiet: api?.gardenQuiet,
       onReady(on) { ready = on; sync() },
       onActivity: follow?.onActivity,
       onGrowth() {
@@ -274,6 +275,7 @@ import { chooseWalkStyle } from '../room3d/walk-style.mjs'
       guide: api && '翻译、回消息、看视频和睡觉时，她跟着真的在做的事走，忙完才听你的。戳戳她会应你，睡着时连戳三下叫醒，右键她看成长。点桌上的笔记本看她在忙什么，点「分享」翻看她发来的视频。',
     })
     if (!api) window.roomDemo = cottage
+    api?.onGarden?.(cottage.setGarden)
     if (follow) {
       sync()
       api.onRoomActivity(state => {

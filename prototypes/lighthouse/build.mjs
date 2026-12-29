@@ -4,6 +4,7 @@ import {gzipSync} from 'node:zlib'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
+import { GARDEN_MODELS } from '../../apps/widget/lib/garden.mjs'
 const base = path.dirname(fileURLToPath(import.meta.url))
 const original = path.resolve(process.env.DESK_SOURCE || path.join(base, '../..'))
 const widget = path.join(original, 'apps/widget')
@@ -51,7 +52,8 @@ const main = read(path.resolve(base, input))
 const file = (p, hash) => {
   const data = fs.readFileSync(path.resolve(original,p))
   const digest = createHash('sha256').update(data).digest('hex')
-  if (hash && digest !== hash) throw new Error('输入文件的 SHA-256 与原型版本不符：' + p)
+  if (!hash) throw new Error('没有模型校验值：' + p)
+  if (digest !== hash) throw new Error('输入文件的 SHA-256 与原型版本不符：' + p)
   return gzipSync(data,{level:6}).toString('base64')
 }
 const data = {
@@ -59,15 +61,35 @@ const data = {
 }
 const zones=['desk','bay','plush','neck','bed','tower','coast','hair']
 const missing=[]
+const models=trial&&get('models')||path.join(base,'studio','models')
+// 只还原运行文件的副本缺少原屋分区的导出说明。仅这些原件可退回仓库清单，不能替代菜地的摘要。
+let manifest
+function modelHash(model,zone) {
+  const info=model+'.json'
+  if(fs.existsSync(info)) {
+    try { return JSON.parse(text(info)).glbSHA256 }
+    catch { throw Error('无法读取模型校验值：'+info) }
+  }
+  if(zone && model===path.join(base,'studio','models',zone)){
+    manifest??=JSON.parse(text(path.join(base,'../../assets.manifest.json')))
+    return manifest.find(entry=>entry.path==='prototypes/lighthouse/studio/models/'+zone+'.glb')?.sha256
+  }
+  throw Error('缺少模型校验文件：'+info)
+}
 for(const name of zones){
-  const model=path.join(trial&&get('models')||path.join(base,'studio','models'),name)
+  const model=path.join(models,name)
   const input = model + '.glb'
   if (!fs.existsSync(input)) { missing.push(name); continue }
-  const info = JSON.parse(text(model + '.json'))
-  data[name] = file(path.resolve(input), info.glbSHA256)
+  data[name] = file(path.resolve(input),modelHash(model,name))
 }
 if(missing.length)throw Error('整屋尚缺分件 '+missing.join(', '))
 console.log('原生分组',Object.keys(data).join(', '),missing.length?'样板阶段':'装配齐备')
+const garden={}
+for(const id of GARDEN_MODELS){
+  const name='garden-'+id,model=path.join(models,name)
+  if(!fs.existsSync(model+'.glb'))throw Error('菜地缺少模型：'+name)
+  garden[name]=file(path.resolve(model+'.glb'),modelHash(model))
+}
 const encode = object => JSON.stringify(object).replaceAll('<','\\u003c')
 const trialCode = trial ? 'globalThis.__trial = true' : ''
 const boot = `(async () => {
@@ -87,18 +109,23 @@ const decode=txt=>{
   for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i)
   return bytes
 }
+const inflate=async node=>{
+  const stream=new Blob([decode(node.textContent)]).stream().pipeThrough(new DecompressionStream('gzip'))
+  return new Response(stream).arrayBuffer()
+}
 const unpack=async()=>{
   while(packed.length){
     const node=packed.shift(),id=node.dataset.native
-    const stream=new Blob([decode(node.textContent)]).stream().pipeThrough(new DecompressionStream('gzip'))
+    const body=inflate(node)
     node.remove()
-    binary.set(id,await new Response(stream).arrayBuffer())
+    binary.set(id,await body)
     if(loading)loading.textContent='正在装配画室 · '+binary.size+' / '+numberOfParts
   }
 }
 const numberOfParts=packed.length
 await Promise.all([unpack(),unpack()])
-const assets=id=>binary.get(id)
+// 菜地留在单页自己的压缩数据块里。第一次点菜地才解压，失败后还能从同一份数据再试。
+const assets=id=>id.startsWith('garden-') ? inflate(document.getElementById(id)) : binary.get(id)
 if(loading)loading.textContent='正在点亮灯塔…'
 try {
   const app = await import(urls[${main}])
@@ -113,7 +140,8 @@ try {
   if (status) { status.hidden=false; status.textContent='小屋未能打开，请用支持 WebGL 的新版浏览器重试。 ' + e.message }
 })`
 const html = text(path.join(base,'shell.html')).replace('</style>',()=>text(path.join(base,'controls.css'))+'</style>').replace('<!--ASSETS-->', () =>
-  Object.entries(data).map(([name,b64])=>'<script type="application/octet-stream" data-native="'+name+'">'+b64+'</script>').join(''))
+  Object.entries(data).map(([name,b64])=>'<script type="application/octet-stream" data-native="'+name+'">'+b64+'</script>').join('')+
+  Object.entries(garden).map(([name,b64])=>'<script type="application/octet-stream" id="'+name+'">'+b64+'</script>').join(''))
   .replace('<!--LAUNCH-->', () => '<script>'+boot+'</script>')
   .replace('<!--CREDITS-->', () => '<!--\n' + text(path.join(three,'LICENSE-three.txt')) +
     '\n长发的弹簧骨 @pixiv/three-vrm-springbone\n' + text(path.join(three,'LICENSE-three-vrm.txt')) +

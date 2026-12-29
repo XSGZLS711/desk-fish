@@ -34,7 +34,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { askOf, planAsks } from './lib/ask.mjs'
 import { mapStatus, extractNote, statusLive, STATES } from './lib/state.mjs'
-import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS, READING_MS } from './lib/room.mjs'
+import { shouldStartReading, shouldShowReply, replyMatchesIncoming, replyKey, truncateBubble, CHAT_CLOCK_SLACK_MS, READING_MS, REPLY_MS } from './lib/room.mjs'
 import { normalizeGrowth, normalizeGrowthRecord, growthNews, celebrationText, growthNextText, sampleGrowth, GROWTH_POLL_MS } from './lib/room.mjs'
 import { normalizeInteractions, addInteraction, mergeInteractions, hasInteractions, INTERACT_DEBOUNCE_MS, INTERACT_RETRY_MS } from './lib/room.mjs'
 import { SHARE_LIMIT, sharedVideos, shareVideoUrl } from './lib/shares.mjs'
@@ -46,7 +46,8 @@ import { signalTranslation } from './lib/translation-signal.mjs'
 import { widgetDesk } from './desktop3d/widget.mjs'
 import { statusInterval } from './desktop3d/follow.mjs'
 import { roomSignals } from './room3d/activity.mjs'
-import { normalizeLife } from './lib/life.mjs'
+import { normalizeLife, isAsleep } from './lib/life.mjs'
+import { createGardenStore } from './lib/garden-store.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 // 正常只用回环转发的 57544；DESK_FISH_DSH_URL 只给本机测试桥插件用（例如 http://127.0.0.1:3998/）
@@ -98,7 +99,7 @@ const desk = widgetDesk()
 const roomSignal = roomSignals()
 let translationSerial = 0, roomJobId = null
 // 公开检出没有私有素材，三维画面和房间都打不开。打包时会先查，缺了不给打。
-const missing3d = app.isPackaged ? missingModels(HERE, 'packaged') : missingModels(path.resolve(HERE, '..', '..'), 'source')
+const missing3d = app.isPackaged ? missingModels(HERE, 'packaged', { roomOnly: true }) : missingModels(path.resolve(HERE, '..', '..'), 'source', { roomOnly: true })
 const has3d = !missing3d.length
 let deskHidden = false, deskFailed = false
 let pollDelay = 0
@@ -141,6 +142,7 @@ function chatIncoming(payload = {}) {
 }
 function chatReply(exchange) {
   console.log('[chat-reply] reply received')
+  speakingUntil = performance.now() + REPLY_MS
   localReadingSince = null
   clearTimeout(localReadingTimer)
   phoneReading = false
@@ -229,6 +231,10 @@ function send(channel, payload) {
   if (roomWin && !roomWin.isDestroyed() && roomReady) roomWin.webContents.send(channel, payload)
 }
 
+// 同一轮里先派读信或分享，再看菜地。不能等到画面下一帧回报忙碌才避让。
+function hasTask(command) {
+  return !!command && !!(command.activity !== 'idle' || command.chat || command.shareId || command.jobId)
+}
 function pushDesk(json, force = false) {
   if (!win || win.isDestroyed() || !rendererReady) return
   const update = desk.update({
@@ -236,7 +242,10 @@ function pushDesk(json, force = false) {
     packaged: Boolean(app.isPackaged), debug: fish.debugState, activity: fish.activity,
     delivering: fish.activity === 'happy' && !celebrating,
   })
-  if (update) win.webContents.send('fish:desk', update)
+  if (update) {
+    deskOccupied = hasTask(update.command)
+    win.webContents.send('fish:desk', update)
+  }
 }
 
 function pushRoomActivity(json, force = false, completedId = null) {
@@ -244,7 +253,10 @@ function pushRoomActivity(json, force = false, completedId = null) {
   const ready = roomReady && roomWin && !roomWin.isDestroyed()
   const paused = !ready || !roomWin.isVisible?.() || suspended || !!fish.debugState
   const update = roomSignal({ json, force, paused, jobId: roomJobId, completedId })
-  if (ready && update) roomWin.webContents.send('room:activity', update)
+  if (ready && update) {
+    roomOccupied = hasTask(update)
+    roomWin.webContents.send('room:activity', update)
+  }
 }
 
 // 状态图标按窗口分别去重，重载的页面单独补发。每次读取仍要交给三维判断新信、分享和过期。
@@ -273,6 +285,7 @@ function pushState(json, completedId = null, forceRoom = false) {
 }
 
 function bubble(text, ms = 4000) {
+  speakingUntil = performance.now() + ms
   console.log(`[bubble] ${text}`)
   send('fish:bubble', { text: String(text), ms })
 }
@@ -405,6 +418,7 @@ async function poll() {
     lastPollLog = log
     const reading = localReadingSince || (live && phoneReading) // 看手机时不插 live 的气泡，回复气泡会来
     if (view.bubble && fish.activity !== 'happy' && !chatChanged && !replyStarted && !reading) bubble(view.bubble, 6000)
+    syncGarden()
   } finally {
     polling = false
     if (pollTimer && !quitting && !suspended) {
@@ -521,6 +535,7 @@ async function pollLife() {
     if (result.error && result.error !== lifeError) console.log(`[life] 拿不到：${result.error}（小屋只跟状态走）`)
     lifeError = result.error
     if (life) console.log(`[life] ${life.clock?.phase ?? '?'} · ${life.activity.kind} · ${life.weather.kind}`)
+    syncGarden({ rain: life?.weather.kind === 'rain' })
     pushLife()
     refreshTray()
   } finally {
@@ -533,6 +548,35 @@ function startLifePolling() {
   if (lifeTimer || SMOKE || CAPTURE_DIR) return
   pollLife()
   lifeTimer = setInterval(pollLife, LIFE_POLL_MS)
+}
+
+// 只有作息和用户操作提供天气。平常的状态轮询不打断连续的雨，在她闲下来时补说成熟提醒。
+const garden = createGardenStore({ home: process.env.DESK_FISH_HOME || DESK_FISH_HOME, memory: !!(SMOKE || CAPTURE_DIR || CHAT_DEMO) })
+let speakingUntil = 0, roomQuiet = false, gardenUnavailable = false
+let deskOccupied = false, roomOccupied = false
+function syncGarden({ action, rain, initial = false } = {}) {
+  try {
+    const now = Date.now()
+    const room = roomReady && roomWin && !roomWin.isDestroyed() ? roomWin : null
+    const shown = room?.isVisible?.()
+    const desktop = rendererReady && !deskHidden
+    const speak = (shown || desktop) && !(shown && (roomQuiet || roomOccupied)) && !(desktop && deskOccupied) &&
+      !suspended && !awaitingStatus && !awaitingLife && (!lifeTimer || life || lifeError) &&
+      !fish.debugState && !fish.live && !fish.activity && !fish.polled.ask && !translating &&
+      !phoneReading && !localReadingSince && performance.now() >= speakingUntil &&
+      fish.polled.state === 'idle' && !isAsleep(life, fish.polled.state, now) &&
+      (!life || life.activity.kind === 'idle')
+    const result = garden.step(now, { action, rain, speak })
+    if (!result) return { ok: false, error: '菜箱已变化，请重新点选。' }
+    if (room && (initial || result.changed || gardenUnavailable)) room.webContents.send('room:garden', result.state)
+    gardenUnavailable = false
+    if (result.text) bubble(result.text, 5000)
+    return { ok: true }
+  } catch (error) {
+    if (!gardenUnavailable) console.warn('[菜地]', error.message)
+    gardenUnavailable = true
+    return { ok: false, error: '菜地存档暂时不可用，请稍后再试。' }
+  }
 }
 
 // ───────────────────────── 养成（/desk-fish/growth） ─────────────────────────
@@ -641,12 +685,12 @@ function setRoomSound(enabled) {
 const ROOM_PAGE = new URL('./room/index.html', import.meta.url).href
 let sharePanel = null, shareSerial = 0
 let shareSource = [null, null, null]
-function roomRequest(event) {
+function roomPage(event) {
   if (!roomReady || !roomWin || roomWin.isDestroyed() || !roomWin.isVisible()) return false
-  if (SMOKE || CAPTURE_DIR || CHAT_DEMO || quitting) return false
-  return event.sender === roomWin.webContents && event.senderFrame === event.sender.mainFrame &&
+  return !quitting && event.sender === roomWin.webContents && event.senderFrame === event.sender.mainFrame &&
     event.senderFrame?.url === ROOM_PAGE
 }
+function roomRequest(event) { return !SMOKE && !CAPTURE_DIR && !CHAT_DEMO && roomPage(event) }
 
 function resetRoomShares(watching = false) {
   sharePanel?.controller?.abort()
@@ -1281,6 +1325,13 @@ ipcMain.handle('room:shares', roomShares)
 ipcMain.handle('room:open-share', openRoomShare)
 ipcMain.on('room:close-shares', event => { if (roomRequest(event)) resetRoomShares() })
 ipcMain.on('room:interact', (_event, kind) => queueInteraction(String(kind ?? '')))
+ipcMain.handle('room:garden-action', (event, action) => {
+  if (!roomPage(event) || suspended || !action) return { ok: false, error: '当前不能操作菜地。' }
+  return syncGarden({ action, rain: !awaitingLife && life?.weather.kind === 'rain' })
+})
+ipcMain.on('room:garden-quiet', (event, quiet) => {
+  if (roomPage(event) && typeof quiet === 'boolean') roomQuiet = quiet
+})
 const roomReadyWaiters = []
 ipcMain.on('room:ready', () => {
   resetRoomShares()
@@ -1290,6 +1341,8 @@ ipcMain.on('room:ready', () => {
   pushState(undefined, null, true) // 让新开的房间窗口拿到当前状态
   pushRoomSound()
   pushGrowth()
+  roomQuiet = false
+  syncGarden({ initial: true })
   pushLife()
   for (const resolve of roomReadyWaiters.splice(0)) resolve()
 })

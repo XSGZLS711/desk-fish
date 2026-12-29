@@ -26,6 +26,10 @@ contextBridge.exposeInMainWorld('fish', {
   onChatReply: (cb) => on('fish:chat-reply', cb),
   /** 她的生活（桥插件 /desk-fish/life，主进程每 60 秒推一次）：{ at, clock, activity, weather } 或 null（拿不到） */
   onLife: (cb) => on('fish:life', cb),
+  /** 菜地只发单次操作，另收主进程确认过的快照。屋里睡着或正忙时先别报喜。 */
+  onGarden: (cb) => on('room:garden', cb),
+  gardenAction: (action) => ipcRenderer.invoke('room:garden-action', action),
+  gardenQuiet: (quiet) => ipcRenderer.send('room:garden-quiet', quiet),
   /** 养成（桥插件 /desk-fish/growth，主进程每 5 分钟推一次）：normalizeGrowth 之后的，或 null（拿不到）；刚庆祝过时带 celebrate: { text } */
   onGrowth: (cb) => on('fish:growth', cb),
   /** 书桌回看只读已有记录。只在用户点选时允许把本次记录序号交给主进程。 */

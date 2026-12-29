@@ -111,6 +111,7 @@ Node 22 以上，ESM，零依赖（挂件的 Electron 除外），跑测试不�
 | 挂件怎么跑、怎么打包 | [widget](docs/widget.md)、[真实活动](docs/jiujiu-live-widget.md) |
 | 桌面三维的她 | [desktop3d](apps/widget/desktop3d/README.md)，信号对应的动作见[活动](docs/jiujiu-activities.md)、[对话](docs/jiujiu-conversation.md)、[分享](docs/jiujiu-sharing.md) |
 | 灯塔画室 | [房间说明](docs/jiujiu-room3d.md)、[样屋源码](prototypes/lighthouse/README.md)、[蓝鲸](prototypes/lighthouse/blue-whale/README.md)、[枕头](prototypes/lighthouse/motion/studio/pillow/build/README.md) |
+| 灯塔岛上的菜地：玩法、存档、怎么调 | [garden](docs/garden.md) |
 | 头发 | [做头发](prototypes/lighthouse/portrait/hair/build/README.md)、[躺着的头发](prototypes/lighthouse/portrait/hair/lying/build/README.md) |
 | 模型的做法和来源 | [头像](docs/blender/portrait/README.md)、[手势](docs/blender/tripo/gestures/README.md)、[手](docs/blender/tripo/hands/README.md)、[道具](docs/blender/tripo/props/README.md)、[站姿](docs/blender/tripo/standing/README.md) |
 | 桥的接口、在 Mac 上自测桥 | [bridge-api](docs/bridge-api.md)、[bridge-install](docs/bridge-install.md) |

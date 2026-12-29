@@ -39,7 +39,7 @@ async function build({ packaged, ...host }) {
   return start(model, { ...host, social: (rig, pack) => createSocial({ rig, phone, pack }) })
 }
 
-export function bindRoom({ packaged, onReady, onActivity, onAbove, onPoke, onGrowth, onLamp, onLaptop, mood, guide }, create = build) {
+export function bindRoom({ packaged, onReady, onActivity, onAbove, onPoke, onGrowth, onLamp, onLaptop, mood, guide, gardenAction, gardenQuiet }, create = build) {
   const $ = id => document.getElementById(id)
   const viewport = $('room3d-view'), notice = $('room3d-notice'), retry = $('room3d-retry')
   const shares = $('desk-shares'), panel = $('share-panel')
@@ -49,6 +49,7 @@ export function bindRoom({ packaged, onReady, onActivity, onAbove, onPoke, onGro
   const keep = {}
   let wanted = false, loading = false, revision = 0, releaseTimer
   let stage = null, command = null, lit = true, sky = null
+  let garden = null
   const hidden = () => document.visibilityState === 'hidden'
   const blocked = () => hidden() || panel.open
 
@@ -89,13 +90,14 @@ export function bindRoom({ packaged, onReady, onActivity, onAbove, onPoke, onGro
     viewport.replaceChildren(canvas)
     try {
       const next = await create({
-        packaged, canvas, parent: viewport, guide, mood, still: reduced.matches,
+        packaged, canvas, parent: viewport, guide, mood, still: reduced.matches, gardenAction, gardenQuiet,
         report: event => onActivity?.(event),
         above: onAbove, poke: onPoke, growth: onGrowth, laptop: onLaptop, lamp: onLamp, keep,
         fail: error => { if (key === revision) fail(error) },
       })
       if (key !== revision) { next.dispose(); return }
       stage = next
+      if (garden) stage.setGarden(garden)
       stage.setEnvironment(environment)
       stage.setLamp(lit)
       if (sky) stage.setSky(sky)
@@ -147,6 +149,10 @@ export function bindRoom({ packaged, onReady, onActivity, onAbove, onPoke, onGro
     Object.assign(environment, update)
     stage?.setEnvironment(update)
   }
+  function setGarden(next) {
+    garden = next
+    stage?.setGarden(next)
+  }
   function setLamp(on) {
     lit = on
     keep.lamps = null
@@ -165,5 +171,5 @@ export function bindRoom({ packaged, onReady, onActivity, onAbove, onPoke, onGro
   shares.addEventListener('click', changeVisibility)
   panel.addEventListener('close', changeVisibility)
   window.addEventListener('pagehide', exit)
-  return { open, exit, setActivity, setEnvironment, setLamp, setSky }
+  return { open, exit, setActivity, setEnvironment, setLamp, setSky, setGarden }
 }

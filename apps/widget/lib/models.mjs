@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { GARDEN_MODELS } from './garden.mjs'
 
 const room = ['bay', 'tower', 'coast', 'desk', 'plush', 'bed', 'neck', 'hair'].map((name) => `studio/models/${name}.glb`)
 export const MODELS = Object.freeze([
@@ -13,9 +14,14 @@ export const MODELS = Object.freeze([
   ...[...room, 'art/oak.jpg', 'art/rug.jpg', 'reflection-data.mjs'].map((file) => ({
     source: `prototypes/lighthouse/${file}`, packaged: `lighthouse/${file}`,
   })),
+  ...GARDEN_MODELS.map(name => ({
+    source: `prototypes/lighthouse/studio/models/garden-${name}.glb`,
+    packaged: `lighthouse/studio/models/garden-${name}.glb`, garden: true,
+  })),
 ])
 
-/** root 下缺了哪些素材。空文件也算缺。 */
-export function missingModels(root, key) {
-  return MODELS.map((model) => model[key]).filter((file) => !fs.statSync(path.join(root, file), { throwIfNoEntry: false })?.size)
+/** 打包逐件查全。进屋时不读菜地，第一次去菜地才由画室载入、报错和重试。 */
+export function missingModels(root, key, { roomOnly = false } = {}) {
+  return MODELS.filter(model => !roomOnly || !model.garden)
+    .map(model => model[key]).filter(file => !fs.statSync(path.join(root, file), { throwIfNoEntry: false })?.size)
 }

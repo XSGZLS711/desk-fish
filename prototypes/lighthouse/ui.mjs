@@ -1,6 +1,7 @@
 // 图标全为内嵌矢量。手势与键盘可分别操作。控制层以外所有像素交回三维画布。
 import {labels,keys} from './activity/routine.mjs'
 const glyphs = {
+  garden:'<path d="M3 18h18l-1 4H4zM12 18v-6C7 12 4 9 4 5c5 0 8 2 8 7Zm0 2c0-7 3-11 9-11 0 6-3 9-9 9"/>',
   island:'<path d="M2 19q3-2 6 0t6 0t6 0M7 17l1.5-8h7L17 17M7 9h10M9 9V5l3-3 3 3v4M2 4l5 2m10 0 5-2M12 13v1"/>',
   daily:'<path d="M5 5l-3 4h5M20 8a9 9 0 0 0-17 1m16 10 3-4h-5M4 16a9 9 0 0 0 17-1"/><circle cx="12" cy="12" r="2"/>',
   shelf:'<path d="M4 4h7v7H4zM13 13h7v7h-7zM16 3v7m-3.5-3.5h7M4 13h7v7H4z"/>',
@@ -27,7 +28,7 @@ export function bindUI(action, choose, {parent=document.body,extra=[],guide='',s
     ${button('sunset','夕照','sunset')}${button('night','月夜','night')}${button('rain','听雨','rain')}
   </nav>
   <nav aria-label="视角与播放" id="view" class="strip glass">
-    ${button('island','岛外','island')}${button('map','俯看','map',true)}${button('home','复位','home')}${button('pause','暂停','pause',true)}${button('help','玩法','help',true)}
+    ${button('island','岛外','island')}${button('garden','菜地','garden')}${button('map','俯看','map',true)}${button('home','复位','home')}${button('pause','暂停','pause',true)}${button('help','玩法','help',true)}
   </nav>
   <nav aria-label="小屋漫游" id="trip" class="strip glass">
     <label title="选择走姿">${icon('trail')}
@@ -52,6 +53,7 @@ export function bindUI(action, choose, {parent=document.body,extra=[],guide='',s
     <p>黄铜灯亮起后点空心星。试试柜上的星星灯、雪景球、挂画和床头灯，对应 6 至 9。关灯不会吵醒她。</p>
     <p>选「小跑」再点远处。随心走时，啾啾也会小跑去找远处的小鲸。空闲一会儿，她会自己安排活动。点走姿旁的循环按钮切换自主生活。</p>
     <p>拖动或按方向键绕看，滚轮或双指缩放。按 I 看整座灯塔，1 俯看，0 复位。空格暂停，H 隐藏或恢复按钮。</p>
+    <p>按 G 去菜地。点空箱选种，干了点一下浇水，熟了点一下收菜。土干只会停长。按 I 或 0 回屋。</p>
     ${guide&&'<p>'+guide+'</p>'}
     ${button('help','继续逛')}
   </section>`
@@ -76,6 +78,7 @@ export function bindUI(action, choose, {parent=document.body,extra=[],guide='',s
     current=k
   }
   daily(true);outside(false)
+  buttonFor('garden').title='菜地 · G'
   let timer,deadline=0
   function notice(message,ms=2450) {
     clearTimeout(timer)
@@ -95,7 +98,7 @@ export function bindUI(action, choose, {parent=document.body,extra=[],guide='',s
     if(key==='shelf') {
       get('tips').hidden=true;shelf.hidden=!shelf.hidden;b.setAttribute('aria-expanded',String(!shelf.hidden))
     }else if(key==='help'){shelf.hidden=true;help()}
-    else {dismiss();action(key)}
+    else {dismiss();action(key,key==='garden'&&e.detail===0?true:undefined)}
   })
   const compact=matchMedia('(max-width: 400px)')
   function sizeStyle(){get('style').options[0].textContent=compact.matches?'随心':'随心走'}
@@ -121,5 +124,5 @@ export function bindUI(action, choose, {parent=document.body,extra=[],guide='',s
   }
   function remove(){clearTimeout(timer);compact.removeEventListener('change',sizeStyle);group.remove()}
   const title=id=>buttonFor(id)?.title
-  return {cue,sky,phase,help,hide,pause,notice,tick,site,daily,outside,dismiss,remove,title,get panel(){return !shelf.hidden || !get("tips").hidden}}
+  return {group,cue,sky,phase,help,hide,pause,notice,tick,site,daily,outside,dismiss,remove,title,get panel(){return !shelf.hidden || !get("tips").hidden}}
 }
