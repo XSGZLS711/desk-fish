@@ -1,12 +1,14 @@
 import * as T from '../spike3d/vendor/three.module.js'
 import { GLTFLoader } from '../spike3d/vendor/GLTFLoader.js'
 import { company } from './attention.mjs'
+import { depthFirst } from './depth-first.mjs'
 import { liven } from './face.mjs'
 import { lightDesk } from './lighting.mjs'
 import { paintPortrait } from './portrait.mjs'
 import { seated } from './pose.mjs'
 import { player } from './player.mjs'
 import { inbetween } from './inbetween.mjs'
+import { steadyEdges } from './steady-edges.mjs'
 import { deskView, fit } from './view.mjs'
 import { weld } from './weld.mjs'
 
@@ -42,13 +44,13 @@ export async function createStage(canvas, {
   const props = new URL('props/', models)
   let show = player(initial), her = company()
   let paused = deferred, disposed = false, needsSize = true
-  const three = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
+  const three = new T.WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: 'low-power' })
   three.localClippingEnabled = true
   three.setClearColor(0x000000, 0)
   const scene = new T.Scene(), camera = deskView()
-  // 开着抗锯齿，就不能像画室那样先画一遍远近（depth-first.mjs）。在 Mac 上录到过，她的头发、衣服隔几秒会忽然半透明一下，
-  // 去掉抗锯齿或者去掉那一遍都不闪。多半是两遍的远近偶尔对不上。
-  const render = () => three.render(scene, camera)
+  // 描边是翻过来的壳，只露一圈边，不挡别的。
+  const edges = steadyEdges(three), twice = depthFirst(three, scene, camera, mesh => mesh.material.side !== T.BackSide)
+  const render = () => edges.draw(twice)
   function size() {
     const width = canvas.clientWidth, height = canvas.clientHeight
     three.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -78,7 +80,7 @@ export async function createStage(canvas, {
     if (still) {
       sheets.plan(show.clock, still, ahead => draw(ahead, true))
       pose.emblems(show.frame())
-      sheets.show(show.clock, camera)
+      edges.draw(() => sheets.show(show.clock, camera))
     } else {
       sheets.forget()
       draw()
@@ -154,6 +156,7 @@ export async function createStage(canvas, {
     canvas.removeEventListener('webglcontextlost', fail)
     lighting?.dispose()
     sheets?.dispose()
+    edges.dispose()
     disposeScene(scene)
     three.dispose()
     if (!three.getContext().isContextLost()) three.forceContextLoss()
