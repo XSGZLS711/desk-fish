@@ -135,6 +135,9 @@ export function optics(renderer,scene,camera) {
   // 这是三维引擎自带的 SMAA。它自带的 FXAA 更省，但会把嘴这样细的线磨花。
   const smooth=new SMAAPass(1,1)
   smooth.renderToScreen=true
+  // 中间第一张它存成半精度小数，每个点八个字节。里面只有两个是或不是，两个字节就够，画出来一个点不差，显卡少搬一大半。
+  // 第二张记四边各掺几成，不能跟着改：存粗了，横竖两边哪边掺得多会判反，边上就变了样。
+  Object.assign(smooth.edgesRT.texture,{format:T.RGFormat,type:T.UnsignedByteType})
   // 差多少才算边。她的头发颜色深，绺和绺之间差得少，照默认的 0.1 找不全。
   smooth.materialEdges.defines.SMAA_THRESHOLD='0.05'
   const draw=depthFirst(renderer,scene,camera)
