@@ -8,8 +8,8 @@ const V=()=>new Vector3(),Q=()=>new Quaternion()
 const {max,min,sqrt,atan2}=Math
 // 手离垫面留这么多，中间隔着裙边。离手腕这么近的算掌根。快碰到的时候提前这么多开始收，不一下子顿住。单位米。
 const OVER=.004,HEEL=.035,EARLY=.006
-// 垫子鼓得再高、毯子再厚也到不了这么高，手上比它还高的点不用量。单位米。
-const HIGH=.34
+// 垫子鼓得再高、毯子再厚也到不了这么高，手上比它还高的点不用量。手上的点离手腕最远 HAND，手腕抬得够高，整只都不用量。单位米。
+const HIGH=.34,HAND=.13
 // 低了 k 就抬 k，差一点碰到时先慢慢抬起来。
 const soft=k=>k>EARLY?k:k>-EARLY?(k+EARLY)**2/(4*EARLY):0
 const world=(b,q)=>b.quaternion.copy(b.parent.getWorldQuaternion(Q()).invert().multiply(q))
@@ -59,11 +59,12 @@ function feeler(mesh){
     }
   }
 }
+// 要量哪些点，挑一只手得十来毫秒，挑过就记着。
+const palm=(rig,side)=>(rig.palms??={})[side]??=feeler(rig.root.getObjectByName(side==='L'?'31__左臂和手':'30__右臂和手'))
 /** 一只手搁在软的东西上。sunk 给出屋里一点陷了多深；amount 是听几成；tilt 是手指低了时手掌翘起来补几成，剩下的整只抬。 */
 function lay(rig,side,amount,tilt,sunk){
   if(!amount)return
-  const hand=rig.bones['Hand'+side],middle=rig.bones['Middle01'+side]
-  const feel=(rig.palms??={})[side]??=feeler(rig.root.getObjectByName(side==='L'?'31__左臂和手':'30__右臂和手'))
+  const hand=rig.bones['Hand'+side],middle=rig.bones['Middle01'+side],feel=palm(rig,side)
   for(let pass=0;pass<2;pass++){
     const wrist=hand.getWorldPosition(V()),ahead=middle.getWorldPosition(V()).sub(wrist).setY(0).normalize(),low=[]
     feel(p=>{
@@ -80,9 +81,17 @@ function lay(rig,side,amount,tilt,sunk){
 /** s 是飘窗上的动作，on 是上一格垫子的样子。去拿书以后手不在垫子上，不管。 */
 export function onPad(rig,s,on){
   if(on?.site!=='window'||!on.press)return
-  const seat=stools.window(on),sunk=p=>p.y<HIGH&&seat.deep(p.x,p.z)>0?seat.top(p.x,p.z)-p.y:-1
-  lay(rig,'L',1-phase(s.at,5.26,5.9),1,sunk)
-  lay(rig,'R',1-phase(s.at,5.61,6.2),0,sunk)
+  const sides=['L','R'],[left,right]=sides.map(side=>rig.bones['Hand'+side].getWorldPosition(V()).y<HIGH+HAND)
+  // 刚走到飘窗边，两只手都还高着：先把要量的点挑好，一格挑一只，不等手落下来那一格才挑。
+  if(!left&&!right){
+    const next=sides.find(side=>!rig.palms?.[side])
+    if(next)palm(rig,next)
+    return
+  }
+  // 手背上的点离垫面远，先拿 crest 挑掉，剩下的才细量。
+  const seat=stools.window(on),sunk=({x,y,z})=>y<HIGH&&seat.deep(x,z)>0&&seat.crest(x,z)-y>-OVER-EARLY?seat.top(x,z)-y:-1
+  if(left)lay(rig,'L',1-phase(s.at,5.26,5.9),1,sunk)
+  if(right)lay(rig,'R',1-phase(s.at,5.61,6.2),0,sunk)
 }
 // 两手搭在腿上，坐稳的时候指根比底下那截腿骨高这么多。
 const LAP=.114
