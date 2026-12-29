@@ -49,11 +49,33 @@ export function dent(press,x,y,z,far){
     const w=q<edge?deep-q*q/(2*c.round):edge*far/c.round*exp((edge-q)/far),w2=w*w
     all+=w2*w2*w2
   }
-  return all**(1/6)
+  return cbrt(sqrt(all))
+}
+/** 同一堆 press 一帧要问上千个点的时候用。返回的函数和 dent 算的一样，要用的数先备好了。top 是问的点最高到哪，比它还高的几截压不着。 */
+export function denting(press,far,top){
+  const list=[]
+  for(const c of press){
+    const dx=c.bx-c.ax,dz=c.bz-c.az
+    if(min(c.ay,c.by)<top)list.push(c.ax,c.ay,c.az,dx,c.by-c.ay,dz,1/max(1e-6,dx*dx+dz*dz),c.round)
+  }
+  const at=Float64Array.from(list),far2=far*far
+  return (x,y,z)=>{
+    let all=0
+    for(let i=0;i<at.length;i+=8){
+      const p=x-at[i],r=z-at[i+2],dx=at[i+3],dz=at[i+5],t=(p*dx+r*dz)*at[i+6],k=t<0?0:t>1?1:t,deep=y-at[i+1]-k*at[i+4]
+      if(deep<=0)continue
+      const u=p-k*dx,v=r-k*dz,round=at[i+7],q=sqrt(u*u+v*v),edge=sqrt(far2+2*round*deep)-far
+      const w=q<edge?deep-q*q/(2*round):edge*far/round*exp((edge-q)/far),w2=w*w
+      all+=w2*w2*w2
+    }
+    return cbrt(sqrt(all))
+  }
 }
 // 坐垫的芯子被挤到四周，坑外面鼓起矮矮的一圈。w 是往下压了多少，load 是坐稳了几成。
 const BRIM={at:.005,up:.0085}
 export const brimmed=(w,load)=>{const r=w/BRIM.at*exp(1-w/BRIM.at);return w-load*BRIM.up*r*r}
+/** 那一圈最多鼓起来多高。 */
+export const brimful=load=>load*BRIM.up
 export const brimGLSL=/* glsl */`
 float brimmed(float w,float load){
  float r=w/${BRIM.at.toFixed(4)}*exp(1.-w/${BRIM.at.toFixed(4)});
@@ -81,19 +103,26 @@ float dent(vec3 p,float far){
 }
 `
 // 一整片垫子一帧要问上万个点。先把每截算好，离得太远、压不到一根头发丝的不再细算，别的和 dent 一样。
-// 返回压下去多少，shadow 里另给出这一点该暗多少：离身子近的地方会暗下去，像真的挨着。
+// at 返回压下去多少，shadow 里另给出这一点该暗多少：离身子近的地方会暗下去，像真的挨着。
+// 一块一块问的，先用 aim 说好往下只问这一块里的点，够不着这一块的几截就不看了，算出来的数一样。aim 返回够得着的有几截。
 const DIM=.36
 export function presser(press,far,top){
-  const parts=[]
+  const every=[]
   for(const c of press){
     const deepest=top-min(c.ay,c.by)
     if(deepest<=0)continue
     const dx=c.bx-c.ax,dz=c.bz-c.az,edge=sqrt(far*far+2*c.round*deepest)-far
-    const reach=max(edge,edge+far*Math.log(edge*far/c.round/.0002))
-    parts.push({ax:c.ax,ay:c.ay,az:c.az,dx,dy:c.by-c.ay,dz,inv:1/max(1e-6,dx*dx+dz*dz),round:c.round,reach2:reach*reach,under:c.under,over:c.over-c.under})
+    const reach=max(edge,edge+far*Math.log(edge*far/c.round/.0002)),wide=max(DIM,reach)
+    every.push({ax:c.ax,ay:c.ay,az:c.az,dx,dy:c.by-c.ay,dz,inv:1/max(1e-6,dx*dx+dz*dz),round:c.round,reach2:reach*reach,under:c.under,over:c.over-c.under,
+      x0:min(c.ax,c.bx)-wide,x1:max(c.ax,c.bx)+wide,z0:min(c.az,c.bz)-wide,z1:max(c.az,c.bz)+wide})
   }
-  const n=parts.length,far2=far*far,sum={shadow:0},gap=new Float64Array(n),along=new Float64Array(n)
-  return Object.assign(sum,{at(x,y,z){
+  const parts=every.slice(),far2=far*far,gap=new Float64Array(every.length),along=new Float64Array(every.length)
+  let n=every.length
+  const sum={shadow:0,aim(x0,x1,z0,z1){
+    n=0
+    for(let i=0;i<every.length;i++){const c=every[i];if(c.x0<=x1&&c.x1>=x0&&c.z0<=z1&&c.z1>=z0)parts[n++]=c}
+    return n
+  },at(x,y,z){
     let all=0
     for(let i=0;i<n;i++){
       const c=parts[i],p=x-c.ax,r=z-c.az,t=(p*c.dx+r*c.dz)*c.inv,k=t<0?0:t>1?1:t
@@ -118,7 +147,8 @@ export function presser(press,far,top){
     }
     sum.shadow=1-open
     return w
-  }})
+  }}
+  return sum
 }
 
 /** 照 presser 给的暗影把第 k 个点的颜色压暗，暗处偏冷一点。base 是原来的颜色。 */
@@ -145,12 +175,14 @@ export function spread(kind){
   return c?{flat:(x,y,z)=>[(x+c.x)*c.cos-(z+c.z)*c.sin,y,front(c,x,z)],back:(a,y,b)=>[a*c.cos+b*c.sin-c.x,y,b*c.cos-a*c.sin-c.z]}
     :{flat:(x,y,z)=>[x,z,y],back:(x,z,y)=>[x,y,z]}
 }
-// 这一点会不会被 box 里的身子压到。box 是她压着的那一片，slack 是另外多留的余地。
+/** 靠垫、搭毯上会动的点不看她压在哪：靠垫是朝着她的那一面，搭毯就一小块，她坐在床沿、躺在床上都够得着。 */
+export const steady=kind=>kind in cushions||kind==='throw'
+// 这一点会不会被 box 里的身子压到。box 是她压着的那一片，slack 是另外多留的余地，steady 的几样用不着。
 export function reaches(kind,x,y,z,box,slack){
   const c=cushions[kind]
   if(c)return front(c,x,z)>-.079
   const {far,low}=pads[kind],wide=.10+5.5*far+slack
-  return y>low&&x>box.x0-wide&&x<box.x1+wide&&z>box.z0-wide&&z<box.z1+wide
+  return y>low&&(kind==='throw'||x>box.x0-wide&&x<box.x1+wide&&z>box.z0-wide&&z<box.z1+wide)
 }
 export function area(press){
   const box={x0:Infinity,x1:-Infinity,z0:Infinity,z1:-Infinity}
