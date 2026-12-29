@@ -13,6 +13,8 @@ const CLEAR=.010/UNIT,FLAT=.018/UNIT
 const LIMBS=[['UpperArm','Forearm',.036],['Forearm','Hand',.032],['Hand','Middle02',.030]].map(([from,to,r])=>[from,to,r/UNIT])
 // 跟上裙子要多久；裙子落定以后，过这么久飘带也停稳了。单位秒。
 const LAG=.08,HUSH=.8
+// 一截每秒最多转这么多弧度。胳膊蹭过去时，往哪边躲会忽然改主意，不拦着就一格里翻一个面。
+const SPIN=9
 // 一截底下的裙子横着、竖着各取几个点。
 const WIDE=7,LONG=5,SPREAD=(.022/UNIT)**2
 // 比最近的那个点还远出这么多的，掺进来不到千分之二，不算。
@@ -63,14 +65,14 @@ export function ribbons(rig,{near,plain,net}){
       const feel=[...new Map(flat.map(p=>[p.toArray().map(c=>round(c*UNIT/.015)).join(),p])).values()]
       // 整截装在一个球里，胳膊离球远的时候不用一个点一个点地量。
       const core=feel.reduce((s,p)=>s.add(p),V()).divideScalar(feel.length),bulk=max(...feel.map(p=>p.distanceTo(core)))+.001
-      return {span,line,from,size,back,feel,core,bulk,grid,bone,row:k?7.5:4.4,off:near(to.clone().multiplyScalar(UNIT)).off/UNIT,roll:k?.5*atan2(2*ln,ll-nn):0,level:face.y,aim:aim.clone(),face:face.clone(),still:{aim,face}}
+      return {span,line,from,size,back,feel,core,bulk,grid,bone,row:k?7.5:4.4,off:near(to.clone().multiplyScalar(UNIT)).off/UNIT,roll:k?.5*atan2(2*ln,ll-nn):0,level:face.y,aim:aim.clone(),face:face.clone(),spun:new T.Quaternion(),still:{aim,face}}
     })
     const {skeleton}=mesh,hips=skeleton.bones.indexOf(rig.bones.Hips),inverse=skeleton.boneInverses[hips],none=mesh.bindMatrix.clone().invert()
     mesh.geometry.setAttribute('skinIndex',new T.BufferAttribute(joint,4));mesh.geometry.setAttribute('skinWeight',new T.BufferAttribute(share,4))
     mesh.bind(new T.Skeleton([rig.bones.Hips,...parts.map(o=>o.bone)],[inverse.clone(),none,none]),mesh.bindMatrix)
     all.push({parts,back:side==='L'?1:-1,inverse:inverse.clone().multiply(mesh.bindMatrix),arm:LIMBS.map(([from,to,r])=>({r,from:rig.bones[from+side],to:rig.bones[to+side],a:V(),b:V(),a0:V(),b0:V()}))})
   })
-  const root=M(),held=M(),free=M(),now=M(),turn=M(),out=V(),up=V(),mean=V(),aim=V(),face=V(),hinge=V(),end=V(),p=V(),under=V(),slope=V(),way=V()
+  const root=M(),held=M(),free=M(),now=M(),turn=M(),out=V(),up=V(),mean=V(),aim=V(),face=V(),hinge=V(),end=V(),p=V(),under=V(),slope=V(),way=V(),spin=new T.Quaternion()
   // 离 p 最近的那片裙子：附近几个点照远近掺，位置写进 under，朝向写进 slope。
   const far=new Float64Array(WIDE*LONG)
   function beneath(p,grid){
@@ -114,17 +116,30 @@ export function ribbons(rig,{near,plain,net}){
     for(let n=0;n<4;n++){const middle=(low+high)/2;if(deep(middle)<=floor)high=middle;else low=middle}
     return high
   }
+  // 这一截照 now 的朝向接到 hinge 上，most 是这一格最多转多少。下一截的接头跟着写进 hinge。
+  function hang(o,next,most){
+    spin.setFromRotationMatrix(now)
+    const far=o.spun.angleTo(spin)
+    if(far>most)now.makeRotationFromQuaternion(o.spun.slerp(spin,most/far));else o.spun.copy(spin)
+    now.setPosition(p.copy(hinge).sub(turned(o.from,now,a)))
+    hinge.copy(next.from).applyMatrix4(now)
+    o.bone.matrix.multiplyMatrices(held,now);o.bone.updateMatrixWorld(true)
+  }
   let last=-Infinity,rest=0
   /** 每帧调一次。on 是裙子此刻照布弯几成，time 是她的钟，settled 是裙子落定了、这一格没有动。 */
   return (on,time,settled=false)=>{
-    const gone=time-last,ease=gone>=0&&gone<.25?1-exp(-gone/LAG):1
+    const gone=time-last,smoothly=gone>=0&&gone<.25,ease=smoothly?1-exp(-gone/LAG):1,most=smoothly?SPIN*gone:Infinity
     last=time
     rest=settled&&on===1?rest+gone:0
     root.copy(rig.root.matrixWorld).invert()
     for(const {parts,inverse,arm,back} of all){
       // 下面都在胯的坐标里算：站着时每一截就在模型里原来的地方。
       held.multiplyMatrices(root,rig.bones.Hips.matrixWorld).multiply(inverse)
-      if(!on){for(const o of parts){o.aim.copy(o.still.aim);o.face.copy(o.still.face);o.bone.matrix.copy(held);o.bone.updateMatrixWorld(true)}continue}
+      if(!on){
+        hinge.copy(parts[0].from)
+        for(const o of parts){o.aim.copy(o.still.aim);o.face.copy(o.still.face);now.identity();hang(o,parts[1],most)}
+        continue
+      }
       free.copy(held).invert();now.multiplyMatrices(free,root)
       for(const o of arm){o.from.getWorldPosition(o.a).applyMatrix4(now);o.to.getWorldPosition(o.b).applyMatrix4(now)}
       turned(up.set(0,1,0),free,up)
@@ -179,10 +194,7 @@ export function ribbons(rig,{near,plain,net}){
           aim.copy(from);face.copy(was);swing(aim,face,way,angle)
         }
         frame(aim,face,now).multiply(turn.makeRotationY(by)).multiply(o.back)
-        // 绕着接头转；下一截接在这一截的末端。
-        now.setPosition(p.copy(hinge).sub(turned(o.from,now,a)))
-        hinge.copy(parts[1].from).applyMatrix4(now)
-        o.bone.matrix.multiplyMatrices(held,now);o.bone.updateMatrixWorld(true)
+        hang(o,parts[1],most)
       }
     }
   }
