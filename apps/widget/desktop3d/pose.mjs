@@ -27,8 +27,6 @@ import { aim, rigHands } from '../hands/rig.mjs'
 
 // 鞋底踩着的高度。
 const FLOOR = -3.485
-// 镜头从高处往下看，伸在前头的桌脚、鞋尖和软垫会落到窗口底边下面，所以坐着时连人带东西往上挪这么多。书桌还往后退 .4，光往上挪，呆毛就顶到上沿了。
-const RAISE = { sleep: .42, desk: .42, laptop: .3 }
 const point = (x, y, z) => new Vector3(x, y, z)
 const rotate = (x, y, z) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ'))
 const position = (o) => o.getWorldPosition(new Vector3())
@@ -514,11 +512,11 @@ export function seated(gltf, models) {
     if (sleep) {
       leg('L', point(.37, -1.35, .56), point(.81, -1.22, 1.56), point(.89, -.29 + .064 * stretch, -.2), rotate(.09, .03, 1.16 + .19 * stretch), bodies, wave)
       leg('R', point(-.31, -1.29, .73), point(.19, -1.32, 1.71), point(.88, -.25 + .156 * stretch, .28), rotate(-.21, .19, 1.28 + .25 * stretch), bodies, wave)
-      root.position.set(.32 - .076 * rise, -.46 + RAISE.sleep, 0)
+      root.position.set(.32 - .076 * rise, -.46, 0)
     } else if (script || p.laptop) {
       leg('L', point(.34, -1.36, .5), point(.361, -1.76, 1.52), point(-.015, -.92, -.03), rotate(.12, .13, -.089), bodies, wave)
       leg('R', point(-.3, -1.32, .48), point(-.284, -1.763, 1.54), point(-.118, -.95, .11 + .072 * sway), rotate(.047, -.11, .106), bodies, wave)
-      root.position.set(.195, .023 + (script ? RAISE.desk : RAISE.laptop), script ? -.4 : 0)
+      root.position.set(.195, .023, 0)
     } else if (p.quiet) {
       const splash = wave && { ...wave, liftL: wave.liftL * lifted, liftR: wave.liftR * lifted }
       // 离地时先提膝，小腿垂着跟上来，坐稳时才往前摆。

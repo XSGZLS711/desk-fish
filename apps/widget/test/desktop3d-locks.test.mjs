@@ -11,7 +11,7 @@ import { idleMotion, seconds } from '../desktop3d/idle.mjs'
 import { depths, facing } from '../desktop3d/measure.mjs'
 import { player } from '../desktop3d/player.mjs'
 import { SETTLED, turnAt } from '../desktop3d/sway.mjs'
-import { deskView, FAR } from '../desktop3d/view.mjs'
+import { deskView } from '../desktop3d/view.mjs'
 import { owners } from './arms.mjs'
 import { holes } from './holes.mjs'
 import { open, seated } from './models.mjs'
@@ -28,13 +28,12 @@ const pads = numbers(name => name.endsWith('底'))
 // 肩上那两绺平时就搭在泡泡袖前头，袖口从它们后面抬起来，隔着半个手掌远。手和胳膊碰没碰着它们，在 desktop3d-dangle 里真的求交。
 const hanging = numbers(name => /底$|^垂肩/.test(name))
 
-// 几个点此刻在镜头里的左右、上下、远近，三个数一组。近的大、远的小，左右上下照离镜头 FAR 那么远时算。不给 list 就是整块网格。
+// 几个点此刻在镜头里的左右、上下、远近，三个数一组。不给 list 就是整块网格。
 const v = new Vector3()
-const eye = v => { v.applyMatrix4(view); v.x *= -FAR / v.z; v.y *= -FAR / v.z; return v }
 function project(mesh, list) {
   mesh.skeleton.update()
   const n = list?.length ?? mesh.geometry.attributes.position.count, at = new Float32Array(3 * n)
-  for (let i = 0; i < n; i++) eye(mesh.getVertexPosition(list?.[i] ?? i, v).applyMatrix4(mesh.matrixWorld)).toArray(at, 3 * i)
+  for (let i = 0; i < n; i++) mesh.getVertexPosition(list?.[i] ?? i, v).applyMatrix4(mesh.matrixWorld).applyMatrix4(view).toArray(at, 3 * i)
   return at
 }
 // 从镜头朝每个点看过去，这几块网格最靠前的一面有多近，skip 里的几绺不算。数越大越近，那里没有网格就是负无穷。
@@ -104,7 +103,7 @@ test('理头发时手先贴到鬓角，再顺着头发往下捋到肩边', () =>
   let touch = Infinity
   act('tidy', 3, 6, t => {
     if (t < 1 || t > 2.9) return
-    const points = new Float32Array(tips.flatMap(tip => eye(tip.getWorldPosition(v)).toArray()))
+    const points = new Float32Array(tips.flatMap(tip => tip.getWorldPosition(v).applyMatrix4(view).toArray()))
     // 耳朵就长在鬓角后面，捋过去时指尖有一阵子搭在耳根前面，也算。
     front(points, [...hair, ...ears]).forEach((near, i) => assert.ok(near > -Infinity && near < points[3 * i + 2], `第 ${t.toFixed(1)} 秒指尖不在头发上`))
     if (t < 1.3) for (const mesh of hair) { const at = project(mesh); for (let i = 0; i < at.length; i += 3) for (let k = 0; k < 9; k += 3) touch = min(touch, Math.hypot(at[i] - points[k], at[i + 1] - points[k + 1], at[i + 2] - points[k + 2])) }

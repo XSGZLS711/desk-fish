@@ -1,7 +1,7 @@
 // 保留主光投影和接触处的阴影。发束、布纹和鞋面使用模型局部坐标，随各自的部件运动。
 import {
   BackSide, DepthTexture, DirectionalLight, DoubleSide, HemisphereLight,
-  MeshBasicMaterial, PCFShadowMap, Vector2, Vector3, WebGLRenderTarget,
+  MeshBasicMaterial, PCFShadowMap, Vector3, WebGLRenderTarget,
 } from '../spike3d/vendor/three.module.js'
 import { comb } from './comb.mjs'
 import { fluff } from './fluff.mjs'
@@ -149,29 +149,27 @@ function category(material) {
   return 'base'
 }
 
-// 取身边两圈深度，只在表面上方有近邻的时候压低环境光。
+// 正交相机下取身边两圈深度，只在表面上方有近邻的时候压低环境光。
 const contact = /* glsl */ `
-  varying vec3 screenAt;
+  varying vec2 localUV;
   uniform sampler2D layerDepth;
-  uniform vec2 depthScale;
-  uniform vec2 depthEnds; // 镜头看得见的最近和最远
+  uniform vec3 depthScale;
   uniform vec3 contactPoints[6];
 
-  // 这一处往旁边 offset，画面上那里的东西比它靠前多少。far 是它自己离镜头多远。
-  float nearby(vec2 offset, vec3 n, float far) {
-    float sampleZ = texture2D(layerDepth, .5 * screenAt.xy / screenAt.z + .5 + offset * depthScale / far).x;
-    float z = far - depthEnds.x * depthEnds.y / mix(depthEnds.y, depthEnds.x, sampleZ);
+  float nearby(vec2 offset, vec3 n) {
+    float sampleZ = texture2D(layerDepth, localUV + offset * depthScale.xy).x;
+    float z = (gl_FragCoord.z - sampleZ) * depthScale.z;
     float angle = max(dot(n, normalize(vec3(offset, z))) - .095, 0.);
     return angle * smoothstep(-.01,.034,z) * (1. - smoothstep(.21, .95, z));
   }
 
   // 内外圈各四个方向，错开 45 度。半径按模型尺寸计算，不随窗口缩放。
-  float overlap(vec3 n, float far) {
+  float overlap(vec3 n) {
     vec2 dir = vec2(.97,.243);
     float sum = 0.;
     for (int i = 0; i < 4; i++) {
-      sum += nearby(.052 * dir, n, far);
-      sum += nearby(.134 * mat2(.7071,.7071,-.7071,.7071) * dir, n, far);
+      sum += nearby(.052 * dir, n);
+      sum += nearby(.134 * mat2(.7071,.7071,-.7071,.7071) * dir, n);
       dir = vec2(-dir.y,dir.x);
     }
     return min(.61, sum * .171);
@@ -191,10 +189,10 @@ function shadeMaterial(material, pad, key, depth) {
   material.onBeforeCompile = shader => {
     shader.uniforms.tabletCenter = pad
     Object.assign(shader.uniforms, depth)
-    shader.vertexShader = 'varying vec3 cloth;\nvarying vec3 screenAt;\n' + shader.vertexShader.replace('#include <begin_vertex>',
+    shader.vertexShader = 'varying vec3 cloth;\nvarying vec2 localUV;\n' + shader.vertexShader.replace('#include <begin_vertex>',
       'cloth = position;\n#include <begin_vertex>')
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
-      '#include <project_vertex>\nscreenAt = gl_Position.xyw;')
+      '#include <project_vertex>\nlocalUV = .5 * gl_Position.xy / gl_Position.w + .5;')
     if (key === 'hair') thread(shader, material)
     if (key === 'fins') shader.vertexShader = 'attribute vec4 plume;\nvarying vec4 plumeAt;\n' + shader.vertexShader.replace('#include <begin_vertex>', 'plumeAt = plume;\n#include <begin_vertex>')
     shader.fragmentShader = contact + (brushes[key] ?? '') + 'varying vec3 cloth;\nuniform vec3 tabletCenter;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
@@ -209,7 +207,7 @@ function shadeMaterial(material, pad, key, depth) {
       float shade = clamp(dot(reflectedLight.directDiffuse / max(vec3(.015),diffuseColor.rgb),vec3(.34)),0.,1.);
       float tone = .76 * smoothstep(-.42,1.07,key) + .24 * smoothstep(.0,.65,shade);
       float shadow = blocked * smoothstep(-.48,.47,key);
-      float occlusion = overlap(normal, vViewPosition.z);
+      float occlusion = overlap(normal);
       ${pigments[key]}
       ${settled.has(key) ? '' : `
         outgoingLight *= 1. - occlusion * vec3(.61,.66,.51);
@@ -232,8 +230,8 @@ function trace(root) {
     // 手指挨在一起时颜色一样，全靠线分开，手臂和手的线比脸上的深一点。
     const arm = /^3[01]__/.test(mesh.name), kind = face ? 'face' : arm ? 'arm' : category(mesh.material)
     const skin = kind === 'skin', light = kind === 'fabric', hair = kind === 'hair'
-    const width = face ? .0105 : skin || arm ? .008 : hair ? .0082 : light ? .009 : .0132
-    const color = face ? 0x5c3148 : arm ? 0xa4645a : skin ? 0xbd7c70 : light ? 0xa99bb5 : hair ? 0x1d1c48 : 0x29264e
+    const width = face ? .0095 : skin || arm ? .008 : hair ? .0082 : light ? .009 : .0132
+    const color = face ? 0x7d4450 : arm ? 0xa4645a : skin ? 0xbd7c70 : light ? 0xa99bb5 : hair ? 0x1d1c48 : 0x29264e
     if (!outlines.has(kind)) {
       const line = new MeshBasicMaterial({ color, side: BackSide })
       line.customProgramCacheKey = () => 'line-' + kind
@@ -248,9 +246,7 @@ function trace(root) {
           ${face ? 'jaw = smoothstep(.47,.38,position.y) * smoothstep(.62,.72,position.z);' : light ? 'high = step(1.4, position.y);' : ''}
           float thick = stroke${hair ? ' * (1. - .85*smoothstep(.62,.95,lockAt.y))' : face ? ' * jaw' : light ? ' * (1. + .5*high)' : ''};
           gl_Position.xy -= normalize(transformedNormal).xy * thick * vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
-          // 壳往后退一点，不和自己的面抢。
-          vec4 behind = projectionMatrix * (mvPosition - vec4(0., 0., .02, 0.));
-          gl_Position.z = behind.z / behind.w * gl_Position.w;
+          gl_Position.z += .00079;
         `)
       }
       outlines.set(kind,line)
@@ -272,7 +268,7 @@ function createContactPass(renderer, scene, model) {
   // 深度图只需外形与平板，排除勾线和细小的面部装饰。
   const buffer = new WebGLRenderTarget(340, 410)
   buffer.depthTexture = new DepthTexture(buffer.width, buffer.height)
-  const uniforms = { layerDepth: { value: buffer.depthTexture }, depthScale: { value: new Vector2() }, depthEnds: { value: new Vector2() } }
+  const uniforms = { layerDepth: { value: buffer.depthTexture }, depthScale: { value: new Vector3() } }
   const solid = new MeshBasicMaterial({ side: DoubleSide, colorWrite: false })
   const skeletons = new Set()
   model.traverse(o => {
@@ -284,8 +280,7 @@ function createContactPass(renderer, scene, model) {
     // 前一次投影会缓存骨骼矩阵，提前同步，免得手已经离开而平板还留着指影。
     for (const skeleton of skeletons) skeleton.update()
     const matrix = camera.projectionMatrix.elements
-    uniforms.depthScale.value.set(.5 * matrix[0], .5 * matrix[5])
-    uniforms.depthEnds.value.set(camera.near, camera.far)
+    uniforms.depthScale.value.set(.5 * matrix[0], .5 * matrix[5], camera.far - camera.near)
     const previous = renderer.getRenderTarget()
     const mask = camera.layers.mask
     const update = renderer.shadowMap.autoUpdate
@@ -339,8 +334,6 @@ export function lightDesk(renderer, scene, model) {
   contactPass.uniforms.headCenter = { value: headCenter }
   const seen = new Set()
   model.traverse(mesh => {
-    // 脸不受光，影子要投：落在领口和肩膀上，头才像在身子前面。
-    if (/^09__/.test(mesh.name)) mesh.castShadow = true
     if (!mesh.isMesh || mesh.material.isMeshBasicMaterial) return
     // 鞋扣和腰带上的小饰物投不出看得见的影子。
     mesh.castShadow = !/^(皮鞋|腰带)_/.test(mesh.name)

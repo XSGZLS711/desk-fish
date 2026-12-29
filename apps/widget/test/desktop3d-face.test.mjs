@@ -76,7 +76,7 @@ test('眉眼和嘴接在原来那张脸的着色程序后面：用到的量都�
     })
     assert.ok(extra[0].includes('lipSize') && extra[1].includes('look'))
     for (const name of ['fringe', 'drift', 'lamp']) assert.ok(extra[0].includes(name), name)
-    assert.equal(compile(skin).fragmentShader.includes('* roundly(portrait, '), !lamp, '脸上的明暗只该在桌面上由这里来上，画室里等屋里的灯算完再上')
+    assert.equal(compile(skin).fragmentShader.includes('* roundly(portrait)'), !lamp, '脸上的明暗只该在桌面上由这里来上')
   }
   const other = head()
   liven(other.root)
@@ -336,35 +336,6 @@ test('头转到一边时，远处那道眉毛要么整道透出来，要么整�
     assert.ok(thick < ahead(facing) + .02, `${side > 0 ? '左' : '右'}边那道，转过 ${yaw} 度，仰角 ${rise}，看得见 ${seen.toFixed(2)}，刘海厚 ${thick.toFixed(2)}，只挪了 ${ahead(facing).toFixed(2)}`)
   }
   assert.ok(faded[1] > 3 && faded[-1] > 3)
-})
-
-test('头一转，远处那边的腮鼓着：脸的边从眼角往下不往里削，过了腮才收回下巴，两边一样', async () => {
-  const model = await open()
-  seated(model)
-  const skin = []
-  model.scene.traverse(o => { if (o.isSkinnedMesh && /^09__|脸颊$/.test(o.name)) skin.push(o.geometry) })
-  // 从斜前方看，高 y 处脸最靠外的一点在画面上离正中多远。turn 是转开几度，side 是看哪半边。
-  const edge = (turn, side, y) => {
-    const a = turn * Math.PI / 180, p = new Vector3()
-    let out = -Infinity
-    for (const { index, attributes: { position } } of skin) for (let t = 0; t < index.count; t += 3) {
-      const corners = [0, 1, 2].map(k => {
-        p.fromBufferAttribute(position, index.getX(t + k)).multiplyScalar(200)
-        return { across: side * p.x * Math.cos(a) + p.z * Math.sin(a), y: 701 - p.y, z: p.z }
-      })
-      corners.forEach((c, k) => {
-        const d = corners[(k + 1) % 3], f = (y - c.y) / (d.y - c.y)
-        // 脑后和脖子不算。
-        if (f >= 0 && f <= 1 && c.z + f * (d.z - c.z) > 120) out = Math.max(out, c.across + f * (d.across - c.across))
-      })
-    }
-    return out
-  }
-  for (const turn of [25, 35]) for (const side of [1, -1]) {
-    const [corner, cheek, chin] = [575, 612, 655].map(y => edge(turn, side, y))
-    assert.ok(cheek > corner - 3, `转开 ${turn} 度，从眼角 ${corner} 到腮 ${cheek} 往里削了`)
-    assert.ok(chin < cheek - 50, `转开 ${turn} 度，下巴 ${chin} 没有收回来，腮在 ${cheek}`)
-  }
 })
 
 test('她自己的刘海：额头和太阳穴落在影子里，眼睛往下的脸颊、鼻子和嘴都是干净的', async () => {

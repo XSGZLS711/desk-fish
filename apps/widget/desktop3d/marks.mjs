@@ -3,7 +3,6 @@
 import { CanvasTexture, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from '../spike3d/vendor/three.module.js'
 import { ASLEEP_AT, smooth } from './motion.mjs'
 import { group } from './props.mjs'
-import { DOWN, FAR, HALF, TOWARD } from './view.mjs'
 
 const { abs, max, min, sin, cos, exp, PI, floor } = Math
 
@@ -132,10 +131,10 @@ export function marksAt(activity, t, { tap = Infinity, act = null } = {}) {
 }
 export const faded = (list, k) => k > .01 ? list.map(one => ({ ...one, alpha: one.alpha * k })) : []
 
-// 符号都摆在穿过她、面朝镜头的平面上，不管前后都画在她前面。
-const right = new Vector3(0, 1, 0).cross(TOWARD).normalize(), up = TOWARD.clone().cross(right)
+// 桌面镜头的方向，和 stage.mjs 里一样。符号都摆在面朝镜头的平面上，画在人物前面。
+const eye = new Vector3(6.9, 2.214, 19).normalize(), right = new Vector3(0, 1, 0).cross(eye).normalize(), up = eye.clone().cross(right)
 // 往上最高到这里，左右最远到这里，再远就被窗口边缘切掉。
-const edge = { x: HALF - .3, y: 2 * HALF * 310 / 250 - DOWN - .09 }
+const edge = { x: 2.93, y: 4.34 }
 
 function print(kind, { top, low, line }) {
   const { d, middle, span, width = 0, cap, shine } = shapes[kind], canvas = document.createElement('canvas'), g = canvas.getContext('2d')
@@ -189,18 +188,16 @@ export function marks(root, bones) {
     const head = bones.Head.localToWorld(new Vector3(0, 1.15, 0))
     const spots = list.map(({ at, afloat, x, y, size, tall, turn }) => {
       const from = afloat ? new Vector3() : at ? joint(at).getWorldPosition(new Vector3()) : head
-      // 离镜头近的，画面上离正中也远一些。
-      const near = FAR / (FAR - from.dot(TOWARD))
       // 按长边和朝向算出它占多高、多宽。
       const long = size * max(.6, tall) / 2 + .03, half = { x: long * max(abs(sin(turn)), .8), y: long * max(abs(cos(turn)), .8) }
-      return { x: near * from.dot(right) + x, y: near * from.dot(up) + y, half }
+      return { x: from.dot(right) + x, y: from.dot(up) + y, half }
     })
     // 她跳起来时头顶快碰到窗口上沿，符号一起往下让，几个之间的间距不变。
     const drop = max(0, ...spots.map(spot => spot.y + spot.half.y - edge.y))
     list.forEach(({ kind, ink, size, turn, wide, tall, alpha }, i) => {
       const obj = pool[i] ?? sprite(), spot = spots[i], room = edge.x - spot.half.x
       obj.visible = true
-      obj.position.copy(root.worldToLocal(new Vector3().addScaledVector(right, max(-room, min(room, spot.x))).addScaledVector(up, spot.y - drop)))
+      obj.position.copy(root.worldToLocal(eye.clone().multiplyScalar(8).addScaledVector(right, max(-room, min(room, spot.x))).addScaledVector(up, spot.y - drop)))
       // 图案四周留了边，放大到长边正好是 size。
       obj.scale.set(size * wide * 32 / 26, size * tall * 32 / 26, 1)
       obj.material.rotation = turn

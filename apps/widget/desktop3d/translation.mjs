@@ -239,10 +239,7 @@ export function study(root) {
       reading.y += s.laying * (original.position.y - .012)
       reading.x -= .13 * s.laying * high
     }
-    // 原稿从手底下抬起来时，手先往上一跳，顺势往前让，不蹭到脸边的鬓发。
-    const hop = (1 - (s.laying ?? 0)) * .74 * high * (1 - reach) * (1 - bundled) * (1 - (s.clipL ?? 0)) * (1 - smooth(high / .58))
-    reading.y += hop
-    reading.z += .8 * hop
+    reading.y += (1 - (s.laying ?? 0)) * .74 * high * (1 - reach) * (1 - bundled) * (1 - (s.clipL ?? 0)) * (1 - smooth(high / .58))
     if (art) {
       const drag = Math.sin(Math.PI * spin)
       reading.x -= .31 * drag

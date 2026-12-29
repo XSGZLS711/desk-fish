@@ -1,6 +1,6 @@
 // 她在屋里的颜色。颜料和桌面挂件是同一套（desktop3d/paint.mjs），明暗、反光和冷暖全由屋里的灯和天色来，照不到的地方就暗下去，和家具在同一个屋子里。要用的量由 motion/finish.mjs 备好。
 import {hairline} from '@desk/desktop3d/cheek.mjs'
-import {fin,fromSkin,palette,shoe,toSkin,tress} from '@desk/desktop3d/paint.mjs'
+import {fin,palette,shoe,toSkin,tress} from '@desk/desktop3d/paint.mjs'
 import {marks} from './optics.mjs'
 
 const room=`
@@ -85,16 +85,14 @@ const paints={
     vec3 ink=vec3(1.,.70,.59)*skinRamp(smoothstep(.06,1.45,lit)*mix(.05,.64,smoothstep(.32,.82,collarHeight)));
     outgoingLight=ink*${onSkin}+glow;
     outgoingLight*=${settled('outgoingLight','.62')};`],
-  // 哪边亮、哪边暗、影子落在哪，和挂件同一份，见 desktop3d/facelight.mjs。灯在哪边由 portrait/lamp.mjs 找，屋里的光照不到的地方再暗一点。
+  // 影子落在哪、暗到几成见 desktop3d/facelight.mjs。屋里的光一起算进去，灯在哪边由 portrait/lamp.mjs 找。
   // 两边脸颊和太阳穴都补过皮肤（desktop3d/cheek.mjs），画一条顺的发际，从耳朵前面斜着往上到太阳穴，往后都算头发底下。鬓角甩开时看到的还是脸。
   face:[marks.line,`${room}
     vec3 dye=pow((pigment+.055)/1.055,vec3(2.4));
-    vec3 tone=roundly(portrait,${fromSkin(223,164,156)},${fromSkin(241,198,187)},${fromSkin(255,229,217)})*mix(vec3(.92,.88,.88),vec3(1.),smoothstep(.05,1.10,lit));
+    float t=faceLight(portrait,smoothstep(.05,1.10,lit));
     // 台灯凑得再近，刘海和下巴底下也照不进去，那里不跟着变亮，不然坐到桌前脸又平了。
-    bright=min(bright,day*mix(.62,1.,smoothstep(.45,.90,luminance(tone))));
-    // 夜里的灯是冷的，皮肤会发灰，掺一点暖的。嘴里、嘴边的深色线条不跟着变。
-    tone*=mix(vec3(1.),vec3(1.05,.985,.96),dayMix.y);
-    outgoingLight=(dye*mix(vec3(1.),tone,smoothstep(.02,.35,luminance(dye)))*${onFace}+glow)*${settled('dye','.55')};
+    bright=min(bright,day*mix(.62,1.,smoothstep(.10,.75,t)));
+    outgoingLight=(faceInk(dye,t)*${onFace}+glow)*${settled('dye','.55')};
     float temple=max(${hairline.base}+${hairline.slope}*seamLocal.z,${hairline.steep}*seamLocal.z${hairline.from});
     float hairline=seamLocal.y-temple,crisp=max(.002,fwidth(hairline));
     outgoingLight=mix(outgoingLight,${under},smoothstep(-crisp,crisp,hairline)*step(.5,abs(seamLocal.x)));`],

@@ -83,32 +83,3 @@ test('一盏灯也没有时也给得出方向；灯一开，影子几格里挪�
   follow(0)
   assert.ok(rig.lamp.y>.999)
 })
-
-test('灯正对着脸时往旁边偏一点，脸才不平，哪边亮还是哪边；本来就在旁边的不动。她转头经过灯前，影子不会一下跳到另一边',()=>{
-  // 这一刻光在她脸上的哪一边，x 往她的左手边。
-  const beside=(head,v)=>v.dot(new T.Vector3().setFromMatrixColumn(head.matrixWorld,0).normalize())
-  const fit=(...p)=>{
-    const {scene,head,from}=room(at(new T.PointLight(0xffffff,2,4,1.8),...p)),rig={bones:{Head:head},lamp:new T.Vector3()}
-    return {head,rig,from,follow:followLamp(rig,scene)}
-  }
-  for(const side of [-1,1]){
-    const front=fit(.12*side,1.35,1),was=beside(front.head,front.from())
-    assert.ok(was*side>.02&&was*side<.2,'先要是差不多正对着的')
-    front.follow(0)
-    assert.ok(beside(front.head,front.rig.lamp)*side>.25,`只偏了 ${beside(front.head,front.rig.lamp)}`)
-    const far=fit(1.2*side,1.35,.35),to=far.from()
-    far.follow(0)
-    assert.ok(far.rig.lamp.angleTo(to)<.06,`本来就在旁边，又挪了 ${far.rig.lamp.angleTo(to)}`)
-  }
-  const {head,rig,from,follow}=fit(0,1.35,1),step=1/30
-  let last,most=0,first
-  for(let time=0;time<=1;time+=step){
-    from(1-2*time)
-    follow(time)
-    const now=beside(head,rig.lamp)
-    first??=now
-    if(last!==undefined)most=Math.max(most,abs(now-last))
-    last=now
-  }
-  assert.ok(first*last<0&&most<.25*abs(last-first),`从 ${first} 到 ${last}，一格最多跳 ${most}`)
-})

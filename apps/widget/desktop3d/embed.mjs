@@ -2,7 +2,7 @@
 const RETRY = [1000, 5000, 15_000, 60_000]
 const KEEP_EVERY = 10_000
 // 她有多大只看画布多宽，脚总是踩着画布底边。画布 250 宽时，两眼正中离左边、离底边各多少像素。
-const WIDTH = 250, EYES = { x: 113, y: 174 }
+const WIDTH = 250, EYES = { x: 107, y: 165 }
 /** 页面上的一点在两眼正中的右边、下边多远，都折算成画布 250 宽时的像素。rect 是画布此刻在页面上的位置。 */
 export function fromEyes({ left, top, width, height }, { x, y }) {
   const scale = width / WIDTH
