@@ -258,6 +258,40 @@ test('拉被子、翻身、起身时，两只手和被头都从脸边上让开�
   for(const row of told)console.log(...row)
 })
 
+test('翻身、翻到一半叫醒时，左胳膊肘不从被子里立起来，手缩回被窝时也不从被面中间透出来',async()=>{
+  const told=[]
+  // 肘那一头比底下的被面高多少，最多搭在被头上，高不过半条胳膊。手和小臂露在上面、四周八毫米却都还有被子的，是从被面中间穿出来的点。
+  const watchArm=async(leave,scenes)=>{
+    const her=await night({leave}),arm=surface(her.pick(/^31__/)[0],'左胳膊'),quilt=['HeadHem','Turn','Top'].map(k=>surface(her.bed.getObjectByName('bed_Fold_'+k),k))
+    const middle=({x,y,z})=>[[.008,0],[-.008,0],[0,.008],[0,-.008]].every(([a,b])=>above(quilt,V(x+a,y,z+b))<.03)
+    for(const [label,from,long] of scenes){
+      let high=-1,most=0,seen=0
+      her.skip(from)
+      for(let t=from;t<=from+long;t+=.1){
+        her.to(t)
+        // 叫醒以后只看到身子抬起来为止，再往后左手本来就要伸出来撑床。
+        if(her.state.support.recline<.98)break
+        her.dress()
+        for(const s of [arm,...quilt])s.refresh()
+        let out=0
+        for(const p of arm.vs){
+          const h=above(quilt,p)
+          if(/^(Elbow|UpperArmTwist)/.test(p.joint)){if(h<Infinity)high=max(high,h)}
+          else if(h>.0003&&h<.012&&middle(p))out++
+        }
+        most=max(most,out);seen++
+      }
+      told.push([label,'量了',seen,'次，肘最高',mm(high),'毫米，透出来',most,'个点'])
+      assert.ok(seen>20,label+'只量了 '+seen+' 次')
+      assert.ok(high<.045,label+'时胳膊肘立在被面上 '+mm(high)+' 毫米')
+      if(leave===Infinity)assert.ok(most<12,label+'时手从被面中间透出来 '+most+' 个点')
+    }
+  }
+  await watchArm(Infinity,turns.map(pass=>[pass,start(pass),passes[pass].long+SETTLE]))
+  for(const [label,leave] of [['翻到一半叫醒',start('curl')+1.2],['侧着叫醒',start('flop')-5]])await watchArm(leave,[[label,leave,8]])
+  for(const row of told)console.log(...row)
+})
+
 // 第一个开心的（joy）或不开心的（woe）梦，在第几秒做到第 age 秒。at 只要这种睡姿里做的。
 const dreaming=(mood,age,at)=>{for(let idle=0;;idle+=1/hz){const now=sleeper(idle,{seed:0,limit:Infinity});if(now[mood]&&now.age>=age&&(!at||now.at===at))return asleep+idle}}
 test('做到开心的梦，闭着的眼睛弯起来；做到不开心的，皱起眉头、扁着嘴。慢慢来、慢慢散，叫醒时也不会一下子换一张脸',async()=>{
