@@ -2,7 +2,7 @@
 
 > 本页部分素材存放在私有仓库。请先按[资源说明](ASSETS.md)在本地还原，再打开关联文件。
 
-2026-12-16 · [桌边计划第 2 步](jiujiu-desktop-plan.md)。上次的反馈集中在换场时双手和表情不自然，桌面上看不清她的情绪。这一段让她停手细读、抬眼想词、分两次敲字，再收平板去查资料。沿用原角色、鳍耳和道具。独立预览已用模拟活动复核，待用户试看和真实使用核对。
+2026-12-16 · [桌边计划第 2 步](archive/jiujiu-desktop-plan.md)。上次的反馈集中在换场时双手和表情不自然，桌面上看不清她的情绪。这一段让她停手细读、抬眼想词、分两次敲字，再收平板去查资料。沿用原角色、鳍耳和道具。独立预览已用模拟活动复核，待用户试看和真实使用核对。
 
 [分段、半速和逐帧看](img/jiujiu-desktop/activities/index.html) · [85 秒无声样片](img/jiujiu-desktop/activities/activities.mp4) · [桌面窗口的两次轻触](img/jiujiu-desktop/activities/window.png) · [收信和回信](jiujiu-conversation.md) · [分享视频](jiujiu-sharing.md) · [第三版完整 01–18](img/jiujiu-desktop/v3/day.mp4)
 

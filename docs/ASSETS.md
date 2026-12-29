@@ -1,6 +1,6 @@
 # 素材与本地还原
 
-[项目记忆](PROJECT_MEMORY.md) · [角色与署名](ART_DIRECTION.md) · [清单](../assets.manifest.json) · [离线工具](../tools/assets.mjs)
+[文档地图](../AGENTS.md) · [角色与署名](ART_DIRECTION.md) · [清单](../assets.manifest.json) · [离线工具](../tools/assets.mjs)
 
 | 保存位置 | 内容 |
 | --- | --- |

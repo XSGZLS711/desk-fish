@@ -1,54 +1,8 @@
-# 桥插件安装与自测（dsh-desk-fish-bridge）
+# 在 Mac 上自测桥插件（dsh-desk-fish-bridge）
 
-> Windows 侧的完整安装（桥插件 + claude-task + persona，一条命令）已经合并到 [windows-install.md](windows-install.md)，优先看那份；下面的 Windows 节是手动步骤，留作参考。
+开发桥时用。**真要装到 Windows、把钥匙带到 Mac，看 [windows-install.md](windows-install.md)。** 接口说明见 [bridge-api.md](bridge-api.md)。插件零依赖，只有 `package.json`、`cordis.patch.yml`、`lib/`。
 
-接口说明见 [bridge-api.md](bridge-api.md)。插件零依赖，只有 `package.json`、`cordis.patch.yml`、`lib/`。
-
-## Windows（鱼所在的机器）
-
-1. 把仓库里的 `windows\dsh-desk-fish-bridge` 整个目录拷到 `%USERPROFILE%\.dsh\plugins\dsh-desk-fish-bridge`。
-2. 在 PowerShell 里装进桌面版的 profile：
-   ```powershell
-   dsh plugin --profile desktop add "link:C:\Users\<用户名>\.dsh\plugins\dsh-desk-fish-bridge"
-   ```
-   （`dsh` 是 DSH 自带的 CLI；不在 PATH 里就用安装目录下 `resources\runtime\cli\bin\dsh` 的完整路径。）
-3. 完全退出再打开 DeepSeek Harness（托盘里也退出），插件只在启动时加载。
-4. 第一次启动会生成 `%USERPROFILE%\.desk-fish\bridge.key`。DSH 日志里能看到：
-   ```
-   [desk-fish-bridge] 已生成 key 文件：C:\Users\<用户名>\.desk-fish\bridge.key
-   [desk-fish-bridge] 路由已挂载：/desk-fish/status /desk-fish/say /desk-fish/plans /desk-fish/chat
-   ```
-5. 本机自测（PowerShell，端口换成你的 DSH 端口，默认 57544）：
-   ```powershell
-   $k = (Get-Content "$env:USERPROFILE\.desk-fish\bridge.key" -Raw).Trim()
-   curl.exe -s -H "X-Desk-Fish-Key: $k" http://127.0.0.1:57544/desk-fish/status
-   curl.exe -s -H "X-Desk-Fish-Key: $k" -X POST -d "{\"text\":\"测试\"}" http://127.0.0.1:57544/desk-fish/say
-   Get-ChildItem "$env:USERPROFILE\.desk-fish\inbox"
-   ```
-   `/say` 返回 `{"ok":true,"sessionId":"bili-whale","id":"<16 位 hex>"}`，`inbox\` 里应有同名的 `<id>.json`（内容 `{ id, at, text }`）。
-   鱼读完会把它删掉；几分钟后 `status` 的 `inbox.pending` 回到 0、`chat.latest.channel` 是「挂件」就全通了。
-   文件一直在、`pending` 不归零，说明 persona 片段没装或她没按片段办。
-
-6. 把 [persona-chat-widget.md](persona-chat-widget.md) 那段追加到鱼的 `persona.md` 末尾（只追加，不改别的），她才知道：只有在 `inbox/` 里读到对应 id 文件的才是挂件来的话、回复写进 `聊天原文.md` 的「挂件」块、回完删文件。
-   旧版片段（凭一行括号前缀认"老大说的"）必须换掉——新版桥投进会话的话里没有原话，只有 id 和路径。
-
-更新插件：覆盖拷贝目录后跑 `node windows\reload-bridge.mjs` 热替换，不用重启（`link:` 安装不用重新 add；不生效再重启，见 [windows-install.md「让 DSH 载入新的桥」](windows-install.md#让-dsh-载入新的桥)）。卸载：`dsh plugin --profile desktop remove dsh-desk-fish-bridge`，再重启。
-
-## Mac（挂件所在的机器）
-
-把 Windows 上 `%USERPROFILE%\.desk-fish\bridge.key` 的内容拷到 Mac 的 `~/.desk-fish/bridge.key`（不要经过聊天软件、不要提交进仓库）：
-
-```bash
-mkdir -p ~/.desk-fish && chmod 700 ~/.desk-fish
-pbpaste > ~/.desk-fish/bridge.key   # 先在 Windows 上把内容复制到剪贴板/安全渠道
-chmod 600 ~/.desk-fish/bridge.key
-curl -s -H "X-Desk-Fish-Key: $(cat ~/.desk-fish/bridge.key)" http://127.0.0.1:57544/desk-fish/status
-```
-
-Mac 经隧道访问时 Host 是 `127.0.0.1:57544`，能过回环栅栏；直接用 Windows 的局域网 IP 访问会 403（这是故意的）。
-注意 Host 校验只是辅助，拿着 key 的人把 Host 改成 `127.0.0.1` 就能过——真正的防线是 key，隧道只暴露给自己的设备（见 [bridge-api.md](bridge-api.md) 的「安全边界」）。
-
-## 在 Mac 上用空白 DSH 自测（开发用）
+## 用空白 DSH 自测
 
 不碰 `~/.dsh`、`~/.desk-fish`、`~/.bili-ai`，全部放在临时目录：
 

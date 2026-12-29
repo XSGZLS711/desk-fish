@@ -24,7 +24,7 @@
 
 右键选「**连看 01–18**」，或直接运行 `npm --prefix apps/widget run preview3d -- --preview=showcase`。啾啾会用约 2 分 42 秒演完[第三版完整样片](../../../docs/img/jiujiu-desktop/v3/day.mp4)里的动作和交接，最后回到发呆。中途可暂停、轻触或改选任一编号。选「跟随啾啾」恢复自动。
 
-[第三版看片页](../../../docs/img/jiujiu-desktop/v3/index.html)默认打开 01:21 收信对照，左边第二版，右边第三版。点「连看 18 段」看全片。支持桌面中号、放大、半速和用方向键逐帧看。开口、合唇、抬眉和笑眼跟着事件变化，全片无声。[第三版记录](../../../docs/jiujiu-motion-v3.md)按编号保留参考、反馈和复核结果。正在运行旧窗口时，先右键退出预览，再双击启动文件才能看到新版。
+[第三版看片页](../../../docs/img/jiujiu-desktop/v3/index.html)默认打开 01:21 收信对照，左边第二版，右边第三版。点「连看 18 段」看全片。支持桌面中号、放大、半速和用方向键逐帧看。开口、合唇、抬眉和笑眼跟着事件变化，全片无声。[第三版记录](../../../docs/archive/jiujiu-motion-v3.md)按编号保留参考、反馈和复核结果。正在运行旧窗口时，先右键退出预览，再双击启动文件才能看到新版。
 
 第二版保留了[看片页](../../../docs/img/jiujiu-desktop/v2/index.html)、[无浪花和纸船](../../../docs/img/jiujiu-desktop/v2/bare.mp4)和[换场时折返](../../../docs/img/jiujiu-desktop/v2/reverse.mp4)。首版的[看片页](../../../docs/img/jiujiu-desktop/index.html)与以下起居、换场样片保留作对照。
 
